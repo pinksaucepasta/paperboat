@@ -24,16 +24,16 @@ func TestPersonalNetworkAdmissionIsReciprocalAndAccountBound(t *testing.T) {
 	if _, err := f.verifier.Verify(f.token(a), state, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !allowed(a, b, time.Now()) {
+	if !allowedAdmitted(a, b) {
 		t.Fatal("reciprocal personal admission denied")
 	}
 	b.AccountID = "another_account"
-	if allowed(a, b, time.Now()) {
+	if allowedAdmitted(a, b) {
 		t.Fatal("personal network admission crossed accounts")
 	}
 	b.AccountID = a.AccountID
 	b.Memberships[0].ResourceID = "unrelated_pair"
-	if allowed(a, b, time.Now()) {
+	if allowedAdmitted(a, b) {
 		t.Fatal("unrelated pair admission accepted")
 	}
 }

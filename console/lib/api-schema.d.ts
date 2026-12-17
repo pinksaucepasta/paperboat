@@ -11883,12 +11883,6 @@ export interface components {
             subjects_required?: boolean;
             /** @description Mint trust document: the issuer signing keys plus withdrawn_key_ids. The relay replaces its trusted grant keys with it. */
             jwks?: Record<string, never>;
-            peer_relay?: {
-                wireguard_public_key: string;
-                disco_public_key: string;
-                /** Format: ipv6 */
-                virtual_address: string;
-            };
         };
         NativeRelayStart: {
             node_id: string;

@@ -67,7 +67,6 @@ type RegionalStatus struct {
 
 type relayEngine interface {
 	SetRelayRegions([]*tailcfg.DERPRegion) error
-	SetPeerRelayNodes([]*tailcfg.Node) error
 	RelayTransport(tailcfg.DERPRegionID) string
 	PrepareRelay(context.Context, tailcfg.DERPRegionID) error
 	SetPeerRelayRegion(key.NodePublic, tailcfg.DERPRegionID) error
@@ -750,7 +749,6 @@ func (r *regionalRecovery) run(ctx context.Context) {
 		nodes, peers, generation, err := r.snapshot()
 		if err != nil || len(nodes) == 0 {
 			_ = r.engine.SetRelayRegions(nil)
-			_ = r.engine.SetPeerRelayNodes(nil)
 			r.mu.Lock()
 			r.status = RegionalStatus{Redundancy: RedundancyNone, Reason: "no_authorized_common_node"}
 			r.mu.Unlock()
@@ -810,10 +808,6 @@ func (r *regionalRecovery) run(ctx context.Context) {
 			maps.DeleteFunc(refusedAt, func(_ string, at uint64) bool { return at != leaseGeneration })
 		}
 		if err = r.engine.SetRelayRegions(relayRegionsSelectedFirst(nodes, r.authority.homeFor(nodes, selection.current()))); err != nil {
-			timer.Reset(regionalProbeDelay())
-			continue
-		}
-		if err = r.updateServices(nodes); err != nil {
 			timer.Reset(regionalProbeDelay())
 			continue
 		}
@@ -1113,38 +1107,6 @@ func regionalProbeDelay() time.Duration {
 		return regionalProbeInterval
 	}
 	return 2400*time.Millisecond + time.Duration(b[0])*1200*time.Millisecond/255
-}
-
-func (r *regionalRecovery) updateServices(nodes []RegionalNode) error {
-	services, err := r.authority.relayServices(nodes)
-	if err != nil {
-		return err
-	}
-	return r.engine.SetPeerRelayNodes(services)
-}
-
-func (a *Authority) relayServices(nodes []RegionalNode) ([]*tailcfg.Node, error) {
-	a.mu.Lock()
-	if a.current == nil {
-		a.mu.Unlock()
-		return nil, ErrAuthority
-	}
-	a.relay.mu.Lock()
-	var services []*tailcfg.Node
-	for _, n := range nodes {
-		service, err := a.relayServiceLocked(n, a.relay.grants[n.NodeID])
-		if err != nil {
-			a.relay.mu.Unlock()
-			a.mu.Unlock()
-			return nil, err
-		}
-		if service != nil {
-			services = append(services, service)
-		}
-	}
-	a.relay.mu.Unlock()
-	a.mu.Unlock()
-	return services, nil
 }
 
 // Failed nodes back off independently. The sweep timer adds jitter; the cap

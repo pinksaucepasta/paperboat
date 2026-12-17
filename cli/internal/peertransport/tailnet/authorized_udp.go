@@ -179,7 +179,7 @@ var enginePeerPaths = func(engine *mesh.Server, keys []key.NodePublic) map[key.N
 	return engine.PeerPaths(keys)
 }
 
-// PeerPaths reports the current data path (direct, peer_relay or regional_relay) to every admitted peer
+// PeerPaths reports the current data path (direct or regional_relay) to every admitted peer
 // with an active connection, by endpoint ID, from one engine status (F21-06). Idle peers are left out.
 func (a *Authority) PeerPaths() map[string]string {
 	a.mu.Lock()
@@ -307,7 +307,7 @@ func (a *Authority) Listen(region *tailcfg.DERPRegion) (*UDPServer, error) {
 		a.server = nil
 	}
 	peers, admitted := a.peersLocked()
-	server := &mesh.Server{OnRelayControl: a.relayControl, DERPCarrierFactory: a.relay.factory, PeerRelayNodes: a.relay.peerNodes, RelayControlPeers: a.relay.controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: region, ServedUDPPorts: []filter.PortRange{{First: NetworkPort, Last: NetworkPort}}, Logf: func(string, ...any) {}}
+	server := &mesh.Server{OnRelayControl: a.relayControl, DERPCarrierFactory: a.relay.factory, RelayControlPeers: a.relay.controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: region, ServedUDPPorts: []filter.PortRange{{First: NetworkPort, Last: NetworkPort}}, Logf: func(string, ...any) {}}
 	// A listener advertises one home but must know the full authorized inventory
 	// before it parks regional recovery. Dial-side rendezvous can then reach it
 	// through another relay without waiting for a background sweep to publish it.
@@ -425,7 +425,7 @@ func (a *Authority) Client(descriptor mesh.Addr, peerID string) (*UDPClient, err
 					regions = append(regions, region)
 				}
 			}
-			factory, peerNodes := a.relay.factory, append([]*tailcfg.Node(nil), a.relay.peerNodes...)
+			factory := a.relay.factory
 			controlPeers := append([]key.NodePublic(nil), a.relay.controlPeers...)
 			a.relay.mu.Unlock()
 			sort.Slice(regions, func(i, j int) bool { return regions[i].RegionID < regions[j].RegionID })
@@ -434,7 +434,7 @@ func (a *Authority) Client(descriptor mesh.Addr, peerID string) (*UDPClient, err
 				firstRegion = regions[0]
 			}
 			a.clientRelay = len(regions) != 0
-			a.clientEngine = &mesh.Server{OnRelayControl: a.relayControl, DERPCarrierFactory: factory, PeerRelayNodes: peerNodes, RelayControlPeers: controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: firstRegion, Logf: func(string, ...any) {}}
+			a.clientEngine = &mesh.Server{OnRelayControl: a.relayControl, DERPCarrierFactory: factory, RelayControlPeers: controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: firstRegion, Logf: func(string, ...any) {}}
 			if err := a.clientEngine.Start(); err != nil {
 				a.clientEngine = nil
 				return nil, err

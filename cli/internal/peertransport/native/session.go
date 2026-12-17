@@ -176,7 +176,7 @@ func newSession(owner *Owner, peerID string, binding tailnet.NetworkBinding, ses
 }
 func (s *Session) PeerID() string { return s.peerID }
 
-// Path is how the peer is reached now: direct, peer_relay or regional_relay, "unknown" when not known.
+// Path is how the peer is reached now: direct or regional_relay, "unknown" when not known.
 func (s *Session) Path() string {
 	if s == nil || s.owner == nil || s.owner.authority == nil {
 		return "unknown"

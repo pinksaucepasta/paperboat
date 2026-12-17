@@ -18,7 +18,7 @@ var reachBound = 4 * time.Second
 // machineReach is one reachability check of a machine over the proxy's own dialer (the path its ports use).
 type machineReach struct {
 	OK    bool
-	Path  string // direct, peer_relay, regional_relay or unknown; set when OK and the dial knows it
+	Path  string // direct, regional_relay or unknown; set when OK and the dial knows it
 	Cause errorreport.ReachCause
 }
 
@@ -116,7 +116,7 @@ func (r machineReach) page() *pageReach {
 		switch r.Path {
 		case "direct":
 			return &pageReach{OK: true, Text: "Connected directly."}
-		case "peer_relay", "regional_relay":
+		case "regional_relay":
 			return &pageReach{OK: true, Text: "Connected through a relay."}
 		}
 		return &pageReach{OK: true, Text: "Connected."}

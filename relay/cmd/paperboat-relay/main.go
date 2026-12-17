@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,10 +23,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
-	"github.com/pinksaucepasta/paperboat/relay/peerrelay"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
@@ -35,11 +32,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"go4.org/mem"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=stun-server-and-disco-keys
 	"tailscale.com/net/stunserver"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=stun-server-and-disco-keys
-	"tailscale.com/types/key"
 )
 
 var version = "development"
@@ -84,9 +78,6 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	controlCA := fs.String("control-ca", "", "optional control-plane CA bundle")
 	controlCredential := fs.String("control-credential-file", "", "control-plane credential file")
 	nodeState := fs.String("node-state", "", "durable node startup state file")
-	servicePath := fs.String("peer-relay-service", "", "registered public service descriptor JSON file")
-	serviceKeyPath := fs.String("peer-relay-disco-key", "", "private service discovery key file (rawurl base64)")
-	serviceAddresses := fs.String("peer-relay-addresses", "", "comma-separated advertised UDP peer-relay IP:port addresses")
 	healthAddress := fs.String("health-address", "", fmt.Sprintf("private loopback health listener (/readyz, /metrics); a node whose deployment requires reporting uses 127.0.0.1:%d", edgeports.RelayHealth))
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -201,54 +192,6 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		defer stop()
 		return control.Observe(refresh, server, false)
 	})
-	var peerService *peerrelay.Server
-	if *servicePath != "" || *serviceKeyPath != "" || *serviceAddresses != "" {
-		if *servicePath == "" || *serviceKeyPath == "" || *serviceAddresses == "" {
-			return errors.New("peer relay requires its registered descriptor, discovery key and UDP addresses")
-		}
-		raw, e := os.ReadFile(*servicePath)
-		if e != nil {
-			return serviceFailure{error: e, definition: "service_build"}
-		}
-		if len(raw) > 4096 {
-			return errors.New("cannot read peer relay descriptor")
-		}
-		var descriptor derpquic.ServiceDescriptor
-		if json.Unmarshal(raw, &descriptor) != nil || !descriptor.Valid() {
-			return errors.New("invalid peer relay descriptor")
-		}
-		encoded, e := os.ReadFile(*serviceKeyPath)
-		if e != nil {
-			return serviceFailure{error: e, definition: "service_build"}
-		}
-		if len(encoded) > 128 {
-			return errors.New("cannot read peer relay discovery key")
-		}
-		private, e := base64url.Decode(strings.TrimSpace(string(encoded)))
-		if e != nil || len(private) != 32 || private[0]&7 != 0 || private[31]&128 != 0 || private[31]&64 == 0 {
-			return errors.New("invalid peer relay discovery key")
-		}
-		var addresses []netip.AddrPort
-		for _, value := range strings.Split(*serviceAddresses, ",") {
-			a, e := netip.ParseAddrPort(value)
-			if e != nil {
-				return errors.New("invalid peer relay UDP address")
-			}
-			addresses = append(addresses, a)
-		}
-		relay, e := peerrelay.New(peerrelay.Config{Service: descriptor, DiscoPrivate: key.DiscoPrivateFromRaw32(mem.B(private)), Port: addresses[0].Port(), Addresses: addresses})
-		if e != nil {
-			return e
-		}
-		defer relay.Close()
-		peerService = relay
-		if e = server.SetControlService(descriptor, relay.Handle); e != nil {
-			return e
-		}
-	}
-	if !server.MatchesControlService(lease.PeerRelay) {
-		return errors.New("configured peer relay service does not match registered node")
-	}
 	socket, err := net.ListenPacket("udp", *listen)
 	if err != nil {
 		return serviceFailure{error: fmt.Errorf("bind relay UDP listener: %w", err), definition: "service_start"}
@@ -299,10 +242,6 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 					}
 					for i, reason := range derpquic.DropReasonNames {
 						snapshots = append(snapshots, reporting.Snapshot{Name: "paperboat_relay_drops_total", Kind: "counter", Value: float64(current.DroppedBy[i]), Labels: map[string]string{"reason": reason}})
-					}
-					if peerService != nil {
-						peer := peerService.Snapshot()
-						snapshots = append(snapshots, reporting.Snapshot{Name: "paperboat_peer_relay_allocations", Kind: "gauge", Value: float64(peer.Allocations)}, reporting.Snapshot{Name: "paperboat_peer_relay_admissions_total", Kind: "counter", Value: float64(peer.Admitted), Labels: map[string]string{"outcome": "success"}}, reporting.Snapshot{Name: "paperboat_peer_relay_admissions_total", Kind: "counter", Value: float64(peer.Denied), Labels: map[string]string{"outcome": "rejected"}}, reporting.Snapshot{Name: "paperboat_peer_relay_packets_total", Kind: "counter", Value: float64(peer.AuthorizedPackets)})
 					}
 					reporter.MetricSnapshots(ctx, snapshots)
 					if current.Denied > previous.Denied {

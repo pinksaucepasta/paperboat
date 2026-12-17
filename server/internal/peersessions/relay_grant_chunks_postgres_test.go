@@ -58,7 +58,7 @@ func TestRelayGrantOfAHundredPeerAccountIsOneMembershipOnPostgres(t *testing.T) 
 		_, _ = rand.Read(b)
 		return base64.RawURLEncoding.EncodeToString(b)
 	}
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,peer_relay_wireguard_public_key,peer_relay_disco_public_key,peer_relay_virtual_address) VALUES($1,'chunks','v1','epoch',$2,443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay','peer_relay'],ARRAY['derp_quic','peer_relay_udp'],1,$3,$4,ARRAY[$5],$6,$7,('fd7a:115c:a1e0::'::inet + nextval('paperboat.peer_network_virtual_address_seq')))`, node, node+".example.test", now, now.Add(time.Minute), account, make32(), make32()); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'chunks','v1','epoch',$2,443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],1,$3,$4,ARRAY[$5])`, node, node+".example.test", now, now.Add(time.Minute), account); err != nil {
 		t.Fatal(err)
 	}
 	defer store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
@@ -95,8 +95,8 @@ func TestRelayGrantOfAHundredPeerAccountIsOneMembershipOnPostgres(t *testing.T) 
 	memberships, _ := claims["memberships"].([]any)
 	peerList, _ := claims["peers"].([]any)
 	keys, _ := claims["relay_control_peers"].([]any)
-	if claims["generation"].(float64) != 7 || len(peerList) != 0 || len(keys) != 0 || len(memberships) != 1 || claims["peer_relay"] == nil {
-		t.Fatalf("grant %v: want generation 7, the peer relay and one membership, no peers", claims)
+	if claims["generation"].(float64) != 7 || len(peerList) != 0 || len(keys) != 0 || len(memberships) != 1 {
+		t.Fatalf("grant %v: want generation 7 and one membership, no peers", claims)
 	}
 	m := memberships[0].(map[string]any)
 	if m["resource_id"] != peernetwork.AccountNetworkID(account) || m["direction"] != "dial" {

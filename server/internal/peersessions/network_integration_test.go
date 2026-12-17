@@ -149,9 +149,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal("allocator reused virtual address")
 	}
 	regionalNodeID := "regional_node_" + suffix
-	_, relayWG := networkX25519Key(t)
-	_, relayDisco := networkX25519Key(t)
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,peer_relay_wireguard_public_key,peer_relay_disco_public_key,peer_relay_virtual_address) VALUES($1,'task8','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay','peer_relay'],ARRAY['derp_quic','peer_relay_udp'],20,$3,$4,ARRAY[$5],$6,$7,('fd7a:115c:a1e0::'::inet + nextval('paperboat.peer_network_virtual_address_seq')))`, regionalNodeID, "epoch_"+suffix, now, now.Add(time.Minute), userID, relayWG, relayDisco); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'task8','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],20,$3,$4,ARRAY[$5])`, regionalNodeID, "epoch_"+suffix, now, now.Add(time.Minute), userID); err != nil {
 		t.Fatal(err)
 	}
 	defer store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, regionalNodeID)
@@ -184,7 +182,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if initialScope["resource_kind"] != "machine_network" || initialScope["capability"] != "connect" {
 		t.Fatal("session-free configuration granted application access")
 	}
-	assertRelayGrant(t, initialCLIConfig.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 1, relayWG, relayDisco)
+	assertRelayGrant(t, initialCLIConfig.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 1)
 	// A Paperboat-managed node carries no hosting; the account's own pbh relay is self_hosted, which
 	// is the only relay an Unlimited transfer may use.
 	if hosting, ok := networkClaims(t, initialCLIConfig.CandidateSet)["nodes"].([]any)[0].(map[string]any)["hosting"]; ok {
@@ -259,7 +257,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The mesh pairs the CLI and its machine: one account network membership, the session rights stay out.
-	assertRelayGrant(t, cliConfig.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 1, relayWG, relayDisco)
+	assertRelayGrant(t, cliConfig.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 1)
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.peer_network_identities SET disco_public_key=NULL WHERE user_id=$1 AND endpoint_id=$2`, userID, machineID); err != nil {
 		t.Fatal(err)
 	}
@@ -279,9 +277,6 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtimeRelayClaims := networkClaims(t, machineConfig.RelayGrants[0])
-	if descriptor, ok := runtimeRelayClaims["peer_relay"].(map[string]any); !ok || descriptor["wireguard_public_key"] != base64.RawURLEncoding.EncodeToString(relayWG) {
-		t.Fatalf("machine relay grant did not select the dedicated service: %v", runtimeRelayClaims)
-	}
 	// Relay control follows the account network membership (derpquic networkMember), not a key list.
 	if members, _ := runtimeRelayClaims["memberships"].([]any); len(members) != 1 || members[0].(map[string]any)["resource_id"] != peernetwork.AccountNetworkID(userID) || runtimeRelayClaims["relay_control_peers"] != nil {
 		t.Fatalf("machine relay memberships=%v control=%v", runtimeRelayClaims["memberships"], runtimeRelayClaims["relay_control_peers"])
@@ -906,7 +901,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	// The machine is team-owned now and this account has left the team.
 	// Personal-network admission must not survive through its former owner.
 	assertNetworkConfig(t, expired.Configuration, cliID, "", "", 0)
-	assertRelayGrant(t, expired.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 0, relayWG, relayDisco)
+	assertRelayGrant(t, expired.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 0)
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET expires_at=$2,updated_at=$3 WHERE id=$1`, accessID, grantExpiry, now); err != nil {
 		t.Fatal(err)
 	}
@@ -918,7 +913,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertNetworkConfig(t, revoked.Configuration, cliID, "", "", 0)
-	assertRelayGrant(t, revoked.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 0, relayWG, relayDisco)
+	assertRelayGrant(t, revoked.RelayGrants, userID, cliID, regionalNodeID, "epoch_"+suffix, 1, cliPublic, cliDisco, cliFingerprint, 0)
 	if networkGeneration(t, revoked.Configuration) <= networkGeneration(t, cliConfig.Configuration) {
 		t.Fatal("revocation did not advance configuration generation")
 	}
@@ -1087,7 +1082,7 @@ func assertRegionalCandidates(t *testing.T, token, accountID, endpointID, nodeID
 		t.Fatalf("regional validity=%v", claims)
 	}
 }
-func assertRelayGrant(t *testing.T, tokens []string, accountID, endpointID, nodeID, processEpoch string, nodeGeneration int64, selfKey, selfDisco []byte, fingerprint [32]byte, memberships int, relayWG, relayDisco []byte) {
+func assertRelayGrant(t *testing.T, tokens []string, accountID, endpointID, nodeID, processEpoch string, nodeGeneration int64, selfKey, selfDisco []byte, fingerprint [32]byte, memberships int) {
 	t.Helper()
 	if len(tokens) != 1 {
 		t.Fatalf("relay grants=%d", len(tokens))
@@ -1099,13 +1094,8 @@ func assertRelayGrant(t *testing.T, tokens []string, accountID, endpointID, node
 	if claims["wireguard_public_key"] != base64.RawURLEncoding.EncodeToString(selfKey) || claims["disco_public_key"] != base64.RawURLEncoding.EncodeToString(selfDisco) || claims["quic_certificate_fingerprint"] != hex.EncodeToString(fingerprint[:]) || claims["exp"].(float64)-claims["iat"].(float64) != relaylimits.MaxGrantLifetime.Seconds() {
 		t.Fatalf("relay identity/lifetime=%v", claims)
 	}
-	descriptor, hasDescriptor := claims["peer_relay"].(map[string]any)
-	if relayWG == nil || relayDisco == nil {
-		if hasDescriptor {
-			t.Fatalf("unconfigured account received peer relay descriptor=%v", descriptor)
-		}
-	} else if !hasDescriptor || descriptor["wireguard_public_key"] != base64.RawURLEncoding.EncodeToString(relayWG) || descriptor["disco_public_key"] != base64.RawURLEncoding.EncodeToString(relayDisco) || descriptor["virtual_address"] == "" {
-		t.Fatalf("peer relay descriptor=%v", descriptor)
+	if _, has := claims["peer_relay"]; has {
+		t.Fatalf("relay grant carries a peer relay descriptor: %v", claims)
 	}
 	// Memberships, never a peer list or control keys (PLAN 3b "Relay pair authorization by membership").
 	if peers, _ := claims["peers"].([]any); len(peers) != 0 || claims["relay_control_peers"] != nil {

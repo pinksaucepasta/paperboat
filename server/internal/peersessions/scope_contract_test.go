@@ -124,10 +124,9 @@ func TestEveryRelayGrantTheServerBuildsIsAcceptedByRelaysAndClients(t *testing.T
 		t.Fatal(err)
 	}
 	base := peernetwork.RelayGrant{Version: 1, Issuer: "https://api.example.test", Audience: peernetwork.RelayGrantAudience, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(), Generation: 9, AccountID: self.AccountID, EndpointID: self.EndpointID, WireGuardPublicKey: self.WireGuardPublicKey, DiscoPublicKey: self.DiscoPublicKey, CertificateFingerprint: self.QUICCertificateFingerprint, QUICPublicKey: self.QUICPublicKey, NodeID: "node", NodeGeneration: 1, ProcessEpoch: "epoch"}
-	peerRelay := &peernetwork.RelayDescriptor{WireGuardPublicKey: contractKey(3), DiscoPublicKey: contractKey(4), VirtualAddress: "fd7a:115c:a1e0::9"}
-	for _, relay := range []*peernetwork.RelayDescriptor{nil, peerRelay} {
+	{
 		g := base
-		g.Memberships, g.PeerRelay = relayGrantMemberships(self, peers, expires.Unix()), relay
+		g.Memberships = relayGrantMemberships(self, peers, expires.Unix())
 		token, err := signer.SignRelayGrant(g)
 		if err != nil {
 			t.Fatalf("mint refused a grant the server built: %v", err)

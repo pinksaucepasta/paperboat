@@ -125,7 +125,7 @@ func (c Check) Validate() error {
 	if (c.Status == StatusFail || c.Status == StatusWarning) && c.Recovery == "" {
 		return errors.New("doctor warning or failure requires recovery")
 	}
-	if c.SelectedPath != "" && (c.Code != "peer_reachability" || !oneOf(c.SelectedPath, "direct", "peer_relay", "regional_relay", "unknown")) {
+	if c.SelectedPath != "" && (c.Code != "peer_reachability" || !oneOf(c.SelectedPath, "direct", "regional_relay", "unknown")) {
 		return errors.New("invalid doctor transport evidence")
 	}
 	return nil

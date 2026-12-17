@@ -95,10 +95,6 @@ func usagePathFromStatus(p *ipnstate.PeerStatus) UsagePath {
 	if p.CurAddr != "" {
 		return UsagePath{Mode: "direct"}
 	}
-	if p.PeerRelay != "" {
-		// The peer-relay allocation address does not prove registry identity.
-		return UsagePath{Mode: "relay"}
-	}
 	if p.Relay != "" {
 		// Status carries the peer's home region, which can differ from the
 		// carrier actually used by reverse routing. Do not infer node identity.
@@ -116,7 +112,7 @@ func (s *Server) PeerPath(peer key.NodePublic) string {
 	return "unknown"
 }
 
-// PeerPaths reports the current data path (direct, peer_relay or regional_relay) of each admitted, active
+// PeerPaths reports the current data path (direct or regional_relay) of each admitted, active
 // peer from one magicsock status, so a caller with many peers reads the status once. Idle peers are left out.
 func (s *Server) PeerPaths(peers []key.NodePublic) map[key.NodePublic]string {
 	paths := make(map[key.NodePublic]string, len(peers))
@@ -143,8 +139,6 @@ func (s *Server) PeerPaths(peers []key.NodePublic) map[key.NodePublic]string {
 		case p == nil || !p.Active:
 		case p.CurAddr != "":
 			paths[peer] = "direct"
-		case p.PeerRelay != "":
-			paths[peer] = "peer_relay"
 		case p.Relay != "":
 			paths[peer] = "regional_relay"
 		}

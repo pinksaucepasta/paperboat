@@ -30,10 +30,6 @@ func (e *idleRegionalEngine) SetRelayRegions(regions []*tailcfg.DERPRegion) erro
 	}
 	return nil
 }
-func (e *idleRegionalEngine) SetPeerRelayNodes([]*tailcfg.Node) error {
-	e.maps.Add(1)
-	return nil
-}
 func (e *idleRegionalEngine) SendRelayControl(key.NodePublic, tailcfg.DERPRegionID, []byte) error {
 	e.replies.Add(1)
 	return nil

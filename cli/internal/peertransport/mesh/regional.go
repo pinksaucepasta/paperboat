@@ -20,8 +20,6 @@ import (
 	"tailscale.com/types/key"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/util/mak"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
-	"tailscale.com/wgengine/filter"
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
@@ -127,44 +125,6 @@ func redefinedPinnedRegions(old, next *tailcfg.DERPMap, clients map[key.NodePubl
 
 // relayReconnectTimeout matches one derpquic dial (its dial bound) plus the ping.
 const relayReconnectTimeout = 10 * time.Second
-
-// SetPeerRelayNodes atomically replaces discovery-only peer relay metadata.
-func (s *Server) SetPeerRelayNodes(nodes []*tailcfg.Node) error {
-	if s.lb == nil {
-		s.PeerRelayNodes = nodes
-		return nil
-	}
-	return s.lb.replacePeerRelayNodes(nodes, func() *filter.Filter { return s.buildFilterWithState(s.lb.sys.Engine.Get().GetFilter()) })
-}
-
-func (b *locoBackend) replacePeerRelayNodes(nodes []*tailcfg.Node, filterFor func() *filter.Filter) error {
-	b.policyMu.Lock()
-	defer b.policyMu.Unlock()
-	b.mu.Lock()
-	previous := b.peerRelayNodes
-	if err := b.setPeerRelayNodes(nodes); err != nil {
-		b.mu.Unlock()
-		return err
-	}
-	if slices.EqualFunc(previous, b.peerRelayNodes, func(a, b *tailcfg.Node) bool { return a.Equal(b) }) {
-		b.mu.Unlock()
-		return nil
-	}
-	if b.nm != nil {
-		kept := b.nm.Peers[:0]
-		for _, p := range b.nm.Peers {
-			if p.ID() < 1<<60 {
-				kept = append(kept, p)
-			}
-		}
-		b.nm.Peers = kept
-		b.appendRelayNodes(b.nm)
-		b.sys.MagicSock.Get().SetNetworkMap(b.nm.SelfNode, b.nm.Peers)
-	}
-	b.mu.Unlock()
-	b.setFilter(filterFor())
-	return nil
-}
 
 // EnsureRelayPeer admits an authority-listed peer using its authenticated
 // discovery key. It does not bypass the existing admission policy.
@@ -274,11 +234,6 @@ func (b *locoBackend) relayPeerAdmitted(peer key.NodePublic) bool {
 	defer b.mu.Unlock()
 	if b.relayControlPeers[peer] {
 		return true
-	}
-	for _, relay := range b.peerRelayNodes {
-		if relay != nil && relay.Key == peer {
-			return true
-		}
 	}
 	return b.allowedPeers[peer].IsValid()
 }

@@ -3,7 +3,6 @@ package controlplane
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
@@ -80,65 +79,6 @@ type relayNodeObservation struct {
 type relayAccountSpeed struct {
 	Account string  `json:"account"`
 	Mbit    float64 `json:"mbit"`
-}
-
-type relayNodeLeaseDocument struct {
-	NodeID       string                `json:"node_id"`
-	Generation   int64                 `json:"node_generation"`
-	ProcessEpoch string                `json:"process_epoch"`
-	ExpiresAt    int64                 `json:"expires_at"`
-	Revocations  []relayRevocation     `json:"revocations"`
-	PeerRelay    *relayServiceIdentity `json:"peer_relay,omitempty"`
-	// MeshPeers are the other managed relay nodes this one may link to (pin = their serving certificate's SPKI pin); none for
-	// a customer-owned relay, which never meshes with Paperboat's.
-	MeshPeers []nodemesh.Peer `json:"mesh_peers,omitempty"`
-	// Draining is the operator's drain of this node: the relay stops admitting, reports not ready and closes its
-	// connections at DrainDeadline (Unix seconds). The relay drains itself from the lease; the control plane never fences
-	// a drained relay, so its connections get the whole grace and a restart inside it comes back draining.
-	Draining      bool  `json:"draining,omitempty"`
-	DrainDeadline int64 `json:"drain_deadline,omitempty"`
-	// PoolHandover lists accounts whose relay pool no longer includes this node and when the relay closes their
-	// carriers (Unix seconds): the old relay serves them until clients have moved to the new ones. Nil leaves the
-	// relay's list as it is (the read failed); an empty list clears it.
-	PoolHandover *[]relayPoolHandover `json:"pool_handover,omitempty"`
-	// AccountMbit is the speed of one account on this relay in Mbit/s, and AccountSpeeds the connected accounts held to a different
-	// one: those past their plan's included relay bytes this month (the plan's slower speed), paid ones (the paid speed) and those on
-	// more than one relay (this relay's share of their speed by demand, relayshare.Shares), until a later observation no longer lists them.
-	// An account's speed is one bucket across all relays: the shares of its relays add up to its speed. All empty on a customer-owned
-	// relay: Paperboat never limits it. They never carry authority.
-	AccountMbit   float64             `json:"account_mbit"`
-	AccountSpeeds []relayAccountSpeed `json:"account_speeds,omitempty"`
-	// SubjectsRequired asks a relay that sent SubjectsDigest for its full list; no revocations are given with it.
-	// Only relays that sent a digest are ever sent the field.
-	SubjectsRequired bool `json:"subjects_required,omitempty"`
-	// JWKS is the mint trust document (keys plus withdrawn_key_ids). The relay replaces its trusted grant
-	// keys with it, so a rotation or withdrawal applies within one observation.
-	JWKS json.RawMessage `json:"jwks,omitempty"`
-}
-type relayPoolHandover struct {
-	AccountID string `json:"account_id"`
-	CloseAt   int64  `json:"close_at"`
-}
-type relayServiceIdentity struct {
-	WireGuardPublicKey string `json:"wireguard_public_key"`
-	DiscoPublicKey     string `json:"disco_public_key"`
-	VirtualAddress     string `json:"virtual_address"`
-}
-
-func relayServiceForNode(ctx context.Context, tx *sql.Tx, node string) (*relayServiceIdentity, error) {
-	var enabled bool
-	var wg, disco []byte
-	var address sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT roles @> ARRAY['peer_relay']::text[],peer_relay_wireguard_public_key,peer_relay_disco_public_key,host(peer_relay_virtual_address) FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&enabled, &wg, &disco, &address); err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	if len(wg) != 32 || len(disco) != 32 || !address.Valid {
-		return nil, invalidUsage("relay_nodes.go:67")
-	}
-	return &relayServiceIdentity{base64.RawURLEncoding.EncodeToString(wg), base64.RawURLEncoding.EncodeToString(disco), address.String}, nil
 }
 
 func relayIdentifier(s string) bool { return len(s) > 0 && len(s) <= 256 }
@@ -238,10 +178,6 @@ func (s *EdgeService) StartRelayNode(ctx context.Context, in relayNodeStart) (re
 	}
 	if relayOperatorDrained(state, drainDeadline) {
 		out.Draining, out.DrainDeadline = true, relayDrainDeadline(drainDeadline, s.clock())
-	}
-	out.PeerRelay, err = relayServiceForNode(ctx, tx, in.NodeID)
-	if err != nil {
-		return relayNodeLeaseDocument{}, err
 	}
 	if out.MeshPeers, err = relayMeshPeers(ctx, tx, in.NodeID, s.clock().UTC()); err != nil {
 		return relayNodeLeaseDocument{}, err
@@ -466,10 +402,6 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 		if err != nil {
 			return relayNodeLeaseDocument{}, set, required, err
 		}
-	}
-	out.PeerRelay, err = relayServiceForNode(ctx, tx, in.NodeID)
-	if err != nil {
-		return relayNodeLeaseDocument{}, set, required, err
 	}
 	if out.MeshPeers, err = relayMeshPeers(ctx, tx, in.NodeID, now); err != nil {
 		return relayNodeLeaseDocument{}, set, required, err

@@ -226,7 +226,6 @@ github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-relay
 github.com/pinksaucepasta/paperboat/relay/derpquic
 github.com/pinksaucepasta/paperboat/relay/nodelifecycle
 github.com/pinksaucepasta/paperboat/relay/nodetls
-github.com/pinksaucepasta/paperboat/relay/peerrelay
 github.com/pinksaucepasta/paperboat/relay/reportcause
 github.com/pinksaucepasta/paperboat/relay/selfhost
 github.com/pinksaucepasta/paperboat/relay/tools/relayload

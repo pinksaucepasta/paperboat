@@ -401,8 +401,3 @@ applies newer floors using `Server.Revoke`, closes affected connections and reje
 admission. Unknown or newly policy-excluded subjects are fenced above their observed
 generation. Observations contain routing identifiers and numeric authority/capacity
 metadata only, never tokens, private keys, application content or user file payloads.
-
-When the registry advertises `peer_relay`, the lease includes its exact public
-`peer_relay` service descriptor. Command startup and health observation require the
-configured service to match that descriptor; missing, unexpected or mismatched UDP
-service identities cannot publish readiness. DERP-only nodes omit that field.

@@ -185,7 +185,7 @@ func pingLost(err error, answered bool) bool {
 
 func pingPath(path string) string {
 	switch path {
-	case "direct", "peer_relay", "regional_relay", "unknown":
+	case "direct", "regional_relay", "unknown":
 		return path
 	default:
 		return "unknown"
@@ -196,7 +196,7 @@ func nativeSnapshotPath(path string) string {
 	switch path {
 	case "direct":
 		return "direct"
-	case "peer_relay", "regional_relay":
+	case "regional_relay":
 		return "relay"
 	default:
 		return ""

@@ -876,17 +876,11 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 			return nil, ErrResourceLimit
 		}
 		relays++
-		nodeID, processEpoch, nodeGeneration, peerRelayEnabled := n.id, n.processEpoch, n.nodeGeneration, n.peerRelay
-		peerRelayWG, peerRelayDisco, peerRelayAddress := n.peerRelayWG, n.peerRelayDisco, n.peerRelayAddress
-		peerRelayReady := peerRelayEnabled && self.DiscoPublicKey != "" && peersHaveDiscoKeys(peers)
+		nodeID, processEpoch, nodeGeneration := n.id, n.processEpoch, n.nodeGeneration
 		// Not capped by the configuration's refresh hint or the relay's registry lease: a grant is bound to this
 		// configuration's generation and to the relay's process epoch, and is withdrawn by a relay fence, not by
 		// running out (relaylimits.MaxGrantLifetime).
 		expires := now.Add(relaylimits.MaxGrantLifetime)
-		if peerRelayEnabled && (len(peerRelayWG) != 32 || len(peerRelayDisco) != 32 || !peerRelayAddress.Valid) {
-			slog.Warn("peer network authority unavailable", "site", "network.go:620")
-			return nil, ErrUnavailable
-		}
 		claims := peernetwork.RelayGrant{Version: peernetwork.RelayGrantVersion, Issuer: s.issuer, Audience: peernetwork.RelayGrantAudience, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
 			Generation: uint64(generation), AccountID: self.AccountID, EndpointID: self.EndpointID, WireGuardPublicKey: self.WireGuardPublicKey, DiscoPublicKey: self.DiscoPublicKey,
 			CertificateFingerprint: self.QUICCertificateFingerprint, QUICPublicKey: self.QUICPublicKey, NodeID: nodeID, NodeGeneration: uint64(nodeGeneration), ProcessEpoch: processEpoch}
@@ -895,13 +889,9 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 			slog.Warn("peer network authority unavailable", "site", "network.go:relayGrantParts")
 			return nil, ErrUnavailable
 		}
-		for i, part := range parts {
+		for _, part := range parts {
 			g := claims
 			g.Memberships = part
-			if i == 0 && peerRelayReady { // the relay and the CLI merge the parts; the descriptor rides in the first
-				g.PeerRelay = &peernetwork.RelayDescriptor{WireGuardPublicKey: base64.RawURLEncoding.EncodeToString(peerRelayWG),
-					DiscoPublicKey: base64.RawURLEncoding.EncodeToString(peerRelayDisco), VirtualAddress: peerRelayAddress.String}
-			}
 			grant, err := s.signer.SignRelayGrant(g)
 			if err != nil {
 				return nil, err
@@ -951,15 +941,6 @@ func relayGrantMemberships(self networkBinding, peers []networkPeer, grantExpiry
 		}
 	}
 	return peernetwork.RelayGrantMemberships(self.AccountID, relayable, grantExpiry)
-}
-
-func peersHaveDiscoKeys(peers []networkPeer) bool {
-	for _, peer := range peers {
-		if peer.Identity.DiscoPublicKey == "" {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endpointID string, generation int64, now time.Time) (string, error) {

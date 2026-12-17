@@ -174,7 +174,7 @@ func doctorPassPhrase(report doctorpkg.Report, check doctorpkg.Check) string {
 		switch check.SelectedPath {
 		case "direct":
 			return "connected directly"
-		case "peer_relay", "regional_relay":
+		case "regional_relay":
 			return "connected through a relay"
 		}
 		return "connected"

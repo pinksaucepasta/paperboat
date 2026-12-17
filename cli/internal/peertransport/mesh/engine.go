@@ -65,7 +65,6 @@ type Server struct {
 	// usagePaths caches each peer's accounting path for usagePathTTL.
 	usagePaths             usagePathCache
 	TestOnlyPacketListener nettype.PacketListener
-	PeerRelayNodes         []*tailcfg.Node
 	RelayControlPeers      []key.NodePublic
 	OnRelayControl         func(tailcfg.DERPRegionID, key.NodePublic, []byte) bool
 	DERPCarrierFactory     magicsock.DERPCarrierFactory
@@ -169,9 +168,6 @@ func (s *Server) Start() error {
 	lb.addr, lb.addrPrefix = s.LocalAddr, pfxOf(s.LocalAddr)
 	lb.allowedPeers = maps.Clone(s.AllowedPeers)
 	lb.onLocalEndpoints = s.OnLocalEndpoints
-	if err := lb.setPeerRelayNodes(s.PeerRelayNodes); err != nil {
-		return err
-	}
 	if err := lb.setRelayControlPeers(s.RelayControlPeers); err != nil {
 		return err
 	}
@@ -337,7 +333,7 @@ func (s *Server) buildFilterWithState(state *filter.Filter) *filter.Filter {
 	var localNets netipx.IPSetBuilder
 	localNets.AddPrefix(lb.addrPrefix)
 	local, _ := localNets.IPSet()
-	return filter.New(append(matches, lb.relayFilterMatches()...), nil, local, tailcatULASet(), state, lb.logf)
+	return filter.New(matches, nil, local, tailcatULASet(), state, lb.logf)
 }
 
 // Addr returns the server's authority-allocated IPv6 address.

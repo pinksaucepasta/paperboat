@@ -51,7 +51,7 @@ import (
 	"tailscale.com/types/nettype"
 )
 
-// The per-attempt budget of one repeat file transfer in the recovery loops of peerrelay_integration_test.go.
+// The per-attempt budget of one repeat file transfer in a recovery loop.
 const transferAttemptTimeout = 5 * time.Second
 
 type testKeys map[string]ed25519.PublicKey
