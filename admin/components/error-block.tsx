@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button"
 import { ApiError } from "@/lib/api"
 import { CopyReference } from "@/components/copy-reference"
 import { integrationState } from "@/lib/integrations"
-import { reportShownError } from "@/lib/sentry-report"
+import { errorReference } from "@/lib/error-reference"
+import { reportShownError, reportsShownError } from "@/lib/sentry-report"
 
 /**
  * The console's LoadError: one muted line with Retry and the reference. A refusal (403) or a service this server has not
@@ -19,6 +20,8 @@ export function ErrorBlock({ what, error, retry }: { what: string; error: Error;
   useEffect(() => {
     if (!api?.reference) reportShownError(error)
   }, [error, api?.reference])
+  // The reference shown is the one the event is tagged with (sentry-mask.ts): the server's, else the one minted for an error reported from here.
+  const reference = api?.reference ?? (reportsShownError(error) ? errorReference(error) : undefined)
   const refused = api?.status === 403 || state.kind === "not_configured"
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground" data-error-block>
@@ -34,7 +37,7 @@ export function ErrorBlock({ what, error, retry }: { what: string; error: Error;
           )}
         </span>
       )}
-      {api?.reference && <CopyReference reference={api.reference} />}
+      {reference && <CopyReference reference={reference} />}
     </div>
   )
 }

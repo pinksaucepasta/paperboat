@@ -166,7 +166,7 @@ export function checked<T>(method: string | undefined, path: string, data: T, re
     throw new ApiError(
       502,
       "invalid_response",
-      `Paperboat’s answer couldn’t be read (${wrong}). Try again; if it keeps failing, send support the reference below.`,
+      `Paperboat’s answer couldn’t be read (${wrong}). Try again; if it keeps failing, contact support.`,
       undefined,
       undefined,
       response && traceFrom(response),

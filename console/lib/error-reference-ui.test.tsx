@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { ApiError } from "@/lib/api"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
+import RouteError from "@/app/error"
+import { checked } from "@/lib/api"
 
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
 
@@ -50,4 +52,25 @@ test("an error only the browser made shows no reference: nothing on the server o
   // The same refusal with the server's own reference still shows it, and an unexpected failure still gets one.
   expect(renderToStaticMarkup(<ErrorMessage error={new ApiError(409, "x", "No.", undefined, undefined, { reference })} />)).toContain(reference)
   expect(renderToStaticMarkup(<ErrorMessage error={new Error("render")} />)).toContain("Reference:")
+})
+
+test("no text promises a reference the page does not show", () => {
+  // A crash the browser made (a thrown ApiError 4xx / status 0) shows no reference, so the sentence does not point at one.
+  const made = renderToStaticMarkup(<RouteError error={new ApiError(0, "bucket_unreachable", "x")} retry={() => {}} />)
+  expect(made).not.toContain("reference below")
+  expect(made).not.toContain("Reference:")
+  const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
+  expect(bug).toContain("send us the reference below")
+  expect(bug).toContain("Reference:")
+  // An answer that cannot be read, with no Support-Reference header, is a 502 the console does not report: no reference to point at.
+  const unreadable = (() => {
+    try {
+      return checked("GET", "me", { id: 1 })
+    } catch (error) {
+      return error as ApiError
+    }
+  })() as ApiError
+  expect(unreadable.code).toBe("invalid_response")
+  expect(unreadable.message).not.toMatch(/reference/i)
+  expect(renderToStaticMarkup(<ErrorMessage error={unreadable} />)).not.toContain("Reference:")
 })
