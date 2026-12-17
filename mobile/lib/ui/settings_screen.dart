@@ -244,11 +244,10 @@ class _CertRow extends StatelessWidget {
 }
 
 class _Value extends StatelessWidget {
-  const _Value({required this.label, required this.value, this.mono = false});
+  const _Value({required this.label, required this.value});
 
   final String label;
   final String value;
-  final bool mono;
 
   @override
   Widget build(BuildContext context) {
@@ -262,12 +261,7 @@ class _Value extends StatelessWidget {
             label,
             style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
-          Text(
-            value,
-            style: mono
-                ? AppText.mono().copyWith(color: cs.onSurface)
-                : text.bodyMedium,
-          ),
+          Text(value, style: text.bodyMedium),
         ],
       ),
     );

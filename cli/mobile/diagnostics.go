@@ -113,7 +113,10 @@ func (c *Core) reportSend(arguments) (any, error) {
 	}
 	if err != nil {
 		var stage *bugreport.StageError
-		if errors.As(err, &stage) && strings.HasSuffix(stage.Stage, "local bundle") { // the bundle was not made: not a network failure
+		if result.Uploaded { // only closing the local copy failed: the report is with support, a retry would send it twice
+			return map[string]any{"reference": result.ServerCorrelationID}, nil
+		}
+		if errors.As(err, &stage) && stage.Stage == "create local bundle" { // the bundle was not made: not a network failure
 			return nil, failure("internal", "Paperboat could not prepare the report. Free some storage on this device and try again.", err)
 		}
 		return nil, apiFailure("Paperboat could not send the report", err)
@@ -126,15 +129,8 @@ func (c *Core) reportSend(arguments) (any, error) {
 // When discovery cannot be asked, "privacyError" says why, so the page offers a retry instead of hiding the policy.
 func (c *Core) aboutInfo(arguments) (any, error) {
 	info := map[string]any{"commit": buildinfo.Commit, "privacyUrl": ""}
-	client, ctx, cancel, _, err := c.listClient()
-	if err == nil {
-		defer cancel()
-		configuration, askErr := client.ClientConfiguration(ctx)
-		if askErr == nil {
-			info["privacyUrl"] = publicURL(configuration.PrivacyURL)
-		}
-		err = askErr
-	}
+	var err error
+	info["privacyUrl"], err = c.privacyURL()
 	if err != nil {
 		var shown *userError
 		if !errors.As(err, &shown) {
@@ -143,4 +139,23 @@ func (c *Core) aboutInfo(arguments) (any, error) {
 		info["privacyError"] = shown.text()
 	}
 	return info, nil
+}
+
+// privacyURL asks the server's discovery answer for the policy address, account-wide: it needs no workspace.
+func (c *Core) privacyURL() (string, error) {
+	s, err := c.currentSession()
+	if err != nil {
+		return "", err
+	}
+	client, err := c.unscopedClient(s)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
+	defer cancel()
+	configuration, err := client.ClientConfiguration(ctx)
+	if err != nil {
+		return "", err
+	}
+	return publicURL(configuration.PrivacyURL), nil
 }
