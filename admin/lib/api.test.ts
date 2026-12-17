@@ -11,6 +11,8 @@ const failure = (request: Promise<unknown>) =>
     (e: unknown) => e as ApiError,
   )
 
+const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
+const header = "support_11111111-2222-4333-8444-555555555555"
 const realFetch = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = realFetch
@@ -21,19 +23,19 @@ function answer(status: number, body: unknown, headers: Record<string, string> =
 }
 
 test("an error carries the support reference from the envelope", async () => {
-  answer(503, { error: { code: "operator_unavailable", message: "Unavailable.", request_id: "req_1", support_reference: "support_abc" } })
+  answer(503, { error: { code: "operator_unavailable", message: "Unavailable.", request_id: "req_1", support_reference: reference } })
   const error = await failure(api("/v1/admin/overview"))
   expect(error).toBeInstanceOf(ApiError)
   expect(error.status).toBe(503)
   expect(error.code).toBe("operator_unavailable")
-  expect(error.reference).toBe("support_abc")
+  expect(error.reference).toBe(reference)
 })
 
 test("an error without an envelope still carries the response header reference", async () => {
-  globalThis.fetch = (async () => new Response("<html>bad gateway</html>", { status: 502, headers: { "request-id": "req_header" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () => new Response("<html>bad gateway</html>", { status: 502, headers: { "support-reference": header } })) as unknown as typeof fetch
   const error = await failure(api("/v1/admin/overview"))
   expect(error.status).toBe(502)
-  expect(error.reference).toBe("req_header")
+  expect(error.reference).toBe(header)
 })
 
 test("success returns the data member", async () => {
@@ -50,10 +52,19 @@ test("a request that never arrives is a network error the page can retry", async
 })
 
 test("sign-in failures keep their reference", async () => {
-  answer(401, { error: { code: "invalid_credentials", message: "Operator sign-in failed.", request_id: "req_2" } })
+  answer(401, { error: { code: "invalid_credentials", message: "Operator sign-in failed.", support_reference: reference } })
   const error = await failure(post("/v1/operator/login", { email: "a", password: "b" }))
   expect(error.status).toBe(401)
-  expect(error.reference).toBe("req_2")
+  expect(error.reference).toBe(reference)
+})
+
+test("only a support reference is shown as one: a request id or any other text is dropped", async () => {
+  answer(503, { error: { code: "x", request_id: "req_1", support_reference: "contact-admin.example" } }, { "request-id": "req_header" })
+  expect((await failure(api("/v1/admin/overview"))).reference).toBeUndefined()
+  answer(409, { error: { code: "x", request_id: "req_1" } }, { "support-reference": "support_abc" })
+  expect((await failure(post("/v1/admin/x"))).reference).toBeUndefined()
+  globalThis.fetch = (async () => new Response("<html>", { status: 502, headers: { "request-id": "req_header" } })) as unknown as typeof fetch
+  expect((await failure(api("/v1/admin/overview"))).reference).toBeUndefined()
 })
 
 test("each role sees only the pages it may read", () => {
@@ -66,15 +77,15 @@ test("each role sees only the pages it may read", () => {
 })
 
 test("the server's support-reference header beats the body's request id", async () => {
-  answer(503, { error: { code: "x", request_id: "req_1" } }, { "support-reference": "support_header" })
-  expect((await failure(api("/v1/admin/overview"))).reference).toBe("support_header")
-  answer(409, { error: { code: "x", request_id: "req_1" } }, { "support-reference": "support_header" })
-  expect((await failure(post("/v1/admin/x"))).reference).toBe("support_header")
+  answer(503, { error: { code: "x", request_id: "req_1" } }, { "support-reference": header })
+  expect((await failure(api("/v1/admin/overview"))).reference).toBe(header)
+  answer(409, { error: { code: "x", request_id: "req_1" } }, { "support-reference": header })
+  expect((await failure(post("/v1/admin/x"))).reference).toBe(header)
 })
 
 test("a success the panel cannot read is an error with the server's reference", async () => {
-  globalThis.fetch = (async () => new Response("<html>", { status: 200, headers: { "support-reference": "support_header" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () => new Response("<html>", { status: 200, headers: { "support-reference": header } })) as unknown as typeof fetch
   const error = await failure(api("/v1/admin/overview"))
   expect(error.code).toBe("invalid_response")
-  expect(error.reference).toBe("support_header")
+  expect(error.reference).toBe(header)
 })
