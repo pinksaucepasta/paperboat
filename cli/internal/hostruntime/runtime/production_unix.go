@@ -127,7 +127,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	// Every control-plane loop shares this transport, so a computer removed from the account asks the
 	// control plane about its identity rarely instead of once per loop iteration.
 	// The watch is outermost: the ENV lookup asks the transport it was given whether the control plane is known down.
-	transport = &controlWatch{next: &controlbackoff.Transport{Base: transport, Host: controlURL.Host}}
+	transport = &controlWatch{next: &controlbackoff.Transport{Base: errorreport.ReferenceTransport(transport, controlURL.String()), Host: controlURL.Host}}
 	operationID := func() (string, error) {
 		id, err := uuid.NewRandom()
 		if err != nil {
