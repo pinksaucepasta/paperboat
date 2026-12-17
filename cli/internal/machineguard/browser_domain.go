@@ -219,7 +219,10 @@ func applyBrowserDomainTrust(ctx context.Context, cfg Config, owner, domain stri
 		}
 		return nil
 	}
-	if err := installTrust(ctx, cfg, root); err != nil {
+	trustCtx, cancelTrust := context.WithTimeout(ctx, guardTrustTimeout) // an unanswered dialog ends pending (exit 82)
+	err = installTrust(trustCtx, cfg, root)
+	cancelTrust()
+	if err != nil {
 		return nil, errors.Join(err, cleanupNew())
 	}
 	if err := ctx.Err(); err != nil {
