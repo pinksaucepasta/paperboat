@@ -37,3 +37,5 @@ var DefaultServerURL = ""
 // DefaultReleaseURL is the independent official release host, set by release
 // builds. Source builds have no update origin.
 var DefaultReleaseURL = ""
+
+// ci reuse proof: a cli-only change (never merged)
