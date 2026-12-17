@@ -15,6 +15,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34]) // Robolectric has no SDK 36 (the target) yet
 class DeviceSaveTest {
     private val context = RuntimeEnvironment.getApplication()
 
