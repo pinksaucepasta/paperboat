@@ -1,6 +1,7 @@
 # The jobs of a pipeline; .circleci/config.yml (the setup config) continues into this file. A new pipeline parameter goes in both files.
 #   - workflow `test`: every push to main, to a batch/** lane branch and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
-#     A job whose group of jobs was green with the same inputs on an earlier commit ends at its second step (tools/ci_reuse.py); the CI check of
+#     A job whose group of jobs was green with the same inputs on an earlier commit ends at its second step (tools/ci_reuse.py; the keys are
+#     made once by the setup config and arrive as the parameter reuse_keys); the CI check of
 #     test.yml records the groups that are green on a commit.
 #   - workflow `skip`: instead of `test` when the commit changes only paths no test builds or runs (tools/ci_changes.py): the `policy` job
 #     (it reads marketing/: domains, doc links) and `gate`.
@@ -36,6 +37,9 @@ parameters:
   skip_code:
     type: boolean
     default: false # set by the setup config: tools/ci_changes.py found only skippable paths
+  reuse_keys:
+    type: string
+    default: "" # set by the setup config: `group=key,...` (tools/ci_reuse.py plan); empty = no job is reused
 
 jobs:
   ci:
@@ -93,6 +97,8 @@ jobs:
       # was green. The test workflow only; a narrowed run (module set) always runs.
       - run:
           name: reuse a green result of the same inputs
+          environment:
+            REUSE_KEYS: << pipeline.parameters.reuse_keys >> # made once by the setup config; the step only asks git whether its group has a green ref
           command: |
             [ -z "<< pipeline.parameters.module >>" ] || exit 0
             python3 tools/ci_reuse.py hit "$CIRCLE_JOB" && circleci-agent step halt
