@@ -418,7 +418,7 @@ func TestTrayFoldersAreOpenToEveryAccountUnderARootUmask(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path := dir; path != filepath.Dir(filepath.Dir(filepath.Dir(dir))); path = filepath.Dir(path) {
-		if mode := modeOf(t, path); mode != 0o755 {
+		if mode := modeOf(t, path).Perm(); mode != 0o755 {
 			t.Errorf("%s mode %v, want 0755", path, mode)
 		}
 	}

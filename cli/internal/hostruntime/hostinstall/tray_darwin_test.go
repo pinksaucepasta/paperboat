@@ -412,7 +412,7 @@ func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
 	}
 	contents := filepath.Join(trayDarwinApp, "Contents")
 	for _, dir := range []string{trayDarwinApp, contents, filepath.Join(contents, "MacOS"), filepath.Join(contents, "Resources")} {
-		if mode := modeOf(t, dir); mode != 0o755 {
+		if mode := modeOf(t, dir).Perm(); mode != 0o755 {
 			t.Errorf("%s mode %v, want 0755", dir, mode)
 		}
 	}
@@ -429,7 +429,7 @@ func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
 	if err := os.Chmod(contents, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ensure(t); err != nil || len(f.commands) != 1 || modeOf(t, contents) != 0o755 {
+	if err := f.ensure(t); err != nil || len(f.commands) != 1 || modeOf(t, contents).Perm() != 0o755 {
 		t.Fatalf("closed leftover: %v, commands %q, mode %v", err, f.commands, modeOf(t, contents))
 	}
 }
