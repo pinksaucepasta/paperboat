@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
@@ -16,6 +17,7 @@ type fakeGate struct {
 	ops         []string
 	refuse      string
 	unreachable bool
+	notReady    map[string]int // the first notReady[operation] calls answer ErrGateNotReady (a host-child handover)
 }
 
 func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
@@ -29,6 +31,10 @@ func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateReques
 	if g.unreachable {
 		return hostdproto.UpdateGateResponse{}, errors.New("dial: no such file")
 	}
+	if g.notReady[request.Operation] > 0 {
+		g.notReady[request.Operation]--
+		return hostdproto.UpdateGateResponse{}, ErrGateNotReady
+	}
 	if request.Operation == g.refuse {
 		return hostdproto.UpdateGateResponse{}, ErrGateRefused
 	}
@@ -40,31 +46,31 @@ func (g *fakeGate) call(ctx context.Context, request hostdproto.UpdateGateReques
 // gate, a refused probe or drain stops the swap and reopens admission, and no answering host child means nothing to drain.
 func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
 	gate := &fakeGate{}
-	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
 		t.Fatalf("drain: %v, ops %v", err, gate.ops)
 	}
 	gate = &fakeGate{refuse: hostdproto.UpdateGateDrain}
-	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); !errors.Is(err, ErrGateRefused) || strings.Join(gate.ops, ",") != "target,candidate,drain,rollback" {
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); !errors.Is(err, ErrGateRefused) || strings.Join(gate.ops, ",") != "target,candidate,drain,rollback" {
 		t.Fatalf("a refused drain: %v, ops %v", err, gate.ops)
 	}
 	gate = &fakeGate{refuse: hostdproto.UpdateGateCandidate}
-	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); !errors.Is(err, ErrGateRefused) || !strings.Contains(err.Error(), "health probe") {
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); !errors.Is(err, ErrGateRefused) || !strings.Contains(err.Error(), "health probe") {
 		t.Fatalf("a failed health probe: %v", err)
 	}
 	gate = &fakeGate{refuse: hostdproto.UpdateGateTarget}
-	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); !errors.Is(err, ErrGateRefused) {
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); !errors.Is(err, ErrGateRefused) {
 		t.Fatalf("a refused target must stop the swap, not count as no host: %v", err)
 	}
 	gate = &fakeGate{unreachable: true}
-	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest); err != nil {
+	if _, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil); err != nil {
 		t.Fatalf("no host child: %v", err)
 	}
 	gate = &fakeGate{} // a reinstall or repair of the running version restarts the host child too
-	if _, err := DrainForSwap(context.Background(), gate.call, newVersion, newVersion, testDigest); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
+	if _, err := DrainForSwap(context.Background(), gate.call, newVersion, newVersion, testDigest, nil); err != nil || strings.Join(gate.ops, ",") != "target,candidate,drain" {
 		t.Fatalf("the same version was not drained: %v, ops %v", err, gate.ops)
 	}
 	gate = &fakeGate{}
-	abort, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest)
+	abort, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +81,7 @@ func TestDrainForSwapFencesTransfersBeforeTheSwap(t *testing.T) {
 	// A cancelled update still reopens admission: abort's request does not inherit the ended context.
 	gate = &fakeGate{}
 	ctx, cancel := context.WithCancel(context.Background())
-	abort, err = DrainForSwap(ctx, gate.call, oldVersion, newVersion, testDigest)
+	abort, err = DrainForSwap(ctx, gate.call, oldVersion, newVersion, testDigest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,5 +111,38 @@ func TestUpdateDrainsTransfersBeforeReplacingTheBinary(t *testing.T) {
 	h.waitExit()
 	if got := h.read(h.binary); got != "new binary bytes" || strings.Join(gate.ops, ",") != "target,candidate,drain" {
 		t.Fatalf("binary %q, ops %v", got, gate.ops)
+	}
+}
+
+// A host child in a handover answers "not ready": the swap waits for it and then drains, it never skips the drain as
+// "no host" nor stops as a refusal; a host that stays not ready stops the swap after gateReadyLimit.
+// (S12 downgrade_then_upgrade, CircleCI 4154: pb install 2 s after a restart was refused.)
+func TestDrainForSwapWaitsOutAHandover(t *testing.T) {
+	defer func(limit, poll time.Duration) { gateReadyLimit, gateReadyPoll = limit, poll }(gateReadyLimit, gateReadyPoll)
+	gateReadyLimit, gateReadyPoll = 2*time.Second, time.Millisecond
+	gate := &fakeGate{notReady: map[string]int{hostdproto.UpdateGateTarget: 2, hostdproto.UpdateGateCandidate: 1, hostdproto.UpdateGateDrain: 1}}
+	var notes []string
+	abort, err := DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, func(note string) { notes = append(notes, note) })
+	if err != nil || strings.Join(gate.ops, ",") != "target,target,target,candidate,candidate,drain,drain" {
+		t.Fatalf("after a handover: %v, ops %v", err, gate.ops)
+	}
+	// The wait is never silent, and says so once: pb install prints the line, the updater logs it.
+	if len(notes) != 1 || notes[0] != WaitingForHandover || !strings.Contains(notes[0], "2 minutes") {
+		t.Fatalf("waiting notes = %q, want one %q", notes, WaitingForHandover)
+	}
+	notes = nil
+	if _, err := DrainForSwap(context.Background(), (&fakeGate{}).call, oldVersion, newVersion, testDigest, func(note string) { notes = append(notes, note) }); err != nil || len(notes) != 0 {
+		t.Fatalf("a ready host: %v, notes %q; want no waiting line", err, notes)
+	}
+	gate.notReady[hostdproto.UpdateGateRollback] = 1
+	abort()
+	if !strings.HasSuffix(strings.Join(gate.ops, ","), "rollback,rollback") {
+		t.Fatalf("abort during a handover did not reopen admission: ops %v", gate.ops)
+	}
+	gateReadyLimit = 20 * time.Millisecond
+	gate = &fakeGate{notReady: map[string]int{hostdproto.UpdateGateTarget: 1 << 30}}
+	_, err = DrainForSwap(context.Background(), gate.call, oldVersion, newVersion, testDigest, nil)
+	if !errors.Is(err, ErrGateNotReady) || strings.Contains(strings.Join(gate.ops, ","), "candidate") {
+		t.Fatalf("a host that stays not ready: %v, ops %v; want ErrGateNotReady and no drain", err, gate.ops)
 	}
 }

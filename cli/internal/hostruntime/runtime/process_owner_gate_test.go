@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,5 +36,20 @@ func TestProcessOwnerWithoutAWorkerAnswersNoTarget(t *testing.T) {
 	owner := &ProcessOwner{listen: "127.0.0.1:1"}
 	if _, err := owner.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil)); err == nil {
 		t.Fatal("the target was answered without the worker")
+	}
+}
+
+// During a host-child handover both generations' workers accept on the shared runtime listener, each checking its own
+// capability: the other one's 403 (or a 404 before the gate is bound) is "not ready", never a refusal. A worker's real
+// refusal (503 from its gate) stays one. (S12 downgrade_then_upgrade, CircleCI 4154: refused 2 s after a restart.)
+func TestProcessOwnerReadsAnotherWorkersAnswerAsNotReady(t *testing.T) {
+	for status, wantNotReady := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: true, http.StatusServiceUnavailable: false} {
+		worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", status) }))
+		owner := &ProcessOwner{listen: strings.TrimPrefix(worker.URL, "http://"), token: make([]byte, 32)}
+		_, err := owner.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
+		worker.Close()
+		if err == nil || errors.Is(err, hostdproto.ErrUpdateGateNotReady) != wantNotReady {
+			t.Fatalf("worker answered %d: err = %v, want not ready %v", status, err, wantNotReady)
+		}
 	}
 }

@@ -196,7 +196,7 @@ func defaultUnixHost() unixHost {
 	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), launchdGoneWait: launchdJobGoneLimit, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
 		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
-			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest)
+			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest, func(note string) { fmt.Fprintln(os.Stderr, note) })
 		}}
 	h.startReload = startDetachedReload(h.binary)
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)

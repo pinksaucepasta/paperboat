@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
 
 // POST /v1/local/update-gate forwards paperboatd's gate requests to the worker (it closes file-transfer admission
@@ -53,6 +55,12 @@ func TestUpdateGateRouteIsTheServicesAndForwardsTheWorkersAnswer(t *testing.T) {
 	server.config.UpdateGate = func(context.Context, []byte) ([]byte, error) { return nil, fmt.Errorf("work: %w", os.ErrNotExist) }
 	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no worker yet: %d, want 503 (nothing to drain), not a refusal", answer.Code)
+	}
+	server.config.UpdateGate = func(context.Context, []byte) ([]byte, error) {
+		return nil, fmt.Errorf("work: %w", hostdproto.ErrUpdateGateNotReady)
+	}
+	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable || !strings.Contains(answer.Body.String(), `"code":"`+UpdateGateNotReadyCode+`"`) {
+		t.Fatalf("a worker not ready (handover): %d %s, want 503 %s (wait), not a refusal", answer.Code, answer.Body, UpdateGateNotReadyCode)
 	}
 	server.config.UpdateGate = nil
 	if answer := call(service, http.MethodPost, `{}`); answer.Code != http.StatusServiceUnavailable {

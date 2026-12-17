@@ -2,6 +2,7 @@ package hostdproto
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
@@ -20,6 +21,11 @@ const (
 
 	MaximumUpdateGateDuration = 30 * time.Minute
 )
+
+// ErrUpdateGateNotReady: the worker that answered is not this owner's active worker yet (during a host-child
+// handover both generations' workers accept on the shared runtime listener, each with its own capability) or has not
+// bound its gate. Not a refusal: the caller asks again once the handover is done.
+var ErrUpdateGateNotReady = errors.New("the host's worker is not ready for the update gate yet")
 
 var updateGateIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var updateGateDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)

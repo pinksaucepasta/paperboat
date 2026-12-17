@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -483,7 +484,7 @@ func (d *paperboatd) Reset(ctx context.Context) error {
 // transfers in progress finish first, as before an update: the restart would cut them (a host child that does not
 // answer has none). The next host child serves transfers again.
 func (d *paperboatd) Repair(ctx context.Context) error {
-	abort, err := rootupdate.DrainForRestart(ctx, d.gate)
+	abort, err := rootupdate.DrainForRestart(ctx, d.gate, func(note string) { slog.Info(note) })
 	if err != nil {
 		return fmt.Errorf("restarting the Paperboat host process: %w", err)
 	}

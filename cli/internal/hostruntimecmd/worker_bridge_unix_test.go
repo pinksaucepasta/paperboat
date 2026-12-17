@@ -40,6 +40,9 @@ func TestRunHostdServesTheWorkloadsBridgeOnItsSocket(t *testing.T) {
 	}
 	config := HostChildHostd{Socket: socket, StateDir: hostdRoot, Executable: filepath.Join(root, "pb"), Token: bytes.Repeat([]byte{0x54}, 32)}
 	host := &runHostdBridgeHost{runHostdObservationHost: newRunHostdObservationHost(), bridgeDone: make(chan error, 1)}
+	// The work socket gets the owner only with its capability bound (its gate calls carry it to the worker).
+	published := make(chan bool, 1)
+	config.Owner = func(HostChildWork) { published <- host.bridge != nil }
 	worker := &runHostdObservationWorker{host: host.runHostdObservationHost}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -60,6 +63,14 @@ func TestRunHostdServesTheWorkloadsBridgeOnItsSocket(t *testing.T) {
 		case <-deadline.C:
 			t.Fatal("hostd did not activate its worker")
 		}
+	}
+	select {
+	case bound := <-published:
+		if !bound {
+			t.Fatal("hostd published its owner before binding its lifecycle capability")
+		}
+	default:
+		t.Fatal("hostd did not publish its owner to the work socket")
 	}
 	connection, err := net.Dial("unix", HostdPrivateSocket(socket)+".workloads")
 	if err != nil {
@@ -90,6 +101,12 @@ type runHostdBridgeHost struct {
 func (h *runHostdBridgeHost) BindLifecycle(endpoint string, token []byte, fence func() hostdproto.Status, acquire func(string, uint64) (func(), error)) {
 	// The bridge only checks Sessions is set: this test never sends it a terminal request.
 	h.bridge = &workloadbridge.Server{Endpoint: endpoint, Token: token, Sessions: struct{ session.Service }{}, SessionOnly: true, Fence: fence, AcquireActive: acquire, Ready: make(chan error, 1), MaximumConcurrent: 1}
+}
+
+func (h *runHostdBridgeHost) FileTransfers(context.Context) (int, error) { return 0, nil }
+
+func (h *runHostdBridgeHost) HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error) {
+	return hostdproto.UpdateGateResponse{}, nil
 }
 
 func (h *runHostdBridgeHost) StartBridge(ctx context.Context) error {

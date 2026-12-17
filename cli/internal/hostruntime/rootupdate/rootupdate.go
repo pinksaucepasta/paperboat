@@ -709,7 +709,7 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 			return Outcome{}, errWindowClosed
 		}
 	}
-	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest)
+	abortDrain, err := DrainForSwap(ctx, u.deps.Gate, from, to, digest, func(note string) { u.deps.Log.Info(note) })
 	if err != nil {
 		return fail(err)
 	}

@@ -54,9 +54,6 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err)
 	}
-	if config.Owner != nil {
-		config.Owner(host)
-	}
 	if err := host.StartHostd(ctx); err != nil {
 		return err
 	}
@@ -96,6 +93,9 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	host.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
 	if err := host.StartBridge(ctx); err != nil {
 		return err
+	}
+	if config.Owner != nil { // once its capability is bound (worker_unix.go says why)
+		config.Owner(host)
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel
