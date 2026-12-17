@@ -75,8 +75,8 @@ class PrePushTest(unittest.TestCase):
         env.update(extra)
         return {name: value for name, value in env.items() if value is not None}
 
-    def push(self, local, remote="0" * 40, **extra):
-        return subprocess.run([str(HOOK)], cwd=self.repo, input=f"refs/heads/main {local} refs/heads/main {remote}\n",
+    def push(self, local, remote="0" * 40, ref="refs/heads/main", **extra):
+        return subprocess.run([str(HOOK)], cwd=self.repo, input=f"{ref} {local} {ref} {remote}\n",
                               capture_output=True, text=True, env=self.environment(**extra))
 
     def contacted(self):
@@ -126,6 +126,22 @@ class PrePushTest(unittest.TestCase):
         self.assertIn("SKIPPED", result.stderr)
         self.assertNotIn("go build failed", result.stderr)
         self.assertEqual(self.contacted(), [])
+
+    def test_a_ci_branch_skips_the_build_and_vet_step_only(self):
+        self.write("cli/a/b.go", "package a\n\nfunc B() int { return Helper() }\n")  # Helper is undefined
+        head = self.commit("does not build")
+        result = self.push(head, ref="refs/heads/ci/x-1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("throwaway CI branch", result.stderr)
+        self.assertEqual(self.contacted(), [])  # no build and vet check was started
+        result = self.push(head, ref="refs/heads/feature")  # every other branch is built
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("go build failed", result.stderr)
+        self.write("cli/a/c.go", "package a\nfunc C() int {return 1}\n")
+        unformatted = self.commit("unformatted")
+        result = self.push(unformatted, head, ref="refs/heads/ci/x-1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("cli/a/c.go is not gofmt-formatted", result.stderr)
 
     def test_the_rollback_check_runs_even_when_the_remote_step_is_skipped(self):
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")

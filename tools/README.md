@@ -35,6 +35,8 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
   it ends), so parallel pushes never queue behind each other and nothing stays up afterwards. It never runs on
   pbvm2, pbvm3, hermes or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
   CircleCI job link. A module that passed with the same Go sources is not checked again.
+- **`ci/**` branches** skip the CI build and vet step only: the full CI builds and vets the same commit minutes
+  later. The local checks above run for them as for every other branch.
 - **Own host:** `PB_PREPUSH_HOST=<name>` runs the same check on that Linux host through `remote-test.sh`
   (it holds the host's runner-board lock) instead of CI.
 - `PB_PREPUSH_SKIP=1` skips only the build and vet and prints a warning (for a docs-only fix when CI is down;
