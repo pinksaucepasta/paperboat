@@ -15,7 +15,7 @@ REBOOT = {P.LINUX: 'sudo -n systemctl reboot', P.MACOS: 'sudo -n shutdown -r now
 SLEEP_WAKE_SKIP = ('SKIP: sleep/wake is not run. The Linux hosts are cloud VMs that cannot suspend, and the macOS and '
                    'Windows runners have no wake path the controller can drive (no wake-on-LAN, no console), so a sleep '
                    'would strand the cell\'s own machine. Presence flip and keep-awake are covered by machine_lifecycle.py '
-                   'availability (F2-06) and xpc_daily.py.')
+                   'availability (F2-06).')
 REBOOT_BOUND = 360  # seconds for the host to go down and answer again; with HEALTHY_BOUND a reboot is within the 10 min target
 HEALTHY_BOUND = 240  # seconds for pb doctor to be healthy after the host answers
 

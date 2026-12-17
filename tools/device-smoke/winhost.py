@@ -164,7 +164,7 @@ NET_CUT = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $re
            "Where-Object{$_.RemoteAddress -notin '127.0.0.1','::1' -and (-not $req.ports -or $req.ports -contains $_.RemotePort)}|"
            "ForEach-Object{$k[[int]$_.OwningProcess]=1}}\n"
            "Get-Process pb -ErrorAction SilentlyContinue|Where-Object{$k.ContainsKey([int]$_.Id) -and $p -contains $_.Path}|Stop-Process -Force")
-# The direct-path cut (direct_path_cut.py): drops UDP between this device and the peer's $req.addr, both directions, for every program, and
+# The direct-path cut: drops UDP between this device and the peer's $req.addr, both directions, for every program, and
 # restarts nothing. NET_CUT's rules were scoped to the pb.exe files under Program Files\\Paperboat and judged by the firewall once per flow,
 # so a pb.exe that already talked to the peer kept its direct path and the check never saw it drop (2026-11-19). Here the rule does not
 # name a program (any pb.exe, wherever it runs from, is cut), covers UDP only (the controller's SSH is TCP) and the IPv4 addresses are also

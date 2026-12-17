@@ -1,7 +1,7 @@
 """G-31 wraps two tools/device-smoke scripts unchanged: recordings_key_rotation.py (`pb recordings key replace|reset|status`)
 and team_bucket_lifecycle.py (`pb team bucket get|set|remove`, the archive and `recordings export --archive`).
 
-The bucket check runs on the cell's owner machine, staged the way g39 stages them (smoke_g39.stage / gap_rows.sh); the key
+The bucket check runs on the cell's owner machine, staged the way g39 stages them (smoke_g39.stage); the key
 rotation runs on the controller under the row's pb client (it reaches the member by ssh from there) and its console start is
 answered by the browser (console_start_bridge.py, the files conversation fixture_checks.py uses, answered here by the
 g31_record_start driver). Each prints one JSON receipt {"check", "status", "steps"|"phases"} that becomes the golden step's
@@ -82,7 +82,7 @@ def stage(t, device):
 
 
 def run(t, device, script, *args, limit):
-    """`python3 script args` on the device in the staged directory, PB_SMOKE_ALLOW_REAL_HOME as gap_rows.sh sets it. The
+    """`python3 script args` on the device in the staged directory, PB_SMOKE_ALLOW_REAL_HOME as smoke_g39.stage sets it. The
     script gets SIGINT at its limit so it can clean up; the result is what it printed."""
     directory = stage(t, device)
     words = ' '.join(shlex.quote(str(word)) for word in args)

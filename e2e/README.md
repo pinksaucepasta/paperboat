@@ -2,8 +2,9 @@
 
 The soft-launch gate tests, G-01..G-37, G-39, G-40, G-42, G-44..G-48, G-51, G-52, G-54, G-57..G-61 and G-62..G-64, and nothing else.
 The spec is the golden table (id, steps, pass
-condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
-untouched and are not part of this suite.
+condition); one module under `suites/golden/` holds one row. Some rows (G-39 and others) wrap scripts from
+`tools/device-smoke` and run them as they are on the cell's own machine, so those scripts are part of the suite;
+the other device-smoke scripts are not.
 
 ## G-33: what a person gets at a terminal (macos, windows)
 

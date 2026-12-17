@@ -44,7 +44,7 @@ class LeftoverPathsTest(unittest.TestCase):
 
     def test_no_stale_path_in_any_list(self):
         texts = dict(LISTS)
-        for name in ('uninstall_inventory.py', 'xplat_commands.py', 'recipe_devices.py'):
+        for name in ('uninstall_inventory.py', 'recipe_devices.py'):
             texts[f'device-smoke {name}'] = smoke_text(name)
         for where, text in texts.items():
             for stale in STALE:

@@ -22,7 +22,7 @@ def shadowed(path):
 
 class NoShadowedFunctions(unittest.TestCase):
     def test_no_check_assigns_a_local_with_the_name_of_a_module_function_it_calls(self):
-        # count() in terminal_matrix.py (N3/N12/N13) and terminal() in session_share_cross.py (F3-06) each crashed whole checks this way
+        # count() in terminal_matrix.py (N3/N12/N13) and a terminal() helper each crashed whole checks this way
         found = [line for path in sorted(HERE.glob('*.py')) if not path.name.startswith('test_') for line in shadowed(path)]
         self.assertEqual([], found)
 

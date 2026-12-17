@@ -195,7 +195,7 @@ def hostname(binary):
 
 
 def published_fixture(binary, alias):
-    """What published_install.py and official_update.py need before they uninstall: a kept directory, a copy of the
+    """What the install rows need before they uninstall: a kept directory, a copy of the
     installed pb in it, the account's published install command for this platform and its token in a private file."""
     receipt = invoke(binary, '--workspace', 'personal', 'machine', 'add', '--name', alias, '--json')
     if hasattr(binary, 'device'):

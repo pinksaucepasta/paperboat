@@ -1,4 +1,4 @@
-"""One machine under test for edge probe checks (ip_rules_rows.py, flood_rows.py): its pb and a loopback origin, on a Unix
+"""One machine under test for edge probe checks (ip_rules_rows.py): its pb and a loopback origin, on a Unix
 device reached through a command prefix (`ssh host`, `ssh host sudo docker exec ...`) or on the Windows device selected by
 SMOKE_WINDOWS_SSH and PB_SMOKE_WINDOWS_PB."""
 import json

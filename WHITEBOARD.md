@@ -8,22 +8,22 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 
 - **PL-01** Network drop 30 s mid exec/ssh/terminal resumes or clear error: `network_drop.py`, `net_blip.py`
 - **PL-02** NAT rebinding works within 10 s of network return: `rebind.py`
-- **PL-03** UDP blocked, relay-only exec/ssh/terminal pass with status: `relay_paths.py`, `relay_data_path.py`, `udp_blocked.py`
+- **PL-03** UDP blocked, relay-only exec/ssh/terminal pass with status: `relay_paths.py`, `udp_blocked.py`
 - **PL-04** New relay mid-session streams survive, no re-auth: `edge_restart_previews.py`, `control_outage.py` (no relay-deploy test)
 - **PL-05** Control plane down 10 min, sessions keep working, no limit: `control_outage.py`, `control_outage_mac.py`, `control_outage_windows.py`
 - **PL-06** Daemon restart: live terminal/exec survive or reconnect: `exec_ssh_after_restart.py`, `update_continuity.py`
 - **PL-07** Host reboot, service self-recovers, machine online and bound: `update_survival.py` (plain reboot missing M/W)
-- **PL-08** Sleep/wake/lid presence flips, sessions recover: `xpc_daily.py`, `terminal_lifecycle.py`
+- **PL-08** Sleep/wake/lid presence flips, sessions recover: `terminal_lifecycle.py`
 - **PL-09** Server deploy: no 5xx storm, machines back within 30 s: `staging_edge_outage.py`, `update_outage.py`
 - **PL-10** Free plan limits refuse, naming the limit and upgrade path: `free_plan.py`, free_plan fixture
 - **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `public_tcp_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
 - **PL-12** Team 10,000th member refused, billing unaffected: `team_seat_limit.py` [wip]
 - **PL-13** ENV bounds 128 / batch 256 KiB: oversized refused whole: `env_scopes.py`, `env_delivery.py`
 - **PL-14** Config sync 5 MiB refused, 4.9 MiB syncs: `config_sync_lifecycle.py`
-- **PL-15** 100 terminals, 50 viewers, slow viewer evicted, others unharmed: `terminal_scale.py`, `session_limit.py`
-- **PL-16** 32 concurrent exec limit, 2000 short, no leak: `exec_scale.py`
+- **PL-15** 100 terminals, 50 viewers, slow viewer evicted, others unharmed: `session_limit.py`
+- **PL-16** 32 concurrent exec limit, 2000 short, no leak: script removed 2026-12-17 (unused)
 - **PL-17** 429 Retry-After: signin/token/upload client backs off: `test_f21_signin_limit.py` [wip], server rate-limit tests
-- **PL-18** Preview/tunnel TTL expiry: 404, extend works, rename refused: `preview_lifecycle.py`, `tunnel_extend`, `xplat_tunnel_extend_policy.py`
+- **PL-18** Preview/tunnel TTL expiry: 404, extend works, rename refused: `preview_lifecycle.py`, `tunnel_extend`
 - **PL-19** SSO connect, enforce signin, exempt break-glass works: `sso_windows.py`, `sso-team`, `signin-cross-os`, `test_console_origin` [wip]
 - **PL-20** SCIM directory provision/deprovision, mapping, status sync: `scim_idp.py`, `directory-provisioning`, `team_scim*` CLI
 - **PL-21** Roles, guests, surfaces isolated, no cross-team machine: `team_roles.py` [wip], `team_lifecycle.py`, `console-team-admin`
@@ -33,7 +33,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-25** Team machine share/unshare/transfer ends sessions and previews: `team_machines.py`, `test_f21_transfer_to_personal.py` [wip], `transfer_to_personal`
 - **PL-26** Workspace Personal/team switch: lists, limits, defaults follow: `workspace_lifecycle.py`, `test_ported_workspace_switch` [wip]
 - **PL-27** Two accounts, one OS user, second config never rewrites: `multi_account_host_windows.py`, `multi_account_host.sh`
-- **PL-28** Team bucket offline: send stores, delivers, resumes: `team_bucket_lifecycle.py`, `team_bucket_offline.py`
+- **PL-28** Team bucket offline: send stores, delivers, resumes: `team_bucket_lifecycle.py`
 - **PL-29** Team page: members, invites, roles, seats, audit, danger: `console-team`, `team_commands.py`
 - **PL-30** Declined card: stays Free, names decline, recovery works: `billing_checks.py`, `billing-declined-card`
 - **PL-31** Renewal failure: past-due 7 d, then Free, banners, recovery: `billing-renewal-failure`
@@ -45,7 +45,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-37** Proof replay refused; stale clock_skew not 401: `test_f21_proof_nonce.py`, `test_f21_stack_mint_withdraw.py`
 - **PL-38** Idempotency-Key retry: same resource; secret different, refused: `test_f21_api_token_retry.py` [wip]
 - **PL-39** Revocation live: ends SSH, terminals, carriers within bound: `ssh_live_revoke.sh`, `revoked_machine.py`, `revoke_client.sh`
-- **PL-40** SSH CA rotation: fetch trust, old switch once: `ssh_trust_host.sh`, `ssh_setup_time.sh`
+- **PL-40** SSH CA rotation: fetch trust, old switch once: `ssh_trust_host.sh`
 - **PL-41** IP allow lists: preview/tunnel /0 refused, IPv6: `ip_rules_rows.py`, `preview_ip_rules`, `tunnel-ip-rules`
 - **PL-42** Policy tags, capabilities, test matches enforcement: `policy_cli.py`, `policy_cli.sh`, `machine_tags.py`, `test_policy_cli.py` [wip]
 - **PL-43** Cross-tenant ids 404/403, audit, no leak: server API tests, `origin_proxy_matrix.sh`
@@ -54,12 +54,12 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-46** pb env: full vaults, lock, team grants, hooks run: `env_scopes.py`, `env_vault_lifecycle.py`, `xplat_env*.py`
 - **PL-47** pb config: repository, conflicts, customize, preferences, defaults: `config_customize.py`, `config_commands.py`, `config_team_default.py`
 - **PL-48** access: policy tags, capabilities, grants, favorites: `access_checks.py`, `access_machine_command`, `machine_tags.py`
-- **PL-49** tunnel advanced: domains, TLS pins, routes, policies, replay: `tunnel_domain.py`, `tunnel_origin_rows.py`, `tunnel_command_rows.py`, `xpc_tunnel.py`
-- **PL-50** preview advanced: teams, allowlists, headers, inspect, replay: `preview_manage.py`, `preview_access.py`, `preview_host_header.py`
+- **PL-49** tunnel advanced: domains, TLS pins, routes, policies, replay: `tunnel_domain.py`, `tunnel_origin_rows.py`, `tunnel_command_rows.py`
+- **PL-50** preview advanced: teams, allowlists, headers, inspect, replay: `preview_manage.py`, `preview_access.py`
 - **PL-51** domain, port, edge, relay ping, wait, resolve: `ip_rules_rows.py`, `port_names.py`, `region_drain.py`, `relay_latency_test`
 - **PL-52** recording recipe: create, rotate, revoke, schema, lifetimes: `recipe_checks.py`, `recipe_devices.py`, `recordings_lifecycle.py`
 - **PL-53** Team full lifecycle: SSO, SCIM, export, bucket: `team_commands.py`, `team_business.py`, `team_two_account.py`
-- **PL-54** auth login, logout, switch, token isolation, expiry: `auth_lifecycle.py`, `signin_extras.py`, `test_ported_login_lifecycle` [wip]
+- **PL-54** auth login, logout, switch, token isolation, expiry: `auth_lifecycle.py`, `test_ported_login_lifecycle` [wip]
 - **PL-55** setup daemon service: reset, install options, recovery: `setup_recovery.py`, `reset_lifecycle.py`, `fresh_reset*`
 - **PL-56** /team: owner/member views, invite, roles, seats: `console_pages.py`, `console-team`
 - **PL-57** /activity: filters, pagination, export, empty, no polling: `console_pages.py:179`, `check-activity.js`, `console-team-admin`
@@ -71,14 +71,14 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-63** api-tokens, account sessions, signout, delete machines: `console-account`, `console-account-delete`
 - **PL-64** /github: connect, approve, cancel, disconnect, reconnect: `console-site` (F11-08 open)
 - **PL-65** Cross-OS config and ENV, one conflict: `xplat_config.py`, `xplat_env.py`
-- **PL-66** Cross-OS terminal keys: Ctrl-C, flood, function keys, paste: `xplat_keys.py`, `terminal_vt_input.py`, `ctrlc_interactive.py`
-- **PL-67** Cross-OS names, send, folders, symlinks, resume offline: `xplat_names.py`, `xplat_send.py`, `send_folder`
+- **PL-66** Cross-OS terminal keys: Ctrl-C, flood, function keys, paste: `terminal_vt_input.py`, `ctrlc_interactive.py`
+- **PL-67** Cross-OS names, send, folders, symlinks, resume offline: `xplat_send.py`, `send_folder`
 - **PL-68** Browser terminals: Safari/WebKit, not only Chromium: `browser_links.py` (WebKit rows)
-- **PL-69** Update failures: bad bundle, TUF floor, retry stays: `update_failures.py`, `tuf_metadata_tamper.py`, `update_floor.py`, `update_faults.py`
+- **PL-69** Update failures: bad bundle, TUF floor, retry stays: `update_failures.py`, `update_floor.py`
 - **PL-70** Update in flight: exec/ssh/terminal, one outage window: `update_continuity.py`, `update_scheduled.py`, `update_window_hold.py`, `update_incoming_work` [wip]
 - **PL-71** Reset, reinstall, unpaired stale state works: `reset_lifecycle.py`, `uninstall_fresh.py`, `destructive_suite.py`
 - **PL-72** Version skew: old/new fail closed, named minimum: `machine_version_skew`, `update_floor.py`, `test_ported_version_skew` [wip]
-- **PL-73** Help JSON matches docs, no stale flag: `command_sweep.py`
+- **PL-73** Help JSON matches docs, no stale flag: script removed 2026-12-17 (unused)
 - **PL-74** Errors name the step and fix, no raw Go: `failure_classify` tests, `command_failure_message`, `support_hint`
 - **PL-75** Marketing legal status matches product, abuse works: `site-check.mjs`, `report-abuse.mjs`
 - **PL-76** Multi-instance: 3 proxies, one killed, no loss or duplication: none (no test yet)
@@ -86,11 +86,11 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-78** Region drain: DNS map, live move, no 5xx: `region_drain.py`, `forward_live.py`
 - **PL-79** Staging edge outage: serves last-good, explicit revoke drops: `staging_edge_outage.py`, `staging_edge_idle.py`
 - **PL-80** 10,000 machines: status, watch, connect, findable: `perf_dataplane.py`
-- **PL-81** 1,000 previews and tunnels: totals, carriers bounded: `tunnel_scale.py`, `tunnel_throughput.py`
-- **PL-82** Relay scale, 1,000 machines, grants chunked: `relay_data_path.py`
-- **PL-83** Fleet 200 machines, 24 h, no leak, terminal and exec: `terminal_scale.py`, `perf_idle.py`
-- **PL-84** Self-host installer matrix: relay, edge, both, upgrade: `selfhost_rows.sh`, `selfhost_commands.sh`, `selfhost-install:*`
-- **PL-85** TUF signed tamper refused, reproducible, floor published: `tuf_metadata_tamper.py`, `update_crossbuild.py`, `build_release_asset.sh`
+- **PL-81** 1,000 previews and tunnels: totals, carriers bounded: script removed 2026-12-17 (unused)
+- **PL-82** Relay scale, 1,000 machines, grants chunked: script removed 2026-12-17 (unused)
+- **PL-83** Fleet 200 machines, 24 h, no leak, terminal and exec: `perf_idle.py`
+- **PL-84** Self-host installer matrix: relay, edge, both, upgrade: `selfhost-install:*`
+- **PL-85** TUF signed tamper refused, reproducible, floor published: `update_crossbuild.py`, `build_release_asset.sh`
 
 - **Console live machine presence (2026-11-30).** The machines list and machine page poll every 3 s while visible (MACHINE_PRESENCE_POLL_MS); make them live instead: a user-session long-poll `GET /v1/machines/events?generation=N` on the existing machineevents hub, waiting on the inventory topic (presence transitions move it since the offline goodbye), authorized to the caller's own and team machines (~150 lines + auth + tests, ~2.5 h), and a console hook that holds it and invalidates the machine list/page queries on return, keeping the poll as fallback (~50 lines, ~1 h). Total ~3-4 h.
 

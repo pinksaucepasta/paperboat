@@ -3554,7 +3554,7 @@ must pass the full failure matrix before the old one is deleted. Tag `terminal-b
 **How it was reviewed.** Nine reviews, each covering flows, state owners, limits, failure modes, deletes, gaps and prior
 art, with `path:line` on every claim. K1 host session + pty, K2 session owner + bridge, K3 host server + protocol,
 K4 browser broadcast + carrier, K5 native transport, K6 native commands, C web (console, WASM), V server + edge, plus
-maintainer's failure matrix on devices (`tools/device-smoke/terminal_matrix.py`, `web_terminal_matrix.mjs`). Prior art read
+maintainer's failure matrix on devices (`tools/device-smoke/terminal_matrix.py`). Prior art read
 in `~/ref`: teleport, tmux, mosh, EternalTerminal, wezterm (mux, client), vscode (platform/terminal), ttyd, wetty,
 xterm.js.
 

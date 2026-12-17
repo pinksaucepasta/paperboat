@@ -102,9 +102,9 @@ console-files	cmd	F6-06	tools/device-smoke/final_console_files.sh {host} {ct_a} 
 #   config_team_default.py: needs a GitHub config repository connected to the account and a team the account administers
 #   deploy.py, device_install.py: harness tools that build and install onto devices, not checks
 #   private_access_permission.py: needs a second team-member account with a machine and a paid team the owner administers; it runs with F9_OWNER F9_OWNER_ALIAS F9_ACCESSOR F9_TEAM from the environment, never on the run's fresh account
-#   official_update.py, update_continuity.py, update_failures.py, update_survival.py: need an official install, a second build and a wrong-platform binary; run by the update step of the final re-check
+#   update_continuity.py, update_failures.py, update_survival.py: need an official install, a second build and a wrong-platform binary; run by the update step of the final re-check
 #   session_idle.py: needs an 8 hour idle between its start and verify phases
-#   session_share_cross.py, team_two_account.py, team_machines.py, team_business.py: need two accounts (owner and team member), some also a server database or S3 target
+#   team_two_account.py, team_machines.py, team_business.py: need two accounts (owner and team member), some also a server database or S3 target
 account-inventory	device	@account_inventory.py	python3 account_inventory.py
 machine-lifecycle	device	@machine_lifecycle.py	for c in rename settings availability capabilities; do python3 machine_lifecycle.py $c || exit 1; done
 install-reinstall	device	F1-05	python3 install_lifecycle.py reinstall --sudo-password-stdin

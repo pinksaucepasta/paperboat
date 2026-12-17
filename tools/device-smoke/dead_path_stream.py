@@ -5,9 +5,9 @@
   With PB_SMOKE_WINDOWS_PB (and SMOKE_WINDOWS_SSH, SMOKE_WINDOWS_PASSWORD) the stream client and every `pb status` run ON that Windows device (lines are
   timestamped here as the ssh session delivers them); the cut must keep pb.exe running (pd.udp_blocked() restarts it), so
   SMOKE_PEER_CUT is required (container_cut.sh `silent` drop on the peer's host; repeat --device-address for the address the peer sees the
-  device at, as direct_path_cut.py does).
+  device at).
   Without ADDRESS this machine's UDP is dropped (path_display.udp_blocked); with it only packets to that host address of PEER are dropped
-  (as direct_path_cut.py does on Windows), which kills the direct path only when it runs to that one address.
+  (the Windows direct-path cut), which kills the direct path only when it runs to that one address.
   1. `pb ping PEER` until `pb status` says the selected path to PEER is direct;
   2. a stream starts: `pb exec PEER -- sh -c 'echo <n>; sleep 0.1'` in a loop, one line every 0.1 s, each arrival timestamped here;
   3. the direct path is killed by the block above (iptables, or a pf anchor on macOS; TCP stays up so the relay and the control plane are reachable);

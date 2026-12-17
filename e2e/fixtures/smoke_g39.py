@@ -1,5 +1,5 @@
 """G-39 wraps tools/device-smoke scripts instead of porting them: they run as they are, on the cell's own machine (staged
-the way smoke.sh and gap_rows.sh stage them) or on the controller, and what they print becomes golden asserts.
+the way smoke.sh stages them) or on the controller, and what they print becomes golden asserts.
 
 Three shapes of result, all parsed here:
   * a receipt line `{"check": ..., "status": "PASS|FAIL", ...}` (machine_lifecycle.py, reset_lifecycle.py, team_*.py),
@@ -97,7 +97,7 @@ def stage(t, device):
 
 
 def run(t, device, script, *args, env=None, input=None, limit=900):
-    """`python3 script args` on the device in the staged directory, as gap_rows.sh runs a row: the device is the one
+    """`python3 script args` on the device in the staged directory, as smoke.sh runs a row: the device is the one
     under test (PB_SMOKE_ALLOW_REAL_HOME), and a row over its limit gets SIGINT first so it can clean up."""
     directory = stage(t, device)
     words = ' '.join(shlex.quote(str(word)) for word in args)

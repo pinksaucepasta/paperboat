@@ -19,7 +19,7 @@ import (
 // token would only bind a personal machine to the team), grants itself and the member (usr_e2e2, machine e2e-d) exact
 // capabilities, and every phase asserts exec both ways, pb connect, a --team preview and tunnel (the edge gates them) of the team
 // machine, the team ENV value on it (and never the owner's personal one), and the personal value on e2e-a.
-// Prior art: tools/device-smoke/team_machines.py and xplat_envteam.py run the same commands on real devices.
+// Prior art: tools/device-smoke/team_machines.py runs the same commands on real devices.
 
 const (
 	e2eMember       = "usr_e2e2"

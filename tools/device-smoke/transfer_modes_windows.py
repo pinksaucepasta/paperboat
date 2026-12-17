@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F22-01 with the Windows device as the sender (Windows twin of transfer_modes.sh / transfer_modes_mac.sh).
+"""F22-01 with the Windows device as the sender.
 
 The device (PB_SMOKE_WINDOWS_PB, SMOKE_WINDOWS_SSH: winhost.py) sends to ALIAS, a paired Unix machine of the same
 account; TARGET_CMD ends before ONE shell-string argument (quoted here for ssh's remote shell) and runs it on that machine as its pb user (for example

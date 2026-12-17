@@ -82,7 +82,7 @@ FAILED_STEP_EXITS = ('exit status', 'still stopped, not running')
 
 def failed_step_problem(variant, error):
     """'' when the rolled-back error's failed_step names this variant's failure, else why it does not. The
-    error-reason check the old device rows made (official_update.py: the tampered bundle's refusal left the
+    error-reason check the old device rows made (the old official update row: the tampered bundle's refusal left the
     install untouched; update_crossbuild.py: each switch ends ready on the target version): a rolled_back code
     from some other step must not pass for this candidate."""
     step = str((error or {}).get('failed_step') or '')

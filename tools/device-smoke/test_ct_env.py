@@ -81,14 +81,12 @@ PENDING = {
     'device_paths.py',
     'env_team_scopes.py',
     'env_undeliverable.py',
-    'flood_rows.py',
     'ip_rules_rows.py',
     'machine_ctl.py',
     'machine_tags.py',
     'origin_tunnel_matrix.py',
     'policy_team.py',
     'policy_token.py',
-    'preview_host_header.py',
     'route_rules_rows.py',
     'ssh_mac_rows.py',
     'team_two_account.py',
@@ -96,7 +94,6 @@ PENDING = {
     'transfer_modes_windows.py',
     'update_outage.py',
     'windows_checks.py',
-    'winsandbox-v6only/winsandbox_v6only.sh',
     'xplat_fleet.py',
 }
 

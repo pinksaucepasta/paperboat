@@ -674,7 +674,7 @@ def target_unblock_control_plane(token):
 
 
 def offline_audit():
-    """F5-12 offline half (twin of tools/device-smoke/ssh_offline_audit.sh): the host records origin 'offline'
+    """F5-12 offline half: the host records origin 'offline'
     for a managed SSH session only when the client sent the offline header (pb ssh always does) and its
     signed network config is past its refresh hint (OutOfSync, 2 min). Every Paperboat address (the API, the
     tunnel edges, the relays, IPv4 and IPv6: the target's own resolution of every server-owned hostname in
