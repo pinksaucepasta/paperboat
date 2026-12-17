@@ -133,10 +133,6 @@ func authLogoutSessions(c *command.Context, cfg *config.Config, store config.Pro
 		}
 	}
 	observe(err)
-	// The running daemon reports the sign-out now, not at its next refresh: until then pb status and the updater's
-	// pre-swap baseline saw a signed-in machine, and the update rolled back once the new version reported signed out.
-	// A signed-out refresh answers authentication_required; there is nothing to report from it.
-	_ = refreshLocalInventory(c.Context)
 	revokeCtx, cancel := context.WithTimeout(c.Context, timingsOf(c.Context).logoutRevocation)
 	defer cancel()
 	// Sequential requests share one deadline. No worker can outlive local
@@ -155,6 +151,11 @@ func authLogoutSessions(c *command.Context, cfg *config.Config, store config.Pro
 	if cancellationErr != nil {
 		observe(cancellationErr)
 	}
+	// The running daemon reports the sign-out now, not at its next refresh: until then pb status and the updater's
+	// pre-swap baseline saw a signed-in machine, and the update rolled back once the new version reported signed out.
+	// After the revocation, so a daemon busy in a slow refresh never delays it. A signed-out refresh answers
+	// authentication_required; there is nothing to report from it.
+	_ = refreshLocalInventory(c.Context)
 	status := "complete"
 	if unconfirmed {
 		status = "unconfirmed"
