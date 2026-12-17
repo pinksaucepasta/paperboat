@@ -138,12 +138,12 @@ func (l *SharedTLSListener) forwardFailed(replay net.Conn, host string, err erro
 // telemetry handler, so it names the answering node itself (edgeNodeHeader, as that handler does for every other response).
 func serveBrandedPage(conn net.Conn, config *tls.Config, handler http.HandlerFunc) {
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	named := func(w http.ResponseWriter, r *http.Request) {
+	named := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id := currentNodeID(); id != "" {
 			w.Header().Set(edgeNodeHeader, id)
 		}
 		handler(w, r)
-	}
+	})
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: httpaccess.Wrap(httpaccess.Options{Server: "branded_page", HashHost: true}, named)}
 	server.SetKeepAlivesEnabled(false)
 	_ = server.Serve(&oneConnListener{conn: tls.Server(conn, config)})
