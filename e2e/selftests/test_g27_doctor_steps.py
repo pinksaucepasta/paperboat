@@ -37,9 +37,10 @@ class Registration(unittest.TestCase):
     def test_the_sshd_restore_is_registered_before_the_service_is_broken(self):
         self.assertLess(SOURCE.index('t.cleanup(restore_sshd'), SOURCE.index('start= disabled'))
 
-    def test_the_authdb_restore_is_registered_before_the_right_is_weakened(self):
-        self.assertLess(SOURCE.index('t.cleanup(restore_right'),
-                        SOURCE.index('trust-settings.admin allow'))
+    def test_the_trust_right_goes_through_the_one_helper_that_restores_it(self):
+        # common.allow_trust_without_dialog registers the restore first (test_g52 and test_g16 prove it)
+        self.assertIn('common.allow_trust_without_dialog(t, machine)', SOURCE)
+        self.assertNotIn('authorizationdb', SOURCE)
 
     def test_sabotage_switches_are_declared_and_asked(self):
         for name in ('sshd-repair-skipped', 'trust-not-approved'):

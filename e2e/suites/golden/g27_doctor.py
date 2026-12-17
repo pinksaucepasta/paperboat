@@ -197,26 +197,11 @@ def run(t):
             t.check(console_uid.isdigit() and int(console_uid) > 0,
                     f'nobody is signed in at the console screen (uid {console_uid!r}), so pb trust cannot ask there')
             t.note('console_uid', console_uid)
-            saved = machine.path(machine.workdir, 'trust-settings.admin.plist')
-            machine.sh(f'sudo -n security authorizationdb read com.apple.trust-settings.admin > {shlex.quote(saved)}',
-                       timeout=60).ok()
-
-            def restore_right():
-                if machine.exists(saved):
-                    machine.sh(f'sudo -n security authorizationdb write com.apple.trust-settings.admin < {shlex.quote(saved)}',
-                               timeout=60).ok()
-                    machine.sh(f'rm -f {shlex.quote(saved)}', timeout=60).ok()
-            # registered before the right is weakened, so it is restored as found on every exit path
-            t.cleanup(restore_right, 'restore the trust-settings.admin rule as found')
-            try:
-                if not t.broken('trust-not-approved'):
-                    # Stand in for the person at the screen, as tools/tls-inspect/rig.sh does on a pool Mac: the
-                    # admin trust right becomes allow, so pb trust's own add-trusted-cert succeeds with no dialog
-                    # nobody here could answer. The login-window case (console uid 0) cannot be reached over ssh.
-                    machine.sh('sudo -n security authorizationdb write com.apple.trust-settings.admin allow', timeout=60).ok()
-                trusted = machine.pb('trust', timeout=300)  # the unapproved dialog waits out guardTrustTimeout (2 min)
-            finally:
-                restore_right()
+            if not t.broken('trust-not-approved'):
+                # Stand in for the person at the screen (the login-window case, console uid 0, cannot be reached over ssh);
+                # the helper registers the restore before it weakens the right.
+                common.allow_trust_without_dialog(t, machine)
+            trusted = machine.pb('trust', timeout=300)  # the unapproved dialog waits out guardTrustTimeout (2 min)
             t.equal(trusted.code, 0, f'pb trust exit ({trusted.output[-1200:]})')
             pems = [line.strip() for line in
                     machine.sh(f'sudo -n ls {shlex.quote(TRUSTED_CA_DIR)}/*.pem', timeout=60).ok().stdout.splitlines()
