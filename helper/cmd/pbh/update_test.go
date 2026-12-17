@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
@@ -75,5 +76,31 @@ func TestShownNamesTheAnsweredReference(t *testing.T) {
 	}
 	if got := shown(errors.New("dial failed")); got != "dial failed" {
 		t.Fatalf("shown = %q", got)
+	}
+}
+
+// A failed update check prints once an hour, and the update-floor refusal is its own kind: a transient failure printed
+// first must not hide it for the rest of the hour.
+func TestCheckFailuresPrintOncePerKindPerHour(t *testing.T) {
+	var f checkFailures
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	transient := errors.New("connection reset")
+	floor := containers.ResponseError{Status: 426}
+	for _, step := range []struct {
+		after time.Duration
+		err   error
+		want  bool
+	}{
+		{0, transient, true},
+		{time.Minute, transient, false},
+		{5 * time.Minute, floor, true},
+		{6 * time.Minute, floor, false},
+		{59 * time.Minute, transient, false},
+		{61 * time.Minute, transient, true},
+		{66 * time.Minute, floor, true},
+	} {
+		if got := f.due(step.err, now.Add(step.after)); got != step.want {
+			t.Fatalf("after %v, %v: due = %v, want %v", step.after, step.err, got, step.want)
+		}
 	}
 }

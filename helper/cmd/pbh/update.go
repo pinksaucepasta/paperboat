@@ -339,12 +339,28 @@ func lastLine(output string) string {
 	return lines[len(lines)-1]
 }
 
+// checkFailures prints a failed update check once an hour, not once a minute; the update-floor refusal (the one that needs
+// an operator) is its own kind, so a transient failure printed before it never hides it.
+type checkFailures struct{ last map[bool]time.Time }
+
+func (f *checkFailures) due(err error, now time.Time) bool {
+	floor := errors.Is(err, containers.ErrUpdateRequired)
+	if last, ok := f.last[floor]; ok && now.Sub(last) <= time.Hour {
+		return false
+	}
+	if f.last == nil {
+		f.last = map[bool]time.Time{}
+	}
+	f.last[floor] = now
+	return true
+}
+
 // updateLoop is pbh's check-in: every minute it reports its version and starts an update an operator asked for.
 // No inbound connection: the node asks. An update that stopped (pbh restarted, the host rebooted) is reported failed.
 func updateLoop(ctx context.Context, dir string, out io.Writer) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
-	var lastFailure time.Time
+	var failures checkFailures
 	for {
 		select {
 		case <-ctx.Done():
@@ -359,8 +375,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
 		request, err := node.Check(check, version)
 		cancel()
-		if err != nil && time.Since(lastFailure) > time.Hour { // once an hour, not once a minute
-			lastFailure = time.Now()
+		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
 		}
 		if err != nil || request == nil {

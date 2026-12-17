@@ -90,8 +90,11 @@ func TestDoctorFixLinesNameTheAnsweredReference(t *testing.T) {
 		return containers.IngressState{}, refused
 	}
 	_ = runDoctor(t.Context(), tunnelConfig(), deps, out)
-	if got := strings.Count(out.String(), "support reference "+refused.SupportReference); got < 2 {
-		t.Fatalf("probe and ingress FIX lines name the reference %d times, want both:\n%s", got, out)
+	named := "(" + refused.Error() + " (support reference " + refused.SupportReference + "))"
+	for _, want := range []string{"the control plane could not run the reachability check " + named, "could not read the endpoint host status from the control plane " + named} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
 	}
 }
 
