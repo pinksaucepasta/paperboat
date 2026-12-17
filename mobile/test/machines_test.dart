@@ -869,6 +869,23 @@ void main() {
     expect(find.text('Copied name'), findsOneWidget);
   });
 
+  // Tailscale's peer page (PeerDetails.kt AddressRow) copies from the value itself, and has no menu of one item: the
+  // machine page's copy buttons sit on its Address and IP rows.
+  testWidgets('the machine page copies inline and has no one-item menu', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    expect(find.byTooltip('More'), findsNothing);
+    expect(find.byType(PopupMenuButton<Object?>), findsNothing);
+    await tester.tap(find.byTooltip('Copy Address'));
+    await settle(tester);
+    expect(find.text('Copied address'), findsOneWidget);
+  });
+
   group('Open in browser', () {
     Future<FakeCore> openSheet(
       WidgetTester tester, {
