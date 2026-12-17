@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -34,10 +35,23 @@ func trustCommand() *cobra.Command {
 				_, err = fmt.Fprintln(command.OutOrStdout(), "Browser HTTPS is already set up.")
 				return err
 			}
+			why := trustNotTrusted
+			if trustPromptsAtScreen {
+				if blocked := macPromptBlocked(command.Context()); blocked != "" {
+					_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, blocked))
+					return err
+				}
+				// The prompt comes from the service, whose output goes to its log: say here where to look. Not yet without
+				// root: adminDo re-runs this command with sudo, and that run says it.
+				if os.Geteuid() == 0 {
+					fmt.Fprintln(command.ErrOrStderr(), "Approve the Paperboat certificate prompt on this Mac's screen with an administrator's password.")
+				}
+				why = trustNotApproved
+			}
 			err = retryBrowserTrust(command.Context())
 			var apiErr *adminapi.Error
 			if errors.As(err, &apiErr) && apiErr.Code == adminapi.CodeTrustPending {
-				_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain))
+				_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, why))
 				return err
 			}
 			if err != nil {

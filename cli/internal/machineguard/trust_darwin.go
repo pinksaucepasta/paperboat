@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"time"
 )
 
@@ -57,20 +56,7 @@ func darwinPromptUID(ctx context.Context, cfg Config) int {
 	if !cfg.promptTrust {
 		return -1
 	}
-	return darwinConsoleUID(ctx)
-}
-
-// darwinConsoleUID is the user signed in at the Mac's screen; 0 (root, the login window) or an error means nobody.
-func darwinConsoleUID(ctx context.Context) int {
-	out, err := exec.CommandContext(ctx, "/usr/bin/stat", "-f", "%u", "/dev/console").Output()
-	if err != nil {
-		return 0
-	}
-	uid, err := strconv.Atoi(string(bytes.TrimSpace(out)))
-	if err != nil {
-		return 0
-	}
-	return uid
+	return DarwinConsoleUID(ctx)
 }
 
 // ensureDarwinSystemTrust adds the root unless already trusted; consoleUID -1 only checks (no prompt).

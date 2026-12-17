@@ -30,7 +30,7 @@ func statusCommand() *cobra.Command {
 				fmt.Fprintln(command.ErrOrStderr(), notice)
 			}
 			writeMachineServicesNotice(command.ErrOrStderr())
-			for _, warning := range installedTrustWarnings(command.Context()) {
+			for _, warning := range installedTrustWarnings(command.Context(), command.ErrOrStderr(), false) {
 				fmt.Fprintln(command.ErrOrStderr(), warning)
 			}
 			selected, local := workspaceSnapshotMachines(command.Context(), snapshot.Machines)

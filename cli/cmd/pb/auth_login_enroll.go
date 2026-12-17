@@ -114,7 +114,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	if err := finishMachineReplacement(c, machineID); err != nil {
 		return err
 	}
-	for _, warning := range append(installedTrustWarnings(c.Context), managedSSHInstallWarnings()...) {
+	for _, warning := range append(installedTrustWarnings(c.Context, c.ErrWriter, true), managedSSHInstallWarnings()...) {
 		if _, err = fmt.Fprintln(c.ErrWriter, warning); err != nil {
 			return err
 		}

@@ -1,7 +1,10 @@
 package machineguard
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"os/exec"
 	"strconv"
 )
 
@@ -25,3 +28,17 @@ func darwinTrustHeadless(pemPath string) error {
 }
 
 const darwinSystemKeychainPath = "/Library/Keychains/System.keychain"
+
+// DarwinConsoleUID is the user signed in at the Mac's screen; 0 (root, the login window) or an error means nobody.
+// The certificate prompt can appear only there, so pb asks for approval only when this is a user.
+func DarwinConsoleUID(ctx context.Context) int {
+	out, err := exec.CommandContext(ctx, "/usr/bin/stat", "-f", "%u", "/dev/console").Output()
+	if err != nil {
+		return 0
+	}
+	uid, err := strconv.Atoi(string(bytes.TrimSpace(out)))
+	if err != nil {
+		return 0
+	}
+	return uid
+}

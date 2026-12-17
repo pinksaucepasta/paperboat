@@ -49,7 +49,7 @@ func platformInstallCommand() *cobra.Command {
 				return err
 			}
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
-			warnings := installedTrustWarnings(c.Context())
+			warnings := installedTrustWarnings(c.Context(), c.ErrOrStderr(), true)
 			if len(warnings) > 0 {
 				result["browser_https"] = "trust_pending"
 			}

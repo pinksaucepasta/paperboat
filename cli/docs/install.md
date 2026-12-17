@@ -104,8 +104,10 @@ service (administrator approval required); on Linux and macOS it changes nothing
 reinstalled the next time a command needs it. If a machine says it is signed out, `pb login` signs it in
 again.
 
-If the certificate prompt was cancelled or ignored during install (on a Mac it waits 2 minutes), install
-still finishes and says that browser HTTPS isn't set up; `pb status` and `pb doctor` say the same. Run
+On a Mac, install, `pb pair`, `pb setup` and `pb login` ask for the certificate approval themselves (an
+administrator password, then the prompt on the Mac's screen, which waits 2 minutes). If it was cancelled or
+ignored, or it could not be shown (nobody signed in at the screen, no terminal), install still finishes and
+says why browser HTTPS isn't set up; `pb status` and `pb doctor` say it isn't set up. Run
 `pb trust` (on a Mac, while at its screen) to show the prompt again. It changes nothing else, and says
 "Browser HTTPS is already set up" when there is nothing to do.
 
