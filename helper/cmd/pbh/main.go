@@ -117,7 +117,7 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			fmt.Fprintf(diagnostic, "pbh: %s\n", mistyped.Error())
 			return usageExitCode
 		}
-		fault := reporter.CaptureFailure(ctx, "selfhost_command", err)
+		fault := reporter.CaptureFailure(withServerReference(ctx, err), "selfhost_command", err)
 		code := 1
 		if errors.As(err, new(servedError)) {
 			code = servedExitCode
@@ -141,9 +141,16 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 	return 0
 }
 
+// withServerReference makes the reference the server answered a failed request under the one this failure is
+// reported and shown with, so the shown reference, GlitchTip's and the server's stored one are the same.
+func withServerReference(ctx context.Context, err error) context.Context {
+	return reporting.WithSupportReference(ctx, containers.RequestReference(err))
+}
+
 // observeSelfhost records a self-host failure. A runtime child (relay, edge) that keeps exiting is one event per
 // streak; nil for selfhost_child is a child that stayed up (relay/selfhost supervise) and ends the streak.
 func observeSelfhost(ctx context.Context, reporter *reporting.Reporter, definition string, err error) {
+	ctx = withServerReference(ctx, err)
 	switch {
 	case definition != "selfhost_child":
 		reporter.ObserveFailure(ctx, definition, err)
