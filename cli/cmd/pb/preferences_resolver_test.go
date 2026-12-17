@@ -308,13 +308,15 @@ func TestSetupCommandsRunOverPreferencesTheyCannotLoadAndRefusalsNameTheFile(t *
 		t.Run(name, func(t *testing.T) {
 			configPath, path := tc.file(t)
 			want := "Local command preferences in " + path + " " + tc.why
-			// A wrong operand count is each command's own usage refusal, before it runs (exit 2; a preferences refusal
-			// exits 1): reaching it proves preferences did not block. daemon and __* are what pair, login and uninstall start.
+			// A wrong operand count is each command's own refusal, before it runs: the file named once, in the warning
+			// (a preferences refusal would name it again), proves preferences did not block. daemon and __* are what
+			// pair, login and uninstall start.
 			for _, command := range [][]string{{"install", "extra"}, {"uninstall", "extra"}, {"reset", "extra"}, {"setup", "extra"},
 				{"update", "extra"}, {"daemon", "extra"}, {"__userdir"}} {
 				var stdout, stderr bytes.Buffer
 				code := run(context.Background(), append([]string{"--config", configPath}, command...), &stdout, &stderr)
-				if code != 2 || !strings.Contains(stderr.String(), want) || !strings.Contains(stderr.String(), "continues without them") {
+				if code == 0 || strings.Count(stderr.String(), path) != 1 || !strings.Contains(stderr.String(), want+".") ||
+					!strings.Contains(stderr.String(), "continues without them") {
 					t.Fatalf("pb %s over %s preferences: code %d\n%s", command, name, code, stderr.String())
 				}
 			}
