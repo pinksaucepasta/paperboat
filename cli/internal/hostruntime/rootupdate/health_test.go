@@ -13,7 +13,8 @@ import (
 
 // An update is confirmed only if the new version is no worse than the host was just before the swap (old
 // unixParticipantReady, 5de27f71b6 updated/activation_unix.go:723), and the rollback reason names the degraded
-// health items (old degradedSteps, hostruntimecmd/supplied_validate_unix.go:71).
+// health items (old degradedSteps, hostruntimecmd/supplied_validate_unix.go:71). A release rolled back only because
+// the host lost its sign-in is not marked bad: a logout or a session revoked on the server would block it for good.
 func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 	ready := Health{State: "ready", Version: oldVersion, Machines: 3}
 	for name, tc := range map[string]struct {
@@ -31,7 +32,8 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 			Health{State: "degraded", Version: newVersion, Codes: []string{"recipe", "peer_authority"}}, "came up degraded (recipe, peer authority)"},
 		"still awaiting enrollment": {Health{State: "awaiting_enrollment", Version: oldVersion},
 			Health{State: "awaiting_enrollment", Version: newVersion}, ""},
-		"signed out by the update": {ready, Health{State: "awaiting_enrollment", Version: newVersion}, "is awaiting enrollment"},
+		"signed out by the update": {ready, Health{State: "awaiting_enrollment", Version: newVersion, Codes: []string{"authentication_required"}}, "is awaiting enrollment"},
+		"signed out and degraded":  {ready, Health{State: "awaiting_enrollment", Version: newVersion, Codes: []string{"authentication_required", "peer_authority"}}, "is awaiting enrollment"},
 		"another version answers":  {ready, Health{State: "ready", Version: oldVersion}, "runs version " + oldVersion},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -61,6 +63,9 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 			}
 			if got := h.read(h.binary); got != "old binary" {
 				t.Fatalf("binary not restored: %q", got)
+			}
+			if bad, err := isBad(newVersion); err != nil || bad == (name == "signed out by the update") {
+				t.Fatalf("release marked bad=%v (%v) after %q", bad, err, last.Error)
 			}
 		})
 	}

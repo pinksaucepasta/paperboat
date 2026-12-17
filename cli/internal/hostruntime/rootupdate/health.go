@@ -27,6 +27,9 @@ type Health struct {
 // fails over then too): an update commits on them and the machine reconnects later (update matrix S11).
 var offlineCodes = []string{"control_plane_unavailable", "network_down", "relay_failover"}
 
+// signedOutCodes are the health items of a signed-out host and nothing else (localdaemon signedOutSnapshot).
+var signedOutCodes = []string{"authentication_required"}
+
 // subset reports every code in codes is one of allowed.
 func subset(codes, allowed []string) bool {
 	for _, code := range codes {
@@ -53,33 +56,35 @@ func (u *Updater) baseline(ctx context.Context) *Health {
 }
 
 // settle waits, at most SettleLimit, until the new version's own report is no worse than the baseline (notWorse).
-// "" confirms; otherwise it is the reason the update rolls back.
-func (u *Updater) settle(ctx context.Context, pending Pending) string {
+// "" confirms; otherwise it is the reason the update rolls back. signedOut: the last report failed only on a lost
+// sign-in, which an account change (a logout, a session revoked on the server) gives just as well as the new version.
+func (u *Updater) settle(ctx context.Context, pending Pending) (reason string, signedOut bool) {
 	if pending.Baseline == nil || u.deps.Probe == nil {
-		return ""
+		return "", false
 	}
 	deadline := u.deps.Now().Add(u.deps.SettleLimit)
 	for {
 		if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
-			return "" // switched off by its owner meanwhile (pb service stop): no host child reports, as at the start
+			return "", false // switched off by its owner meanwhile (pb service stop): no host child reports, as at the start
 		}
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		health, err := u.deps.Probe(callCtx)
 		cancel()
-		reason := ""
 		if err != nil {
-			reason = "the host process did not report its state: " + err.Error()
+			reason, signedOut = "the host process did not report its state: "+err.Error(), false
 		} else if reason = notWorse(*pending.Baseline, health, pending.To); reason == "" {
-			return ""
+			return "", false
+		} else {
+			signedOut = health.State == "awaiting_enrollment" && slices.Equal(health.Codes, signedOutCodes)
 		}
 		if ctx.Err() != nil || !u.deps.Now().Before(deadline) {
-			return reason
+			return reason, signedOut
 		}
 		timer := time.NewTimer(u.deps.ReadyPoll)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return reason
+			return reason, signedOut
 		case <-timer.C:
 		}
 	}
