@@ -10,7 +10,7 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
 
   tools/ci_reuse.py plan --sha S [GROUP...]          # the keys of every group (or the named ones) as `group=key,...`: computed once per commit
   tools/ci_reuse.py hit JOB                          # CircleCI job (keys in $REUSE_KEYS): exit 0 = its group has a green donor (halt), 1 = run it
-  tools/ci_reuse.py github --repo R --sha S [--dispatch --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
+  tools/ci_reuse.py github --repo R --sha S [--dispatch --no-keys --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate (keys in $REUSE_KEYS): record every group that is fully green on S
   tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml, key in $REUSE_KEYS) records it green on S
 The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml and
@@ -313,7 +313,7 @@ def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
     states = {name.removeprefix(ci_gate.PREFIX + ": "): v for name, v in ci_gate.circle_jobs(repo, sha, fetch).items()}
     for page in ci_gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")):
         states.update({j["name"]: j.get("conclusion") for j in page.get("jobs", [])})
-    recorded = []
+    recorded, failed = [], []
     for group in green_groups(states):
         if group not in keys or donor(group, keys[group], run):
             continue
@@ -321,8 +321,12 @@ def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
             run("push", "origin", f"{sha}:{REF}/{group}/{keys[group]}")
             recorded.append(group)
         except subprocess.SubprocessError as error:
-            print(f"ci reuse: could not record {group}: {error}", file=sys.stderr)
-    return recorded
+            failed.append(group)
+            print(f"::warning::ci reuse: could not record {group}: {error}")
+    for group, (_, jobs) in GROUPS.items():  # why a group is not recorded, in the log (a silent miss cost a whole rerun, 2026-12-18)
+        if group not in green_groups(states) and any(j in states for j in jobs):
+            print(f"ci reuse: {group} not recorded, not green: " + ", ".join(f"{j}={states.get(j, 'missing')}" for j in jobs if states.get(j) != "success")[:300])
+    return recorded, failed
 
 
 def mark(group, sha, key, run=git):
@@ -342,6 +346,7 @@ def main(argv=None):
         sub.add_argument("--repo", required=True)
         sub.add_argument("--sha", required=True)
     modes.choices["github"].add_argument("--dispatch", action="store_true")
+    modes.choices["github"].add_argument("--no-keys", action="store_true")  # a narrowed run is no verdict: no key, no Go
     modes.choices["github"].add_argument("--shared", default="true")
     modes.choices["record"].add_argument("--run-id", required=True)
     for name in ("plan", "mark"):
@@ -361,7 +366,7 @@ def main(argv=None):
                   file=sys.stderr)
             return 0 if found else 1
         if args.mode == "github":
-            keys = {} if args.dispatch else plan_keys(args.sha)  # a dispatched run reuses nothing
+            keys = {} if args.no_keys else plan_keys(args.sha)  # a dispatched run reuses nothing but a full one is recorded
             plan = github_plan(keys, args.dispatch, args.shared == "true")
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
@@ -371,9 +376,15 @@ def main(argv=None):
                 raise ValueError(f"no key for {args.group} in REUSE_KEYS")
             print(f"ci reuse: {args.group} " + ("recorded" if mark(args.group, args.sha, keys[args.group]) else "already recorded"), file=sys.stderr)
             return 0
-        print(f"ci reuse: recorded {record(args.repo, args.sha, args.run_id, keys) or 'nothing new'}", file=sys.stderr)
+        if not keys:
+            raise ValueError("no reuse keys were handed over (`changes` made none): nothing is recorded")
+        recorded, failed = record(args.repo, args.sha, args.run_id, keys)
+        print(f"ci reuse: recorded {recorded or 'nothing new'}")
+        return 1 if failed else 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:  # a plan that cannot be made runs everything; a record that fails records nothing
         print(f"ci reuse: {error}", file=sys.stderr)
+        if args.mode in ("record", "mark"):
+            print(f"::warning::ci reuse: {args.mode}: {error}")  # shown on the run page: a skipped recording costs the next commit its reuse
         if args.mode == "github":
             print("\n".join(f"{k}={v}" for k, v in github_plan({}, args.dispatch, args.shared == "true").items()))
         return 0 if args.mode == "github" else 1
