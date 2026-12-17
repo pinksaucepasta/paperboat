@@ -137,6 +137,23 @@ class PrePushTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(f"Reverts: {recent}", result.stderr)
 
+    def test_a_commit_already_on_an_origin_branch_is_not_judged_again(self):
+        # A lane branch already on origin went through a stale tree and back (merges of the 12-16 mobile lane did); its
+        # tip keeps main's change. Pushing it to main checks only what is new, not the lane's already-pushed history.
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
+        recent = self.commit("change A")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", recent)
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
+        self.commit("stale tree")
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
+        lane = self.commit("main's change back")
+        git(self.repo, "update-ref", "refs/remotes/origin/lane", lane)
+        self.write("README.md", "new\n")
+        head = self.commit("new work on top")
+        result = self.push(head, recent, PB_PREPUSH_SKIP="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Reverts:", result.stderr)
+
     def test_the_pushed_commit_is_checked_not_head(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")
         broken = self.commit("broken")

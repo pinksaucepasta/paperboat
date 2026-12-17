@@ -102,6 +102,9 @@ def recent_file_rollbacks(local, remote, main):
     exclude = [f"^{main}"]
     if remote != ZERO and git("rev-parse", "--verify", f"{remote}^{{commit}}", check=False):
         exclude.append(f"^{remote}")
+    # Commits already on an origin branch were checked when they were pushed there; judged again against a main that
+    # moved since, a lane's old merge reads as a rollback although the pushed tree keeps main's change (2026-12-17).
+    exclude += ["--not", "--remotes=origin"]
     failures = []
     for revision in git("rev-list", "--parents", local, *exclude).splitlines():
         commit, *parents = revision.split()
