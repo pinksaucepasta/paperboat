@@ -233,7 +233,8 @@ func waitForWindowsHostdPipe(ctx context.Context, socket, ownerSID string, token
 	var lastErr error
 	for {
 		// Checked before every dial, never against the tick: select picks among ready cases at random, so a tick that
-		// kept winning dialed a listener that had already exited again and again, a second each time.
+		// kept winning dialed a listener that had already exited again and again, up to 1 s each time (the probe's
+		// timeout, which cuts winpipe.AbsentWait's 2 s short).
 		select {
 		case serverErr := <-done:
 			return runtimeFailure("hostd lifecycle listener exited before readiness", serverErr, lastErr)
