@@ -17,17 +17,30 @@ var codeArgs = map[string][]int{
 	"writePreviewTunnelErrorWithDiagnosticCode": {3, 4}, "writePreviewTunnelErrorFull": {3, 4},
 }
 
+func codeName(name string) bool { return name == "code" || strings.HasSuffix(name, "Code") }
+
 // ProjectFault turns a code missing from knownFaultCodes into internal_error, so a specific 503 such as
-// machine_unreachable was reported as a bug in prod. Every code httpapi passes to its writers as a string
-// literal or a package-level string constant must be known.
+// machine_unreachable was reported as a bug in prod, and the golden run of 2026-12-17 recorded 38 expected 400s
+// (device-flow authorization_pending, force_confirmation_required) as internal_error. Every code httpapi writes
+// must be known: string literals and package constants passed to the writers or to any helper's code parameter,
+// assigned to a variable named code/…Code, or set as the Code of an …Error literal (auth.DeviceError carries
+// device-flow codes to the writers).
 func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "httpapi", "*.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("httpapi sources: %v %v", files, err)
+	var files []string
+	for _, dir := range []string{"httpapi", "auth"} {
+		matched, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
+		if err != nil || len(matched) == 0 {
+			t.Fatalf("%s sources: %v %v", dir, matched, err)
+		}
+		files = append(files, matched...)
 	}
 	fset := token.NewFileSet()
 	var parsed []*ast.File
 	constants := map[string]string{}
+	args := map[string][]int{}
+	for name, indexes := range codeArgs {
+		args[name] = indexes
+	}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -38,6 +51,18 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 		}
 		parsed = append(parsed, file)
 		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+				index := 0
+				for _, field := range fn.Type.Params.List {
+					for _, param := range field.Names {
+						if typ, ok := field.Type.(*ast.Ident); ok && typ.Name == "string" && codeName(param.Name) {
+							args[fn.Name.Name] = append(args[fn.Name.Name], index)
+						}
+						index++
+					}
+				}
+				continue
+			}
 			gen, ok := decl.(*ast.GenDecl)
 			if !ok || gen.Tok != token.CONST {
 				continue
@@ -56,33 +81,70 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 	}
 	missing := map[string]string{}
 	checked := 0
+	check := func(expr ast.Expr) {
+		code := ""
+		switch arg := expr.(type) {
+		case *ast.BasicLit:
+			if arg.Kind == token.STRING {
+				code, _ = strconv.Unquote(arg.Value)
+			}
+		case *ast.Ident:
+			code = constants[arg.Name]
+		}
+		if code == "" {
+			return
+		}
+		checked++
+		if !knownFaultCode(code) {
+			missing[code] = fset.Position(expr.Pos()).String()
+		}
+	}
+	pairs := func(names []ast.Expr, values []ast.Expr) {
+		if len(names) != len(values) {
+			return
+		}
+		for i, name := range names {
+			if ident, ok := name.(*ast.Ident); ok && codeName(ident.Name) {
+				check(values[i])
+			}
+		}
+	}
 	for _, file := range parsed {
 		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			fn, ok := call.Fun.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			for _, index := range codeArgs[fn.Name] {
-				if index >= len(call.Args) {
-					continue
+			switch n := node.(type) {
+			case *ast.CallExpr:
+				if fn, ok := n.Fun.(*ast.Ident); ok {
+					for _, index := range args[fn.Name] {
+						if index < len(n.Args) {
+							check(n.Args[index])
+						}
+					}
 				}
-				code := ""
-				switch arg := call.Args[index].(type) {
-				case *ast.BasicLit:
-					code, _ = strconv.Unquote(arg.Value)
+			case *ast.AssignStmt:
+				pairs(n.Lhs, n.Rhs)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(n.Names))
+				for i, name := range n.Names {
+					names[i] = name
+				}
+				pairs(names, n.Values)
+			case *ast.CompositeLit:
+				typeName := ""
+				switch typ := n.Type.(type) {
 				case *ast.Ident:
-					code = constants[arg.Name]
+					typeName = typ.Name
+				case *ast.SelectorExpr:
+					typeName = typ.Sel.Name
 				}
-				if code == "" {
-					continue
+				if !strings.HasSuffix(typeName, "Error") {
+					return true
 				}
-				checked++
-				if !knownFaultCode(code) {
-					missing[code] = fset.Position(call.Pos()).String()
+				for _, element := range n.Elts {
+					if kv, ok := element.(*ast.KeyValueExpr); ok {
+						if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Code" {
+							check(kv.Value)
+						}
+					}
 				}
 			}
 			return true
