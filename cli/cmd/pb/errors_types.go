@@ -66,7 +66,7 @@ func (e preferenceLoadFailure) Error() string {
 	}
 	var usage usageError
 	if errors.Is(e.cause, preferences.ErrInvalid) || errors.As(e.cause, &usage) {
-		return "Local command preferences in " + e.path + " are invalid. Run `pb config customize reset` to reset them, or retry with --no-customization."
+		return "Local command preferences in " + e.path + " are invalid. Run `pb config customize reset` or remove the file, or retry with --no-customization."
 	}
 	return "Local command preferences in " + e.path + " could not be read. Make the file readable by this account or remove it, or retry with --no-customization."
 }
