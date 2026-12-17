@@ -41,11 +41,11 @@ var ErrGateRefused = errors.New("the Paperboat host refused the update")
 // hostdproto.ErrUpdateGateNotReady). DrainForSwap asks each gate operation again for up to gateReadyLimit.
 var ErrGateNotReady = errors.New("the Paperboat host is still starting")
 
-// gateReadyLimit bounds the wait for a starting host child's gate: the retired generation serves on for at most
-// hostdTakeoverLimit (2 minutes) before the new one owns the runtime listener alone. Variables for tests.
 // WaitingForHandover is the one line DrainForSwap's caller shows while it waits for a host-child handover.
 const WaitingForHandover = "Waiting for the Paperboat host to finish restarting (it is handing over to its new process) before the update; this takes up to 2 minutes."
 
+// gateReadyLimit bounds the wait for a starting host child's gate: the retired generation serves on for at most
+// hostdTakeoverLimit (2 minutes) before the new one owns the runtime listener alone. Variables for tests.
 var (
 	gateReadyLimit = 2 * time.Minute
 	gateReadyPoll  = 500 * time.Millisecond
