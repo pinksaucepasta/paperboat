@@ -31,14 +31,15 @@ import (
 // login code run; only the machine setup steps (cleanup, install, pairing) are recorded. Wiping the setup (the fake
 // install) makes the daemon accepted again, as a new pairing would.
 type removedScenario struct {
-	f          *loginDeviceFixture
-	configPath string
-	profiles   config.ProfileStore
-	url        string
-	steps      *[]string
-	refused    *atomic.Bool
-	token      *string
-	paired     *string // workspace the pairing enrollment was for
+	f             *loginDeviceFixture
+	configPath    string
+	profiles      config.ProfileStore
+	url           string
+	steps         *[]string
+	refused       *atomic.Bool
+	pairedAccount *string // LoginEnrollment.AccountID: the approval this process got confirms the owner (G-03, G-33)
+	token         *string
+	paired        *string // workspace the pairing enrollment was for
 	// titles records every prompt login showed; a confirmed removal re-adds without one.
 	titles *[]string
 	ctx    context.Context // carries this scenario's login dependencies
@@ -73,7 +74,7 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		})})
 	}()
 	steps := &[]string{}
-	var token, paired string
+	var token, paired, pairedAccount string
 	t.Cleanup(func() {
 		cancel()
 		<-done
@@ -103,7 +104,7 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		}
 		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment) error {
 			*steps = append(*steps, "pair")
-			token, paired = e.BootstrapToken, e.WorkspaceID
+			token, paired, pairedAccount = e.BootstrapToken, e.WorkspaceID, e.AccountID
 			return nil
 		}
 	})
@@ -115,7 +116,7 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
 		d.isTerminal = func() bool { return true }
 	})
-	s := removedScenario{f: f, configPath: configPath, profiles: profiles, url: srv.URL, steps: steps, refused: &refused, token: &token, paired: &paired, titles: titles, ctx: authCtx}
+	s := removedScenario{f: f, configPath: configPath, profiles: profiles, url: srv.URL, steps: steps, refused: &refused, token: &token, paired: &paired, pairedAccount: &pairedAccount, titles: titles, ctx: authCtx}
 	// The first sign-in is the one the computer later loses; the daemon accepts it and the record is still there.
 	f.kept = true
 	if out, err := runBrowserLogin(t, s.ctx, configPath, "login", "--no-browser"); err != nil {
@@ -137,6 +138,9 @@ func TestLoginAddsRemovedComputerBackToTheSameAccount(t *testing.T) {
 	out, err := runBrowserLogin(t, s.ctx, s.configPath, "login", "--no-browser", "--reauth")
 	if err != nil {
 		t.Fatalf("login --reauth: %v\n%s", err, out)
+	}
+	if *s.pairedAccount != "usr_browser" {
+		t.Fatalf("re-add paired with account %q, want the one this login's own approval named", *s.pairedAccount)
 	}
 	if got := strings.Join(*s.steps, ","); got != "cleanup,install,pair" || *s.token != "readd-token" || s.f.enrollCalls != 1 {
 		t.Fatalf("steps=%s token=%q enrollments=%d (the removed record must not be replaced, only cleaned and added)", got, *s.token, s.f.enrollCalls)

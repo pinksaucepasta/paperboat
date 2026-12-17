@@ -117,7 +117,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 		}
 		// A computer whose record the server removed is added again, as a browser sign-in does (U5).
 		state := config.BrowserLoginState{Credential: &credential, Profile: &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID}}
-		if err := readdRemovedComputer(c, cfg, issuer, &state, false); err != nil {
+		if err := readdRemovedComputer(c, cfg, issuer, &state, false, me.ID); err != nil {
 			var removed *machineRemovedError
 			if !errors.As(err, &removed) {
 				return err
@@ -144,7 +144,6 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	}
 	pinServiceOwner(c.Context, c.ErrWriter, store, issuer, config.Account{ID: me.ID, Email: me.Email})
 	if readd != nil && readd.enrollment != nil {
-		readd.enrollment.AccountID = me.ID
 		if err = deps.pairLoginDevice(c, issuer, readd.enrollment); err != nil {
 			return browserLoginFailure{message: "Signed in with the API token, but this computer could not be added: " + err.Error() + ". Run the same pb login again to retry.", cause: err}
 		}

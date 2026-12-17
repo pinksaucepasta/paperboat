@@ -300,8 +300,9 @@ func (e *machineRemovedError) Error() string { return "this computer was removed
 // its machine record (the signed-in account's own record; the server answers 410 user_machine_removed only then). It
 // then asks for a new enrollment in the account's workspace, so login adds the computer again as a new machine, as
 // `tailscale up` re-registers a node deleted in the admin panel. nil means not that case; a server refusal (plan
-// limit, policy) is returned to the user.
-func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool) error {
+// limit, policy) is returned to the user. approvedBy is the account this process itself got the approval for ("" for
+// a sign-in resumed from its saved state): only it may confirm the pairing's owner (LoginEnrollment.AccountID).
+func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool, approvedBy string) error {
 	deps := authDependenciesOf(c.Context)
 	machineID, err := deps.localMachineID(cfg)
 	if err != nil || machineID == "" {
@@ -334,7 +335,7 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 	}
 	resume := *state
 	resume.PreviousSessionID = "" // the wipe removes that session; completing the sign-in must not expect it
-	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt}
+	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt, AccountID: approvedBy}
 	return &machineRemovedError{account: account, resume: resume}
 }
 
