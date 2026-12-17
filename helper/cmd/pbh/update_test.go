@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
 type updateRecord struct {
@@ -61,5 +63,17 @@ func TestRunUpdateSucceedsRollsBackAndRefusesUnsigned(t *testing.T) {
 	err = runUpdate(context.Background(), fakeUpdate(&unsigned, errors.New("sha256 differs"), nil))
 	if err == nil || unsigned.backedUp || unsigned.installed || unsigned.states[len(unsigned.states)-1] != "failed" || !strings.Contains(unsigned.detail, "signature") {
 		t.Fatalf("unsigned release: %v %+v", err, unsigned)
+	}
+}
+
+// A failed server request printed by pbh itself (not returned to main) names the reference the server answered under;
+// an error that never reached the server has none to name.
+func TestShownNamesTheAnsweredReference(t *testing.T) {
+	refused := fmt.Errorf("report: %w", containers.ResponseError{Step: "report the update", Status: 502, SupportReference: "support_00000000-0000-4000-8000-000000000002"})
+	if got := shown(refused); !strings.HasSuffix(got, "(support reference support_00000000-0000-4000-8000-000000000002)") {
+		t.Fatalf("shown = %q", got)
+	}
+	if got := shown(errors.New("dial failed")); got != "dial failed" {
+		t.Fatalf("shown = %q", got)
 	}
 }

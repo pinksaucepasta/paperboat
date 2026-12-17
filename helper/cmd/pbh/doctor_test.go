@@ -81,6 +81,20 @@ func TestDoctorReportsAFailedProbeCall(t *testing.T) {
 	}
 }
 
+// A refused probe or endpoint-host check shows the reference the server answered under, so the FIX line can be found
+// in the server's reports.
+func TestDoctorFixLinesNameTheAnsweredReference(t *testing.T) {
+	refused := containers.ResponseError{Step: "probe the port", Status: 500, SupportReference: "support_00000000-0000-4000-8000-000000000001"}
+	deps, out := doctorFixture(t, "60000 65535", nil, containers.PortProbe{}, refused)
+	deps.ingress = func(context.Context, string) (containers.IngressState, error) {
+		return containers.IngressState{}, refused
+	}
+	_ = runDoctor(t.Context(), tunnelConfig(), deps, out)
+	if got := strings.Count(out.String(), "support reference "+refused.SupportReference); got < 2 {
+		t.Fatalf("probe and ingress FIX lines name the reference %d times, want both:\n%s", got, out)
+	}
+}
+
 func TestDoctorSkipsRelayOnlyInstallations(t *testing.T) {
 	deps, out := doctorFixture(t, "32768 60999", nil, containers.PortProbe{}, nil)
 	deps.probe = func(context.Context, string, int, string) (containers.PortProbe, error) {

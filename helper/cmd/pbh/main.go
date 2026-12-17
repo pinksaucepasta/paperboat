@@ -147,6 +147,16 @@ func withServerReference(ctx context.Context, err error) context.Context {
 	return reporting.WithSupportReference(ctx, containers.RequestReference(err))
 }
 
+// shown is err's text for a place that prints a failed server request itself (main prints the reference of the errors
+// it receives): the reference the server answered under goes with it, so the printed line can be found in the
+// server's reports.
+func shown(err error) string {
+	if reference := containers.RequestReference(err); reference != "" {
+		return err.Error() + " (support reference " + reference + ")"
+	}
+	return err.Error()
+}
+
 // observeSelfhost records a self-host failure. A runtime child (relay, edge) that keeps exiting is one event per
 // streak; nil for selfhost_child is a child that stayed up (relay/selfhost supervise) and ends the streak.
 func observeSelfhost(ctx context.Context, reporter *reporting.Reporter, definition string, err error) {

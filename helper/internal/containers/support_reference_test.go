@@ -165,3 +165,16 @@ func TestUpdateReportSendsItsBodyReferenceInTheHeader(t *testing.T) {
 		t.Fatalf("report header %q, error %q; want the body's %q", *sent, RequestReference(err), reference)
 	}
 }
+
+// A 426 whose body carries no message (a proxy, empty) still says this release must be updated.
+func TestUpdateFloorRefusalWithoutAMessageSaysWhatToDo(t *testing.T) {
+	dir, _ := refusingServerWith(t, "", http.StatusUpgradeRequired, "")
+	update, err := OpenUpdateNode(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = update.Check(context.Background(), "1")
+	if !errors.Is(err, ErrUpdateRequired) || !strings.Contains(err.Error(), ErrUpdateRequired.Error()) {
+		t.Fatalf("empty 426 lost its what-to-do: %v", err)
+	}
+}

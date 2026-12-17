@@ -76,6 +76,9 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(body, &refusal)
+		if refusal.Error.Message == "" { // a proxy's or empty answer: still say what to do
+			refusal.Error.Message = ErrUpdateRequired.Error()
+		}
 		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference, Message: refusal.Error.Message}
 	case status != http.StatusOK:
 		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference}

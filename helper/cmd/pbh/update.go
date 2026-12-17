@@ -97,7 +97,7 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := node.Report(report, *request, state, detail, reference); err != nil {
-			fmt.Fprintf(out, "update %s: reporting %s failed: %v\n", *target, state, err)
+			fmt.Fprintf(out, "update %s: reporting %s failed: %s\n", *target, state, shown(err))
 		}
 	})
 	if err != nil {
@@ -344,7 +344,7 @@ func lastLine(output string) string {
 func updateLoop(ctx context.Context, dir string, out io.Writer) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
-	var lastRefusal time.Time
+	var lastFailure time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -359,9 +359,9 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
 		request, err := node.Check(check, version)
 		cancel()
-		if errors.Is(err, containers.ErrUpdateRequired) && time.Since(lastRefusal) > time.Hour {
-			lastRefusal = time.Now()
-			fmt.Fprintf(out, "%v (support reference %s)\n", err, containers.RequestReference(err))
+		if err != nil && time.Since(lastFailure) > time.Hour { // once an hour, not once a minute
+			lastFailure = time.Now()
+			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
 		}
 		if err != nil || request == nil {
 			continue

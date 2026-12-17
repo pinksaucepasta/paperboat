@@ -101,14 +101,14 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 	defer stop()
 	result, err := d.probe(ctx, "tcp", port, nonce)
 	if err != nil {
-		report(false, "", "the control plane could not run the reachability check ("+err.Error()+"); check the node is claimed and the service runs, then rerun pbh doctor")
+		report(false, "", "the control plane could not run the reachability check ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 	} else {
 		report(result.Reachable, fmt.Sprintf("test port %d is reachable from the control plane", port), reachabilityAdvice(port, result.Detail, rules))
 	}
 	listeners(ctx, c, d, true, out, report)
 	state, err := d.ingress(ctx, c.EndpointHost)
 	if err != nil {
-		report(false, "", "could not read the endpoint host status from the control plane ("+err.Error()+"); check the node is claimed and the service runs, then rerun pbh doctor")
+		report(false, "", "could not read the endpoint host status from the control plane ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 	} else {
 		report(state.Verified, "the control plane verified "+c.EndpointHost+" reaches this node", ingressAdvice(c.EndpointHost, state.Reason))
 	}
@@ -133,7 +133,7 @@ func listeners(ctx context.Context, c selfhost.Config, d doctorDeps, canProbe bo
 			}
 			result, err := d.probe(ctx, p.transport, p.port, "")
 			if err != nil {
-				report(false, "", "the control plane could not check "+name+" ("+err.Error()+"); check the node is claimed and the service runs, then rerun pbh doctor")
+				report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
 				continue
 			}
 			report(result.Reachable, name+" is reachable from the control plane", nodePortAdvice(name, p.transport, p.port, component.Capability, result.Detail))
