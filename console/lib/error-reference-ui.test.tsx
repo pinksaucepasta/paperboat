@@ -34,3 +34,20 @@ test("every error state shows its reference with a copy button: a form error, a 
   const offline = renderToStaticMarkup(<ErrorMessage error={new ApiError(0, "network", "Couldn’t reach Paperboat.")} />)
   expect(offline).toMatch(/Reference:.*support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/)
 })
+
+test("an error only the browser made shows no reference: nothing on the server or in the tracker would answer to it", () => {
+  const made = [
+    new ApiError(403, "team_entitlement_required", "An active Team plan is needed."),
+    new ApiError(409, "recording_key_conflict", "Reload and try again."),
+    new ApiError(0, "bucket_unreachable", "The browser could not read the team bucket."),
+    new ApiError(409, "machine_limit_reached", "This workspace has reached its machine limit."),
+  ]
+  for (const error of made) {
+    const html = renderToStaticMarkup(<ErrorMessage error={error} />)
+    expect(html).toContain(error.message)
+    expect(html).not.toContain("Reference:")
+  }
+  // The same refusal with the server's own reference still shows it, and an unexpected failure still gets one.
+  expect(renderToStaticMarkup(<ErrorMessage error={new ApiError(409, "x", "No.", undefined, undefined, { reference })} />)).toContain(reference)
+  expect(renderToStaticMarkup(<ErrorMessage error={new Error("render")} />)).toContain("Reference:")
+})
