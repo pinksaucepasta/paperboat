@@ -127,7 +127,7 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                           final key = keys[i];
                           if (key.isRowBreak) {
                             return ListTile(
-                              key: ObjectKey('row$i'),
+                              key: ValueKey('row$i'),
                               leading: const Icon(
                                 Icons.subdirectory_arrow_left,
                               ),

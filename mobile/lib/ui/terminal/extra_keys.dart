@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
-import '../../theme/space.dart';
 import 'extra_key_defs.dart';
 
 /// How long a key is held before it repeats or a modifier locks (Android's long-press time, as Termux
@@ -225,6 +225,8 @@ class _KeyCellState extends State<_KeyCell> {
   bool _down = false;
   bool _held =
       false; // the hold already did its work, so the release is not a tap
+  bool _moved = false; // the finger travelled (a scroll of the row): no tap
+  Offset _origin = Offset.zero;
 
   bool get _isModifier => widget.def.modifier != null;
 
@@ -244,6 +246,8 @@ class _KeyCellState extends State<_KeyCell> {
   void _onDown(PointerDownEvent e) {
     setState(() => _down = true);
     _held = false;
+    _moved = false;
+    _origin = e.localPosition;
     _stop();
     final repeats = widget.def.repeats;
     final locks = _isModifier;
@@ -260,13 +264,21 @@ class _KeyCellState extends State<_KeyCell> {
   }
 
   void _onMove(PointerMoveEvent e) {
-    if (widget.onPopup == null) return;
     // Above the key's top edge: the popup shows; back over the key it goes away (Termux :430-441).
-    if (_popup == null && e.localPosition.dy < 0) {
+    if (widget.onPopup != null) {
+      if (_popup == null && e.localPosition.dy < 0) {
+        _stop();
+        _showPopup();
+      } else if (_popup != null && e.localPosition.dy >= 0) {
+        _hidePopup();
+      }
+    }
+    // A drag past the touch slop is a scroll of the row (or a miss), not a press or a hold.
+    if (_popup == null &&
+        !_moved &&
+        (e.localPosition - _origin).distance > kTouchSlop) {
+      _moved = true;
       _stop();
-      _showPopup();
-    } else if (_popup != null && e.localPosition.dy >= 0) {
-      _hidePopup();
     }
   }
 
@@ -278,7 +290,7 @@ class _KeyCellState extends State<_KeyCell> {
     if (popupShown) {
       _haptic();
       widget.onPopup?.call();
-    } else if (!_held) {
+    } else if (!_held && !_moved) {
       _haptic();
       widget.onPress();
     }
