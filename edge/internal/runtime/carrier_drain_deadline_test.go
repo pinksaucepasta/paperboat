@@ -110,6 +110,18 @@ func TestCarrierDrainWaitsForOpenStreamsAndNamesTheOnesItCuts(t *testing.T) {
 			if got := lines.String(); !strings.Contains(got, `"msg":"carrier_drain_deadline"`) || !strings.Contains(got, `"open_streams":1`) {
 				t.Fatalf("the drain cut an open stream without saying so: %s", got)
 			}
+			// Past the deadline nothing stays owned: the carrier is closed and the stream it held is cut, not leaked.
+			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = assembly.Shutdown(shutdown)
+			select {
+			case <-server.Done():
+			default:
+				t.Fatal("the carrier is still open after the drain deadline and shutdown")
+			}
+			if _, cut, _ := server.End(); cut != 1 || server.ActiveStreams() != 0 {
+				t.Fatalf("the carrier ended with %d cut streams and %d still owned, want 1 and 0", cut, server.ActiveStreams())
+			}
 		})
 	}
 }
