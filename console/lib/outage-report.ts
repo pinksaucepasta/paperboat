@@ -25,6 +25,8 @@ let now = () => Date.now()
 export function useOutageSink(next?: Sink, clock?: () => number): void {
   sink = next ?? toTracker
   now = clock ?? (() => Date.now())
+  failing.clear() // streaks and cooldowns belong to the clock they were stamped with: a test file's leftovers must not leak into the next
+  lastSent.clear()
 }
 
 const failing = new Set<string>()
