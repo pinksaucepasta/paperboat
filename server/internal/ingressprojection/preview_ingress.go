@@ -14,8 +14,12 @@ import (
 )
 
 // Public preview authority comes from the admitted owner publication, not a
-// browser viewer grant. A public preview whose owner saved a list of viewers
-// (browser_viewer_policies) gets no public decision: the edge serves it only on
+// browser viewer grant. An edge's decision needs only that edge serving the route (its preview_routes row: its
+// observation of the route on a live carrier), never the preview's readiness (ready_at): the host reports that
+// only once every holder serves, after a retry, so one slow holder kept the others refusing visitors (india/anvit
+// 2026-12-17 02:40Z, ~6 s behind us-west-1). ngrok and cloudflared serve a name as soon as the agent's
+// registration on that edge completes (ngrok-go internal/tunnel/client/session.go, cloudflared connection/control.go).
+// A public preview whose owner saved a list of viewers (browser_viewer_policies) gets no public decision: the edge serves it only on
 // a signed-in viewer's browser decision (controlplane.listedPublicPreviews). Its accounting binding reuses the same retained ledger
 // as durable public routes and restricted browser ingress.
 const publicPreviewIngressSQL = `
@@ -24,7 +28,7 @@ SELECT m.environment_id,p.account_id,a.tunnel_id,a.route_generation,a.route_id,a
  a.process_generation,a.config_generation,a.route_generation,p.id,coalesce(p.owner_team_id,''),
  LEAST($3::timestamptz+interval '10 seconds',a.expires_at,p.lease_deadline,p.user_deadline,identity.expires_at,n.registry_expires_at,n.last_heartbeat_at+interval '15 seconds')
 FROM (SELECT preview_id,account_id,tunnel_id,route_generation,route_id,host_id,edge_node_id,edge_process_epoch,connector_id,
- connector_session_id,process_generation,config_generation,operation_id,lease_generation,state,edge_ready,origin_ready,expires_at,
+ connector_session_id,process_generation,config_generation,operation_id,lease_generation,expires_at,
  machine_identity_public_key FROM preview_routes
  UNION ALL ` + handoverPreviewRoutesSQL + `) a
 JOIN preview_leases p ON p.id=a.preview_id AND p.account_id=a.account_id
@@ -43,7 +47,7 @@ JOIN LATERAL (
 WHERE a.edge_node_id=$1 AND a.edge_process_epoch=$2
  AND p.access_mode=$4
  AND ($4::text<>'public' OR NOT EXISTS(SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=p.id AND v.owner_account_id=p.account_id AND v.audience<>'public')) AND ($5::text='' OR p.id=$5) AND ($6::text='' OR a.route_id=$6) AND ($7::text='' OR publication.hostname=$7) AND ($8::text='' OR a.operation_id=$8) AND ($9::bigint=0 OR a.lease_generation=$9) AND p.terminal_state='active' AND p.lease_deadline>$3 AND (p.user_deadline IS NULL OR p.user_deadline>$3)
- AND a.lease_generation>0 AND a.lease_generation<=p.generation AND a.state='ready' AND a.edge_ready AND a.origin_ready AND a.expires_at>$3
+ AND a.lease_generation>0 AND a.lease_generation<=p.generation AND a.expires_at>$3
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')
  AND m.public_identity_key=a.machine_identity_public_key AND identity.issued_at<=$3 AND identity.expires_at>$3
  AND (p.owner_team_id IS NULL OR (paperboat.team_paid_entitled(p.owner_team_id) AND paperboat.workspace_preview_management_allowed(p.account_id,p.owner_team_id,p.id)))
@@ -62,7 +66,7 @@ WHERE a.edge_node_id=$1 AND a.edge_process_epoch=$2
 const handoverPreviewRoutesSQL = `SELECT p.id,p.account_id,COALESCE(c.admission->'binding'->>'tunnel_id',''),r.revision,x.route_id,
  p.owner_machine_id,x.edge_node_id,x.edge_process_epoch,COALESCE(c.admission->'binding'->>'connector_id',''),c.session_id,
  c.process_generation,COALESCE((c.admission->'binding'->>'config_generation')::bigint,0),x.route_id,1::bigint,
- CASE WHEN p.ready_at IS NOT NULL THEN 'ready' ELSE 'edge_ready' END,true,p.ready_at IS NOT NULL,c.expires_at,ra.public_identity_key
+ c.expires_at,ra.public_identity_key
 FROM endpoint_edge_assignments x
 JOIN endpoint_routes r ON r.id=x.route_id
 JOIN endpoints e ON e.id=x.endpoint_id AND e.kind='preview' AND e.desired_state='active'
