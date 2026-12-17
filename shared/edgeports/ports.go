@@ -28,7 +28,7 @@ const (
 	CarrierQUIC      = 7273 // edge carrier, UDP
 	RelayWSS         = 7274 // relay WSS (TCP) and STUN (UDP) when it shares a node with an edge; relay-only uses 443
 	RelayQUIC        = 7275 // relay QUIC, UDP
-	RelayMesh        = 7276 // relay-to-relay mesh, UDP default
+	RelayMesh        = 7276 // UDP peer-relay service (-peer-relay-addresses); the relay mesh runs on RelayQUIC
 	Claim            = 7277 // pbh claim/enroll HTTPS, TCP
 	EdgeHealth       = 7278 // edge health and metrics, loopback only
 	EdgePrivateHTTPS = 7279 // edge private HTTPS, loopback only
