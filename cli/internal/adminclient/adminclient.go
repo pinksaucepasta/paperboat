@@ -63,6 +63,7 @@ type Escalator struct {
 	Args        []string // the command's own arguments, without the program name
 	Rerun       func(ctx context.Context, executable string, args []string) (int, error)
 	Stderr      io.Writer
+	recipe      bool // the refused request is a recipe bind (Do sets it)
 }
 
 // rerunTimeout bounds an elevated re-run, prompt included; the re-run bounds its own work.
@@ -106,6 +107,7 @@ func (e Escalator) Do(ctx context.Context, request adminapi.Request) (adminapi.R
 	}
 	var roleErr *adminapi.RoleError
 	if errors.As(err, &roleErr) {
+		e.recipe = request.Op == adminapi.OpRecipeBind
 		return response, e.escalate(ctx, roleErr)
 	}
 	if errors.Is(err, adminapi.ErrUnavailable) {
@@ -143,6 +145,11 @@ func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
 func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) error {
 	// A UAC re-run gets its own console, so its JSON would never reach this caller: print the command instead.
 	interactive := e.Interactive != nil && e.Interactive() && !(runtime.GOOS == "windows" && slices.Contains(e.Args, "--json"))
+	// A recipe pairing never prompts (pb install's recipe preflight takes root or passwordless sudo), so with no
+	// terminal it re-runs through that sudo, as pb pair did before paperboatd held the binding (07f8a171b6).
+	if !interactive && e.recipe && sudoNeedsNoPassword(ctx) {
+		interactive = true
+	}
 	switch Decide(roleErr, interactive) {
 	case ActionOtherAccount:
 		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
@@ -216,7 +223,15 @@ func Command(goos, executable string, args []string) string {
 		}
 		return strings.Join(parts, " ") + " (from a terminal opened with Run as administrator)"
 	}
-	return "sudo -- " + shellCommand(executable, args)
+	return strings.Join(append(append([]string{"sudo"}, sudoFlags()...), "--", shellCommand(executable, args)), " ")
+}
+
+// sudoFlags keeps PB_RECIPE through sudo's environment reset: a recipe pairing re-run without it has no token.
+func sudoFlags() []string {
+	if os.Getenv("PB_RECIPE") != "" {
+		return []string{"--preserve-env=PB_RECIPE"}
+	}
+	return nil
 }
 
 // shellCommand is executable and args quoted for a POSIX shell, a pbr_ token replaced.
