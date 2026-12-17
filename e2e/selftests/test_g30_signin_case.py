@@ -14,5 +14,12 @@ class SignInRow(unittest.TestCase):
         self.assertTrue(all('i' in flags for flags in matches), matches)
 
 
+    def test_the_rows_are_table_rows_of_the_logs_page(self):
+        # console/components/logs/activity-log.tsx renders tr[data-log-row] since dfa42b78c8; "li time" matched nothing (golden 2026-12-17)
+        text = CHECK.read_text()
+        self.assertNotIn('"li time[datetime]"', text)
+        self.assertIn('tr[data-log-row] time[datetime]', text)
+
+
 if __name__ == '__main__':
     unittest.main()
