@@ -131,8 +131,9 @@ void main() {
     );
 
     core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
-    await tester.pump(const Duration(seconds: 1)); // the count stops with it
+    await settle(tester); // the overlay fades out
     expect(find.textContaining('Last contact'), findsNothing);
+    await tester.pump(const Duration(seconds: 1)); // the count stops with it
   });
 
   testWidgets('a Reconnect the core cannot try keeps the count going', (

@@ -185,8 +185,13 @@ class TerminalHub extends ChangeNotifier {
     }
     if (tab == null) return _core.terminalReconnect(handle);
     if (tab.phase == TerminalPhase.ended) return;
-    final (phase, message, reason, lastContact, events) =
-        (tab.phase, tab.message, tab._reason, tab.lastContact, tab._events);
+    final (phase, message, reason, lastContact, events) = (
+      tab.phase,
+      tab.message,
+      tab._reason,
+      tab.lastContact,
+      tab._events,
+    );
     tab.phase = TerminalPhase.reconnecting;
     tab.message = tab._reason = tab.lastContact = null;
     notifyListeners();
