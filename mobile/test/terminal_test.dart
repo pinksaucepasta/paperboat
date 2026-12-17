@@ -99,6 +99,39 @@ void main() {
     expect(core.calls, contains('terminal.reconnect h1'));
   });
 
+  testWidgets('a silent link counts up from the last contact, as mosh does', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    final heard = DateTime.now().subtract(const Duration(seconds: 12));
+    final event = CoreEvent.parse({
+      'type': 'terminal',
+      'handle': 'h1',
+      'state': 'reconnecting',
+      'message': 'No reply from nas.',
+      'lastContact': heard.millisecondsSinceEpoch,
+    });
+    core.emit(event!);
+    await settle(tester);
+    expect(
+      find.text('Reconnecting: No reply from nas. Last contact 12 s ago.'),
+      findsOneWidget,
+    );
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.text('Reconnecting: No reply from nas. Last contact 13 s ago.'),
+      findsOneWidget,
+    );
+
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tester.pump(const Duration(seconds: 1)); // the count stops with it
+    expect(find.textContaining('Last contact'), findsNothing);
+  });
+
   testWidgets('offline while reconnecting says it will retry', (tester) async {
     final core = coreOf(await openTerminal(tester));
     core.emit(const NetworkEvent(false));

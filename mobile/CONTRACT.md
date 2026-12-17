@@ -98,7 +98,7 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 ### Events (`type`)
 
 - `vpn` → `VpnState`
-- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss"}`; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
+- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss", lastContact?: Int}`; `lastContact` (on `reconnecting` while the link is kept but silent) is when the machine was last heard, Unix ms, for a "Last contact Ns ago" count; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
 - `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)

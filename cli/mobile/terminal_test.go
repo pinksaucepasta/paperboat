@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // streamConn is a live terminal stream. It ends by itself when the shell exits (exit), and otherwise only when this
@@ -118,7 +119,10 @@ func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
 				}
 			}
 			raw.stall(t, true)
-			if got := waitEvent(t, &p.eventPlatform, terminalIs("reconnecting")); got["message"] != "No reply from mac yet." {
+			got := waitEvent(t, &p.eventPlatform, terminalIs("reconnecting"))
+			heard, _ := got["lastContact"].(float64)
+			if ago := time.Since(time.UnixMilli(int64(heard))); got["message"] != "No reply from mac." ||
+				ago < terminalprotocol.StallAfter || ago > terminalprotocol.StallAfter+5*time.Second {
 				t.Fatalf("silent link shown as %v", got)
 			}
 			if !revoked {

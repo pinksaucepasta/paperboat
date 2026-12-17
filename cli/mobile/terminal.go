@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
@@ -403,7 +404,10 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 			}
 			t.state("reconnecting", message)
 		case tunnel.ReconnectStalled:
-			t.state("reconnecting", "No reply from "+t.machineName+" yet.")
+			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
+			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
+			t.core.emit("terminal", map[string]any{"handle": t.handle, "state": "reconnecting",
+				"message": "No reply from " + t.machineName + ".", "lastContact": time.Now().Add(-terminalprotocol.StallAfter).UnixMilli()})
 		case tunnel.ReconnectResumed:
 			t.state("attached", "")
 		case tunnel.ReconnectRecovered:

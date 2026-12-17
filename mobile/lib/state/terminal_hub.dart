@@ -24,6 +24,10 @@ class TerminalTab {
   TerminalPhase phase = TerminalPhase.connecting;
   String? message;
 
+  /// While a silent link is kept: when the machine was last heard. [message] then ends with a count up from it.
+  DateTime? lastContact;
+  String? _reason;
+
   /// The carrier while attached, as the core reports it; null when it did not say.
   ConnectionPath? path;
 }
@@ -35,6 +39,7 @@ class TerminalHub extends ChangeNotifier {
   final Core _core;
   final List<TerminalTab> _tabs = [];
   final Map<String, String> _selected = {};
+  Timer? _contactTicker;
 
   List<TerminalTab> get tabs => List.unmodifiable(_tabs);
 
@@ -121,11 +126,47 @@ class TerminalHub extends ChangeNotifier {
     for (final t in _tabs) {
       if (t.handle != event.handle) continue;
       t.phase = event.phase;
-      t.message = event.message;
+      t.lastContact = event.lastContact;
+      t._reason = event.message;
+      t.message = _withContact(t);
       t.path = event.path;
+      if (t.lastContact != null) {
+        _contactTicker ??= Timer.periodic(const Duration(seconds: 1), _tick);
+      }
       notifyListeners();
       return;
     }
+  }
+
+  static String? _withContact(TerminalTab t) {
+    final since = t.lastContact;
+    if (since == null) return t._reason;
+    final seconds = DateTime.now().difference(since).inSeconds;
+    final ago = 'Last contact ${seconds < 0 ? 0 : seconds} s ago.';
+    return t._reason == null ? ago : '${t._reason} $ago';
+  }
+
+  // Like mosh's "Last contact Ns ago", the count goes up each second while a silent link is kept.
+  void _tick(Timer timer) {
+    final counting = [
+      for (final t in _tabs)
+        if (t.lastContact != null) t,
+    ];
+    if (counting.isEmpty) {
+      timer.cancel();
+      _contactTicker = null;
+      return;
+    }
+    for (final t in counting) {
+      t.message = _withContact(t);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _contactTicker?.cancel();
+    super.dispose();
   }
 
   /// Asks the core to try now. The tab shows reconnecting, without the reason of an earlier state, until the core
@@ -138,9 +179,10 @@ class TerminalHub extends ChangeNotifier {
     }
     if (tab == null) return _core.terminalReconnect(handle);
     if (tab.phase == TerminalPhase.ended) return;
-    final (phase, message) = (tab.phase, tab.message);
+    final (phase, message, reason, lastContact) =
+        (tab.phase, tab.message, tab._reason, tab.lastContact);
     tab.phase = TerminalPhase.reconnecting;
-    tab.message = null;
+    tab.message = tab._reason = tab.lastContact = null;
     notifyListeners();
     try {
       await _core.terminalReconnect(handle);
@@ -148,6 +190,8 @@ class TerminalHub extends ChangeNotifier {
       if (tab.phase == TerminalPhase.reconnecting && tab.message == null) {
         tab.phase = phase;
         tab.message = message;
+        tab._reason = reason;
+        tab.lastContact = lastContact;
         notifyListeners();
       }
       rethrow;
