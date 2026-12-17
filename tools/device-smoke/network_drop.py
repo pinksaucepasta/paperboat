@@ -25,6 +25,7 @@ import sys
 import time
 import uuid
 
+import daemon_diagnostics
 from session_cleanup import cleanup
 from session_lifecycle import keep_state, ready, show_state
 from terminal_lifecycle import Terminal
@@ -35,9 +36,6 @@ PB = winhost.pb_path()
 DEVICE = winhost.device()
 RULE = ['OUTPUT', '-m', 'owner', '--uid-owner', str(os.getuid()), '!', '-o', 'lo', '-j', 'DROP']
 DARWIN = not DEVICE and os.uname().sysname == 'Darwin'
-# The root daemon's diagnostics: <StateRoot>/diagnostics (cli/internal/localdaemon daemon_unix.go/daemon_windows.go). The per-user
-# state/diagnostics of the pre-root-only install stays empty, so every event count read 0 (golden G-45 2026-12-17).
-DIAGNOSTICS = Path(('/Library/Application Support/Paperboat' if DARWIN else '/var/lib/paperboat') + '/user/runtime/daemon/diagnostics')
 # The stock macOS pf.conf evaluates com.apple/* anchors, so no change to the main ruleset is needed.
 ANCHOR = 'com.apple/pbsmoke'
 PF_RULE = 'block drop out quick on ! lo0 proto { tcp udp } all user %d\n' % os.getuid()
@@ -141,15 +139,8 @@ def shell_pid(raw):
 
 
 def daemon_lines(pattern='.'):
-    """The lines of the daemon's diagnostic event files that match the regex `pattern` (on the device for a Windows client:
-    %ProgramData%\\Paperboat\\root\\diagnostics). The root daemon's directory is read with sudo -n."""
-    if DEVICE:
-        return DEVICE.matching_lines(DEVICE.runtime_dir().parent.parent / 'root' / 'diagnostics', '*.ndjson', pattern)
-    read = subprocess.run(['sudo', '-n', 'sh', '-c', 'cat "$1"/*.ndjson', 'sh', str(DIAGNOSTICS)], capture_output=True, text=True,
-                          errors='replace', timeout=60)
-    if read.returncode and not read.stdout:
-        raise RuntimeError('could not read the daemon diagnostics in %s: %s' % (DIAGNOSTICS, read.stderr.strip()[-200:]))
-    return [line for line in read.stdout.splitlines() if re.search(pattern, line)]
+    """The lines of the daemon's diagnostic event files that match the regex `pattern` (on the device for a Windows client)."""
+    return daemon_diagnostics.lines(pattern, DEVICE)
 
 
 def diagnostic_lines():

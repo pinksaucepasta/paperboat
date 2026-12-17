@@ -7,21 +7,18 @@ Usage: free_plan.py TARGET
 """
 import argparse
 import contextlib
-import glob
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import time
 import urllib.request
 
+import daemon_diagnostics
 import winhost
 
-HOME = Path.home()
 PB = winhost.pb_path()
-GATES = ('machine_plan_inactive', 'subscription_required', '"http_status":"402"')
 
 
 def api(path, token, server):
@@ -57,20 +54,14 @@ def credential():
 
 
 def gate_events():
-    """How many local diagnostics events mention a plan gate."""
+    """How many diagnostics events of this machine (pb's own and the daemon's) mention a plan gate."""
+    pattern = '(?i)machine_plan_inactive|subscription_required|"http_status": ?"402"'
     device = winhost.device()
     if device:
-        directory = winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics'
-        return sum(device.count_in_files(directory, '*.ndjson', text) for text in GATES + ('"http_status": "402"',))
-    import cli_credential
-    gate = 0
-    state = HOME / ('Library/Application Support/Paperboat/state' if cli_credential.DARWIN else '.local/state/paperboat')
-    for path in glob.glob(str(state / 'diagnostics/*.ndjson')):
-        for line in open(path, errors='replace'):
-            lowered = line.lower()
-            if 'machine_plan_inactive' in lowered or 'subscription_required' in lowered or '"http_status":"402"' in lowered.replace(' ', ''):
-                gate += 1
-    return gate
+        directories = (winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics',
+                       daemon_diagnostics.device_daemon(device))
+        return sum(len(device.matching_lines(directory, '*.ndjson', pattern)) for directory in directories)
+    return len(daemon_diagnostics.user_lines(pattern)) + len(daemon_diagnostics.lines(pattern))
 
 
 def main():

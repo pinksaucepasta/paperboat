@@ -777,7 +777,7 @@ TLIST=($DEVICES)
 
         def run(argv, **options):
             seen.append(argv[-1])
-            return SimpleNamespace(stdout='log of ' + str(len(seen)), stderr='')
+            return SimpleNamespace(stdout='log of ' + str(len(seen)), stderr='', returncode=0)
         with patch.object(e, 'restart_local', lambda binary: None), \
                 patch.object(e, 'attempt', lambda *a: (_ for _ in ()).throw(RuntimeError('ssh self: still failing'))), \
                 patch.object(e.subprocess, 'run', run):

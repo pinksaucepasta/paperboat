@@ -26,25 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-type hostdHost interface {
-	StartHostd(context.Context) error
-	ShutdownHostd(context.Context) error
-	WorkloadStatus() hostdproto.WorkloadStatus
-	UpdateGate() hostdproto.UpdateGateHandler
-	OpenSSHStreams(context.Context) (int, error)
-}
-
-// hostdBridge is a host that serves the workloads bridge on hostd's workloads socket (hostruntime.ProcessOwner).
-type hostdBridge interface {
-	BindLifecycle(endpoint string, token []byte, fence func() hostdproto.Status, acquire func(string, uint64) (func(), error))
-	StartBridge(context.Context) error
-}
-
-type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
-
 var newProductionOwner = hostruntime.NewProductionOwner
-
-type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
 // RunHostChildHostd starts hostd-owned workloads first, then the worker as a same-user child process
 // (pb daemon __host worker). It returns when ctx ends or a part fails; the host child then exits and paperboatd
@@ -181,8 +163,8 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := notifier.Ready(); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
-		return runtimeFailure("hostd readiness could not be written", err)
+	if err := announceHostdReady(output, config.Ready); err != nil {
+		return err
 	}
 	watchdogInterval := notifier.WatchdogInterval()
 	var watchdog <-chan time.Time

@@ -238,7 +238,8 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		if l.awaitAdmission(conn, host, hostInDecisions(decisions, host), adm.awaitsAuthority()) {
+		// A stopped tunnel no holder took above gets TLS for its 502 page (G-17), at once instead of a 404.
+		if l.tunnelOffline(host) || l.awaitAdmission(conn, host, hostInDecisions(decisions, host), adm.awaitsAuthority()) {
 			authorizedHTTPS = true
 		} else {
 			if l.holdableName != nil && l.holdableName(host) {
@@ -391,6 +392,12 @@ func (l *SharedTLSListener) withheldOrOffline(host string) bool {
 	}
 	offline, ok := l.authority.(interface{ OwnerOffline(string) bool })
 	return ok && offline.OwnerOffline(host)
+}
+
+// tunnelOffline: host is a tunnel the server lists as stopped serving (IngressAuthority.TunnelOffline).
+func (l *SharedTLSListener) tunnelOffline(host string) bool {
+	offline, ok := l.authority.(interface{ TunnelOffline(string) bool })
+	return ok && offline.TunnelOffline(host)
 }
 
 func (l *SharedTLSListener) Accept() (net.Conn, error) {

@@ -302,7 +302,7 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	// resolvedClient is set when the machine came from the server, not the daemon's inventory (a machine added since
 	// its last refresh).
 	step = "refresh host keys"
-	machine, noHostKeys := freshenSSHHostKeys(setupCtx, machine, resolvedClient == nil, func() (api.UserMachine, error) {
+	machine, noHostKeys := freshenSSHHostKeys(setupCtx, machine, machine.Alias+"."+domain, target.Port, resolvedClient == nil, func() (api.UserMachine, error) {
 		_, refreshed, _, err := resolveSSHCommandTargetWarm(ctx, alias)
 		return refreshed, err
 	})

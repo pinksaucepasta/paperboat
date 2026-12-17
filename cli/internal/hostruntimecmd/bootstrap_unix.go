@@ -272,8 +272,8 @@ func installForPairing(ctx context.Context, serverURL string) error {
 	return err
 }
 
-// restartEnrolledHost has paperboatd restart its host child and go online, and waits until the host is ready (its
-// work socket listens) and the server accepted the new host's first runtime observation, which marks the machine
+// restartEnrolledHost has paperboatd restart its host child and go online, and waits until the host is ready (it
+// serves) and the server accepted the new host's first runtime observation, which marks the machine
 // online there: a pair that says done shows the machine online in the console at once. A new enrollment ends the
 // owner's `pb service stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
 // must run to serve the new enrollment.

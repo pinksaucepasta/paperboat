@@ -18,6 +18,7 @@ func TestProductionRunDoesNotClaimReadinessWithoutHostdCredentials(t *testing.T)
 		Socket:     `\\.\pipe\PaperboatHostd-test-no-credentials`,
 		StateDir:   filepath.Join(t.TempDir(), "hostd"),
 		Executable: filepath.Join(t.TempDir(), "pb.exe"),
+		Ready:      func() { t.Error("the host child was told hostd serves") },
 	}
 	for name, token := range map[string][]byte{"none": nil, "short": bytes.Repeat([]byte{0x5a}, 31), "long": bytes.Repeat([]byte{0x5a}, 33)} {
 		output.Reset()

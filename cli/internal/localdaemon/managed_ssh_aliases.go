@@ -8,6 +8,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
+// ManagedSSHKnownHostsFile is the known_hosts file, in the daemon's runtime directory, that the managed OpenSSH
+// configuration's KnownHostsCommand reads on Unix.
+const ManagedSSHKnownHostsFile = "ssh_known_hosts"
+
 // managedSSHAliasTargets builds the OpenSSH aliases from the machines the inventory refresh just
 // listed; it lists nothing itself (a second full listing per refresh was one of the largest loads).
 func managedSSHAliasTargets(machines []api.UserMachine) []managedssh.OpenSSHAliasTarget {

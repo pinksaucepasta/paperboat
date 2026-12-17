@@ -2,6 +2,8 @@ package hostruntimecmd
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -16,6 +18,10 @@ type HostChildHostd struct {
 	// Owner, when set, gets hostd's workload owner once it exists: the host child's work socket asks it for the
 	// worker's open SSH connections and file transfers (GET /v1/local/busy).
 	Owner func(HostChildWork)
+	// Ready, when set, is called once hostd serves ("pb daemon hostd ready"): its local components started (peer
+	// transport among them), the worker active and a handover committed. Components that ask the control plane
+	// (hostd.Component.Remote) may still be starting. The host child's "ready" waits for it.
+	Ready func()
 	// Retire, closed when paperboatd is gone, makes hostd wait for the next host child to take its listeners over
 	// (bounded) instead of stopping.
 	Retire <-chan struct{}
@@ -35,3 +41,16 @@ var hostdTakeoverLimit = 2 * time.Minute
 
 // successorPoll is how often a draining generation checks that the one that took over still serves.
 var successorPoll = 2 * time.Second
+
+// announceHostdReady is the last step of hostd's start on every platform, once the worker is active and a handover
+// committed: the "pb daemon hostd ready" line, then the host child's Ready hook (its "ready", which pb service restart
+// waits for).
+func announceHostdReady(output io.Writer, ready func()) error {
+	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
+		return runtimeFailure("hostd readiness could not be written", err)
+	}
+	if ready != nil {
+		ready()
+	}
+	return nil
+}

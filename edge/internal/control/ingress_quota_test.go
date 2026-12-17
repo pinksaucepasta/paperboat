@@ -92,7 +92,7 @@ func TestIngressAuthorityListsOwnerOfflinePreviews(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		offline := []connectorprotocol.IngressOffline{}
 		if listed.Load() {
-			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.preview.test"})
+			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.preview.test"}, connectorprotocol.IngressOffline{Hostname: "stopped.tunnel.test", Tunnel: true})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}, "offline": offline})
 	}))
@@ -108,12 +108,17 @@ func TestIngressAuthorityListsOwnerOfflinePreviews(t *testing.T) {
 	if !authority.OwnerOffline("asleep.preview.test") || authority.OwnerOffline("other.preview.test") || authority.AdmitsPreview("asleep.preview.test") {
 		t.Fatal("owner-offline set wrong: it must list only the named preview and grant no carrier decision")
 	}
+	// A stopped tunnel is its own set (G-17): the tunnel's 502 page, and never the preview's owner-offline answer, which
+	// would stop the edge forwarding it to a holder whose carrier came back.
+	if authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.preview.test") {
+		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it is not an owner-offline preview")
+	}
 	listed.Store(false)
 	if _, err := authority.snapshot(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if authority.OwnerOffline("asleep.preview.test") {
-		t.Fatal("a preview the server no longer lists as owner-offline is still reported so")
+	if authority.OwnerOffline("asleep.preview.test") || authority.TunnelOffline("stopped.tunnel.test") {
+		t.Fatal("a name the server no longer lists as offline is still reported so")
 	}
 }
 

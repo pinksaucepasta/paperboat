@@ -1,16 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
@@ -103,7 +108,17 @@ func sshAPIClient(ctx *command.Context, d *deps) (*api.Client, error) {
 	return client, nil
 }
 
+// resolveSSHMachine finds requested in the server's list with its active SSH host keys, which the listing carries
+// as the daemon's inventory does (applyListedSSH); without them a machine resolved here read as having none.
 func resolveSSHMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
+	machine, err := findSSHMachine(ctx, client, requested)
+	if listed, ok := machine.CurrentSSH(); err == nil && ok {
+		machine.SSHHostKeys = listed.HostKeys
+	}
+	return machine, err
+}
+
+func findSSHMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
 	machines, err := client.ListUserMachines(ctx)
 	if err != nil {
 		return api.UserMachine{}, err
@@ -159,10 +174,12 @@ const sshHostKeysRefreshTimeout = 5 * time.Second
 // that is not in the inventory yet (added since the last refresh, so resolved from the server: inInventory false) and
 // (2) one that published its SSH host keys after the last refresh (sshd installed after pairing, a first set). A first
 // set is not a changed key (the server activates it, as at pairing), so the connection asks the daemon for one
-// refresh now instead of waiting for its event. The returned bool is true when the machine has no host keys, which
-// the caller names.
-func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, inInventory bool, resolve func() (api.UserMachine, error)) (api.UserMachine, bool) {
-	if inInventory && len(machine.SSHHostKeys) > 0 {
+// refresh now instead of waiting for its event. A machine resolved from the server whose keys the file already holds
+// (the daemon's snapshot was not ready yet, as just after a restart) needs none: that refresh waited the whole 5 s
+// while the restarted daemon started (G-47). The returned bool is true when the machine has no host keys, which the
+// caller names.
+func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, host string, port uint16, inInventory bool, resolve func() (api.UserMachine, error)) (api.UserMachine, bool) {
+	if len(machine.SSHHostKeys) > 0 && (inInventory || sshKnownHostsHold(ctx, host, port, machine.SSHHostKeys)) {
 		return machine, false
 	}
 	refreshCtx, cancel := context.WithTimeout(ctx, sshHostKeysRefreshTimeout)
@@ -173,4 +190,28 @@ func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, inInventor
 		}
 	}
 	return machine, len(machine.SSHHostKeys) == 0
+}
+
+// sshKnownHostsHold reports whether what OpenSSH reads for host already holds keys: on Unix the daemon's
+// known_hosts file (its KnownHostsCommand cats it); on Windows pb __ssh-known-hosts, which answers from the same
+// machine record or the server.
+func sshKnownHostsHold(ctx context.Context, host string, port uint16, keys []string) bool {
+	deps := hostDependenciesOf(ctx)
+	if deps.goos == "windows" {
+		return true
+	}
+	parsed, err := managedssh.ParseHostPublicKeys(keys)
+	if err != nil {
+		return false
+	}
+	want, err := managedssh.FormatKnownHosts(host, port, parsed)
+	if err != nil {
+		return false
+	}
+	paths, err := deps.daemonPaths()
+	if err != nil {
+		return false
+	}
+	have, err := os.ReadFile(filepath.Join(paths.RuntimeRoot, localdaemon.ManagedSSHKnownHostsFile))
+	return err == nil && bytes.Contains(have, want)
 }

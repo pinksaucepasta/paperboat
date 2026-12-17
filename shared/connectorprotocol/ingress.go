@@ -110,9 +110,11 @@ type IngressBlock struct {
 
 // IngressOffline names the hostname of an active foreground preview whose owner machine is offline or
 // asleep. Its lease persists and it comes back on the same URL, so the edge answers a request for it with the
-// "machine offline" page (503) instead of a 404. It grants no authority.
+// "machine offline" page (503) instead of a 404. Tunnel marks an active tunnel whose machine stopped serving it: it
+// gets the 502 upstream_unavailable page on every edge, never a 404 or "starting". It grants no authority.
 type IngressOffline struct {
 	Hostname string `json:"hostname"`
+	Tunnel   bool   `json:"tunnel,omitempty"`
 }
 
 // IngressUnavailable names a hostname whose decision the server withheld for its own failure (the route's usage

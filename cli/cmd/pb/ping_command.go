@@ -150,7 +150,30 @@ func actionPing(command *cobra.Command, args []string) error {
 		report.AverageRTTMS = float64(total) / float64(time.Millisecond) / float64(report.Received)
 	}
 	report.LossPercent = float64(report.Lost) * 100 / float64(report.Sent)
+	if report.Received == 0 {
+		explainPingLoss(command.Context(), command.ErrOrStderr())
+	}
 	return writePingReport(command.OutOrStdout(), report, jsonOutput)
+}
+
+// explainPingLoss names why no sample was answered when this computer's daemon knows (its own health: a control plane
+// it cannot reach, a certificate it does not trust). "lost" alone named nothing (golden G-59).
+func explainPingLoss(ctx context.Context, out io.Writer) {
+	ctx, cancel := context.WithTimeout(ctx, daemonSnapshotLookupTimeout)
+	defer cancel()
+	snapshot, err := hostDependenciesOf(ctx).readSnapshot(ctx)
+	if err != nil {
+		return
+	}
+	for _, item := range snapshot.Health {
+		if item.Severity == "error" && item.Title != "" {
+			fmt.Fprintf(out, "pb: %s.", item.Title)
+			if item.Recovery != "" {
+				fmt.Fprintf(out, " %s", item.Recovery)
+			}
+			fmt.Fprintln(out)
+		}
+	}
 }
 
 func writePingReport(out io.Writer, report pingReport, jsonOutput bool) error {

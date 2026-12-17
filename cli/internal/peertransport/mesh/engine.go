@@ -378,10 +378,24 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 	if !s.lb.onMeow(peer, disco) {
 		return errors.New("mesh: peer is not admitted")
 	}
+	var err error
 	if s.lb.directContact(peer) {
-		return s.awaitRelayOrDirect(ctx, peer)
+		err = s.awaitRelayOrDirect(ctx, peer)
+	} else {
+		err = s.awaitMeow(ctx, peer, nil)
 	}
-	return s.awaitMeow(ctx, peer, nil)
+	if err != nil {
+		return err
+	}
+	// An invalidation during the wait removed the admitted peer this flow's packets need; a revoked peer stays refused
+	// and keeps no answered handshake (ReplaceAllowedPeers dropped it).
+	if !s.lb.onMeow(peer, disco) {
+		s.peerReadyMu.Lock()
+		delete(s.peerReady, peer)
+		s.peerReadyMu.Unlock()
+		return errors.New("mesh: peer is not admitted")
+	}
+	return nil
 }
 
 // meowed handles a peer's answer to our handshake. Only the first answer that echoes the outstanding handshake's
@@ -418,11 +432,10 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce
 		s.resetRestartedPeer(src) // before the dial is released, so its first packets handshake at once
 	}
 	_ = s.lb.setPeerRelayRegion(src, regionID) // a reply route, not the peer's home; takes policyMu and b.mu: never under peerReadyMu
-	s.peerReadyMu.Lock()
-	defer s.peerReadyMu.Unlock()
-	if s.peerReady[src] == w { // not invalidated meanwhile
-		close(w.ready)
-	}
+	// The claimant always releases the dial, even when an invalidation removed the waiter meanwhile: the dial
+	// re-checks admission after its wait (prepareAuthorizedPeer). A claimed waiter left open stalled it to its deadline,
+	// since awaitMeow puts that same waiter back and later answers skip a claimed one.
+	close(w.ready)
 }
 
 // notePeerStartLocked records the start id from an answer to one of our own fresh nonces and reports whether it
@@ -539,6 +552,17 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 	var lastSendErr error
 	for attempt := 0; ; attempt++ {
+		// An invalidation (a refresh, a reset path) deleted this unanswered handshake: keep asking under it, so its
+		// answer still completes it; ignoring answers stranded the dial until its deadline (golden G-47 windows
+		// 2026-12-17). A handshake that took its place is followed instead.
+		s.peerReadyMu.Lock()
+		if cur := s.peerReady[peer]; cur == nil {
+			s.peerReady[peer] = w
+		} else if cur != w {
+			w = cur
+			packet = EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), cur.nonce, s.startID)
+		}
+		s.peerReadyMu.Unlock()
 		// Regional recovery may promote a different rendezvous while bootstrap is
 		// waiting for admission. Retry on the current route, not the initial one.
 		region := s.lb.peerDERPRegion(peer)
