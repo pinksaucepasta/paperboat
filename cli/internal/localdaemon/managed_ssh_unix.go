@@ -78,7 +78,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 		if err != nil {
 			return err
 		}
-		knownHosts := filepath.Join(cfg.RuntimeDirectory, "ssh_known_hosts")
+		knownHosts := filepath.Join(cfg.RuntimeDirectory, ManagedSSHKnownHostsFile)
 		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, configuration.LocalAccessBaseDomain), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
 			return fmt.Errorf("write managed SSH known hosts: %w", err)
 		}
