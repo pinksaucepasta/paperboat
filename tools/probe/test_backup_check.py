@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -30,10 +32,10 @@ class ProblemsTest(unittest.TestCase):
         old = {"failed_count": 2, "stats_reset": 1}
         cases = {
             "never archived": (good(last_archived=None), "no WAL has been archived yet"),
-            "stale": (good(last_archived=NOW - 31 * 60), "last WAL archived 31 min ago"),
+            "stale": (good(last_archived=NOW - 61 * 60), "last WAL archived 1.0 h ago"),
             "last failure newer than last success": (good(last_failed=NOW - 30, failed_count=2, last_archived=NOW - 90), "failing since"),
             "failure with no success ever": (good(last_failed=NOW - 30, last_archived=None), "failing since"),
-            "failed_count grew": (good(failed_count=3), "failed_count grew from 2 to 3"),
+            "failed_count grew": (good(failed_count=5), "failed_count grew from 2 to 5"),
         }
         for name, (s, want) in cases.items():
             with self.subTest(name):
@@ -41,7 +43,8 @@ class ProblemsTest(unittest.TestCase):
 
     def test_archiver_edges_pass(self):
         old = {"failed_count": 2, "stats_reset": 1}
-        self.assertEqual(bc.problems(good(last_archived=NOW - 30 * 60), old), {})  # exactly at the bound
+        self.assertEqual(bc.problems(good(last_archived=NOW - 60 * 60), old), {})  # exactly at the bound
+        self.assertEqual(bc.problems(good(failed_count=4), old), {})  # one growth short of the bound: a healed blip
         self.assertEqual(bc.problems(good(failed_count=2, last_failed=NOW - 600), old), {})  # an old failure, archived since
         self.assertEqual(bc.problems(good(failed_count=1, stats_reset=2), old), {})  # stats reset: lower count is not growth
         self.assertEqual(bc.problems(good(failed_count=9, stats_reset=2), old), {})  # nor is a bigger one after a reset
@@ -96,9 +99,9 @@ class AdvanceTest(unittest.TestCase):
     def test_failed_count_growth_is_measured_against_the_last_check(self):
         state, lines = self.step({}, good(failed_count=4), NOW)
         self.assertEqual((lines, state["failed_count"]), ([], 4))
-        state, lines = self.step(state, good(failed_count=5), NOW + 300)
-        self.assertIn("failed_count grew from 4 to 5", lines[0])
-        state, lines = self.step(state, good(failed_count=5), NOW + 600)
+        state, lines = self.step(state, good(failed_count=7), NOW + 300)
+        self.assertIn("failed_count grew from 4 to 7", lines[0])
+        state, lines = self.step(state, good(failed_count=7), NOW + 600)
         self.assertEqual(lines, ["canary RECOVERED: backup_archiver (db)"])
 
     def test_two_checks_red_together_alert_separately(self):
@@ -134,10 +137,34 @@ class AdvanceTest(unittest.TestCase):
         self.assertIn("backup_wal", state["said"])
 
 
+class SampleTest(unittest.TestCase):
+    def sample(self, info):
+        row = {"failed_count": 7, "last_failed": 1.0, "last_archived": 2.0, "stats_reset": 3.0, "data_dir": "/nonexistent/pg/main", "wal_bytes": 5}
+
+        def run(cmd, **_):
+            if cmd[0] == "psql":
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(row), "")
+            if isinstance(info, Exception):
+                raise info
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(info), "")
+        with patch.object(bc.subprocess, "run", run), patch.object(bc.os, "statvfs", return_value=type("V", (), {"f_blocks": 10, "f_frsize": 4})()):
+            return bc.sample()
+
+    def test_a_dead_repository_still_returns_the_archiver_and_wal_numbers(self):
+        s = self.sample(subprocess.CalledProcessError(1, "pgbackrest"))
+        self.assertEqual((s["failed_count"], s["wal_bytes"], s["fs_bytes"], s["status"]["code"]), (7, 5, 40, 98))
+        self.assertIn("pgbackrest info", bc.problems({**s, "now": 3.0}, {})["backup_fresh"])
+
+    def test_info_json_is_reduced_to_type_and_stop_time(self):
+        info = [{"status": {"code": 0, "message": "ok"}, "backup": [{"type": "diff", "label": "x", "timestamp": {"start": 1, "stop": 9}, "database": {"id": 1}}]}]
+        self.assertEqual(self.sample(info)["backups"], [{"type": "diff", "stop": 9}])
+        self.assertEqual(self.sample([])["status"]["code"], 99)  # no such stanza
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, results):
         sent = []
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"BACKUP_DB_HOST": "pbmonitor@db"}), \
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"BACKUP_CHECK_HOST": "pbmonitor@db"}), \
                 patch.object(canary, "STATE", Path(directory)), patch.object(canary, "send_alert", sent.append), \
                 patch.object(bc, "read_host", side_effect=results), patch.object(bc.time, "time", return_value=NOW):
             codes = [bc.main() for _ in results]

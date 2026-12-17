@@ -2,9 +2,9 @@
 """Database backup checks (ops tooling, run by paperboat-backup-check.timer on the canary host every 5 minutes).
 
 Replaces what deploy/pgbackrest/backup_watch.sh alerted on, without a script on the database host. It reads the host over ssh
-(BACKUP_DB_HOST, in ~/.config/paperboat-canary.env), shipping this file's own source on stdin as host_resources.py does, and checks:
+(BACKUP_CHECK_HOST, in ~/.config/paperboat-canary.env; not the old watcher's BACKUP_DB_HOST, so both can run side by side), shipping this file's own source on stdin as host_resources.py does, and checks:
   backup_archiver  WAL archiving: pg_stat_archiver shows archive-push failing (last_failed_time newer than last_archived_time),
-                   failed_count grew since the last check, or nothing was archived for LIMITS["archive_stale"]
+                   failed_count grew by LIMITS["failed_growth"] since the last check, or nothing was archived for LIMITS["archive_stale"]
   backup_wal       pg_wal is more than LIMITS["wal_fraction"] of its filesystem: a failing archive fills the disk and stops Postgres
   backup_fresh     `pgbackrest info` is unhealthy, or the newest backup (full or diff) or newest full is older than the schedule allows
   backup_check     the host could not be read for LIMITS["unreachable_after"] checks in a row
@@ -24,8 +24,9 @@ from pathlib import Path
 STANZA = "paperboat"
 # The one place for every threshold. Schedule (deploy/pgbackrest): WAL archive_timeout 60 s, full Sunday 01:00, diff Monday-Saturday 01:00.
 LIMITS = {
-    "archive_stale": 30 * 60,  # 30 forced WAL switches missed: a live database (the server writes constantly) always archives sooner
-    "wal_fraction": 0.20,  # of the pg_wal filesystem; a healthy archive keeps pg_wal near max_wal_size, a dead one grows without bound
+    "archive_stale": 60 * 60,  # archive_timeout forces a switch only after a write: an hour of silence on a database the server writes to is a dead archive; an idle one makes no WAL to fill the disk
+    "failed_growth": 3,  # archive-push retries within seconds, so a real outage adds many failures per check; one blip adds one and heals
+    "wal_fraction": 0.20,  # of the pg_wal filesystem; a healthy archive keeps pg_wal near max_wal_size, a dead one grows without bound. A disk already full of data is host_resources.py's (90% critical)
     "backup_age": 30 * 3600,  # newest full or diff: daily, plus 6 h for a long run and a late cron
     "full_age": 8 * 86400,  # newest full: weekly, plus a day
     "remind": 6 * 3600,  # like canary.py REMIND_EVERY
@@ -42,9 +43,12 @@ def sample():
     """Runs on the database host: numbers and timestamps only."""
     row = json.loads(subprocess.run(["psql", "-X", "-Atq", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", SQL],
                                     check=True, capture_output=True, text=True, timeout=20).stdout)
-    info = json.loads(subprocess.run(["sudo", "-n", "-u", "postgres", "pgbackrest", f"--stanza={STANZA}", "info", "--output=json"],
-                                     check=True, capture_output=True, text=True, timeout=45).stdout)
-    info = info[0] if info else {"status": {"code": 99, "message": "stanza not found"}}
+    try:  # a dead repository (Storage Box down, key expired) fails this; the archiver and pg_wal numbers must still get out
+        info = json.loads(subprocess.run(["sudo", "-n", "-u", "postgres", "/usr/bin/pgbackrest", f"--stanza={STANZA}", "info", "--output=json"],
+                                         check=True, capture_output=True, text=True, timeout=45).stdout)
+        info = info[0] if info else {"status": {"code": 99, "message": "stanza not found"}}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        info = {"status": {"code": 98, "message": "pgbackrest info failed: repository unreachable or key rejected"}}
     path = Path(row.pop("data_dir"))
     while True:  # the data directory is private to postgres: measure the first parent this user can stat
         try:
@@ -76,7 +80,8 @@ def problems(s, old, limits=LIMITS):
         wrong.append(f"last WAL archived {age(now - archived)} ago")
     if failed is not None and (archived is None or failed > archived):
         wrong.append(f"archive-push failing since {utc(failed)}")
-    if old.get("failed_count") is not None and old.get("stats_reset") == s["stats_reset"] and s["failed_count"] > old["failed_count"]:
+    if old.get("failed_count") is not None and old.get("stats_reset") == s["stats_reset"] \
+            and s["failed_count"] - old["failed_count"] >= limits["failed_growth"]:
         wrong.append(f"failed_count grew from {old['failed_count']} to {s['failed_count']}")
     if wrong:
         out["backup_archiver"] = "; ".join(wrong)
@@ -139,7 +144,7 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from canary import STATE, now, record_lock, send_alert, write
 
-    host = os.environ["BACKUP_DB_HOST"]
+    host = os.environ["BACKUP_CHECK_HOST"]
     STATE.mkdir(parents=True, exist_ok=True)
     path = STATE / "backup-check.json"
     try:
