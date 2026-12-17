@@ -10,8 +10,8 @@ import { controlPlaneFetch, sessionCookieNames } from "@/lib/server/control-plan
 export const metadata: Metadata = { title: "Sign-in failed" }
 
 const refusals: Record<string, { title: string; text: string }> = {
-  account_banned: { title: "This account can’t sign in", text: "Paperboat has disabled this account. If you think this is a mistake, contact support and quote the reference." },
-  ip_blocked: { title: "Sign-in isn’t available from this network", text: "Paperboat blocked sign-in from this network. Try another network, or contact support and quote the reference." },
+  account_banned: { title: "This account can’t sign in", text: "Paperboat has disabled this account. If you think this is a mistake, contact support." },
+  ip_blocked: { title: "Sign-in isn’t available from this network", text: "Paperboat blocked sign-in from this network. Try another network, or contact support." },
 }
 
 type Search = Promise<{ reason?: string; ref?: string }>
@@ -38,7 +38,10 @@ async function Failure({ searchParams }: { searchParams: Search }) {
       <h1 className="font-heading text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] font-semibold tracking-[-0.03em]">
         {refusal ? refusal.title : "We couldn’t sign you in"}
       </h1>
-      <p className="max-w-md text-base text-white/75">{refusal ? refusal.text : "Nothing changed. Try again."}</p>
+      <p className="max-w-md text-base text-white/75">
+        {refusal ? refusal.text : "Nothing changed. Try again."}
+        {refusal && isSupportReference(ref) && " Quote the reference below."}
+      </p>
       {!refusal && (
         <Button size="lg" className={`mt-3 ${brandPrimary}`} render={<a href="/auth/sign-in" />} nativeButton={false}>
           Sign in

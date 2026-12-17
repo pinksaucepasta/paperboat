@@ -272,7 +272,7 @@ try {
     expect(/Sign-in isn’t available from this network/.test(blocked) && blocked.includes(blockedRef), `blocked page: ${blocked.slice(0, 200)}`)
     // Only a reference in the control plane's form is shown: text a link put in the address is not.
     const forged = await read("?reason=account_banned&ref=support_abc-123")
-    expect(/This account can’t sign in/.test(forged) && !/support_abc-123/.test(forged), `a non-uuid reference is shown: ${forged.slice(0, 200)}`)
+    expect(/This account can’t sign in/.test(forged) && !/support_abc-123/.test(forged) && !/quote the reference/i.test(forged), `a non-uuid reference is shown or asked for: ${forged.slice(0, 200)}`)
     const plain = await read("?reason=nonsense&ref=<script>")
     expect(/We couldn’t sign you in/.test(plain) && (await out.locator('a[href="/auth/sign-in"]').count()) === 1 && !/script/.test(plain), `plain page: ${plain.slice(0, 200)}`)
     await visitor.close()
