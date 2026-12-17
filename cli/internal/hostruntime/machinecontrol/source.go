@@ -202,12 +202,17 @@ func NewSource(config Config) (*Source, error) {
 	return &Source{config: config, endpoint: endpoint, client: &http.Client{Transport: errorreport.TransportOperation(config.Transport, endpoint.String(), "machine_control"), Timeout: config.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errControlRedirect }}}, nil
 }
 
-// lockRenewal admits one renewal or mint at a time for the state root (the "Locked" functions run under it), across
-// every Source and process: pairing and each part of the host child have their own Source, and a second mint
-// supersedes the first one's credential (machine_not_active on its next proof). The holder re-reads the store, so a
-// caller that waited gets the credential the previous holder saved. A done ctx tries once.
+// LockState admits one writer of stateRoot's machine-control credential at a time, across every Source and process:
+// pairing, pb setup and each part of the host child mint for themselves, and a second mint supersedes the first one's
+// credential (machine_not_active on its next proof). The holder re-reads the store, so a caller that waited gets the
+// credential the previous holder saved. A done ctx tries once.
+func LockState(ctx context.Context, stateRoot string) (func() error, error) {
+	return filelock.Lock(ctx, filepath.Join(stateRoot, "machine-control.json")+".lock")
+}
+
+// lockRenewal is LockState for this Source (the "Locked" functions run under it).
 func (s *Source) lockRenewal(ctx context.Context) (func() error, error) {
-	return filelock.Lock(ctx, filepath.Join(s.config.StateRoot, "machine-control.json")+".lock")
+	return LockState(ctx, s.config.StateRoot)
 }
 
 func (s *Source) Token(ctx context.Context) (string, error) {

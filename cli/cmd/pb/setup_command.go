@@ -26,6 +26,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
@@ -435,7 +436,7 @@ func setupCommand() *cobra.Command {
 			if err := identityStore.SaveRegistration(registration); err != nil {
 				return setupFailure(fmt.Errorf("save machine registration: %w", err))
 			}
-			if err := saveSetupMachineControl(command.Context(), client, identityStore, machine, key.ID); err != nil {
+			if err := saveSetupMachineControl(command.Context(), client, identityStore, stateRoot, machine, key.ID); err != nil {
 				return setupFailure(err)
 			}
 			if machine.Installation == nil {
@@ -524,7 +525,17 @@ func setupFailure(cause error) error {
 	return setupFailureError{cause: cause}
 }
 
-func saveSetupMachineControl(ctx context.Context, client *api.Client, identityStore *identity.Store, machine api.UserMachine, keyID string) error {
+func saveSetupMachineControl(ctx context.Context, client *api.Client, identityStore *identity.Store, stateRoot string, machine api.UserMachine, keyID string) error {
+	// The running daemon's parts mint as soon as the registration above exists; one owner at a time, and a
+	// credential one of them already saved for this registration is kept rather than superseded.
+	release, err := machinecontrol.LockState(ctx, stateRoot)
+	if err != nil {
+		return fmt.Errorf("wait for the machine control credential: %w", err)
+	}
+	defer func() { _ = release() }()
+	if _, err := identityStore.MachineControl(serverclock.Now().UTC(), 0); err == nil {
+		return nil
+	}
 	operationID := newIdempotencyKey()
 	controlBody, err := json.Marshal(struct {
 		OperationID string `json:"operation_id"`
