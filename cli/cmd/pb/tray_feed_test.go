@@ -494,9 +494,9 @@ func TestTrayFeedWorkspaceSwitchesThroughPbSwitchAndTheNextServerRoundFollows(t 
 	var mu sync.Mutex
 	active := "personal"
 	fake.pbFn = func(args []string) ([]byte, error) {
-		if len(args) == 2 && args[0] == "switch" {
+		if len(args) == 3 && args[0] == "switch" {
 			mu.Lock()
-			active = args[1]
+			active = args[2]
 			mu.Unlock()
 		}
 		return nil, nil
@@ -515,8 +515,8 @@ func TestTrayFeedWorkspaceSwitchesThroughPbSwitchAndTheNextServerRoundFollows(t 
 	waitFor(t, "the first server round", func() bool { return strings.Contains(out.menuText(t), "Workspace: Personal") })
 
 	f.do(ctx, tray.ActionWorkspace+":team-1")
-	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"switch", "team-1"}) {
-		t.Fatalf("pb runs %v, want exactly `pb switch team-1`", runs)
+	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"switch", "--", "team-1"}) {
+		t.Fatalf("pb runs %v, want exactly `pb switch -- team-1` (an id is never read as a flag)", runs)
 	}
 	// The loop wakes at once (not after its minute) and shows the new workspace.
 	waitFor(t, "a server round after the switch", func() bool {
@@ -1184,7 +1184,7 @@ func TestTrayFeedWorkspaceSwitchesDoNotOverlap(t *testing.T) {
 	f, fake, _ := readyFeed(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	fake.pbFn = func(args []string) ([]byte, error) {
-		if args[1] == "team-1" {
+		if args[len(args)-1] == "team-1" {
 			close(started)
 			<-release
 		}
@@ -1196,7 +1196,7 @@ func TestTrayFeedWorkspaceSwitchesDoNotOverlap(t *testing.T) {
 	f.do(t.Context(), tray.ActionWorkspace+":team-2")
 	close(release)
 	<-first
-	if runs := fake.pbRuns(); len(runs) != 1 || runs[0][1] != "team-1" {
+	if runs := fake.pbRuns(); len(runs) != 1 || runs[0][len(runs[0])-1] != "team-1" {
 		t.Fatalf("pb runs %v, want only the first switch", runs)
 	}
 }

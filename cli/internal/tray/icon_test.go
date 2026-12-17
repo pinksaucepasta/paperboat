@@ -39,10 +39,18 @@ func TestTrayIconsAtEveryTraySize(t *testing.T) {
 				t.Fatalf("%d px: a blurred pixel (alpha %d) in the plain boat", size, a)
 			}
 		}
-		// Mirror symmetric about the vertical centre.
+		// Mirror symmetric about the boat's own centre (a 15 px boat at 16 px cannot sit on the canvas centre).
+		left, right := size, -1
 		for y := 0; y < size; y++ {
 			for x := 0; x < size; x++ {
-				if alphaAt(connected, x, y) != alphaAt(connected, size-1-x, y) {
+				if alphaAt(connected, x, y) != 0 {
+					left, right = min(left, x), max(right, x)
+				}
+			}
+		}
+		for y := 0; y < size; y++ {
+			for x := left; x <= right; x++ {
+				if alphaAt(connected, x, y) != alphaAt(connected, left+right-x, y) {
 					t.Fatalf("%d px: not symmetric at (%d,%d)", size, x, y)
 				}
 			}

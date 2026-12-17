@@ -1,0 +1,26 @@
+[icon connected] Paperboat: Connected
+Connected  (disabled)
+Disconnect  <disconnect>
+----
+ana@example.test  >
+    Account Settings in Console  <account>
+    ----
+    Sign Out  <sign-out>
+Workspace: Personal  >
+    [x] Personal  <workspace:personal>
+    [ ] Acme  <workspace:acme>
+----
+This Machine: apple  <copy-machine>
+Machines (0 online)  >
+    No machines in this workspace  (disabled)
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    [x] Update Automatically  <auto-update>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

@@ -79,9 +79,9 @@ func TestMenuRules(t *testing.T) {
 	if _, ok := findItem(menu.Items, ActionMachines); !ok {
 		t.Fatal("no Show All in Console item")
 	}
-	// Online machines come first.
-	if text := menu.Text(); strings.Index(text, "build-01") > strings.Index(text, "build-03") {
-		t.Fatal("an offline machine is listed before an online one")
+	// Online machines come first: 27 of the 40 are online, so the 15 listed are all online (build-03 is offline).
+	if text := menu.Text(); !strings.Contains(text, "build-01") || strings.Contains(text, "build-03") {
+		t.Fatalf("online machines are not listed first:\n%s", text)
 	}
 	// Another account sees status only: no Connect, Update or sign-in.
 	other := Build(states["other-account"])
