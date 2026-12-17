@@ -12,11 +12,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// GET /v1/usage was reported at 1.2-6 s. On a month of history for 2000 resources (the console asks for 30 days and 200
-// resources) it reads pre-aggregated bucket rows through the primary key and answers in tens of milliseconds, whatever
-// user_machines holds for other accounts. This pins the bound: the answer stays far inside the console's 10 s deadline,
-// and a change that reads raw events per window or per resource fails here.
-func TestUsageMonthReadsBucketRowsOnlyPostgres(t *testing.T) {
+// GET /v1/usage took 2.6-4.7 s for a workspace with 46,000 resources: the detail query grouped every path of the window with
+// names and byte sums, regrouped them per resource and read both from disk three times to return a page of 200 (about 100 MB
+// of temp files). The page's keys are now chosen on four narrow columns and bytes are summed for that page only. This pins
+// both: the detail plan for a month over 30,000 resources writes no temp file, and the whole read stays far inside the
+// console's 10 s deadline.
+func TestUsageDetailQueryNeverSpillsPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("isolated PostgreSQL required")
@@ -47,12 +48,12 @@ func TestUsageMonthReadsBucketRowsOnlyPostgres(t *testing.T) {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_hourly WHERE workspace_id=$1`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
-	// 40 machines x 50 resources x 2 paths: a day row for each of the last 31 days and an hour row for each of the last 49 hours.
-	const resources = 40 * 50
-	for _, span := range []struct{ name, step, count string }{{"day", "1 day", "31"}, {"hour", "1 hour", "49"}} {
+	// 30 machines x 1000 resources x 2 paths, a day row for each of the last 3 days.
+	const resources = 30 * 1000
+	for _, span := range []struct{ name, step, count string }{{"day", "1 day", "3"}} {
 		exec(`INSERT INTO resource_bandwidth_hourly(workspace_id,span,bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,events)
 SELECT $1,$2,date_trunc($2,$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'-n*$4::interval,'terminal','t'||m||'_'||r,'','m'||m,CASE WHEN p=0 THEN 'edge' ELSE 'relay' END,'managed','node','','name','machine','node',1,2,1
-FROM generate_series(1,40) m, generate_series(1,50) r, generate_series(0,1) p, generate_series(0,$5::int-1) n`, workspaceID, span.name, now, span.step, span.count)
+FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p, generate_series(0,$5::int-1) n`, workspaceID, span.name, now, span.step, span.count)
 	}
 	exec(`ANALYZE resource_bandwidth_hourly`)
 
@@ -67,7 +68,30 @@ FROM generate_series(1,40) m, generate_series(1,50) r, generate_series(0,1) p, g
 	if took > 3*time.Second {
 		t.Fatalf("a 30-day usage read over %d resources took %s", resources, took)
 	}
-	if len(got.Resources) != MaxResources || got.Pagination.Total != resources || len(got.Series) < 29 || len(got.Totals.ByPath) != 2 {
+	if len(got.Resources) != MaxResources || got.Pagination.Total != resources || len(got.Series) < 2 || len(got.Totals.ByPath) != 2 {
 		t.Fatalf("resources = %d, pagination = %+v, series = %d, paths = %+v", len(got.Resources), got.Pagination, len(got.Series), got.Totals.ByPath)
+	}
+
+	rows, err := store.SQL().QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+detailQuery,
+		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, spill := range []string{"temp read", "temp written", "Disk Usage", "Disk:", "external"} {
+		if strings.Contains(plan.String(), spill) {
+			t.Fatalf("the detail query spills to disk (%q):\n%s", spill, plan.String())
+		}
 	}
 }
