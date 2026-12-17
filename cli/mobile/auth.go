@@ -5,9 +5,11 @@ package mobile
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -33,6 +35,8 @@ type session struct {
 	scopeMu   sync.Mutex
 	workspace workspace // the selected workspace (workspace.go); zero is Personal
 	scope     uint64    // the inventory generation of the selection (Core.scopes)
+
+	confirming atomic.Bool // a refused request's renewal is checking whether the sign-in was revoked (confirmSignedOut)
 }
 
 func (s *session) account() map[string]any {
@@ -70,15 +74,66 @@ func (c *Core) scopedClient(s *session) (*api.Client, uint64, error) {
 func (c *Core) unscopedClient(s *session) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
-		if errors.Is(err, config.ErrSecretNotFound) {
+		var signedOut *auth.SignedOutError
+		switch {
+		case errors.As(err, &signedOut): // Paperboat refused the renewal for good (auth.Source): the session was revoked
+			go c.revoked(s)
+			return nil, failure("signed_out", revokedText, err)
+		case errors.Is(err, config.ErrSecretNotFound):
 			return nil, failure("signed_out", "This device is signed out. Sign in again.", err)
-		}
-		if errors.Is(err, errSecretUnreadable) {
+		case errors.Is(err, errSecretUnreadable):
 			return nil, failure("busy", "This device's secure storage is not ready. Unlock the device and try again.", err)
+		}
+		if refused := versionFailure("Paperboat could not renew this device's sign-in", err); refused != nil {
+			return nil, refused
 		}
 		return nil, failure("network", "Paperboat could not renew this device's sign-in. Check the connection and try again.", err)
 	}
 	return api.New(c.issuer, credential, c.http), nil
+}
+
+const revokedText = "This device was signed out of Paperboat, in the console or by an administrator. Sign in again."
+
+// confirmSignedOut renews the sign-in after a request was refused as unauthenticated: a session revoked on the server
+// keeps its unexpired access token here, so only the renewal can tell (auth.Source confirms a lasting refusal).
+func (c *Core) confirmSignedOut() {
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	if s == nil || !s.confirming.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.confirming.Store(false)
+		var signedOut *auth.SignedOutError
+		if _, err := s.source.Refresh(); errors.As(err, &signedOut) {
+			c.revoked(s)
+		}
+	}()
+}
+
+// revoked ends s once Paperboat confirmed it no longer accepts this device's sign-in: everything of the account stops
+// and is removed from the device as at sign-out (its secrets, keys and files; the other saved accounts stay), and the
+// app is told to show sign-in with the reason (a session event; CONTRACT.md). As NetBird's session-expired banner
+// (HomeFragment.java:867-940) and Tailscale's NeedsLogin state.
+func (c *Core) revoked(s *session) {
+	if _, err := c.endSession(s, false); err != nil {
+		return // signed out or switched meanwhile: nothing of s is left to end
+	}
+	c.emit("session", map[string]any{"signedIn": false, "message": revokedText})
+}
+
+const updateText = "This version of the Paperboat app is no longer supported. Update the app, then try again."
+
+// versionFailure is a server's refusal of this app version, or nil. The server's own sentence tells pb's users to run
+// `pb update` (api/errors.go), which means nothing in an app.
+func versionFailure(step string, err error) error {
+	var incompatible *api.ErrIncompatibleVersion
+	var refused *api.APIError
+	if errors.As(err, &incompatible) || errors.As(err, &refused) && (refused.Code == "update_required" || refused.Status == http.StatusUpgradeRequired) {
+		return failure("update_required", step+". "+updateText, err)
+	}
+	return nil
 }
 
 // currentSession loads the saved sign-in once and starts the peer client for it.
@@ -162,14 +217,17 @@ type pendingSignIn struct {
 }
 
 func (c *Core) signInStart(arguments) (any, error) {
-	// One account per device at a time: switching goes through sign-out, which stops everything and wipes the Inbox,
-	// so nothing of the first account runs under, or is shown to, the second.
+	// One account per slot: another account signs in to a slot of its own (account.switch {id: ""}), so nothing of the
+	// first runs under, or is shown to, the second.
 	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
-		return nil, failure("invalid_request", "This device is already signed in. Sign out first to use another account.", nil)
+		return nil, failure("invalid_request", "This device is already signed in. Add another account from the account list.", nil)
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	authorization, err := api.DeviceAuthorize(ctx, c.issuer, c.deviceName, deviceType, "android", api.DeviceJoin{}, c.http)
+	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
 	}
@@ -253,12 +311,20 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 		return nil, failure("network", "Paperboat sent an invalid sign-in. Start again.", nil)
 	}
 	credential := config.Credential{AccessToken: access, RefreshToken: refresh, TokenType: tokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(expiresIn) * time.Second)}
+	// The slot's server first: a slot whose sign-in lands is always found again on its own server (accounts.go).
+	if err := os.WriteFile(filepath.Join(slotDir(c.dataDir, c.slot), slotServer), []byte(c.issuer+"\n"), 0o600); err != nil {
+		return nil, failure("internal", "This device was approved but could not save the sign-in. Restart the app and try again.", err)
+	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 2*time.Minute)
 	defer cancel()
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, AllowAccountChange: true})
+	if refused := versionFailure("This device was approved but could not finish signing in", err); refused != nil {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, failure("network", "This device was approved but could not finish signing in. Try again.", err)
 	}
+	c.replaceDuplicates(profile)
 	s, err := c.openSession(profile)
 	if err != nil {
 		return nil, err
@@ -273,11 +339,39 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	return map[string]any{"account": s.account()}, nil
 }
 
-// signOut revokes this device's session on the server, then removes its credentials, peer keys, received files and the
-// pinned local domain. The local CA stays: it is per domain, not per account, and may still be installed in Android.
-func (c *Core) signOut(arguments) (any, error) {
+// replaceDuplicates removes every other slot signed in to the same account on the same server: signing in again
+// replaces that account's older sign-in instead of listing it twice. Its session is revoked in the background.
+func (c *Core) replaceDuplicates(profile config.Profile) {
+	for _, other := range savedAccounts(c.dataDir, c.platform) {
+		if other.slot == c.slot || other.issuer != c.issuer || other.profile.Account.ID != profile.Account.ID {
+			continue
+		}
+		credential, err := slotStore(c.dataDir, c.platform, other.slot).CredentialFor(other.issuer)
+		if removeSlot(c.dataDir, c.platform, other.slot) != nil || err != nil || credential.RefreshToken == "" {
+			continue
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(c.lifetime, 15*time.Second)
+			defer cancel()
+			_ = api.RevokeToken(ctx, other.issuer, credential.RefreshToken, c.http)
+		}()
+	}
+}
+
+// errSessionGone: the session an ending was for is no longer the signed-in one.
+var errSessionGone = errors.New("the session already ended")
+
+// endSession stops everything of the signed-in account (only: when it is still that session) and removes it from the
+// device: its credentials, peer keys, received files, workspace choice and pinned domain, and every secret of its slot
+// (no other account's). revoke first revokes the session on the server; a failure to reach it is returned apart, as
+// the device is signed out either way. The slot stays current and empty, ready to sign in again.
+func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 	c.mu.Lock()
 	s := c.session
+	if only != nil && (s != only || c.signingOut) {
+		c.mu.Unlock()
+		return nil, errSessionGone
+	}
 	c.session, c.signingOut = nil, true
 	// Drawn with the decision that ends the session, as a switch draws its own (workspace.go): a switch either drew
 	// earlier (this generation is newer and wins) or now finds the session gone and draws nothing.
@@ -290,16 +384,15 @@ func (c *Core) signOut(arguments) (any, error) {
 	}()
 	// As a workspace switch: the account's machines, names, addresses, routes and the pinned domain stop answering at
 	// once (before the VPN's flows end), and a refresh still in flight for it is dropped, so nothing of this account
-	// resolves after sign-out.
+	// resolves after it ends.
 	c.inventory.clear(scope, false)
 	c.StopVPN()
 	c.closeAllTerminals("")
 	c.cancelAllTransfers("")
-	var revokeErr error
 	if s != nil {
 		s.close()
-		s.receiver.stop() // a second budget: the receiver writes into Inbox/, which is wiped below
-		if credential, err := c.store.CredentialFor(c.issuer); err == nil && credential.RefreshToken != "" {
+		s.receiver.stop() // a second budget: the receiver writes into the Inbox, which is wiped below
+		if credential, err := c.store.CredentialFor(c.issuer); err == nil && credential.RefreshToken != "" && revoke {
 			ctx, cancel := context.WithTimeout(c.lifetime, 15*time.Second)
 			revokeErr = api.RevokeToken(ctx, c.issuer, credential.RefreshToken, c.http)
 			cancel()
@@ -310,24 +403,41 @@ func (c *Core) signOut(arguments) (any, error) {
 	c.mu.Unlock()
 	_, removeErr := c.store.Remove(c.issuer)
 	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) && !errors.Is(removeErr, config.ErrNoCredentials) {
-		return nil, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
+		return revokeErr, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
 	}
-	// Peer identity keys and network state sit beside the profile; a new sign-in makes fresh ones.
-	_ = os.RemoveAll(filepath.Join(c.dataDir, "profiles"))
-	_ = os.MkdirAll(filepath.Join(c.dataDir, "profiles"), 0o700)
-	_ = os.RemoveAll(c.inboxDir()) // the next account must not see this one's files
-	// c.session went above: no save or pin of this session lands after these removals.
+	// c.session went above: no save or pin of this session lands after these removals (filesMu, as they write).
 	c.filesMu.Lock()
-	_ = os.Remove(c.domainFile())
-	_ = os.Remove(c.workspaceFile())
+	removeErr = removeSlot(c.dataDir, c.platform, c.slot) // peer keys and the other secrets, the Inbox, domain, workspace
+	_ = os.MkdirAll(filepath.Join(slotDir(c.dataDir, c.slot), "profiles"), 0o700)
 	c.filesMu.Unlock()
-	_ = os.Remove(filepath.Join(c.dataDir, serverFile)) // back to the build's server; Kotlin reopens the core
+	if removeErr != nil {
+		return revokeErr, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
+	}
+	return revokeErr, nil
+}
+
+// signOut revokes this device's session on the server and removes the account from the device (endSession). The
+// device then moves to the account used last, or stays in its empty slot to sign in; Kotlin reopens the core there,
+// and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept, as Tailscale keeps
+// its alternate server. The local CA stays: it is per domain, not per account, and may still be installed in Android.
+func (c *Core) signOut(arguments) (any, error) {
+	revokeErr, err := c.endSession(nil, true)
+	if err != nil {
+		return nil, err
+	}
+	left := savedAccounts(c.dataDir, c.platform)
+	if len(left) > 0 {
+		if err := chooseSlot(c.dataDir, left[0].slot); err != nil {
+			return nil, failure("internal", "This device is signed out, but could not open your other account. Restart the app.", err)
+		}
+	}
+	out := map[string]any{"accounts": len(left)}
 	if revokeErr != nil {
 		where := "the console"
 		if c.customServer {
 			where = "your server's console"
 		}
-		return nil, failure("network", "This device is signed out, but its server was unreachable. Sign it out in "+where+" under Account.", revokeErr)
+		out["message"] = "This device is signed out, but its server was unreachable. Sign it out in " + where + " under Account."
 	}
-	return nil, nil
+	return out, nil
 }

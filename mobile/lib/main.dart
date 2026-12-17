@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'app.dart';
 import 'core/channel_core.dart';
@@ -16,22 +15,23 @@ const _reportingDsn = String.fromEnvironment('PAPERBOAT_MOBILE_DSN');
 const _release = String.fromEnvironment('PAPERBOAT_RELEASE');
 
 Future<void> main() async {
-  await SentryFlutter.init(
-    (options) =>
-        configureReporting(options, dsn: _reportingDsn, release: _release),
-    appRunner: () async {
-      WidgetsFlutterBinding.ensureInitialized();
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      final settings = await Settings.load(PrefsSettingsStore());
-      runApp(
-        PaperboatApp(
-          models: AppModels(
-            core: ChannelCore(reportingDsn: _reportingDsn, release: _release),
-            settings: settings,
-            serverUrl: _serverUrl,
-          ),
-        ),
-      );
-    },
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = await Settings.load(PrefsSettingsStore());
+  // Reporting starts only when the person has not turned it off (Settings, Error reports).
+  await followReporting(
+    dsn: _reportingDsn,
+    release: _release,
+    enabled: () => settings.errorReports,
+    changes: settings,
+  );
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  runApp(
+    PaperboatApp(
+      models: AppModels(
+        core: ChannelCore(reportingDsn: _reportingDsn, release: _release),
+        settings: settings,
+        serverUrl: _serverUrl,
+      ),
+    ),
   );
 }

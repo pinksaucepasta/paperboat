@@ -581,6 +581,7 @@ class CoreState {
     this.customServer = false,
     this.localDomain = '',
     this.workspace,
+    this.updateRequired = false,
   });
 
   factory CoreState.fromJson(Json j) => CoreState(
@@ -595,6 +596,7 @@ class CoreState {
     workspace: j['workspace'] == null
         ? null
         : Workspace.fromJson(asJson(j['workspace'])),
+    updateRequired: j['updateRequired'] == true,
   );
 
   final bool signedIn;
@@ -610,6 +612,41 @@ class CoreState {
   /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;
   final bool customServer;
+
+  /// The server no longer accepts this app version.
+  final bool updateRequired;
+}
+
+/// An account signed in on this device (`accounts.list`); [current] is the one in use. Switching to another needs
+/// no new sign-in.
+@immutable
+class SavedAccount {
+  const SavedAccount({
+    required this.id,
+    required this.email,
+    this.displayName = '',
+    this.serverUrl = '',
+    this.customServer = false,
+    this.current = false,
+  });
+
+  factory SavedAccount.fromJson(Json j) => SavedAccount(
+    id: asText(j['id']) ?? '',
+    email: asText(j['email']) ?? '',
+    displayName: asText(j['displayName']) ?? '',
+    serverUrl: asText(j['serverUrl']) ?? '',
+    customServer: j['customServer'] == true,
+    current: j['current'] == true,
+  );
+
+  final String id;
+  final String email;
+  final String displayName;
+  final String serverUrl;
+  final bool customServer;
+  final bool current;
+
+  String get name => displayName.isEmpty ? email : displayName;
 }
 
 /// The result of `signIn.start`.

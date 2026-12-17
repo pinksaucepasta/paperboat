@@ -772,7 +772,14 @@ func TestInboxDownloadStallsOnATrickle(t *testing.T) {
 // Starting the core removes the staging files a killed app left, and nothing a download still writes or the user owns.
 func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 	dir := t.TempDir()
-	inbox := filepath.Join(dir, "Inbox")
+	const slot = "0123456789abcdef0123456789abcdef"
+	if err := os.MkdirAll(slotDir(dir, slot), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := chooseSlot(dir, slot); err != nil {
+		t.Fatal(err)
+	}
+	inbox := filepath.Join(dir, "Inbox", slot)
 	if err := os.MkdirAll(inbox, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,310 @@
+//go:build linux
+
+package mobile
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+)
+
+// issuerCore is a signed-in core (account acct_me) whose server is handler and is its issuer itself: the renewal goes
+// through auth.Source's own client, so a refused renewal must come from the test server.
+func issuerCore(t *testing.T, handler http.HandlerFunc, expires time.Time) (*Core, *apiPlatform) {
+	t.Helper()
+	p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 1024)}, secrets: map[string]string{}}
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	c.issuer = server.URL
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"}, AccessExpiresAt: expires}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: expires}); err != nil {
+		t.Fatal(err)
+	}
+	c.session = &session{profile: profile, source: (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime), issuer: c.issuer}
+	return c, p
+}
+
+// revokedServer refuses every renewal for good (the session was revoked in the console) and every request as
+// unauthenticated.
+func revokedServer(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/v1/auth/") {
+		refuse(w, http.StatusBadRequest, "invalid_grant")
+		return
+	}
+	refuse(w, http.StatusUnauthorized, "unauthenticated")
+}
+
+// A session revoked on the server showed "Check the connection" and the app never went back to sign-in: the renewal's
+// confirmed refusal (auth.SignedOutError) was read as a network failure, and no session event was ever sent.
+func TestRevokedSessionSignsOutAndSendsTheAppToSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		expires time.Time
+	}{
+		{"the renewal is refused", time.Now().Add(-time.Minute)},
+		{"a request is refused while the access token is still valid", time.Now().Add(time.Hour)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p := issuerCore(t, revokedServer, tc.expires)
+			if code := callCode(c, "machines.list", "{}"); code != "signed_out" {
+				t.Fatalf("machines.list = %q; want signed_out", code)
+			}
+			event := waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "session" })
+			if event["signedIn"] != false || event["message"] != revokedText {
+				t.Fatalf("session event = %v", event)
+			}
+			c.mu.Lock()
+			signedIn := c.session != nil
+			c.mu.Unlock()
+			if _, err := c.store.Load(c.issuer); signedIn || !errors.Is(err, config.ErrNoCredentials) {
+				t.Fatalf("after the revocation: session %v, saved sign-in %v", signedIn, err)
+			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if len(p.secrets) != 0 {
+				t.Fatalf("the revoked account's secrets stayed: %d", len(p.secrets))
+			}
+		})
+	}
+}
+
+// A server that refuses this app version said "Run `pb update` to continue" inside the Android app, and a protocol
+// refusal read as "Check the connection".
+func TestRefusedAppVersionSaysUpdateTheAppOnce(t *testing.T) {
+	for _, code := range []string{"update_required", "incompatible_client_version"} {
+		t.Run(code, func(t *testing.T) {
+			c, p := apiCore(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUpgradeRequired)
+				_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"This Paperboat CLI version is no longer supported. Run pb update to continue."}}`))
+			})
+			for range 2 {
+				_, err := c.Call("machines.list", "{}")
+				if err == nil || !strings.Contains(err.Error(), `"code":"update_required"`) || !strings.Contains(err.Error(), "Update the app") || strings.Contains(err.Error(), "pb update") {
+					t.Fatalf("machines.list = %v", err)
+				}
+			}
+			waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "update" && e["message"] == updateText })
+			for len(p.events) > 0 {
+				if e := <-p.events; e["type"] == "update" {
+					t.Fatalf("a second update event: %v", e)
+				}
+			}
+			if state := call(t, c, "core.state", "{}"); state["updateRequired"] != true {
+				t.Fatalf("core.state = %v", state)
+			}
+		})
+	}
+}
+
+// signInSlot saves a signed-in account in c's slot, as finishSignIn leaves it.
+func signInSlot(t *testing.T, c *Core, account string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(slotDir(c.dataDir, c.slot), slotServer), []byte(c.issuer+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_" + account,
+		Account: config.Account{ID: account, Email: account + "@example.test"}, AccessExpiresAt: time.Now().Add(time.Hour)}
+	if err := c.store.Save(profile, config.Credential{AccessToken: "a-" + account, RefreshToken: "r-" + account, TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func accountIDs(t *testing.T, c *Core) (ids []string, current string) {
+	t.Helper()
+	for _, item := range call(t, c, "accounts.list", "{}")["items"].([]any) {
+		a := item.(map[string]any)
+		ids = append(ids, a["email"].(string))
+		if a["current"] == true {
+			current = a["email"].(string)
+		}
+	}
+	slices.Sort(ids)
+	return ids, current
+}
+
+// One account per device, and the server chosen was forgotten at sign-out. Accounts are now kept side by side and
+// switched without signing in again; each keeps its own secrets, and signing one out removes only its own.
+func TestSavedAccountsSwitchAndSignOutKeepEachOthersSecrets(t *testing.T) {
+	dir := t.TempDir()
+	p := &apiPlatform{eventPlatform: eventPlatform{events: make(chan map[string]any, 64)}, secrets: map[string]string{}}
+	open := func() *Core {
+		c, err := New(dir, "https://api.example.test", "Test device", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.Close)
+		return c
+	}
+	first := open()
+	signInSlot(t, first, "alice")
+	if _, err := first.Call("account.switch", `{"id":""}`); err != nil { // Add account
+		t.Fatal(err)
+	}
+	second := open() // Kotlin reopens the core in the new slot
+	if second.slot == first.slot {
+		t.Fatal("Add account reopened in the signed-in slot")
+	}
+	if state := call(t, second, "core.state", "{}"); state["signedIn"] != false {
+		t.Fatalf("the new slot is signed in: %v", state)
+	}
+	signInSlot(t, second, "bob")
+	if ids, current := accountIDs(t, second); strings.Join(ids, ",") != "alice@example.test,bob@example.test" || current != "bob@example.test" {
+		t.Fatalf("accounts = %v, current %q", ids, current)
+	}
+	secretsOf := func(slot string) int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := 0
+		for ref := range p.secrets {
+			if strings.HasPrefix(ref, slot+"/") {
+				n++
+			} else if !strings.Contains(ref, "/") {
+				t.Errorf("a secret outside every account: %q", ref)
+			}
+		}
+		return n
+	}
+	if secretsOf(first.slot) == 0 || secretsOf(second.slot) == 0 {
+		t.Fatal("an account kept no secrets of its own")
+	}
+	aliceSecrets := secretsOf(first.slot)
+
+	if code := callCode(second, "account.switch", `{"id":"0123456789abcdef0123456789abcdef"}`); code != "not_found" {
+		t.Fatalf("switch to an unknown account = %q", code)
+	}
+	if _, err := second.Call("account.switch", `{"id":"`+first.slot+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	back := open()
+	if _, current := accountIDs(t, back); back.slot != first.slot || current != "alice@example.test" {
+		t.Fatalf("switching back opened %q", current)
+	}
+	if _, err := back.Call("account.switch", `{"id":"`+second.slot+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	bob := open()
+
+	out := call(t, bob, "signOut", "{}")
+	if out["accounts"] != float64(1) {
+		t.Fatalf("signOut = %v", out)
+	}
+	if secretsOf(second.slot) != 0 || secretsOf(first.slot) != aliceSecrets {
+		t.Fatalf("after bob signed out: bob %d secrets, alice %d (had %d)", secretsOf(second.slot), secretsOf(first.slot), aliceSecrets)
+	}
+	next := open()
+	if next.slot != first.slot {
+		t.Fatal("after sign-out the device did not move to the remaining account")
+	}
+	if ids, _ := accountIDs(t, next); strings.Join(ids, ",") != "alice@example.test" {
+		t.Fatalf("accounts after bob signed out = %v", ids)
+	}
+	if _, err := os.Stat(slotDir(dir, second.slot)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("bob's slot stayed: %v", err)
+	}
+	if out := call(t, next, "signOut", "{}"); out["accounts"] != float64(0) {
+		t.Fatalf("last signOut = %v", out)
+	}
+	if secretsOf(first.slot) != 0 {
+		t.Fatal("alice's secrets stayed after she signed out")
+	}
+}
+
+// The server chosen on the sign-in screen is kept across sign-out; server.set "" goes back to the build's.
+func TestServerChoiceIsKeptAcrossSignOut(t *testing.T) {
+	c := testCore(t)
+	original := checkServer
+	t.Cleanup(func() { checkServer = original })
+	checkServer = func(context.Context, *Core, string) error { return nil }
+	if _, err := c.Call("server.set", `{"url":"https://pb.example.test"}`); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if _, err := reopened.signOut(nil); err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again.issuer != "https://pb.example.test" || !again.customServer {
+		t.Fatalf("after sign-out the device is on %q, want the server chosen", again.issuer)
+	}
+}
+
+// Error reports had no off switch. Off, nothing is sent and no support reference is shown (it would find nothing).
+func TestErrorReportsSwitchStopsReporting(t *testing.T) {
+	sent := &sentEvents{}
+	defer errorreport.Install(errorreport.NewReporterOn(sent))()
+	t.Setenv("PB_TELEMETRY", "on")
+	t.Cleanup(func() { reportsOff.Store(false) })
+	c := testCore(t)
+	if out := call(t, c, "reporting.set", `{"on":false}`); out["on"] != false {
+		t.Fatalf("reporting.set = %v", out)
+	}
+	if _, err := os.Stat(filepath.Join(c.dataDir, reportsOffFile)); err != nil {
+		t.Fatalf("the choice was not kept: %v", err)
+	}
+	if shown := c.shown("terminal", errors.New("broken")); shown.reference != "" || strings.Contains(shown.text(), "Support reference") {
+		t.Fatalf("off, a failure showed %q", shown.text())
+	}
+	if call(t, c, "core.state", "{}")["errorReports"] != false {
+		t.Fatal("core.state does not say reports are off")
+	}
+	sent.mu.Lock()
+	n := len(sent.events)
+	sent.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("off, %d events were sent", n)
+	}
+	call(t, c, "reporting.set", `{"on":true}`)
+	if shown := c.shown("terminal", errors.New("broken")); shown.reference == "" {
+		t.Fatal("on again, a failure has no reference")
+	}
+	if _, err := os.Stat(filepath.Join(c.dataDir, reportsOffFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("on again, the off choice stayed: %v", err)
+	}
+}
+
+// A Go panic ended the app and its stack never reached GlitchTip. The crash the runtime wrote is sent at the next
+// start, and the file is emptied for the next one.
+func TestCrashOfTheLastRunIsReportedAtStart(t *testing.T) {
+	sent := &sentEvents{}
+	reporter := errorreport.NewReporterOn(sent)
+	path := filepath.Join(t.TempDir(), crashFile)
+	crash := "panic: secret.txt\n\ngoroutine 9 [running]:\ngithub.com/pinksaucepasta/paperboat/cli/mobile.(*Core).boom(0x1)\n\t/src/cli/mobile/core.go:12 +0x1\n"
+	if err := os.WriteFile(path, []byte(crash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reportCrash(reporter, path)
+	sent.mu.Lock()
+	events := sent.events
+	sent.mu.Unlock()
+	if len(events) != 1 || events[0].Exception[0].Type != "process_panic" || events[0].Exception[0].Stacktrace.Frames[0].Function != "mobile.(*Core).boom" {
+		t.Fatalf("crash events = %+v", events)
+	}
+	if out, err := os.ReadFile(path); err != nil || len(out) != 0 {
+		t.Fatalf("crash file after start = %q, %v; want it empty for the next crash", out, err)
+	}
+}

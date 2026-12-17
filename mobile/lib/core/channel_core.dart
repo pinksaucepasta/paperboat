@@ -51,7 +51,21 @@ class ChannelCore implements Core {
   Future<void> signInCancel() => _call('signIn.cancel');
 
   @override
-  Future<void> signOut() => _call('signOut');
+  Future<String?> signOut() async =>
+      asText((await _call('signOut'))['message']);
+
+  @override
+  Future<List<SavedAccount>> accounts() async => [
+    for (final a in asJsonList((await _call('accounts.list'))['items']))
+      SavedAccount.fromJson(a),
+  ];
+
+  @override
+  Future<CoreState> switchAccount(String id) async =>
+      CoreState.fromJson(await _call('account.switch', {'id': id}));
+
+  @override
+  Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
   @override
   Future<MachineList> machines() async =>

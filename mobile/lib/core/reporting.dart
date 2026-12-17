@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 /// What the app sends to GlitchTip (project "mobile"), and how much.
@@ -7,13 +10,19 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 /// exception type and its stack frames stay. Each distinct error is sent once per process, and at most
 /// [maxEvents] events in all, so a failure that repeats in a loop is one event and a crash is one event (the same
 /// rule as the Go core: cli/internal/errorreport floods, cli/mobile Core.report streaks).
+/// Nothing is sent while [enabled] says no: the Settings switch, read for each event, so an event raised just as the
+/// switch went off is dropped too.
 class ReportFilter {
-  ReportFilter({this.maxEvents = 10});
+  ReportFilter({this.maxEvents = 10, this.enabled = _always});
 
   final int maxEvents;
+  final bool Function() enabled;
   final _sent = <String>{};
 
+  static bool _always() => true;
+
   SentryEvent? call(SentryEvent event, Hint hint) {
+    if (!enabled()) return null;
     final key = fingerprint(event);
     if (_sent.length >= maxEvents || !_sent.add(key)) return null;
     return scrub(event);
@@ -47,11 +56,12 @@ class ReportFilter {
 }
 
 /// Sentry options for the app: errors only (no traces, screenshots, view trees or breadcrumbs), scrubbed and
-/// budgeted by [ReportFilter]. An empty [dsn] turns reporting off (local builds).
+/// budgeted by [ReportFilter], and only while [enabled]. An empty [dsn] turns reporting off (local builds).
 void configureReporting(
   SentryFlutterOptions options, {
   required String dsn,
   required String release,
+  bool Function() enabled = ReportFilter._always,
 }) {
   options
     ..dsn = dsn
@@ -62,5 +72,37 @@ void configureReporting(
     ..attachViewHierarchy = false
     ..maxBreadcrumbs = 0
     ..enableAutoNativeBreadcrumbs = false
-    ..beforeSend = ReportFilter().call;
+    ..beforeSend = ReportFilter(enabled: enabled).call;
+}
+
+/// Keeps the app's reporting in step with [enabled] (the Settings switch), checked now and whenever [changes]
+/// notifies: on starts Sentry, off closes it, which also stops the native Android SDK and drops what it queued.
+/// Tailscale has the same switch (SettingsView.kt).
+Future<void> followReporting({
+  required String dsn,
+  required String release,
+  required bool Function() enabled,
+  required Listenable changes,
+}) async {
+  var on = enabled() && dsn.isNotEmpty;
+  Future<void> apply() async {
+    if (!on) return Sentry.close();
+    if (Sentry.isEnabled) return;
+    await SentryFlutter.init(
+      (options) => configureReporting(
+        options,
+        dsn: dsn,
+        release: release,
+        enabled: enabled,
+      ),
+    );
+  }
+
+  changes.addListener(() {
+    final next = enabled() && dsn.isNotEmpty;
+    if (next == on) return;
+    on = next;
+    unawaited(apply());
+  });
+  await apply();
 }

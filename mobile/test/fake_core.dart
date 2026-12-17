@@ -129,7 +129,19 @@ class FakeCore implements Core {
   Future<InboxList> Function() onInbox = () async => const InboxList([]);
   Future<VpnState> Function() onVpnStart = () async =>
       const VpnState(VpnPhase.starting);
-  Future<void> Function() onSignOut = () async {};
+
+  /// What `signOut` answers (the message when the server could not be told); throw to fail it.
+  Future<String?> Function() onSignOut = () async => null;
+
+  /// The core's state after a sign-out (Kotlin reopens it): signed out, unless another account is saved.
+  CoreState afterSignOut = const CoreState(signedIn: false, vpn: VpnState.off);
+
+  /// The accounts signed in on this device, and the state each opens in when switched to ('' = a new sign-in).
+  var savedAccounts = <SavedAccount>[];
+  var accountStates = <String, CoreState>{};
+
+  /// The last error reports choice the app gave the core.
+  bool? errorReports;
 
   /// When set, `core.init` throws it once.
   Object? initError;
@@ -184,9 +196,36 @@ class FakeCore implements Core {
   Future<void> signInCancel() async => calls.add('signIn.cancel');
 
   @override
-  Future<void> signOut() {
+  Future<String?> signOut() async {
     calls.add('signOut');
-    return onSignOut();
+    final message = await onSignOut();
+    state = afterSignOut;
+    return message;
+  }
+
+  @override
+  Future<List<SavedAccount>> accounts() async {
+    calls.add('accounts.list');
+    return savedAccounts;
+  }
+
+  @override
+  Future<CoreState> switchAccount(String id) async {
+    calls.add('account.switch $id');
+    final next = accountStates[id];
+    if (next == null) {
+      throw failure(
+        'not_found',
+        'This account is no longer signed in on this device.',
+      );
+    }
+    return state = next;
+  }
+
+  @override
+  Future<void> setErrorReports(bool on) async {
+    calls.add('reporting.set $on');
+    errorReports = on;
   }
 
   @override

@@ -32,6 +32,8 @@ class AppModels {
     terminals = TerminalHub(core);
     workspace = WorkspaceModel(core)..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
+    _errorReports = settings.errorReports;
+    settings.addListener(_settingsChanged);
   }
 
   final Core core;
@@ -47,23 +49,41 @@ class AppModels {
   late final TerminalHub terminals;
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
+  late bool _errorReports;
 
   Future<void> start() async {
     session.starting();
     try {
-      final state = await core.init(serverUrl);
-      vpn.set(state.vpn);
-      workspace.set(state.workspace);
-      session.setServer(state);
-      final account = state.account;
-      if (state.signedIn && account != null) {
-        enter(account);
-      } else {
-        session.signedOut();
-      }
+      _open(await core.init(serverUrl));
+      // The core keeps the last choice for a start without the app (the VPN); this one is the person's.
+      unawaited(
+        core.setErrorReports(settings.errorReports).catchError((Object _) {}),
+      );
     } catch (e) {
       session.failed(errorText(e));
     }
+  }
+
+  /// Shows what the core is in: an account, or sign-in. [notice] is said once there.
+  void _open(CoreState state, {String? notice}) {
+    vpn.set(state.vpn);
+    workspace.set(state.workspace);
+    session.setServer(state);
+    session.setUpdateRequired(state.updateRequired);
+    final account = state.account;
+    if (state.signedIn && account != null) {
+      enter(account);
+      if (notice != null) workspace.addNotice(notice);
+    } else {
+      session.signedOut(notice: notice);
+    }
+  }
+
+  /// The Settings switch for error reports also governs the core's.
+  void _settingsChanged() {
+    if (settings.errorReports == _errorReports) return;
+    _errorReports = settings.errorReports;
+    unawaited(core.setErrorReports(_errorReports).catchError((Object _) {}));
   }
 
   /// Shows the signed-in app and loads what it shows.
@@ -96,11 +116,29 @@ class AppModels {
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
 
+  /// Signs this account out of the device. The app starts over in the account used last, or at sign-in.
   Future<void> signOut() async {
-    await core.signOut();
+    final notice = await core.signOut();
+    await _startOver(core.init(serverUrl), notice: notice);
+  }
+
+  /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws,
+  /// and the app stays as it is.
+  Future<void> switchAccount(String id) async {
+    final state = await core.switchAccount(id);
+    await _startOver(Future.value(state));
+  }
+
+  /// Drops everything shown of the account that ended and shows [next] from the start, as at launch: the open
+  /// screens close and the lists load again.
+  Future<void> _startOver(Future<CoreState> next, {String? notice}) async {
     _reset();
-    session.setServer(const CoreState(signedIn: false, vpn: VpnState.off));
-    session.signedOut();
+    session.starting();
+    try {
+      _open(await next, notice: notice);
+    } catch (e) {
+      session.failed(errorText(e));
+    }
   }
 
   /// Uses another server (self-hosted, or a test server) for the next sign-in; '' goes back to Paperboat's.
@@ -134,6 +172,8 @@ class AppModels {
       case final SessionEvent e:
         _reset();
         session.signedOut(notice: e.message);
+      case UpdateEvent():
+        session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
       case final WorkspaceEvent e:
@@ -170,7 +210,10 @@ class AppModels {
     vpn.set(VpnState.off);
   }
 
-  void dispose() => unawaited(_events.cancel());
+  void dispose() {
+    settings.removeListener(_settingsChanged);
+    unawaited(_events.cancel());
+  }
 }
 
 /// Gives the widget tree its [AppModels].
