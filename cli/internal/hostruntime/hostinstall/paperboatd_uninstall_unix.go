@@ -52,6 +52,7 @@ func Uninstall(ctx context.Context) error {
 }
 
 func (h unixHost) uninstall(ctx context.Context) error {
+	h = h.binaryOnlyLayout()
 	if !usermode.Enabled() { // user mode has no root install or updater to race
 		release, err := installlock.Try()
 		if err != nil {
@@ -125,7 +126,9 @@ func (h unixHost) uninstall(ctx context.Context) error {
 			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
 		}
 	}
-	_ = os.Remove(filepath.Dir(h.binary)) // /usr/lib/paperboat, only while empty
+	if h.binary != h.link { // a binary-only pb sits in the shared command folder, which stays
+		_ = os.Remove(filepath.Dir(h.binary)) // /usr/lib/paperboat, only while empty
+	}
 	if h.link != "" {
 		result = errors.Join(result, removeOurLink(h.link, h.binary))
 		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.

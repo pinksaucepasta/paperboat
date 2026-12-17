@@ -199,8 +199,7 @@ func defaultUnixHost() unixHost {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest, func(note string) { fmt.Fprintln(os.Stderr, note) })
 		}}
 	h.startReload = startDetachedReload(h.binary)
-	h.stopSessions = stopSessionsAsLoginUser(h.binary)
-	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	h = h.withLoginUserSteps()
 	h.manDir = ManualDirectory
 	h.link = service.PaperboatdBinary
 	if h.platform == "darwin" {
@@ -223,6 +222,27 @@ func systemdRunning() bool {
 }
 
 var newUnixHost = defaultUnixHost
+
+// withLoginUserSteps runs the login user's uninstall steps with h.binary.
+func (h unixHost) withLoginUserSteps() unixHost {
+	h.stopSessions = stopSessionsAsLoginUser(h.binary)
+	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	return h
+}
+
+// binaryOnlyLayout is the installation of a Linux machine without systemd: pb install copied pb itself to the
+// command path (hostruntimecmd.installBinaryOnly) and wrote no service binary, so that copy is the binary uninstall
+// runs as the login user, stops and removes.
+func (h unixHost) binaryOnlyLayout() unixHost {
+	if h.platform != "linux" || h.managedUnit || h.link == "" || exists(h.binary) {
+		return h
+	}
+	if info, err := os.Lstat(h.link); err != nil || !info.Mode().IsRegular() {
+		return h
+	}
+	h.binary = h.link
+	return h.withLoginUserSteps()
+}
 
 // serviceCommandLimit bounds one systemctl or launchctl call: a wedged service manager must not hold the root step.
 const serviceCommandLimit = time.Minute
