@@ -58,8 +58,6 @@ relative paths, or a missing carrier listener stop startup with a typed error.
   `--ulimit nofile=1048576:1048576`. Managed edge hosts must set `LimitNOFILE=1048576` (systemd) or the equivalent
   container ulimit themselves; no managed deploy unit lives in this repo. The edge logs `file_limit_low` at startup
   when the soft limit is below the public TCP port range plus 1024 (the edge has no connection limit).
-- **Proxies and fixed routes:** `trusted_proxy_cidrs` and `public_routes` (host, optional path
-  prefix, upstream).
 
 ### Health and metrics
 

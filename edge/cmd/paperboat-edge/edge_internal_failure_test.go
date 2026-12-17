@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -41,9 +40,9 @@ func TestEdgeInternalFailureIsOneEventPerStage(t *testing.T) {
 	}
 }
 
-// Our own service behind a public route failing is one event per streak of its upstream; its recovery ends the
-// streak, so the next outage is reported again.
-func TestPublicRouteUpstreamFailureIsOneEventPerStreak(t *testing.T) {
+// The edge's own health listener failing behind /healthz is one event per streak of its upstream; its recovery ends
+// the streak, so the next outage is reported again.
+func TestHealthUpstreamFailureIsOneEventPerStreak(t *testing.T) {
 	reporter, events, err := reporting.NewRecordingReporter("paperboat-edge", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -59,10 +58,10 @@ func TestPublicRouteUpstreamFailureIsOneEventPerStreak(t *testing.T) {
 	upstream.Config.ErrorLog = log.New(io.Discard, "", 0)
 	upstream.Start()
 	defer upstream.Close()
-	handler := publicIngressHandler([]config.PublicRoute{{Host: "public.example.test", Upstream: strings.TrimPrefix(upstream.URL, "http://")}}, "infra.example.test", "127.0.0.1:1", http.NotFoundHandler(), reporter)
+	handler := publicIngressHandler("infra.example.test", strings.TrimPrefix(upstream.URL, "http://"), http.NotFoundHandler(), reporter)
 	request := func() int {
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "https://public.example.test/", nil))
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "https://infra.example.test/healthz", nil))
 		return response.Code
 	}
 	for i := 0; i < 1000; i++ {

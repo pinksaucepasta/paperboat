@@ -251,7 +251,6 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"preview_base_domain":          "preview.example.test",
 		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
-		"trusted_proxy_cidrs":          []string{"127.0.0.1/32"},
 		"control_interval":             time.Second,
 		"control_timeout":              5 * time.Second,
 	}

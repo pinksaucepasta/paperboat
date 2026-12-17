@@ -623,7 +623,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return trust.Snapshot.ReplaceJWKS(keys)
 	})
 	controlDependency := &edgeruntime.ControlDependency{Reporter: reporter, Source: client, TrustSource: client, ApplyTrust: trust.Snapshot.ReplaceRevocations, ApplyJWKS: trust.Snapshot.ReplaceJWKS, NodeID: cfg.NodeID, Interval: deployment.ControlInterval}
-	trusted, err := edgehttp.ParseTrustedProxies(append(deployment.TrustedProxyCIDRs, "127.0.0.1/32"))
+	trusted, err := edgehttp.ParseTrustedProxies([]string{"127.0.0.1/32"}) // pbh's own Caddy, on loopback
 	if err != nil {
 		return nil, fmt.Errorf("parse edge trusted proxies: %w", err)
 	}
@@ -797,7 +797,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create gateway request telemetry: %w", err)
 	}
-	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.PublicRoutes, deployment.ConnectorAdvertiseHost, cfg.HealthAddress, gateway, reporter))
+	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.ConnectorAdvertiseHost, cfg.HealthAddress, gateway, reporter))
 	carrierComponent := carrier
 	var carrierService *datacarrier.HTTPService // nil when a test injects the component; the tunnel then refuses to=edge
 	if carrierComponent == nil {
@@ -836,11 +836,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
-			}
-			for _, entry := range deployment.PublicRoutes {
-				if host == entry.Host {
-					return true
-				}
 			}
 			return routeMatcher.HasHTTPSHostname(host)
 		}, func(host string) bool {
