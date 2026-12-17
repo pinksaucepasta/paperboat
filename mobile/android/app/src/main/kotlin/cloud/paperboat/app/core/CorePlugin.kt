@@ -29,7 +29,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
@@ -45,7 +45,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var pendingVpn: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
     @Volatile private var signInUrl: String? = null // the page signIn.start gave: browser.open shows it in a Custom Tab
-    private val signInHeld = AtomicBoolean() // one hold per sign-in, released once: by wait, cancel or a failed start
+    private val signInHold = AtomicInteger(NO_HOLD) // this sign-in's hold token, released once: by wait, cancel or a failed start
     private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
     private val screen = ScreenGuard(activity)
@@ -142,7 +142,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 // The browser is in front until the user approves: the process is held in the foreground from the tap
                 // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
                 "signIn.start" -> {
-                    if (!signInHeld.getAndSet(true)) PaperboatVpnService.hold(activity)
+                    if (signInHold.get() == NO_HOLD) {
+                        val token = PaperboatVpnService.hold(activity)
+                        if (!signInHold.compareAndSet(NO_HOLD, token)) PaperboatVpnService.release(activity, token)
+                    }
                     val start = runCatching { parse(core().call(method, "{}")) }.onFailure { releaseSignIn() }.getOrThrow()
                     signInUrl = (start as? Map<*, *>)?.get("verificationUriComplete") as? String
                     start
@@ -202,7 +205,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun releaseSignIn() {
-        if (signInHeld.getAndSet(false)) PaperboatVpnService.release(activity)
+        val token = signInHold.getAndSet(NO_HOLD)
+        if (token != NO_HOLD) PaperboatVpnService.release(activity, token)
     }
 
     /**
@@ -523,6 +527,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
         const val REQUEST_STORAGE = 4104
+        const val NO_HOLD = -1
         const val REQUEST_FOLDER = 4105
         const val GENERIC = "Something went wrong in Paperboat. Try again."
         const val ERROR_NOT_STARTED = AccountSteps.NOT_STARTED

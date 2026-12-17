@@ -14,7 +14,6 @@ import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.NetworkWatcher
 import cloud.paperboat.app.notify.Notices
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.Executors
 
 /**
@@ -47,7 +46,7 @@ class PaperboatVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_HOLD -> hold()
-            ACTION_RELEASE -> if (holds.get() == 0) endHold()
+            ACTION_RELEASE -> if (unheld()) endHold()
         }
         // A hold or release must not undo the running VPN's restart after a kill (always-on).
         if (intent?.action == ACTION_HOLD || intent?.action == ACTION_RELEASE) return if (foreground) START_STICKY else START_NOT_STICKY
@@ -198,7 +197,7 @@ class PaperboatVpnService : VpnService() {
             stopSelf()
             return
         }
-        if (holds.get() == 0) endHold() // the sign-in ended before this start arrived
+        if (unheld()) endHold() // the sign-in ended before this start arrived
     }
 
     /** Sign-in ended (or the shortService time ran out): the hold goes, unless the VPN came on meanwhile. */
@@ -219,8 +218,12 @@ class PaperboatVpnService : VpnService() {
 
     override fun onTimeout(startId: Int, fgsType: Int) = timedOut()
 
+    /** Every waiting sign-in loses its hold; their later releases carry the old generation and change nothing. */
     private fun timedOut() {
-        holds.set(0)
+        synchronized(Companion) {
+            holds = 0
+            generation++
+        }
         endHold()
     }
 
@@ -232,7 +235,10 @@ class PaperboatVpnService : VpnService() {
         private const val EXTRA_QUIET = "quiet"
         private const val ACTION_HOLD = "cloud.paperboat.app.vpn.HOLD"
         private const val ACTION_RELEASE = "cloud.paperboat.app.vpn.RELEASE"
-        private val holds = AtomicInteger() // sign-ins waiting; a cancel and quick retry overlap
+        // Sign-ins waiting (a cancel and a quick retry overlap) and the generation they hold in: a timeout starts a new
+        // one, so a wait that outlived its timed-out hold cannot release a newer sign-in's. Guarded by Companion.
+        private var holds = 0
+        private var generation = 0
         @Volatile private var instance: PaperboatVpnService? = null
         private val main = Handler(Looper.getMainLooper())
         private const val MTU = 1280
@@ -254,19 +260,29 @@ class PaperboatVpnService : VpnService() {
          * Keeps the process in the foreground while a sign-in waits for the browser; each hold ends with one [release].
          * Called while the app is still in front (signIn.start), as Tailscale starts it before the browser opens.
          */
-        fun hold(context: Context) {
-            if (holds.getAndIncrement() > 0) return
-            runCatching {
-                ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java).setAction(ACTION_HOLD))
+        fun hold(context: Context): Int {
+            val (first, token) = synchronized(Companion) { (++holds == 1) to generation }
+            if (first) {
+                runCatching {
+                    ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java).setAction(ACTION_HOLD))
+                }
             }
+            return token
         }
 
-        fun release(context: Context) {
-            if (holds.getAndUpdate { if (it > 0) it - 1 else 0 } != 1) return
+        private fun unheld() = synchronized(Companion) { holds == 0 }
+
+        /** Ends the hold [hold] returned [token] for; one from before a timeout changes nothing. */
+        fun release(context: Context, token: Int) {
+            val last = synchronized(Companion) {
+                if (token != generation || holds == 0) return
+                --holds == 0
+            }
+            if (!last) return
             // The running service directly: a start from the background may be refused, and the hold must end.
             val service = instance
             if (service != null) {
-                main.post { if (holds.get() == 0) service.endHold() }
+                main.post { if (unheld()) service.endHold() }
             } else {
                 runCatching { context.startService(Intent(context, PaperboatVpnService::class.java).setAction(ACTION_RELEASE)) }
             }
