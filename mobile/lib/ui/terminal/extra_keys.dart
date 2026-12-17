@@ -13,11 +13,12 @@ import 'extra_key_defs.dart';
 /// ExtraKeysView.java:224) and how often a repeating key fires then (Termux DEFAULT_LONG_PRESS_REPEAT_DELAY, :144).
 const _repeatEvery = Duration(milliseconds: 80);
 
-/// A row is 44 dp tall at the default scale; a key never gets narrower than this before the row scrolls.
-const _rowHeight = 44.0;
-const _minKeyWidth = 40.0;
+/// A row is 48 dp tall at the default scale and a key never gets narrower than 48 dp before the row scrolls: the
+/// Android tap-target minimum (Termux's rows are 37.5 dp, activity_termux.xml:101).
+const _rowHeight = 48.0;
+const _minKeyWidth = 48.0;
 
-/// The person's keys in rows (Termux's two rows by default), then Paste and the keyboard button. Keys share a
+/// The person's keys in rows (Termux's two rows by default). Keys share a
 /// row's width equally, as Termux's grid does (ExtraKeysView.java:472-482). Ctrl and Alt latch for the next key
 /// typed on the rows or on Android's keyboard, and a long press locks them until they are tapped off; the
 /// native view owns the latch and says when a key used it up, so [ctrl] and [alt] only show it. Arrows, Backspace,
@@ -34,8 +35,6 @@ class ExtraKeys extends StatelessWidget {
     required this.onKey,
     required this.onText,
     required this.onModifiers,
-    required this.onPaste,
-    required this.onKeyboard,
   });
 
   final List<ExtraKeyDef> keys;
@@ -50,8 +49,6 @@ class ExtraKeys extends StatelessWidget {
   final void Function(String text) onText;
   final void Function(bool ctrl, bool alt, bool ctrlLock, bool altLock)
   onModifiers;
-  final VoidCallback onPaste;
-  final VoidCallback onKeyboard;
 
   void _press(BuildContext context, ExtraKeyDef k) {
     final key = k.key;
@@ -84,52 +81,29 @@ class ExtraKeys extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final rows = extraKeyRows(keys);
     final height = _rowHeight * scale;
-    final actions = [
-      IconButton(
-        tooltip: 'Paste',
-        onPressed: onPaste,
-        icon: const Icon(Icons.content_paste, size: 22),
-      ),
-      IconButton(
-        tooltip: 'Show keyboard',
-        onPressed: onKeyboard,
-        icon: const Icon(Icons.keyboard_outlined, size: 22),
-      ),
-    ];
     return Container(
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final row in rows)
-                  SizedBox(
-                    height: height,
-                    child: _KeyRow(
-                      keys: row,
-                      ctrl: ctrl,
-                      alt: alt,
-                      ctrlLocked: ctrlLocked,
-                      altLocked: altLocked,
-                      onPress: (k) => _press(context, k),
-                      onModifier: (m, {required lock}) =>
-                          _modifier(context, m, lock: lock),
-                    ),
-                  ),
-              ],
+          for (final row in rows)
+            SizedBox(
+              height: height,
+              child: _KeyRow(
+                keys: row,
+                ctrl: ctrl,
+                alt: alt,
+                ctrlLocked: ctrlLocked,
+                altLocked: altLocked,
+                onPress: (k) => _press(context, k),
+                onModifier: (m, {required lock}) =>
+                    _modifier(context, m, lock: lock),
+              ),
             ),
-          ),
-          // Paste and the keyboard button: side by side on one row, stacked beside two or more.
-          if (rows.length >= 2)
-            Column(mainAxisSize: MainAxisSize.min, children: actions)
-          else
-            Row(mainAxisSize: MainAxisSize.min, children: actions),
         ],
       ),
     );
