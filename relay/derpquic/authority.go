@@ -167,7 +167,7 @@ func sameGrantIdentity(a, b Grant) bool {
 
 // mergeGrants adds the memberships of a further grant part of the same identity; a membership named again keeps the
 // newest expiry. The parts are already bounded in count and bytes (peernetwork.MaxGrantParts of MaxGrantBytes). current
-// is never changed: a connection's grant, its fence and pair leases may still hold it, so the result gets its own list
+// is never changed: a connection's grant and its fence may still hold it, so the result gets its own list
 // and index.
 func mergeGrants(current, next Grant) Grant {
 	merged := next

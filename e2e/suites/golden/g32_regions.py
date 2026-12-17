@@ -157,7 +157,7 @@ def carried_by(t, client, target, homes):
             t.check(region in homes, f'relayed through region {region!r}, which is neither machine\'s home {homes}')
             said.append(f'relay in region {region}')
         else:
-            said.append('direct, no relay' if path == 'direct' else 'another machine of the account (peer relay)')
+            said.append('direct, no relay')
     return ', '.join(said)
 
 

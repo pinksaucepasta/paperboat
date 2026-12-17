@@ -81,6 +81,43 @@ type relayAccountSpeed struct {
 	Mbit    float64 `json:"mbit"`
 }
 
+type relayNodeLeaseDocument struct {
+	NodeID       string            `json:"node_id"`
+	Generation   int64             `json:"node_generation"`
+	ProcessEpoch string            `json:"process_epoch"`
+	ExpiresAt    int64             `json:"expires_at"`
+	Revocations  []relayRevocation `json:"revocations"`
+	// MeshPeers are the other managed relay nodes this one may link to (pin = their serving certificate's SPKI pin); none for
+	// a customer-owned relay, which never meshes with Paperboat's.
+	MeshPeers []nodemesh.Peer `json:"mesh_peers,omitempty"`
+	// Draining is the operator's drain of this node: the relay stops admitting, reports not ready and closes its
+	// connections at DrainDeadline (Unix seconds). The relay drains itself from the lease; the control plane never fences
+	// a drained relay, so its connections get the whole grace and a restart inside it comes back draining.
+	Draining      bool  `json:"draining,omitempty"`
+	DrainDeadline int64 `json:"drain_deadline,omitempty"`
+	// PoolHandover lists accounts whose relay pool no longer includes this node and when the relay closes their
+	// carriers (Unix seconds): the old relay serves them until clients have moved to the new ones. Nil leaves the
+	// relay's list as it is (the read failed); an empty list clears it.
+	PoolHandover *[]relayPoolHandover `json:"pool_handover,omitempty"`
+	// AccountMbit is the speed of one account on this relay in Mbit/s, and AccountSpeeds the connected accounts held to a different
+	// one: those past their plan's included relay bytes this month (the plan's slower speed), paid ones (the paid speed) and those on
+	// more than one relay (this relay's share of their speed by demand, relayshare.Shares), until a later observation no longer lists them.
+	// An account's speed is one bucket across all relays: the shares of its relays add up to its speed. All empty on a customer-owned
+	// relay: Paperboat never limits it. They never carry authority.
+	AccountMbit   float64             `json:"account_mbit"`
+	AccountSpeeds []relayAccountSpeed `json:"account_speeds,omitempty"`
+	// SubjectsRequired asks a relay that sent SubjectsDigest for its full list; no revocations are given with it.
+	// Only relays that sent a digest are ever sent the field.
+	SubjectsRequired bool `json:"subjects_required,omitempty"`
+	// JWKS is the mint trust document (keys plus withdrawn_key_ids). The relay replaces its trusted grant
+	// keys with it, so a rotation or withdrawal applies within one observation.
+	JWKS json.RawMessage `json:"jwks,omitempty"`
+}
+type relayPoolHandover struct {
+	AccountID string `json:"account_id"`
+	CloseAt   int64  `json:"close_at"`
+}
+
 func relayIdentifier(s string) bool { return len(s) > 0 && len(s) <= 256 }
 
 // relayServingPin is the canonical form of the serving certificate pin a relay reports ("" when it reports none); ok is false

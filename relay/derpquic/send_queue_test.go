@@ -5,7 +5,7 @@ import (
 )
 
 func message(n int, size int) queued {
-	return queued{packet: packet{data: make([]byte, size)}, service: n%2 == 0}
+	return queued{packet: packet{data: make([]byte, size), control: n%2 == 0}}
 }
 
 func TestSendQueueIsFIFOAndBoundedInBytes(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSendQueueIsFIFOAndBoundedInBytes(t *testing.T) {
 	}
 	for i := 0; i < pushed; i++ {
 		m, ok := q.pop()
-		if !ok || m.service != (i%2 == 0) {
+		if !ok || m.control != (i%2 == 0) {
 			t.Fatalf("message %d came back out of order or missing (ok=%v)", i, ok)
 		}
 	}
@@ -47,7 +47,7 @@ func TestSendQueueWakesUntilEmptyAndReleasesMemory(t *testing.T) {
 			t.Fatalf("no wake token with %d messages left", count-i)
 		}
 		m, ok := q.pop()
-		if !ok || m.service != (i%2 == 0) {
+		if !ok || m.control != (i%2 == 0) {
 			t.Fatalf("message %d came back out of order (ok=%v)", i, ok)
 		}
 	}

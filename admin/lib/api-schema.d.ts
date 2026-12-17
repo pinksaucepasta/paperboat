@@ -11850,7 +11850,7 @@ export interface components {
             configuration: string;
             /** @description Signed regional-candidates JWT. */
             candidate_set: string;
-            /** @description Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Eligible grants may include the node's peer-relay WireGuard/discovery/service-address descriptor. Credentials must not be logged. */
+            /** @description Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Credentials must not be logged. */
             relay_grants: string[];
         };
         PeerNetworkRegistrationResponse: {

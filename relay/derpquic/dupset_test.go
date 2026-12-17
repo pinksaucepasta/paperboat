@@ -208,31 +208,6 @@ func TestARenewalDoesNotMakeAMemberActive(t *testing.T) {
 	}
 }
 
-// The connections of one route share a disco key and count as one endpoint; two routes with one key refuse the pair.
-func TestPairMatchingTreatsARoutesConnectionsAsOne(t *testing.T) {
-	s := bareServer()
-	ka, kb, kc := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public()
-	disco := func(k key.NodePublic, d string, n int) []*peerConn {
-		ps := conns(s, k, n)
-		for _, p := range ps {
-			p.grant.DiscoPublicKey = d
-		}
-		return ps
-	}
-	a := disco(ka, "da", 1)[0]
-	b := disco(kb, "db", 2)
-	if first, second, ok := s.pairConnsLocked(a, "da", "db"); !ok || first != a || second != b[1] {
-		t.Fatalf("pair %p %p %v, want a and b's active connection", first, second, ok)
-	}
-	if _, second, ok := s.pairConnsLocked(b[0], "da", "db"); !ok || second != b[0] {
-		t.Fatalf("pair from b's older connection: %p %v, want the source itself", second, ok)
-	}
-	disco(kc, "db", 1)
-	if _, _, ok := s.pairConnsLocked(a, "da", "db"); ok {
-		t.Fatal("two routes with one disco key were paired")
-	}
-}
-
 // A revocation ends every connection of the endpoint, not only the active one.
 func TestRevokeEndsEveryConnectionOfTheKey(t *testing.T) {
 	f := newFixture(t)

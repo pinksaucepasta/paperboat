@@ -374,7 +374,7 @@ failure, DNS write ambiguity and recovery to preferred placement after an outage
 
 `POST /v1/relay/nodes/start` and `POST /v1/relay/nodes/observe` use the existing
 `bearerEdgeControl` authenticated control-plane handler. They grant no new account,
-region, endpoint or peer-relay service authority: startup accepts only an existing
+region or endpoint authority: startup accepts only an existing
 operator-provisioned relay registry row. Start compares `expected_generation`, installs
 a fresh `process_epoch`, increments node generation and initially publishes not-ready.
 The same pending start is idempotent after a lost response. A competing generation or
