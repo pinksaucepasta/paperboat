@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
@@ -48,6 +49,39 @@ func TestRefusedUsageReportDoesNotBlockTheReportsBehindIt(t *testing.T) {
 	}
 	if stats := q.Stats(); stats.Reports != 0 || stats.DeadLetters != 1 || stats.Refused != 1 {
 		t.Fatalf("stats = %+v", stats)
+	}
+}
+
+// ackLostSink accepts every report and records it, but fails the first answer: the edge cannot tell accepted from lost.
+type ackLostSink struct {
+	seen   []UsageReport
+	failed bool
+}
+
+func (s *ackLostSink) ReportUsage(_ context.Context, report UsageReport) (UsageResult, error) {
+	s.seen = append(s.seen, report)
+	if !s.failed {
+		s.failed = true
+		return UsageResult{}, &RequestFailure{Category: "transport", Err: ErrControlUnavailable, Cause: context.DeadlineExceeded}
+	}
+	return UsageResult{Disposition: "accounted", Delta: report.Bytes}, nil
+}
+
+func TestUsageReportWhoseAcknowledgmentWasLostIsRetriedIdentically(t *testing.T) {
+	q := queuedReports(t, "op_lost_ack")
+	sink := &ackLostSink{}
+	if _, delivered, err := DeliverNext(context.Background(), q, sink); !delivered || err == nil || errors.Is(err, ErrUsageRefused) {
+		t.Fatalf("first delivery: delivered=%v err=%v", delivered, err)
+	}
+	if q.Len() != 1 || len(q.DeadLetters()) != 0 {
+		t.Fatalf("an unacknowledged report left the queue: queued=%d dead=%d", q.Len(), len(q.DeadLetters()))
+	}
+	result, delivered, err := DeliverNext(context.Background(), q, sink)
+	if err != nil || !delivered || result.Delta != 1 || q.Len() != 0 {
+		t.Fatalf("retry: %+v delivered=%v err=%v queued=%d", result, delivered, err, q.Len())
+	}
+	if len(sink.seen) != 2 || !reflect.DeepEqual(sink.seen[0], sink.seen[1]) {
+		t.Fatalf("the retry was not the identical report: %+v", sink.seen)
 	}
 }
 
