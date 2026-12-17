@@ -223,6 +223,14 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 		proxy = http.ProxyFromEnvironment
 	}
 	parsed, parseErr := url.Parse(c.config.URL)
+	// Behind a proxy only 443 is asked for: a CONNECT to another port is what company proxies refuse or inspect (golden
+	// G-59), and the tunnel carries the same WebSocket on 443 through the proxy. Tailscale's DERP client CONNECTs only
+	// to :443 (~/ref/tailscale/derp/derphttp/derphttp_client.go dialNodeUsingProxy).
+	if c.config.Tunnel != nil && parseErr == nil && parsed.Port() != "" && parsed.Port() != "443" {
+		if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: parsed, Host: parsed.Host, Header: http.Header{}}); via != nil {
+			return c.dialTunnel(ctx)
+		}
+	}
 	var inspected atomic.Bool // set on the transport's dial goroutine, which can outlive a canceled Dial
 	direct := c.config.TLS.Clone()
 	if pinned := direct.VerifyConnection; pinned != nil && parseErr == nil {
@@ -256,6 +264,11 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 	if err == nil || c.config.Tunnel == nil || response != nil || ctx.Err() != nil || rememberRefusal(classifyWSS(err)) {
 		return ws, response, err
 	}
+	return c.dialTunnel(ctx)
+}
+
+// dialTunnel opens the WebSocket through the carrier tunnel (443).
+func (c *WSSClient) dialTunnel(ctx context.Context) (*websocket.Conn, *http.Response, error) {
 	tunnelCtx, cancel := context.WithTimeout(ctx, tunnelTimeout)
 	defer cancel()
 	tunnel := &http.Transport{TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
