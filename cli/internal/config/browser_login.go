@@ -38,8 +38,8 @@ type LoginEnrollment struct {
 	WorkspaceID    string    `json:"workspace_id"`
 	Admission      string    `json:"admission,omitempty"`
 	ExpiresAt      time.Time `json:"expires_at"`
-	// AccountID is the account this login signed in as, set just before the pairing (never stored): the account the
-	// person approved in the browser, which a Windows pairing then does not ask them to confirm again.
+	// AccountID is the account whose approval this process received itself (never stored): the account the person
+	// approved in the browser, which a Windows pairing then does not ask them to confirm again. Empty after a resume.
 	AccountID string `json:"-"`
 }
 

@@ -248,7 +248,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						state.ExpectedAccountID = ""
 					}
 					if joined := t.Enrollment; joined != nil {
-						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt}
+						// AccountID only here, where this process's own poll got the approval: it is never stored, so a
+						// login resumed from the saved state (which another process of this user could have written)
+						// pairs without it and the Windows pairing asks as before.
+						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt, AccountID: me.ID}
 					}
 					state.Profile = &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID, AccessExpiresAt: expires}
 					if err = save(); err != nil {
@@ -337,7 +340,6 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		pinServiceOwner(c.Context, c.ErrWriter, store, issuer, account)
 		joinedWorkspace, joinedAdmission := "", ""
 		if state.Enrollment != nil {
-			state.Enrollment.AccountID = account.ID
 			if err = deps.pairLoginDevice(c, issuer, state.Enrollment, ""); err != nil {
 				return browserLoginFailure{message: "Signed in, but this computer could not be added: " + err.Error() + ". Run pb login again to retry.", cause: err}
 			}
