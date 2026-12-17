@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
+import '../../state/settings.dart';
 import 'terminal_prefs.dart';
 
 /// View-local calls on the native terminal (CONTRACT.md "Native terminal view").
@@ -15,8 +16,13 @@ abstract class TerminalSurfaceController {
   Future<void> setDark(bool dark);
 
   /// Latched Ctrl/Alt for the next key; the view clears it after one key and says so through
-  /// [TerminalViewRequest.onModifiers].
-  Future<void> setModifiers({required bool ctrl, required bool alt});
+  /// [TerminalViewRequest.onModifiers]. A locked one stays on until it is turned off.
+  Future<void> setModifiers({
+    required bool ctrl,
+    required bool alt,
+    bool ctrlLock = false,
+    bool altLock = false,
+  });
 
   /// A named key of the extra-keys row (esc, tab, up, down, left, right, home, end, pageUp,
   /// pageDown), encoded like the same hardware key: it follows the terminal's cursor-key mode.
@@ -143,6 +149,8 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       creationParams: {
         'handle': r.handle,
         'fontSize': r.fontSize,
+        'minFontSize': Settings.minFontSize,
+        'maxFontSize': Settings.maxFontSize,
         'dark': r.dark,
         'bell': r.bell.toChannel(r.label),
         'volumeKeys': r.volumeKeys,
@@ -209,6 +217,15 @@ class _ChannelController implements TerminalSurfaceController {
       _channel.invokeMethod<void>('requestNotifications');
 
   @override
-  Future<void> setModifiers({required bool ctrl, required bool alt}) =>
-      _channel.invokeMethod<void>('setModifiers', {'ctrl': ctrl, 'alt': alt});
+  Future<void> setModifiers({
+    required bool ctrl,
+    required bool alt,
+    bool ctrlLock = false,
+    bool altLock = false,
+  }) => _channel.invokeMethod<void>('setModifiers', {
+    'ctrl': ctrl,
+    'alt': alt,
+    'ctrlLock': ctrlLock,
+    'altLock': altLock,
+  });
 }

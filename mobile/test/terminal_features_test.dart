@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/state/app_models.dart';
@@ -30,27 +32,58 @@ List<String> ids(TerminalPrefs prefs) => [
 
 void main() {
   group('extra keys', () {
-    test('the default row is the one the app always had', () {
-      expect(
-        [for (final k in defaultExtraKeys) k.label],
-        [
-          'Esc',
-          'Tab',
-          'Ctrl',
-          'Alt',
-          '←',
-          '↑',
-          '↓',
-          '→',
-          '|',
-          '~',
-          '/',
-          'Home',
-          'End',
-          'PgUp',
-          'PgDn',
-        ],
-      );
+    test('the default rows are Termux\'s two rows', () {
+      List<String> labels(List<ExtraKeyDef> r) => [for (final k in r) k.label];
+      final rows = extraKeyRows(defaultExtraKeys);
+      expect(rows.length, 2);
+      expect(labels(rows[0]), ['Esc', '/', '-', 'Home', '↑', 'End', 'PgUp']);
+      expect(labels(rows[1]), ['Tab', 'Ctrl', 'Alt', '←', '↓', '→', 'PgDn']);
+      // Termux's swipe-up key on the dash, and the tilde the old row had on the slash.
+      expect(rows[0][2].popup!.label, '|');
+      expect(rows[0][1].popup!.label, '~');
+    });
+
+    test('popups and row breaks survive being saved', () async {
+      final store = MemorySettingsStore();
+      TerminalPrefs(store).setExtraKeys(defaultExtraKeys);
+      final loaded = await TerminalPrefs.load(store);
+      expect(loaded.extraKeysAreDefault, isTrue);
+      expect(extraKeyRows(loaded.extraKeys).length, 2);
+      expect(extraKeyRows(loaded.extraKeys)[0][2].popup!.label, '|');
+    });
+
+    test('rows are bounded: no leading, doubled or fifth row', () {
+      final prefs = TerminalPrefs(MemorySettingsStore());
+      const k = ExtraKeyDef.custom('a', 'a');
+      prefs.setExtraKeys([
+        ExtraKeyDef.rowBreak,
+        k,
+        ExtraKeyDef.rowBreak,
+        ExtraKeyDef.rowBreak,
+        k,
+        for (var i = 0; i < 6; i++) ...[ExtraKeyDef.rowBreak, k],
+      ]);
+      final rows = extraKeyRows(prefs.extraKeys);
+      expect(rows.length, ExtraKeyDef.maxRows);
+      expect(prefs.extraKeys.first.isRowBreak, isFalse);
+    });
+
+    test('custom key escapes become characters', () {
+      expect(ExtraKeyDef.expandEscapes(r'\e[A'), '\u001b[A');
+      expect(ExtraKeyDef.expandEscapes(r'a\tb\\c'), 'a\tb\\c');
+      expect(ExtraKeyDef.expandEscapes(r'\x02c'), '\u0002c');
+      expect(ExtraKeyDef.expandEscapes(r'\r\n'), '\r\r');
+      // Not an escape: stays as typed, including a trailing backslash and a short hex.
+      expect(ExtraKeyDef.expandEscapes(r'\q\x2'), r'\q\x2');
+      expect(ExtraKeyDef.expandEscapes(r'ab\'), r'ab\');
+    });
+
+    test('the key height is saved and kept in range', () async {
+      final store = MemorySettingsStore();
+      TerminalPrefs(store).setKeyScale(1.25);
+      expect((await TerminalPrefs.load(store)).keyScale, 1.25);
+      final prefs = TerminalPrefs(MemorySettingsStore())..setKeyScale(9);
+      expect(prefs.keyScale, TerminalPrefs.maxKeyScale);
     });
 
     test('a saved row comes back with custom keys intact', () async {
@@ -223,6 +256,164 @@ void main() {
     });
   });
 
+  group('extra keys on the terminal screen', () {
+    testWidgets('two rows of keys, side by side in each row', (tester) async {
+      await openTerminal(tester);
+      final top = tester.getTopLeft(find.text('Esc')).dy;
+      final bottom = tester.getTopLeft(find.text('Tab')).dy;
+      expect(bottom, greaterThan(top + 20));
+      expect(tester.getTopLeft(find.text('Home')).dy, top);
+    });
+
+    testWidgets('a held arrow repeats until it is let go', (tester) async {
+      await openTerminal(tester);
+      final calls = terminalControllers['h1']!.calls;
+      final g = await tester.startGesture(tester.getCenter(find.text('↑')));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 165));
+      await g.up();
+      await tester.pump();
+      final ups = calls.where((c) => c == 'key up').length;
+      expect(ups, greaterThanOrEqualTo(3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(calls.where((c) => c == 'key up').length, ups);
+    });
+
+    testWidgets('a tap on an arrow sends it once', (tester) async {
+      await openTerminal(tester);
+      await tester.tap(find.text('↑'));
+      await tester.pump(kLongPressTimeout * 2);
+      expect(terminalControllers['h1']!.calls, ['key up']);
+    });
+
+    testWidgets('a swipe up on the dash sends its popup key', (tester) async {
+      await openTerminal(tester);
+      final calls = terminalControllers['h1']!.calls;
+      final g = await tester.startGesture(tester.getCenter(find.text('-')));
+      await g.moveBy(const Offset(0, -60));
+      await tester.pump();
+      await g.up();
+      await settle(tester);
+      expect(calls, ['text |']);
+    });
+
+    testWidgets('a tap on the dash sends the dash', (tester) async {
+      await openTerminal(tester);
+      await tester.tap(find.text('-'));
+      await settle(tester);
+      expect(terminalControllers['h1']!.calls, ['text -']);
+    });
+
+    testWidgets('Ctrl latches on a tap and locks on a long press', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      final calls = terminalControllers['h1']!.calls;
+      await tester.tap(find.text('Ctrl'));
+      await settle(tester);
+      expect(calls.last, 'modifiers true false');
+
+      await tester.tap(find.text('Ctrl')); // off again
+      await settle(tester);
+      expect(calls.last, 'modifiers false false');
+
+      final g = await tester.startGesture(tester.getCenter(find.text('Ctrl')));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 10));
+      await g.up();
+      await settle(tester);
+      expect(calls.last, 'modifiers true false lock ctrl');
+    });
+  });
+
+  group('bell notification tap', () {
+    Future<void> tapNotification(WidgetTester tester, String handle) async {
+      final call = const StandardMethodCodec().encodeMethodCall(
+        MethodCall('open', {'handle': handle}),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'paperboat/terminal',
+        call,
+        (_) {},
+      );
+      await settle(tester);
+    }
+
+    testWidgets('opens the terminal that rang, when it is not on screen', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      await tester.pageBack();
+      await settle(tester);
+      expect(find.text('terminal h1'), findsNothing);
+
+      await tapNotification(tester, 'h1');
+      expect(find.text('terminal h1'), findsOneWidget);
+    });
+
+    testWidgets('does not stack a second screen on the one showing', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      await tapNotification(tester, 'h1');
+      await tester.pageBack();
+      await settle(tester);
+      expect(find.text('terminal h1'), findsNothing);
+    });
+
+    testWidgets('a terminal that is gone opens nothing', (tester) async {
+      final models = await openTerminal(tester);
+      await tester.pageBack();
+      await settle(tester);
+      expect(models.terminalOpener.open('gone'), isFalse);
+      await tapNotification(tester, 'gone');
+      expect(find.text('terminal h1'), findsNothing);
+    });
+  });
+
+  group('text size', () {
+    test('1 and 256 both stick; nothing clamps to 8 or 9', () async {
+      final settings = await Settings.load(MemorySettingsStore());
+      settings.setFontSize(1);
+      expect(settings.fontSize, 1);
+      settings.setFontSize(256);
+      expect(settings.fontSize, 256);
+      settings.setFontSize(0.2);
+      expect(settings.fontSize, Settings.minFontSize);
+      settings.setFontSize(900);
+      expect(settings.fontSize, Settings.maxFontSize);
+      final saved = MemorySettingsStore({'fontSize': '1.0'});
+      expect((await Settings.load(saved)).fontSize, 1);
+    });
+
+    test('the step crosses the whole range and stays inside it', () {
+      var size = Settings.defaultFontSize;
+      for (var i = 0; i < 100 && size < Settings.maxFontSize; i++) {
+        size = Settings.steppedFontSize(size, larger: true);
+      }
+      expect(size, Settings.maxFontSize);
+      expect(Settings.steppedFontSize(size, larger: true), size);
+      for (var i = 0; i < 100 && size > Settings.minFontSize; i++) {
+        size = Settings.steppedFontSize(size, larger: false);
+      }
+      expect(size, Settings.minFontSize);
+      expect(Settings.steppedFontSize(8, larger: false), 7);
+    });
+
+    testWidgets('the view gets the one range and the size as set', (
+      tester,
+    ) async {
+      final models = await openTerminal(tester);
+      final view = terminalControllers['h1']!;
+      models.settings.setFontSize(1);
+      await settle(tester);
+      expect(view.request.fontSize, 1);
+      expect(view.calls, contains('size 1.0'));
+      models.settings.setFontSize(Settings.maxFontSize);
+      await settle(tester);
+      expect(view.request.fontSize, 256);
+    });
+  });
+
   group('settings screens', () {
     testWidgets('the bell and volume keys are changed in terminal settings', (
       tester,
@@ -245,6 +436,16 @@ void main() {
       expect(models.terminalPrefs.bell.vibrate, isFalse);
       expect(models.terminalPrefs.bell.notify, isTrue);
       expect(models.terminalPrefs.volumeKeys, isFalse);
+    });
+
+    testWidgets('the key height is a slider in terminal settings', (
+      tester,
+    ) async {
+      final models = await openTerminal(tester);
+      await openMenu(tester, 'Terminal settings');
+      await tester.drag(find.byType(Slider).last, const Offset(400, 0));
+      await settle(tester);
+      expect(models.terminalPrefs.keyScale, TerminalPrefs.maxKeyScale);
     });
 
     testWidgets('keys are removed, added, made and restored', (tester) async {
@@ -283,6 +484,12 @@ void main() {
       await settle(tester);
       final own = prefs.extraKeys.last;
       expect([own.custom, own.label, own.typed], [true, 'gs', 'git status\r']);
+
+      await tester.tap(find.text('Add a key'));
+      await settle(tester);
+      await tester.tap(find.text('New row'));
+      await settle(tester);
+      expect(extraKeyRows(prefs.extraKeys).length, 3);
 
       await tester.tap(find.byTooltip('Restore the default keys'));
       await settle(tester);

@@ -1,11 +1,12 @@
 /// Which latch a modifier key of the extra-keys row sets.
 enum ExtraKeyModifier { ctrl, alt }
 
-/// One key of the extra-keys row. A catalog key has a stable [id] the saved row refers to; a custom key
-/// is the person's own text.
+/// One key of the extra-keys rows. A catalog key has a stable [id] the saved rows refer to; a custom key
+/// is the person's own text. [rowBreak] is not a key: it ends a row.
 ///
 /// [key] is a name the native view encodes like the same hardware key (esc, tab, arrows, home, end, pageUp,
-/// pageDown, insert, delete, f1 to f12); [text] is typed as text; [modifier] latches Ctrl or Alt.
+/// pageDown, insert, delete, backspace, f1 to f12); [text] is typed as text; [modifier] latches Ctrl or Alt.
+/// [popup] is the key a swipe up on this one sends (Termux: ExtraKeysInfo.java:30-33, ExtraKeysView.java:430-441).
 class ExtraKeyDef {
   const ExtraKeyDef._(
     this.id,
@@ -16,6 +17,7 @@ class ExtraKeyDef {
     this.modifier,
     this.custom = false,
     this.enter = false,
+    this.popup,
   });
 
   const ExtraKeyDef.named(
@@ -25,15 +27,41 @@ class ExtraKeyDef {
     String? key,
     String? text,
     ExtraKeyModifier? modifier,
-  }) : this._(id, label, semantics, key: key, text: text, modifier: modifier);
+    ExtraKeyDef? popup,
+  }) : this._(
+         id,
+         label,
+         semantics,
+         key: key,
+         text: text,
+         modifier: modifier,
+         popup: popup,
+       );
 
-  /// A key the person typed: [text] is sent as is, and Enter after it when [enter].
-  const ExtraKeyDef.custom(String label, String text, {bool enter = false})
-    : this._('custom', label, label, text: text, custom: true, enter: enter);
+  /// A key the person typed: [text] is sent with its escapes expanded (see [expandEscapes]), and Enter after it
+  /// when [enter].
+  const ExtraKeyDef.custom(
+    String label,
+    String text, {
+    bool enter = false,
+    ExtraKeyDef? popup,
+  }) : this._(
+         'custom',
+         label,
+         label,
+         text: text,
+         custom: true,
+         enter: enter,
+         popup: popup,
+       );
 
   static const maxKeys = 64;
+  static const maxRows = 4;
   static const maxLabel = 10;
   static const maxText = 256;
+
+  /// Ends a row (Termux's matrix of rows, ExtraKeysInfo.java:45-48).
+  static const rowBreak = ExtraKeyDef._('row', '↵', 'New row');
 
   final String id;
   final String label;
@@ -45,25 +73,115 @@ class ExtraKeyDef {
   final ExtraKeyModifier? modifier;
   final bool custom;
   final bool enter;
+  final ExtraKeyDef? popup;
+
+  bool get isRowBreak => id == 'row';
+
+  /// Keys that repeat while held (Termux ExtraKeysConstants.java:13-16: the arrows, backspace, delete, page keys).
+  bool get repeats => _repeating.contains(key);
 
   /// What is typed for a text key.
-  String get typed => '${text ?? ''}${enter ? '\r' : ''}';
+  String get typed =>
+      '${custom ? expandEscapes(text ?? '') : text ?? ''}${enter ? '\r' : ''}';
 
-  /// The saved form: a catalog key is its id, a custom key its label, text and Enter.
-  Object toJson() => custom ? {'l': label, 't': text, 'e': enter} : id;
+  ExtraKeyDef withPopup(ExtraKeyDef? next) => ExtraKeyDef._(
+    id,
+    label,
+    semantics,
+    key: key,
+    text: text,
+    modifier: modifier,
+    custom: custom,
+    enter: enter,
+    popup: next,
+  );
 
-  /// A saved key, or null when it is not one (an id the catalog no longer has, a malformed entry).
-  static ExtraKeyDef? fromJson(Object? value) {
+  /// The saved form: a plain catalog key is its id; a popup, or a custom key, is a map.
+  Object toJson() {
+    final p = popup?.toJson();
+    if (custom) {
+      return {'l': label, 't': text, 'e': enter, 'p': ?p};
+    }
+    return p == null ? id : {'id': id, 'p': p};
+  }
+
+  /// A saved key, or null when it is not one (an id the catalog no longer has, a malformed entry). A popup is
+  /// itself a key without a popup.
+  static ExtraKeyDef? fromJson(Object? value, {bool allowPopup = true}) {
     if (value is String) return _byId[value];
     if (value is! Map) return null;
+    final popup = allowPopup && value['p'] != null
+        ? fromJson(value['p'], allowPopup: false)
+        : null;
+    final id = value['id'];
+    if (id is String) {
+      final base = _byId[id];
+      return base == null || base.isRowBreak ? base : base.withPopup(popup);
+    }
     final label = value['l'];
     final text = value['t'];
     if (label is! String || text is! String) return null;
     if (label.isEmpty || label.length > maxLabel) return null;
     if (text.isEmpty || text.length > maxText) return null;
-    return ExtraKeyDef.custom(label, text, enter: value['e'] == true);
+    return ExtraKeyDef.custom(
+      label,
+      text,
+      enter: value['e'] == true,
+      popup: popup,
+    );
+  }
+
+  /// The text of a custom key with its escapes turned into characters: `\e` Escape, `\r` and `\n` Enter, `\t` Tab,
+  /// `\\` a backslash, `\xNN` the character with that hexadecimal code. A phone keyboard cannot type these, and a
+  /// tmux prefix or a Ctrl combination needs them. Anything else after a backslash stays as typed.
+  static String expandEscapes(String text) {
+    final out = StringBuffer();
+    for (var i = 0; i < text.length; i++) {
+      final c = text[i];
+      if (c != r'\' || i + 1 >= text.length) {
+        out.write(c);
+        continue;
+      }
+      final next = text[i + 1];
+      switch (next) {
+        case 'e':
+          out.write('\u001b');
+        case 'r' || 'n':
+          out.write('\r');
+        case 't':
+          out.write('\t');
+        case r'\':
+          out.write(r'\');
+        case 'x':
+          final hex = i + 4 <= text.length
+              ? int.tryParse(text.substring(i + 2, i + 4), radix: 16)
+              : null;
+          if (hex == null) {
+            out.write(c);
+            continue;
+          }
+          out.writeCharCode(hex);
+          i += 2;
+        default:
+          out.write(c);
+          continue;
+      }
+      i++;
+    }
+    return out.toString();
   }
 }
+
+const _repeating = {
+  'up',
+  'down',
+  'left',
+  'right',
+  'backspace',
+  'delete',
+  'pageUp',
+  'pageDown',
+};
 
 const _esc = ExtraKeyDef.named('esc', 'Esc', 'Escape', key: 'esc');
 const _tab = ExtraKeyDef.named('tab', 'Tab', 'Tab', key: 'tab');
@@ -94,6 +212,7 @@ const _navigation = [
   ExtraKeyDef.named('pageDown', 'PgDn', 'Page down', key: 'pageDown'),
   ExtraKeyDef.named('insert', 'Ins', 'Insert', key: 'insert'),
   ExtraKeyDef.named('delete', 'Del', 'Delete', key: 'delete'),
+  ExtraKeyDef.named('backspace', '⌫', 'Backspace', key: 'backspace'),
 ];
 
 const _functionKeys = [
@@ -182,17 +301,38 @@ final extraKeyGroups = <String, List<ExtraKeyDef>>{
 final _byId = {
   for (final group in extraKeyGroups.values)
     for (final k in group) k.id: k,
+  ExtraKeyDef.rowBreak.id: ExtraKeyDef.rowBreak,
 };
 
-/// The row as it first is: Esc, Tab, Ctrl, Alt, the arrows and the symbols a phone keyboard hides.
+/// The rows as they first are: Termux's two rows (ESC / - HOME UP END PGUP, over TAB CTRL ALT LEFT DOWN RIGHT PGDN;
+/// termux-shared TermuxPropertyConstants.java:329), with its swipe-up `|` on the dash. The slash also gets `~`, which
+/// the old single row had and a phone keyboard buries.
 final defaultExtraKeys = List<ExtraKeyDef>.unmodifiable([
   _esc,
+  _byId['sym:/']!.withPopup(_byId['sym:~']),
+  _byId['sym:-']!.withPopup(_byId['sym:|']),
+  _navigation[0], // Home
+  _arrows[1], // up
+  _navigation[1], // End
+  _navigation[2], // PgUp
+  ExtraKeyDef.rowBreak,
   _tab,
   _ctrl,
   _alt,
-  ..._arrows,
-  _byId['sym:|']!,
-  _byId['sym:~']!,
-  _byId['sym:/']!,
-  ..._navigation.take(4),
+  _arrows[0], // left
+  _arrows[2], // down
+  _arrows[3], // right
+  _navigation[3], // PgDn
 ]);
+
+/// The keys split into rows at each break; empty rows are dropped.
+List<List<ExtraKeyDef>> extraKeyRows(List<ExtraKeyDef> keys) {
+  final rows = <List<ExtraKeyDef>>[[]];
+  for (final k in keys) {
+    k.isRowBreak ? rows.add([]) : rows.last.add(k);
+  }
+  return [
+    for (final r in rows)
+      if (r.isNotEmpty) r,
+  ];
+}

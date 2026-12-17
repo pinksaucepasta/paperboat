@@ -28,6 +28,9 @@ class TerminalScreen extends StatefulWidget {
     this.newSession = false,
   });
 
+  /// The machine whose terminals are on screen, or null: a tapped bell notification then only selects the tab.
+  static final showing = ValueNotifier<String?>(null);
+
   final String machineId;
   final String? sessionId;
   final bool newSession;
@@ -38,9 +41,11 @@ class TerminalScreen extends StatefulWidget {
 
 class _TerminalScreenState extends State<TerminalScreen> {
   TerminalSurfaceController? _controller;
-  // The row's Ctrl/Alt latch is the native view's; this only shows it.
+  // The row's Ctrl/Alt latch is the native view's; this shows it and remembers which one is locked.
   bool _ctrl = false;
   bool _alt = false;
+  bool _ctrlLock = false;
+  bool _altLock = false;
   String? _latchHandle;
   bool _opening = false;
   String? _openError;
@@ -48,12 +53,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void initState() {
     super.initState();
+    TerminalScreen.showing.value = widget.machineId;
     final hub = AppScope.read(context).terminals;
     _opening =
         widget.newSession ||
         widget.sessionId != null ||
         hub.tabsFor(widget.machineId).isEmpty;
     if (_opening) _openSession();
+  }
+
+  @override
+  void dispose() {
+    if (TerminalScreen.showing.value == widget.machineId) {
+      TerminalScreen.showing.value = null;
+    }
+    super.dispose();
   }
 
   Future<void> _openSession() async {
@@ -102,10 +116,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
-  void _showLatch(bool ctrl, bool alt) => setState(() {
-    _ctrl = ctrl;
-    _alt = alt;
-  });
+  // The latch from the row (with its locks) or from the native view after a key used it up (a lock outlives that).
+  void _showLatch(bool ctrl, bool alt, {bool? ctrlLock, bool? altLock}) =>
+      setState(() {
+        _ctrl = ctrl;
+        _alt = alt;
+        _ctrlLock = ctrl && (ctrlLock ?? _ctrlLock);
+        _altLock = alt && (altLock ?? _altLock);
+      });
 
   // The native view encodes the row's keys and sends them; a call to a view that is gone is dropped.
   void _viewCall(Future<void>? Function() call) =>
@@ -184,9 +202,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
         );
       case _Action.larger:
-        settings.setFontSize(settings.fontSize + 1);
+        settings.setFontSize(
+          Settings.steppedFontSize(settings.fontSize, larger: true),
+        );
       case _Action.smaller:
-        settings.setFontSize(settings.fontSize - 1);
+        settings.setFontSize(
+          Settings.steppedFontSize(settings.fontSize, larger: false),
+        );
       case _Action.close:
         _closeTab(tab, end: false);
       case _Action.end:
@@ -267,7 +289,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     // Each terminal's native view has its own latch, so a tab switch shows it cleared.
     if (_latchHandle != tab.handle) {
       _latchHandle = tab.handle;
-      _ctrl = _alt = false;
+      _ctrl = _alt = _ctrlLock = _altLock = false;
     }
     return Column(
       children: [
@@ -324,13 +346,23 @@ class _TerminalScreenState extends State<TerminalScreen> {
           top: false,
           child: ExtraKeys(
             keys: models.terminalPrefs.extraKeys,
+            scale: models.terminalPrefs.keyScale,
             ctrl: _ctrl,
             alt: _alt,
+            ctrlLocked: _ctrlLock,
+            altLocked: _altLock,
             onKey: (key) => _viewCall(() => _controller?.sendKey(key)),
             onText: (text) => _viewCall(() => _controller?.sendText(text)),
-            onModifiers: (ctrl, alt) {
-              _showLatch(ctrl, alt);
-              _viewCall(() => _controller?.setModifiers(ctrl: ctrl, alt: alt));
+            onModifiers: (ctrl, alt, ctrlLock, altLock) {
+              _showLatch(ctrl, alt, ctrlLock: ctrlLock, altLock: altLock);
+              _viewCall(
+                () => _controller?.setModifiers(
+                  ctrl: ctrl,
+                  alt: alt,
+                  ctrlLock: ctrlLock,
+                  altLock: altLock,
+                ),
+              );
             },
             onPaste: () => _controller?.paste(),
             onKeyboard: () => _controller?.focus(),

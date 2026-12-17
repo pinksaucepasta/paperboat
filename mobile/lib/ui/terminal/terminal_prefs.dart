@@ -75,6 +75,8 @@ class TerminalPrefs extends ChangeNotifier {
     );
     p._volumeKeys = await store.read(_volumeKeysKey) != 'off';
     p._extraKeys = _parseKeys(await store.read(_extraKeysKey));
+    final scale = double.tryParse(await store.read(_keyScaleKey) ?? '');
+    p._keyScale = (scale ?? 1.0).clamp(minKeyScale, maxKeyScale);
     return p;
   }
 
@@ -84,11 +86,18 @@ class TerminalPrefs extends ChangeNotifier {
   static const _bellVolumeKey = 'terminal.bellVolume';
   static const _volumeKeysKey = 'terminal.volumeKeys';
   static const _extraKeysKey = 'terminal.extraKeys';
+  static const _keyScaleKey = 'terminal.keyScale';
+
+  /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
+  /// TermuxPropertyConstants.java:263-266).
+  static const minKeyScale = 0.75;
+  static const maxKeyScale = 1.5;
 
   final SettingsStore _store;
   BellPrefs _bell = const BellPrefs();
   bool _volumeKeys = true;
   List<ExtraKeyDef> _extraKeys = defaultExtraKeys;
+  double _keyScale = 1.0;
 
   BellPrefs get bell => _bell;
 
@@ -96,6 +105,15 @@ class TerminalPrefs extends ChangeNotifier {
   bool get volumeKeys => _volumeKeys;
   List<ExtraKeyDef> get extraKeys => _extraKeys;
   bool get extraKeysAreDefault => identical(_extraKeys, defaultExtraKeys);
+  double get keyScale => _keyScale;
+
+  void setKeyScale(double scale) {
+    final next = scale.clamp(minKeyScale, maxKeyScale);
+    if (next == _keyScale) return;
+    _keyScale = next;
+    notifyListeners();
+    _save(_keyScaleKey, '$next');
+  }
 
   void setBell(BellPrefs bell) {
     if (bell == _bell) return;
@@ -114,9 +132,9 @@ class TerminalPrefs extends ChangeNotifier {
     _save(_volumeKeysKey, on ? 'on' : 'off');
   }
 
-  /// Replaces the row. The row never holds more than [ExtraKeyDef.maxKeys] keys.
+  /// Replaces the rows. They never hold more than [ExtraKeyDef.maxKeys] keys in [ExtraKeyDef.maxRows] rows.
   void setExtraKeys(List<ExtraKeyDef> keys) {
-    _extraKeys = List.unmodifiable(keys.take(ExtraKeyDef.maxKeys));
+    _extraKeys = _bounded(keys);
     notifyListeners();
     _save(_extraKeysKey, jsonEncode([for (final k in _extraKeys) k.toJson()]));
   }
@@ -130,17 +148,31 @@ class TerminalPrefs extends ChangeNotifier {
   void _save(String key, String value) =>
       _store.write(key, value).catchError((Object _) {});
 
-  /// The saved row; the default when nothing is saved or it cannot be read. Entries the catalog no longer
+  /// At most [ExtraKeyDef.maxKeys] keys and [ExtraKeyDef.maxRows] rows; a break with nothing before it is dropped.
+  static List<ExtraKeyDef> _bounded(List<ExtraKeyDef> keys) {
+    final out = <ExtraKeyDef>[];
+    var rows = 1;
+    for (final k in keys) {
+      if (out.length >= ExtraKeyDef.maxKeys) break;
+      if (k.isRowBreak) {
+        if (out.isEmpty || out.last.isRowBreak || rows >= ExtraKeyDef.maxRows) {
+          continue;
+        }
+        rows++;
+      }
+      out.add(k);
+    }
+    return List.unmodifiable(out);
+  }
+
+  /// The saved rows; the default when nothing is saved or it cannot be read. Entries the catalog no longer
   /// knows are dropped.
   static List<ExtraKeyDef> _parseKeys(String? saved) {
     if (saved == null || saved.isEmpty) return defaultExtraKeys;
     try {
       final list = jsonDecode(saved);
       if (list is! List) return defaultExtraKeys;
-      return List.unmodifiable([
-        for (final entry in list.take(ExtraKeyDef.maxKeys))
-          ?ExtraKeyDef.fromJson(entry),
-      ]);
+      return _bounded([for (final entry in list) ?ExtraKeyDef.fromJson(entry)]);
     } on FormatException {
       return defaultExtraKeys;
     }

@@ -33,9 +33,18 @@ class MemorySettingsStore implements SettingsStore {
 class Settings extends ChangeNotifier {
   Settings._(this._store);
 
-  static const minFontSize = 9.0;
-  static const maxFontSize = 28.0;
+  /// The terminal text sizes, in sp: one definition, handed to the native view (pinch and the volume keys clamp to
+  /// it there) and used by the settings. The top is Termux's (termux-shared TermuxAppSharedPreferences.java:141,
+  /// 256; ConnectBot stops at 30 sp); the bottom is a single unit, as the person asked, where Termux stops at 4 dp.
+  static const minFontSize = 1.0;
+  static const maxFontSize = 256.0;
   static const defaultFontSize = 14.0;
+
+  /// The size one step up or down: a tenth, and at least 1, so a person can cross 1 to 256 in a few taps.
+  static double steppedFontSize(double size, {required bool larger}) {
+    final step = (size * 0.1).roundToDouble().clamp(1.0, maxFontSize);
+    return (larger ? size + step : size - step).clamp(minFontSize, maxFontSize);
+  }
 
   static Future<Settings> load(SettingsStore store) async {
     final s = Settings._(store);

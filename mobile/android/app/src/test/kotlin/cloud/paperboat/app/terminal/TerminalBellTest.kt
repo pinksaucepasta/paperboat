@@ -7,7 +7,7 @@ import org.junit.Test
 class TerminalBellTest {
   @Test
   fun aBurstRingsOnce() {
-    val gate = BellGate(minGapMs = 1000, replayMs = 2000)
+    val gate = BellGate(minGapMs = 1000)
     assertTrue(gate.ring(10_000))
     assertFalse(gate.ring(10_500))
     assertFalse(gate.ring(10_999))
@@ -15,11 +15,8 @@ class TerminalBellTest {
   }
 
   @Test
-  fun aReplayedHistoryDoesNotRing() {
-    val gate = BellGate(minGapMs = 1000, replayMs = 2000)
-    gate.replayStarted(5_000)
-    assertFalse(gate.ring(5_000))
-    assertFalse(gate.ring(6_999))
-    assertTrue(gate.ring(7_000))
+  fun theFirstBellAfterAResetRingsAtOnce() {
+    // The host's checkpoint holds no BEL, so a bell right after a reset is news and nothing is skipped.
+    assertTrue(BellGate().ring(0))
   }
 }

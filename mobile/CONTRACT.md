@@ -108,19 +108,22 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 
 ### Native terminal view
 
-Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, dark: bool, volumeKeys: bool, bell: {sound, vibrate, notify, volume: 0..1, label}})`.
+Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, minFontSize: double, maxFontSize: double (the one range: pinch and the volume keys clamp to it), dark: bool, volumeKeys: bool, bell: {sound, vibrate, notify, volume: 0..1, label}})`.
 Native side attaches the view to the terminal model for `handle` (model survives view recreation).
 Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setDark {dark}`,
 `focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
-when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt}` (one-shot latch for the next typed key),
+when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt, ctrlLock, altLock}` (a latch for the next typed key; a locked one stays on until turned off),
 `sendKey {key}` (a named key: `up`, `down`, `left`, `right`, `home`, `end`, `pageUp`, `pageDown`, `esc`, `tab`, `insert`,
-`delete`, `f1` to `f12`; encoded with the terminal's cursor mode and the latch), `sendText {text}`,
+`delete`, `backspace`, `f1` to `f12`; encoded with the terminal's cursor mode and the latch), `sendText {text}`,
 `setBell {sound, vibrate, notify, volume, label}` (the bell choice is the app's, one for every terminal; `label` names this
 terminal in the notification, shown only while it is not on screen), `setVolumeKeys {on}` (volume up and down make the text
 larger and smaller), `links {}` (`{links: [url]}`: the http and https links on the screen and in its scrollback, newest first,
 each once, at most 200), `openLink {url}` (hands an http or https link to the system; error `cannot_open` when none can)
 and `requestNotifications {}` (Android 13+ asks for the notification permission). The terminal is readable to a screen
-reader: its screen text is the view's text, new output lines are announced, and scroll forward and backward move a page.
+reader: every non-blank row on screen is its own node (text, move by character, word or line, a "Copy line" action), new
+output lines are announced, and scroll forward and backward move a page. The soft keyboard's Enter key is a plain Enter
+(no Send action) and sends `\r`. The app-level channel `paperboat/terminal` carries `open {handle}` from the native side
+when a bell notification is tapped; Dart brings that terminal forward.
 The view calls Dart's `event` method with
 `{type:"fontSize", size}` after a pinch zoom (Dart persists it) and `{type:"modifiers", ctrl, alt}` when a key used
 the latch up.

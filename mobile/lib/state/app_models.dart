@@ -6,6 +6,7 @@ import '../core/core.dart';
 import '../core/events.dart';
 import '../core/models.dart';
 import '../theme/motion.dart';
+import '../ui/terminal/terminal_opener.dart';
 import '../ui/terminal/terminal_prefs.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
@@ -42,8 +43,12 @@ class AppModels {
   final String serverUrl;
   final TerminalViewBuilder terminalView;
 
-  /// The terminal's bell, volume keys and extra-keys row.
+  /// The terminal's bell, volume keys and extra-keys rows.
   final TerminalPrefs terminalPrefs;
+
+  /// The app's navigator, for what comes from outside the widget tree (a tapped bell notification).
+  final navigatorKey = GlobalKey<NavigatorState>();
+  late final terminalOpener = TerminalOpener(this, navigatorKey);
   final Haptics haptics;
   final SessionModel session = SessionModel();
   late final VpnModel vpn;

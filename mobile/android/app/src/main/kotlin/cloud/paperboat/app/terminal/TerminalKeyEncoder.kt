@@ -24,6 +24,7 @@ internal object TerminalKeyEncoder {
     "pageDown" -> KeyEvent.KEYCODE_PAGE_DOWN
     "insert" -> KeyEvent.KEYCODE_INSERT
     "delete" -> KeyEvent.KEYCODE_FORWARD_DEL
+    "backspace" -> KeyEvent.KEYCODE_DEL
     else -> functionKey(name)
   }
 

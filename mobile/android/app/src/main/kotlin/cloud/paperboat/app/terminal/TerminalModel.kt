@@ -61,7 +61,6 @@ class TerminalModel internal constructor(val handle: String) {
       if (closed) return
       destroyLocked()
       pending = TerminalOutputBuffer()
-      bellGate.replayStarted(System.currentTimeMillis())
       createLocked()
     }
     changed(responses)
@@ -205,7 +204,7 @@ class TerminalModel internal constructor(val handle: String) {
     val replay = pending?.data
     pending = null
     if (replay == null || replay.isEmpty()) return null
-    // The replay is history: its BELs rang when they happened.
+    // Output that arrived before the first layout: nobody was looking, so its BELs do not ring.
     return GhosttyBridge.nativeFeed(session, replay).also { GhosttyBridge.nativeTakeBells(session) }
   }
 

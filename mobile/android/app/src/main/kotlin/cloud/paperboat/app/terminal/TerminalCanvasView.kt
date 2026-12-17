@@ -18,6 +18,8 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import androidx.core.view.ViewCompat
+import cloud.paperboat.app.R
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
 import kotlin.math.ceil
@@ -70,8 +72,6 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
     private const val SPEAK_DELAY_MS = 400L
 
-    const val MIN_FONT_SP = 8f
-    const val MAX_FONT_SP = 32f
 
     private const val MENU_COPY = 1
     private const val MENU_SELECT_ALL = 2
@@ -120,10 +120,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private var spokenSize = 0
   private val pendingSpeech = StringBuilder()
   private val speak = Runnable {
+    accessibilityRows.invalidateRoot()
     if (pendingSpeech.isNotEmpty()) announceForAccessibility(pendingSpeech.toString())
     pendingSpeech.setLength(0)
   }
   private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+  private val accessibilityRows = TerminalAccessibilityHelper(this)
 
   var onScrollRows: ((Int) -> Unit)? = null
   var onRequestKeyboard: (() -> Unit)? = null
@@ -149,7 +151,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       }
 
       override fun onScale(detector: ScaleGestureDetector): Boolean {
-        pinchSize = (pinchSize * detector.scaleFactor).coerceIn(MIN_FONT_SP, MAX_FONT_SP)
+        pinchSize = fontRange.clamp(pinchSize * detector.scaleFactor)
         val size = Math.round(pinchSize).toFloat()
         if (size != fontSizeSp) onPinchFontSize?.invoke(size)
         return true
@@ -183,6 +185,9 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private var selectionEndCol = 0
   private var selectionEndRow = 0
 
+  /** The text sizes allowed; set by the owner before the first size. */
+  lateinit var fontRange: FontRange
+
   var fontSizeSp: Float = 10f
     set(value) {
       if (field == value) return
@@ -203,6 +208,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     // The screen is readable text for TalkBack (ConnectBot: util/PreferenceConstants.kt:44 terminal accessibility).
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     paint.typeface = typefaces.regular
+    ViewCompat.setAccessibilityDelegate(this, accessibilityRows)
     updateCellMetrics()
   }
 
@@ -222,15 +228,20 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     val before = spokenLines
     val size = value.cols * value.rows
     spokenLines = lines
+    accessibilityRows.setRows(lines)
     val moved = size != spokenSize || scrolledByPerson
     spokenSize = size
     scrolledByPerson = false
-    if (moved || before == null) return
-    val added = TerminalAnnouncer.added(before, lines, value.cursorY)
-    if (added.isEmpty()) return
-    if (pendingSpeech.isNotEmpty()) pendingSpeech.append('\n')
-    pendingSpeech.append(added)
-    if (pendingSpeech.length > TerminalAnnouncer.MAX_CHARS) pendingSpeech.delete(0, pendingSpeech.length - TerminalAnnouncer.MAX_CHARS)
+    if (lines == before) return
+    if (!moved && before != null) {
+      val added = TerminalAnnouncer.added(before, lines, value.cursorY)
+      if (added.isNotEmpty()) {
+        if (pendingSpeech.isNotEmpty()) pendingSpeech.append('\n')
+        pendingSpeech.append(added)
+        if (pendingSpeech.length > TerminalAnnouncer.MAX_CHARS) pendingSpeech.delete(0, pendingSpeech.length - TerminalAnnouncer.MAX_CHARS)
+      }
+    }
+    // The row nodes and the announcement wait for a pause in the output.
     removeCallbacks(speak)
     postDelayed(speak, SPEAK_DELAY_MS)
   }
@@ -244,24 +255,33 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
     super.onInitializeAccessibilityNodeInfo(info)
-    val lines = frame?.lines().orEmpty()
-    // Not a contentDescription: TalkBack would speak it instead of the text.
-    info.hintText = "Terminal"
-    info.text = lines.joinToString("\n").trimEnd()
+    // The host of the row nodes: they carry the text, so this one only names the region and scrolls it.
+    info.className = "android.widget.ScrollView"
+    info.contentDescription = context.getString(R.string.terminal_a11y_output)
     info.isScrollable = true
     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
   }
+
+  override fun dispatchHoverEvent(event: MotionEvent): Boolean = accessibilityRows.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
   override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
     // A page, less one row so the line at the edge stays in view.
     val page = max((frame?.rows ?: 2) - 1, 1)
     return when (action) {
-      AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> true.also { scrollBy(page) }
-      AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> true.also { scrollBy(-page) }
+      AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id -> true.also { scrollBy(page) }
+      AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id -> true.also { scrollBy(-page) }
       else -> super.performAccessibilityAction(action, arguments)
     }
   }
+
+  /** The row under [y] in view coordinates (clamped to the screen). */
+  fun rowAtY(y: Float): Int = rowAt(y)
+
+  /** Where [row] is, in this view's own coordinates. */
+  fun rowRect(row: Int): Rect = Rect(0, (contentPadding + row * cellHeightPx).toInt(), width, (contentPadding + (row + 1) * cellHeightPx).toInt())
 
   fun resetSelectionState() {
     selectionActive = false
@@ -509,7 +529,10 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   /** Copies the selection to the clipboard; false when nothing is selected. */
   fun copySelection(): Boolean {
     val text = selectionDelegate?.selectionText()
-    if (text.isNullOrEmpty()) return false
+    return !text.isNullOrEmpty() && copyText(text)
+  }
+
+  fun copyText(text: String): Boolean {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("Terminal", text))
     return clipboard != null

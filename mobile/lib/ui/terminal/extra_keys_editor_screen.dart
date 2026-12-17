@@ -13,25 +13,70 @@ class ExtraKeysEditorScreen extends StatelessWidget {
 
   Future<void> _add(BuildContext context) async {
     final prefs = AppScope.of(context).terminalPrefs;
-    final key = await showModalBottomSheet<ExtraKeyDef>(
+    final key = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheet) =>
-          _KeyPicker(have: {for (final k in prefs.extraKeys) k.id}),
+      builder: (sheet) => _KeyPicker(
+        have: {for (final k in prefs.extraKeys) k.id},
+        canBreak: extraKeyRows(prefs.extraKeys).length < ExtraKeyDef.maxRows,
+      ),
     );
-    if (key != null) prefs.setExtraKeys([...prefs.extraKeys, key]);
+    if (key is ExtraKeyDef) prefs.setExtraKeys([...prefs.extraKeys, key]);
   }
 
+  /// What can be changed on a key: its own text (a key of the person's own) and the key a swipe up sends.
   Future<void> _edit(BuildContext context, int index) async {
     final prefs = AppScope.of(context).terminalPrefs;
-    final key = await showDialog<ExtraKeyDef>(
+    final key = prefs.extraKeys[index];
+    final swipe = key.popup;
+    final choice = await showModalBottomSheet<String>(
       context: context,
-      builder: (dialog) => _CustomKeyDialog(initial: prefs.extraKeys[index]),
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (key.custom)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit text'),
+                onTap: () => Navigator.of(sheet).pop('text'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.swipe_up_outlined),
+              title: const Text('Swipe-up key'),
+              subtitle: Text(swipe == null ? 'None' : swipe.semantics),
+              onTap: () => Navigator.of(sheet).pop('swipe'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (key == null) return;
+    if (choice == null || !context.mounted) return;
+    ExtraKeyDef? changed;
+    if (choice == 'text') {
+      changed = await showDialog<ExtraKeyDef>(
+        context: context,
+        builder: (dialog) => _CustomKeyDialog(initial: key),
+      );
+      changed = changed?.withPopup(swipe);
+    } else {
+      final picked = await showModalBottomSheet<Object>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheet) => const _KeyPicker(have: {}, popup: true),
+      );
+      if (picked == _noKey) {
+        changed = key.withPopup(null);
+      } else if (picked is ExtraKeyDef) {
+        changed = key.withPopup(picked);
+      }
+    }
+    if (changed == null) return;
     final keys = [...prefs.extraKeys];
-    keys[index] = key;
+    keys[index] = changed;
     prefs.setExtraKeys(keys);
   }
 
@@ -80,6 +125,35 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                         },
                         itemBuilder: (context, i) {
                           final key = keys[i];
+                          if (key.isRowBreak) {
+                            return ListTile(
+                              key: ObjectKey('row$i'),
+                              leading: const Icon(
+                                Icons.subdirectory_arrow_left,
+                              ),
+                              title: const Text('New row'),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Remove the row break',
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => prefs.setExtraKeys([
+                                      for (var j = 0; j < keys.length; j++)
+                                        if (j != i) keys[j],
+                                    ]),
+                                  ),
+                                  ReorderableDragStartListener(
+                                    index: i,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(Space.x3),
+                                      child: Icon(Icons.drag_handle),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
                           return ListTile(
                             key: ObjectKey(key),
                             leading: Container(
@@ -101,15 +175,8 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                               ),
                             ),
                             title: Text(key.custom ? key.label : key.semantics),
-                            subtitle: key.custom
-                                ? Text(
-                                    '${key.text}${key.enter ? ' ⏎' : ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppText.mono(size: 12),
-                                  )
-                                : null,
-                            onTap: key.custom ? () => _edit(context, i) : null,
+                            subtitle: _subtitle(key),
+                            onTap: () => _edit(context, i),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -156,11 +223,35 @@ class ExtraKeysEditorScreen extends StatelessWidget {
   }
 }
 
-/// The catalog by group, and a way to make a key of one's own. Pops the chosen key.
+Widget? _subtitle(ExtraKeyDef key) {
+  final lines = [
+    if (key.custom) '${key.text}${key.enter ? ' ⏎' : ''}',
+    if (key.popup != null) 'Swipe up: ${key.popup!.semantics}',
+  ];
+  if (lines.isEmpty) return null;
+  return Text(
+    lines.join('\n'),
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: AppText.mono(size: 12),
+  );
+}
+
+/// Popped by the key picker for "no key" (a swipe up that sends nothing).
+const _noKey = 'none';
+
+/// The catalog by group, and a way to make a key of one's own. Pops the chosen key, or [_noKey]. In [popup] mode it
+/// chooses the key a swipe up sends, so there is no new-row item.
 class _KeyPicker extends StatelessWidget {
-  const _KeyPicker({required this.have});
+  const _KeyPicker({
+    required this.have,
+    this.popup = false,
+    this.canBreak = true,
+  });
 
   final Set<String> have;
+  final bool popup;
+  final bool canBreak;
 
   @override
   Widget build(BuildContext context) {
@@ -171,6 +262,20 @@ class _KeyPicker extends StatelessWidget {
       builder: (context, controller) => ListView(
         controller: controller,
         children: [
+          if (popup)
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: const Text('No swipe-up key'),
+              onTap: () => Navigator.of(context).pop(_noKey),
+            )
+          else
+            ListTile(
+              enabled: canBreak,
+              leading: const Icon(Icons.subdirectory_arrow_left),
+              title: const Text('New row'),
+              subtitle: canBreak ? null : const Text('The most is four rows'),
+              onTap: () => Navigator.of(context).pop(ExtraKeyDef.rowBreak),
+            ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('Your own key'),
@@ -259,7 +364,11 @@ class _CustomKeyDialogState extends State<_CustomKeyDialog> {
             maxLength: ExtraKeyDef.maxText,
             autocorrect: false,
             enableSuggestions: false,
-            decoration: const InputDecoration(labelText: 'Types'),
+            decoration: const InputDecoration(
+              labelText: 'Types',
+              helperText: r'\e Escape, \r Enter, \t Tab, \x02 any character',
+              helperMaxLines: 2,
+            ),
             onChanged: (_) => setState(() {}),
           ),
           SwitchListTile(

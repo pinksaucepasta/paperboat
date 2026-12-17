@@ -26,6 +26,15 @@
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="34">
 
+        <!-- A bell notification starts this; it shows the terminal and brings the app forward. -->
+        <activity
+            android:name=".terminal.TerminalOpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

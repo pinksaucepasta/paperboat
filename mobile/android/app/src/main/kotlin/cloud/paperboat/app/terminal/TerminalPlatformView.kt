@@ -15,9 +15,9 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 
 /**
- * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, dark})`.
+ * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, minFontSize, maxFontSize, dark, ...})`.
  * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setDark {dark},
- * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt} (the row's sticky latch),
+ * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt, ctrlLock, altLock} (the row's sticky latch; a locked one stays on until turned off),
  * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown, insert, delete, f1..f12) and sendText {text},
  * setBell {sound, vibrate, notify, volume, label}, setVolumeKeys {on} (the volume keys resize the text),
  * links -> {links: [url]} (web links on the screen and in its scrollback), openLink {url} and requestNotifications.
@@ -36,12 +36,17 @@ internal class TerminalPlatformView(
   init {
     val handle = requireNotNull(params["handle"] as? String) { "terminal view needs a handle" }
     val fontSize = (params["fontSize"] as? Number)?.toFloat() ?: DEFAULT_FONT_SP
+    val fontRange = FontRange(
+      requireNotNull((params["minFontSize"] as? Number)?.toFloat()) { "terminal view needs minFontSize" },
+      requireNotNull((params["maxFontSize"] as? Number)?.toFloat()) { "terminal view needs maxFontSize" },
+    )
     val dark = params["dark"] as? Boolean ?: true
     TerminalAlerts.attach(context)
     terminalView = TerminalView(
       context,
       TerminalRegistry.model(handle),
       fontSize,
+      fontRange,
       dark,
       { size -> channel.invokeMethod("event", mapOf("type" to "fontSize", "size" to size.toDouble())) },
       { ctrl, alt -> channel.invokeMethod("event", mapOf("type" to "modifiers", "ctrl" to ctrl, "alt" to alt)) }
@@ -77,7 +82,14 @@ internal class TerminalPlatformView(
       "setModifiers" -> {
         val ctrl = call.argument<Boolean>("ctrl")
         val alt = call.argument<Boolean>("alt")
-        if (ctrl == null || alt == null) badArguments(call, result) else terminalView.setModifiers(ctrl, alt).also { result.success(null) }
+        val ctrlLock = call.argument<Boolean>("ctrlLock") ?: false
+        val altLock = call.argument<Boolean>("altLock") ?: false
+        if (ctrl == null || alt == null) {
+          badArguments(call, result)
+        } else {
+          terminalView.setModifiers(ctrl, alt, ctrlLock, altLock)
+          result.success(null)
+        }
       }
       "sendKey" -> {
         val key = call.argument<String>("key")

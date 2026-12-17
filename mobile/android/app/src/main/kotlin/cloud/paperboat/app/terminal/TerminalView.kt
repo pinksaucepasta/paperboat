@@ -36,6 +36,7 @@ internal class TerminalView(
   context: Context,
   private val model: TerminalModel,
   fontSize: Float,
+  private val fontRange: FontRange,
   dark: Boolean,
   private val onFontSize: (Float) -> Unit,
   onLatchChanged: (ctrl: Boolean, alt: Boolean) -> Unit
@@ -56,6 +57,7 @@ internal class TerminalView(
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
       super.onCreateInputConnection(outAttrs)?.let { connection ->
+        outAttrs.imeOptions = TerminalImeOptions.plainEnter(outAttrs.imeOptions)
         TerminalInputConnection(connection, sentText, { true }) { count ->
           model.input("\u007F".repeat(count))
         }
@@ -70,7 +72,8 @@ internal class TerminalView(
   init {
     // The canvas is what TalkBack reads (its screen text and new output); this container only holds it.
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    canvas.fontSizeSp = fontSize.coerceIn(TerminalCanvasView.MIN_FONT_SP, TerminalCanvasView.MAX_FONT_SP)
+    canvas.fontRange = fontRange
+    canvas.fontSizeSp = fontRange.clamp(fontSize)
     canvas.onRequestKeyboard = { requestKeyboardFocus() }
     canvas.onScrollRows = { delta ->
       model.scroll(delta)
@@ -103,7 +106,7 @@ internal class TerminalView(
   }
 
   fun setFontSize(size: Float) {
-    val clamped = size.coerceIn(TerminalCanvasView.MIN_FONT_SP, TerminalCanvasView.MAX_FONT_SP)
+    val clamped = fontRange.clamp(size)
     canvas.fontSizeSp = clamped
     inputView.textSize = max(clamped, 13f)
     emitResize()
@@ -119,7 +122,8 @@ internal class TerminalView(
 
   fun focusInput() = requestKeyboardFocus()
 
-  fun setModifiers(ctrl: Boolean, alt: Boolean) = keys.latch(ctrl, alt)
+  fun setModifiers(ctrl: Boolean, alt: Boolean, ctrlLock: Boolean, altLock: Boolean) =
+    keys.latch(ctrl, alt, ctrlLock, altLock)
 
   /** A named key of the extra-keys row, encoded like the same hardware key. */
   fun sendKey(name: String): Boolean = keys.rowKey(name)?.also(model::input) != null
@@ -196,10 +200,10 @@ internal class TerminalView(
     inputView.alpha = 0.01f
     inputView.isFocusableInTouchMode = true
     inputView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    inputView.imeOptions = EditorInfo.IME_ACTION_SEND or
-      EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-      EditorInfo.IME_FLAG_NO_FULLSCREEN or
-      EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    // Termux: IME_FLAG_NO_FULLSCREEN and no action (TerminalView.java:339-341), so the key is Enter, not Send.
+    inputView.imeOptions = TerminalImeOptions.plainEnter(
+      EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
+    )
     inputView.inputType = InputType.TYPE_CLASS_TEXT or
       InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
       InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -235,13 +239,18 @@ internal class TerminalView(
   private fun onHardwareKey(keyCode: Int, event: KeyEvent): Boolean {
     if (volumeKeysResize && TerminalVolumeKeys.isVolumeKey(keyCode)) {
       if (event.action == KeyEvent.ACTION_DOWN) {
-        TerminalVolumeKeys.resized(keyCode, canvas.fontSizeSp)?.let { setFontSize(it); onFontSize(canvas.fontSizeSp) }
+        TerminalVolumeKeys.resized(keyCode, canvas.fontSizeSp, fontRange)?.let { setFontSize(it); onFontSize(canvas.fontSizeSp) }
       }
       return true
     }
     val withoutModifiers = event.getUnicodeChar(event.metaState and ALT_AND_CTRL.inv())
     val unicode = if (withoutModifiers and KeyCharacterMap.COMBINING_ACCENT != 0) 0 else withoutModifiers
     val down = event.action == KeyEvent.ACTION_DOWN
+    if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+      val enter = keys.hardwareKey(keyCode, event.metaState, unicode, down) ?: if (down) keys.commit("\r") else null
+      if (down && enter != null) model.input(enter)
+      return true
+    }
     val sequence = keys.hardwareKey(keyCode, event.metaState, unicode, down) ?: return false
     if (down) {
       if (keyCode == KeyEvent.KEYCODE_DEL) sentText.removeCodePoints(1)

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -26,20 +27,15 @@ internal data class BellConfig(
 )
 
 /**
- * Decides which BELs ring. A burst is one ring, and nothing rings while a replay fills the screen: after a reset the
- * session's history streams in again, old BELs included. Pure so a test can drive the clock.
+ * Decides which BELs ring: a burst is one ring. Pure so a test can drive the clock.
+ * There is no replay to skip. A first attach (and a gap after the host dropped output) is the host's serialized
+ * screen, which holds no BEL (cli/internal/hostruntime/session/manager_attach.go BrowserScreenAttachment,
+ * helper_websocket.go:324-340), and a reconnect replays only the output the device missed, so a BEL there is news.
  */
-internal class BellGate(private val minGapMs: Long = 1000, private val replayMs: Long = 2000) {
-  private var quietUntil = 0L
+internal class BellGate(private val minGapMs: Long = 1000) {
   private var lastRing = Long.MIN_VALUE
 
-  /** The screen started over: BELs in the next moments are history. */
-  @Synchronized fun replayStarted(now: Long) {
-    quietUntil = now + replayMs
-  }
-
   @Synchronized fun ring(now: Long): Boolean {
-    if (now < quietUntil) return false
     if (lastRing != Long.MIN_VALUE && now - lastRing < minGapMs) return false
     lastRing = now
     return true
@@ -53,6 +49,9 @@ internal object TerminalAlerts {
   private const val BUZZ_MS = 150L
 
   @Volatile var config = BellConfig()
+
+  /** Tells the Dart side to show a terminal; set by [TerminalPlugin] for the engine that is alive. */
+  @Volatile var opener: ((handle: String) -> Unit)? = null
   @Volatile private var app: Context? = null
   private val main = Handler(Looper.getMainLooper())
 
@@ -66,6 +65,12 @@ internal object TerminalAlerts {
     if (chosen.sound) beep(chosen.volume)
     if (chosen.vibrate) buzz(context)
     if (chosen.notify && !onScreen) notify(context, handle, label)
+  }
+
+  /** A notification was tapped: show that terminal. */
+  fun open(handle: String) {
+    clear(handle)
+    opener?.invoke(handle)
   }
 
   /** The terminal is on screen again: its notification has been seen. */
@@ -102,9 +107,13 @@ internal object TerminalAlerts {
     manager.createNotificationChannel(
       NotificationChannel(CHANNEL, context.getString(R.string.terminal_bell_channel), NotificationManager.IMPORTANCE_DEFAULT),
     )
-    val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-      PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
+    // Tapping opens this terminal: the trampoline asks the app to show it, then brings the app forward.
+    val open = PendingIntent.getActivity(
+      context,
+      handle.hashCode(),
+      Intent(context, TerminalOpenActivity::class.java).putExtra(TerminalOpenActivity.EXTRA_HANDLE, handle),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
     val text = if (label.isEmpty()) context.getString(R.string.terminal_bell_text) else context.getString(R.string.terminal_bell_text_in, label)
     manager.notify(
       handle,

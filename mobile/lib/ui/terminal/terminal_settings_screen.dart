@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../state/app_models.dart';
 import '../../theme/space.dart';
 import '../../widgets/section_header.dart';
+import 'extra_key_defs.dart';
 import 'extra_keys_editor_screen.dart';
+import 'terminal_prefs.dart';
 
 /// The terminal's own settings: the bell, the volume keys and the extra-keys row. Opened from the terminal's menu;
 /// Settings links here too, next to the text size.
@@ -73,9 +75,24 @@ class TerminalSettingsScreen extends StatelessWidget {
               ),
               ListTile(
                 contentPadding: padding,
+                title: const Text('Key height'),
+                subtitle: Slider(
+                  value: prefs.keyScale,
+                  min: TerminalPrefs.minKeyScale,
+                  max: TerminalPrefs.maxKeyScale,
+                  divisions: 15,
+                  label: '${(prefs.keyScale * 100).round()}%',
+                  semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+                  onChanged: prefs.setKeyScale,
+                ),
+              ),
+              ListTile(
+                contentPadding: padding,
                 title: const Text('Extra keys'),
                 subtitle: Text(
-                  '${prefs.extraKeys.length} keys above the keyboard',
+                  '${extraKeyRows(prefs.extraKeys).fold<int>(0, (n, r) => n + r.length)} keys '
+                  'in ${extraKeyRows(prefs.extraKeys).length} '
+                  '${extraKeyRows(prefs.extraKeys).length == 1 ? 'row' : 'rows'} above the keyboard',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
