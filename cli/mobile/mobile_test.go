@@ -348,6 +348,38 @@ func TestShownErrorsNameTheStepAndCarryAReference(t *testing.T) {
 	}
 }
 
+// The reference reaches Dart as data (CONTRACT.md section 1: PlatformException.details), not only inside the sentence:
+// the encoded error carries it, and the unexpected-Kotlin-exception path returns the same JSON. A user's own outcome
+// carries none.
+func TestEncodedErrorCarriesTheReference(t *testing.T) {
+	c := testCore(t)
+	decode := func(err error) (got struct{ Code, Message, Reference string }) {
+		t.Helper()
+		if e := json.Unmarshal([]byte(err.Error()), &got); e != nil {
+			t.Fatalf("not error JSON: %q", err)
+		}
+		return got
+	}
+	server := decode(c.encode("files", apiFailure("Paperboat could not prepare the send", &api.APIError{Status: 500, SupportReference: "support_server1"})))
+	if server.Reference != "support_server1" || !strings.HasSuffix(server.Message, "Support reference: support_server1.") {
+		t.Fatalf("server failure: %+v", server)
+	}
+	unexpected := decode(c.encode("terminal", syscall.EIO))
+	if !strings.HasPrefix(unexpected.Reference, "support_") || !strings.Contains(unexpected.Message, unexpected.Reference) {
+		t.Fatalf("unexpected failure: %+v", unexpected)
+	}
+	if own := decode(encodeError(failure("invalid_request", "Choose at least one file to send.", nil))); own.Reference != "" || strings.Contains(own.Message, "reference") {
+		t.Fatalf("a user outcome carries a reference: %+v", own)
+	}
+	if raw := encodeError(failure("busy", "Wait.", nil)).Error(); strings.Contains(raw, "reference") {
+		t.Fatalf("an absent reference is not omitted: %s", raw)
+	}
+	platform := decode(errors.New(c.PlatformFailure("files.pick", "SecurityException")))
+	if platform.Code != "internal" || !strings.HasPrefix(platform.Reference, "support_") || !strings.Contains(platform.Message, platform.Reference) {
+		t.Fatalf("platform failure: %+v", platform)
+	}
+}
+
 type sentEvents struct {
 	mu     sync.Mutex
 	events []*sentry.Event

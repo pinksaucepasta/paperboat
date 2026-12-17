@@ -30,7 +30,6 @@ beforeEach(() => {
   events.length = 0
   clock += 1e9 // each test starts long after the last one: the per-site cooldown does not carry over
   useOutageSink((error, tags) => events.push({ error, tags }), () => clock)
-  for (const site of ["relay-csrf", "relay-upstream", "auth-sign-in", "auth-callback", "x"]) outageOver(site)
   globalThis.fetch = (() => answer()) as unknown as typeof fetch
 })
 afterEach(() => {
@@ -126,6 +125,16 @@ describe("the console's sites", () => {
     }
     expect(events).toHaveLength(1)
     expect(events[0].error.message).toContain("auth-sign-in")
+  })
+})
+
+describe("test isolation", () => {
+  test("a new sink forgets the streaks and cooldowns another clock stamped (a test file that ran first)", () => {
+    useOutageSink((error, tags) => events.push({ error, tags }), () => 1.7e12) // another file's real epoch milliseconds
+    reportOutage("auth-callback", new Error("a"))
+    useOutageSink((error, tags) => events.push({ error, tags }), () => clock)
+    reportOutage("auth-callback", new Error("b"))
+    expect(events).toHaveLength(2)
   })
 })
 
