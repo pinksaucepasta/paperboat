@@ -71,11 +71,16 @@ await drive(async (h) => {
     }
     return false
   }, 90000, "Manage billing opens the test-mode billing portal")
+  // The whole page, not what follows an "Invoice history" heading: Stripe words and places that heading itself, and a
+  // failure that found no heading (2026-12-17, 3 of 3) said nothing of what the portal did show.
   let history = ""
   await until(async () => {
-    history = (await portal.locator("body").innerText().catch(() => "")).split(/invoice history/i).slice(1).join(" ")
+    history = await portal.locator("body").innerText().catch(() => "")
     return /\$8\.00/.test(history) && /\bPaid\b/.test(history)
-  }, 60000, "the portal's invoice history lists the paid $8.00 invoice").catch((error) => fail(`${error.message}; history: ${history.replace(/\s+/g, " ").slice(0, 200)}`))
+  }, 60000, "the portal's invoice history lists the paid $8.00 invoice").catch(async (error) => {
+    await h.shot(portal, "receipt-missing").catch(() => {})
+    fail(`${error.message}; at ${where(portal)}; the portal shows: ${history.replace(/\s+/g, " ").slice(0, 400)}`)
+  })
   await h.shot(portal, "receipt")
 
   h.noServerErrors("the upgrade")

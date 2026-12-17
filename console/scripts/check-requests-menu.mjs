@@ -112,7 +112,8 @@ log((await rows()) === 10, "Files page 1 lists 10 requests", String(await rows()
 log(await pop.getByText("file-1.txt").isVisible(), "a stored (offline) request is listed like the others")
 log(await pop.getByText("1–10 of 13").isVisible(), "pager reads 1–10 of 13")
 await pop.getByRole("button", { name: "Next" }).click()
-await pop.getByText("11–13 of 13").waitFor({ timeout: 10000 }).catch(() => {})
+// the pager text turns over at once while the rows still show the previous page (placeholderData): wait for the row
+await pop.getByText("file-11.txt").waitFor({ timeout: 10000 }).catch(() => {})
 log((await rows()) === 3 && (await pop.getByText("file-11.txt").isVisible()), "Next shows requests 11–13")
 
 await pop.getByRole("button", { name: "Accept" }).first().click()
