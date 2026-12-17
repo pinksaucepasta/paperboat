@@ -222,9 +222,9 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := aggregateUsage(ctx, tx, args, &out); err != nil {
 			return err
 		}
-		// Read the window once, page its resources by key, then sum bytes and paths for the page's resources only. Never sort or
-		// rank every path of the window, and never re-read the events per resource: a workspace with 46,000 resources took
-		// 2.3 s (78,000 wide path rows grouped, ranked and sorted) to answer a page of 200.
+		// Read the window once, page its resources by key, then sum bytes and paths for the page's resources only. Never group
+		// every path of the window with its names and then regroup it per resource, and never re-read the events per resource:
+		// a workspace with 46,000 resources took 2.3 s (78,000 wide path rows, then 46,000 resources, sorted) for a page of 200.
 		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
 		rows, err := tx.Query(ctx, detailQuery, detailArgs...)
 		if err != nil {
