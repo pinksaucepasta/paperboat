@@ -46,7 +46,7 @@ func clientHello(t *testing.T, name string) []byte {
 
 // The holder acks only when its own listener authority serves the name. b still lists the name as held (its watch
 // and holdings say so) but its listener would not serve it: b refuses before the ack, f tries c, and the visitor
-// never sees a reset or b's not-found page.
+// never sees a reset or b's not-found page. b refuses not_ready (it holds the name), so f keeps it for a later visitor.
 func TestForwardAckOnlyAfterAuthority(t *testing.T) {
 	c := newTrio(t)
 	b, d, f := c.node(t, "edge-b"), c.node(t, "edge-c"), c.node(t, "edge-f")
@@ -58,8 +58,11 @@ func TestForwardAckOnlyAfterAuthority(t *testing.T) {
 	if err != nil || status != 200 || !strings.Contains(body, "holder=edge-c") {
 		t.Fatalf("visit with a first holder that cannot serve: %d %q %v", status, body, err)
 	}
-	if b.hits.Load() != 0 || b.mesh.Stats().Accepted != 0 || f.mesh.Stats().HolderMiss == 0 {
+	if b.hits.Load() != 0 || b.mesh.Stats().Accepted != 0 {
 		t.Fatalf("b acked or served: hits=%d b=%+v f=%+v", b.hits.Load(), b.mesh.Stats(), f.mesh.Stats())
+	}
+	if got := holdersOf(f, appName); got != "edge-b,edge-c" {
+		t.Fatalf("f's holders after b's not-ready refusal = %q, want edge-b,edge-c", got)
 	}
 }
 

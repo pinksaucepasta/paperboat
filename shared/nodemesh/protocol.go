@@ -59,6 +59,9 @@ const (
 	RefusalLoop       = "loop"
 	RefusalBadRequest = "bad_request"
 	RefusalBusy       = "busy"
+	// RefusalNotReady: the holder's carrier is attached but it does not serve the name yet (its server decision is
+	// not published); unlike not_holder the forwarder keeps the holder for the next visitor.
+	RefusalNotReady = "not_ready"
 )
 
 // Watch kinds: a node streams what it holds to each linked peer, as a chunked snapshot then deltas.
