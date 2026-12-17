@@ -7,6 +7,8 @@
     <string name="vpn_disconnect">Disconnect</string>
     <string name="vpn_off_title">Paperboat VPN is off</string>
     <string name="vpn_connect">Connect</string>
+    <string name="signing_in_title">Signing in to Paperboat</string>
+    <string name="signing_in_text">Approve the sign-in in your browser.</string>
     <string name="vpn_tile_label">Paperboat VPN</string>
     <string name="vpn_status_connecting">Connecting</string>
     <string name="vpn_status_connected">Connected</string>

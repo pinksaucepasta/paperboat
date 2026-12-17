@@ -78,6 +78,17 @@ object VpnNotification {
             .build()
     }
 
+    /** While a sign-in waits for the browser (PaperboatVpnService.hold): says why Paperboat is running. */
+    fun buildSigningIn(context: Context): Notification = NotificationCompat.Builder(context, Notices.VPN)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle(context.getString(R.string.signing_in_title))
+        .setContentText(context.getString(R.string.signing_in_text))
+        .setContentIntent(openApp(context))
+        .setOngoing(true)
+        .setSilent(true)
+        .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        .build()
+
     fun openApp(context: Context): PendingIntent =
         PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 

@@ -25,6 +25,7 @@ import java.util.concurrent.Executors
 class PaperboatVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var foreground = false // a late event must not post the notification again once it is removed
+    private var holding = false // in the foreground for a sign-in only (main thread)
     private val listener: (String) -> Unit = { line ->
         if (VpnStatus.onEvent(line) && foreground) {
             if (VpnStatus.phase == "off" || VpnStatus.phase == "error") worker.execute { stoppedByCore() } else refresh()
@@ -40,6 +41,10 @@ class PaperboatVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_HOLD -> return hold()
+            ACTION_RELEASE -> return START_NOT_STICKY.also { release() }
+        }
         if (intent?.action == ACTION_STOP) {
             val quiet = intent.getBooleanExtra(EXTRA_QUIET, false)
             worker.execute { shutDown(quiet) }
@@ -48,6 +53,7 @@ class PaperboatVpnService : VpnService() {
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
         VpnStatus.phase = "starting"
         VpnStatus.lockdown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isLockdownEnabled }.getOrDefault(false)
+        holding = false // the VPN's own foreground takes over a sign-in hold
         goForeground()
         worker.execute { bringUp() }
         return START_STICKY
@@ -161,12 +167,59 @@ class PaperboatVpnService : VpnService() {
         }
     }
 
+    /**
+     * Holds the process in the foreground while the user signs in in the browser, so Android neither freezes it nor
+     * cuts its network before the approval arrives (tailscale-android App.kt:620-635 starts its VPN service
+     * foreground-only for this, IPNService.kt:62-67). With VPN consent the type is systemExempted, as there; before
+     * consent Android 14+ refuses systemExempted (it needs the ACTIVATE_VPN app-op or an exact-alarm permission), where
+     * Tailscale only catches the refusal (IPNService.kt:150-156): the closest allowed type is shortService, about 3
+     * minutes, which covers the usual approval.
+     */
+    private fun hold(): Int {
+        if (foreground) return START_NOT_STICKY // the VPN is on: already in the foreground
+        Notices.channels(this)
+        try {
+            val notification = VpnNotification.buildSigningIn(this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(VpnNotification.ID, notification, holdType(VpnService.prepare(this) == null))
+            } else {
+                startForeground(VpnNotification.ID, notification)
+            }
+            holding = true
+        } catch (e: RuntimeException) { // refused anyway: sign-in still works while the app is open
+            held = false
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    /** Sign-in ended (or its shortService time ran out): the hold goes, unless the VPN came on meanwhile. */
+    private fun release() {
+        held = false
+        if (!holding) {
+            if (!foreground) stopSelf()
+            return
+        }
+        holding = false
+        if (foreground) return
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION") // Android 14 calls this one for shortService, Android 15+ the two-argument one
+    override fun onTimeout(startId: Int) = release()
+
+    override fun onTimeout(startId: Int, fgsType: Int) = release()
+
     /** The same notification again with the current workspace and what is wrong (starting, reconnecting). */
     private fun refresh() = getSystemService(NotificationManager::class.java).notify(VpnNotification.ID, VpnNotification.build(this))
 
     companion object {
         private const val ACTION_STOP = "cloud.paperboat.app.vpn.STOP"
         private const val EXTRA_QUIET = "quiet"
+        private const val ACTION_HOLD = "cloud.paperboat.app.vpn.HOLD"
+        private const val ACTION_RELEASE = "cloud.paperboat.app.vpn.RELEASE"
+        @Volatile private var held = false
         private const val MTU = 1280
         private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
@@ -181,6 +234,24 @@ class PaperboatVpnService : VpnService() {
         fun stop(context: Context, quiet: Boolean = false) {
             context.startService(stopIntent(context).putExtra(EXTRA_QUIET, quiet))
         }
+
+        /** Keeps the process in the foreground while a sign-in waits for the browser; [release] ends it. */
+        fun hold(context: Context) {
+            if (held) return
+            held = runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java).setAction(ACTION_HOLD))
+            }.isSuccess
+        }
+
+        fun release(context: Context) {
+            if (!held) return
+            held = false
+            runCatching { context.startService(Intent(context, PaperboatVpnService::class.java).setAction(ACTION_RELEASE)) }
+        }
+
+        /** systemExempted needs VPN consent on Android 14+; without it, shortService is the type Android allows. */
+        fun holdType(consent: Boolean): Int =
+            if (consent) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
 
         /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */
         fun revoked(line: String): Boolean = runCatching {
