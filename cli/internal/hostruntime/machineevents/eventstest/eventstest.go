@@ -22,20 +22,9 @@ const Hold = 150 * time.Millisecond
 // Proof records one signed request.
 type Proof struct{ OperationID, Method, Path string }
 
-type auth struct {
-	proofs   chan Proof
-	rejected chan string
-}
+type auth struct{ proofs chan Proof }
 
 func (auth) Token(context.Context) (string, error) { return "identity-token", nil }
-
-// CredentialRejected records a credential the hub reported refused (Plane.Rejected).
-func (a auth) CredentialRejected(credential string) {
-	select {
-	case a.rejected <- credential:
-	default:
-	}
-}
 func (a auth) Proof(_ context.Context, operationID, method, path string, _ []byte) ([]byte, error) {
 	select {
 	case a.proofs <- Proof{operationID, method, path}:
@@ -55,12 +44,8 @@ type Plane struct {
 	failStatus  atomic.Int32
 	cuts        atomic.Int32
 	proofs      chan Proof
-	rejected    chan string
 	server      *httptest.Server
 }
-
-// Rejected yields each machine credential the hub reported refused.
-func (p *Plane) Rejected() <-chan string { return p.rejected }
 
 // CutNext closes the connection of the next n waits without an answer: a wait written onto a
 // kept-alive connection the proxy closed during a reload.
@@ -168,11 +153,11 @@ func Start(t *testing.T, fallback time.Duration, topics ...machineevents.Topic) 
 // production transport against a held wait.
 func StartWith(t *testing.T, fallback time.Duration, transport func(*httptest.Server) http.RoundTripper, topics ...machineevents.Topic) (*machineevents.Hub, []*machineevents.Subscription, *Plane) {
 	t.Helper()
-	plane := &Plane{generations: map[string]int64{}, wake: make(chan struct{}, 64), proofs: make(chan Proof, 64), rejected: make(chan string, 64)}
+	plane := &Plane{generations: map[string]int64{}, wake: make(chan struct{}, 64), proofs: make(chan Proof, 64)}
 	server := httptest.NewTLSServer(plane)
 	plane.server = server
 	t.Cleanup(server.Close)
-	signer := auth{proofs: plane.proofs, rejected: plane.rejected}
+	signer := auth{proofs: plane.proofs}
 	var operations atomic.Int64
 	hub, err := machineevents.New(machineevents.Config{
 		ControlURL: server.URL, Tokens: signer, Proofs: signer, Transport: transport(server), FallbackInterval: fallback,

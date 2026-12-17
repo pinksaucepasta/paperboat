@@ -13,13 +13,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const runtimeIdentityRenewalLockFile = ".runtime-identity-renewal.lock"
+
 type runtimeIdentityRenewalLock struct {
 	file     *os.File
 	region   windows.Overlapped
 	acquired bool
 }
 
-func openStateLock(stateRoot, name string) (*runtimeIdentityRenewalLock, error) {
+func openRuntimeIdentityRenewalLock(stateRoot string) (*runtimeIdentityRenewalLock, error) {
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot {
 		return nil, ErrInvalid
 	}
@@ -39,7 +41,7 @@ func openStateLock(stateRoot, name string) (*runtimeIdentityRenewalLock, error) 
 		return nil, err
 	}
 
-	path := filepath.Join(stateRoot, name)
+	path := filepath.Join(stateRoot, runtimeIdentityRenewalLockFile)
 	nativePath, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

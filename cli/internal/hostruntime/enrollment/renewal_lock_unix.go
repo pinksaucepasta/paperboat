@@ -11,11 +11,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const runtimeIdentityRenewalLockFile = ".runtime-identity-renewal.lock"
+
 type runtimeIdentityRenewalLock struct {
 	file *os.File
 }
 
-func openStateLock(stateRoot, name string) (*runtimeIdentityRenewalLock, error) {
+func openRuntimeIdentityRenewalLock(stateRoot string) (*runtimeIdentityRenewalLock, error) {
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot {
 		return nil, ErrInvalid
 	}
@@ -28,7 +30,7 @@ func openStateLock(stateRoot, name string) (*runtimeIdentityRenewalLock, error) 
 		return nil, ErrInvalid
 	}
 
-	path := filepath.Join(stateRoot, name)
+	path := filepath.Join(stateRoot, runtimeIdentityRenewalLockFile)
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_EXCL|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	created := err == nil
 	if errors.Is(err, unix.EEXIST) {

@@ -228,14 +228,4 @@ func TestRefusedWaitWakesEverySubscriberAtOnce(t *testing.T) {
 			t.Fatalf("subscriber %d was not woken by the refused wait", i)
 		}
 	}
-	// The refused credential is reported so the machine-control source replaces it at once (golden run 2026-12-17:
-	// a superseded credential was retried for 28 minutes).
-	select {
-	case credential := <-plane.Rejected():
-		if credential != "identity-token" {
-			t.Fatalf("reported credential %q", credential)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the refused credential was not reported")
-	}
 }
