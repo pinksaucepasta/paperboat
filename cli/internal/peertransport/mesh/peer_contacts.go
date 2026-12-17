@@ -62,6 +62,23 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	// restart is told by the start id its handshake answer carries (resetRestartedPeer, forgetPeerPath). A restarted
 	// peer's new endpoints arrive after its first handshake, and dropping the session then lost that handshake for
 	// wireguard-go's 5 s RekeyTimeout (golden G-47 2026-12-17: exec after a daemon restart or reboot missed 5 s).
+	// An idle answered handshake with a moved peer is asked again in full, so the next dial waits for the answer that
+	// tells a restart (awaitRelayOrDirect's hold) instead of a direct pong; a handshake a dial waits on stays.
+	b.mu.Lock()
+	var moved []key.NodePublic
+	for k, n := range b.clients {
+		if !slices.Equal(n.Endpoints, contacts[k].Endpoints) {
+			moved = append(moved, k)
+		}
+	}
+	b.mu.Unlock()
+	s.peerReadyMu.Lock()
+	for _, k := range moved {
+		if w := s.peerReady[k]; w != nil && w.claimed && w.probeWaiters == 0 {
+			delete(s.peerReady, k)
+		}
+	}
+	s.peerReadyMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	next := make(map[key.NodePublic]PeerContact, len(contacts))

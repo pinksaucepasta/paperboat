@@ -330,4 +330,17 @@ func TestNewEndpointsKeepAFreshSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	echoWithin(t, trace, client, host, 2*time.Second)
+
+	// The dialer's idle answered handshake with the moved host is asked again in full: its next dial waits for the
+	// answer that tells a restart, not for a direct pong.
+	if err := client.SetPeerContacts(map[key.NodePublic]PeerContact{hostKey.Public(): {Disco: host.lb.discoPublic(), Endpoints: moved.Endpoints}}); err != nil {
+		t.Fatal(err)
+	}
+	client.peerReadyMu.Lock()
+	kept := client.peerReady[hostKey.Public()] != nil
+	client.peerReadyMu.Unlock()
+	if kept {
+		t.Fatal("the answered handshake with a moved peer was kept: the next dial would skip the restart answer")
+	}
+	echoWithin(t, trace, client, host, 2*time.Second)
 }
