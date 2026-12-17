@@ -56,7 +56,7 @@ class NameTaken(unittest.TestCase):
         self.assertEqual(pc.added_machines(account, {'a', 'b'}), [])
 
 
-PENDING = "Browser HTTPS for *.local.example.test isn't set up: the certificate wasn't approved. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."
+PENDING = "Browser HTTPS for *.local.example.test isn't set up: its certificate isn't trusted on this computer yet. Everything else works. To enable it, run `pb trust` while at this Mac and approve the prompt."
 
 
 def report(summary='The machine guard runs this pb\'s version.', status='pass', recovery='', fix=''):

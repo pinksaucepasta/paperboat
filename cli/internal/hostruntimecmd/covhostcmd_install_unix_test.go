@@ -57,7 +57,7 @@ func TestCovHostCmdInstallServiceAsRootPropagatesInstallErrorAndSwallowsManualsE
 				if err != nil {
 					t.Fatalf("manuals error escaped a successful install: %v", err)
 				}
-				if rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals" {
+				if rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals,trust" {
 					t.Fatalf("manuals not attempted after install: calls=%d dir=%q order=%v", rec.manualsCalls, rec.manualDir, rec.order)
 				}
 				if !strings.Contains(stderr, "manuals could not be installed") || !strings.Contains(stderr, manualsErr.Error()) {
@@ -151,7 +151,7 @@ func TestCovHostCmdRunServiceCommandRootDispatch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("valid install request refused: %v", err)
 		}
-		if rec.installCalls != 1 || rec.uninstallCalls != 0 || rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals" {
+		if rec.installCalls != 1 || rec.uninstallCalls != 0 || rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals,trust" {
 			t.Fatalf("install dispatch wrong: %+v order=%v", rec, rec.order)
 		}
 		if rec.request.Executable != "/tmp/pb" || rec.request.ControlURL != "https://control.example.test" || rec.request.Source.Platform != runtime.GOOS || rec.request.Source.Architecture != runtime.GOARCH {
@@ -207,10 +207,12 @@ type covHostCmdInstallRecorder struct {
 
 func covHostCmdSwapInstallSeams(t *testing.T, rec *covHostCmdInstallRecorder) {
 	t.Helper()
-	oldInstall, oldManuals, oldUninstall := installHostService, installSystemManuals, uninstallHostService
+	oldInstall, oldManuals, oldUninstall, oldTrust := installHostService, installSystemManuals, uninstallHostService, askBrowserTrust
 	t.Cleanup(func() {
-		installHostService, installSystemManuals, uninstallHostService = oldInstall, oldManuals, oldUninstall
+		installHostService, installSystemManuals, uninstallHostService, askBrowserTrust = oldInstall, oldManuals, oldUninstall, oldTrust
 	})
+	// The macOS install's certificate prompt (golden 2026-12-17: install never asked, then said it wasn't approved).
+	askBrowserTrust = func(context.Context) { rec.order = append(rec.order, "trust") }
 	installHostService = func(ctx context.Context, request hostinstall.ServiceRequest, progress func(string)) error {
 		rec.installCalls++
 		rec.order = append(rec.order, "install")
