@@ -15,7 +15,8 @@ import (
 const uninstallStopTimeout = 6 * time.Minute
 
 // processIsAdmin reports whether this pb runs as root (Unix) or with an elevated administrator token (Windows):
-// only then may it remove the installation itself. A variable for tests.
+// only then may it remove the installation itself, or confirm the managed-SSH owner for login's pairing. A variable
+// for tests.
 var processIsAdmin = currentProcessIsAdmin
 
 // requireAdmin re-runs this command elevated (or prints the exact command) when the service is not there to answer

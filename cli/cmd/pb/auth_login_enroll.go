@@ -90,11 +90,12 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 		return fmt.Errorf("prepare pairing: %w", err)
 	}
 	arguments := []string{"bootstrap", "--server", server, "--enrollment-token-file", tokenFile}
-	if runtime.GOOS == "windows" && accountID != "" {
-		// The person at this terminal approved this account and login already pinned it as the managed-SSH owner
-		// (pinServiceOwner, the Tailscale per-OS-user model): that is the administrator's `pb pair --yes --account`.
+	if runtime.GOOS == "windows" && accountID != "" && processIsAdmin() {
+		// The administrator at this elevated terminal approved this account and login already pinned it as the
+		// managed-SSH owner (pinServiceOwner, the Tailscale per-OS-user model): that is `pb pair --yes --account`.
 		// It counts only from an elevated parent, as typed flags do; the pairing still refuses a token of another
-		// account. Asking again hung the install one-liner and failed every `pb login --json` (golden G-03, G-33).
+		// account. A standard pb passes nothing: the pairing re-runs through UAC and asks in the administrator window.
+		// Asking again here hung the install one-liner and failed every `pb login --json` (golden G-03, G-33).
 		arguments = append(arguments, "--yes", "--account", accountID)
 	}
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.

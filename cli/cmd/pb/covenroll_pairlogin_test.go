@@ -114,10 +114,20 @@ func TestCovEnrollPairLoginEnrollmentRefusesExpiredEnrollment(t *testing.T) {
 	}
 }
 
-// A pairing that succeeds pairs with the approval's token and only then replaces the old record. On Windows it carries
-// the approved account as the administrator's confirmation: pb login --json could not answer the elevated pairing's
-// question, and the install one-liner waited on it (golden G-03, G-33 2026-12-17).
+// A pairing that succeeds pairs with the approval's token and only then replaces the old record. An elevated pb on
+// Windows carries the approved account as the administrator's confirmation: pb login --json could not answer the
+// elevated pairing's question, and the install one-liner waited on it (golden G-03, G-33 2026-12-17). A standard pb
+// carries nothing, so the pairing still re-runs through UAC and asks there (its --yes would be refused).
 func TestCovEnrollPairLoginEnrollmentPairsAndReplacesTheOldRecord(t *testing.T) {
+	for _, admin := range []bool{true, false} {
+		t.Run(fmt.Sprintf("admin=%v", admin), func(t *testing.T) { pairLoginEnrollmentPairsAndReplaces(t, admin) })
+	}
+}
+
+func pairLoginEnrollmentPairsAndReplaces(t *testing.T, admin bool) {
+	original := processIsAdmin
+	t.Cleanup(func() { processIsAdmin = original })
+	processIsAdmin = func() bool { return admin }
 	stateRoot := covEnrollPairState(t)
 	covEnrollTrustReady(t)
 	if err := bootstrap.SaveReplacement("machine_old", false, time.Now()); err != nil {
@@ -152,7 +162,7 @@ func TestCovEnrollPairLoginEnrollmentPairsAndReplacesTheOldRecord(t *testing.T) 
 		t.Fatalf("pair login enrollment: %v", err)
 	}
 	confirm := []string(nil)
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && admin {
 		confirm = []string{"--yes", "--account", "user_1"}
 	}
 	if len(capturedArgs) != 5+len(confirm) || capturedArgs[0] != "bootstrap" || capturedArgs[1] != "--server" ||
