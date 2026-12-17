@@ -75,11 +75,6 @@ void main() {
   const sentence =
       'Paperboat could not list your previews. Support reference: $ref.';
 
-  test('the reference the user read is found in the shown sentence only', () {
-    expect(shownReference(sentence), ref);
-    expect(shownReference('Opening the terminal failed. Try again.'), isNull);
-  });
-
   test('distinct failures from one place each keep their own reference', () {
     final filter = ReportFilter();
     final a = filter(shown(ref), Hint());
@@ -104,15 +99,16 @@ void main() {
         };
       });
       final text = errorText(
-        PlatformException(code: 'server', message: sentence),
+        PlatformException(code: 'server', message: sentence, details: ref),
       );
       errorText(
         PlatformException(code: 'network', message: 'Check the connection.'),
       );
+      errorText(PlatformException(code: 'x', message: sentence, details: ''));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await Sentry.close();
       expect(text, sentence);
-      expect(sent, hasLength(1), reason: 'no reference shown, no event');
+      expect(sent, hasLength(1), reason: 'no reference sent, no event');
       expect(sent.single.tags![referenceTag], ref);
     },
   );
