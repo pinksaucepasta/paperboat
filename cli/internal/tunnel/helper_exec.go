@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -197,7 +198,7 @@ func (c *helperExecConn) initialize(ctx context.Context) error {
 
 func helperRequestSyncOperation(ctx context.Context, message helperMessageConnection, capability, operationID string, payload json.RawMessage, initial *initialHelperOutput) (helperFrame, error) {
 	requestID := helperID("request")
-	frame := helperFrame{Type: "request", RequestID: requestID, Version: helperProtocolVersion, OperationID: operationID, Capability: capability, DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload}
+	frame := helperFrame{Type: "request", RequestID: requestID, Version: helperProtocolVersion, OperationID: operationID, Capability: capability, DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload, SupportReference: supportref.FromContext(ctx)}
 	if err := writeHelperFrame(ctx, message, frame); err != nil {
 		// A stream refused before this write (its admission resolved first) never carried the request either.
 		if err = native.TypedAdmissionRefusal(err); errors.Is(err, tailnet.ErrAdmission) {

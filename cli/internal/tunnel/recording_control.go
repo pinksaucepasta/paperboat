@@ -7,6 +7,7 @@ import (
 	"time"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // RecordingController is an attached terminal link that starts or stops its session's recording as the
@@ -51,7 +52,7 @@ func (c *helperTerminalConn) RecordingControl(ctx context.Context, action string
 	if err != nil {
 		return nil, err
 	}
-	if err := c.writeFrame(helperFrame{Type: "request", RequestID: id, Version: helperProtocolVersion, OperationID: helperID("operation"), Capability: "terminal.v1", DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload}); err != nil {
+	if err := c.writeFrame(helperFrame{Type: "request", RequestID: id, Version: helperProtocolVersion, OperationID: helperID("operation"), Capability: "terminal.v1", DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload, SupportReference: supportref.FromContext(ctx)}); err != nil {
 		return nil, err
 	}
 	return c.recordingOutcome(ctx, action, response)
