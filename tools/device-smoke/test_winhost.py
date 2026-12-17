@@ -1434,23 +1434,6 @@ class FreePlanAndTagsOnTheDevice(unittest.TestCase):
         self.assertEqual(['api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json'], calls[0])
         self.assertEqual(['api-token', 'revoke', name, '--workspace', 'personal', '--yes'], calls[-1])
 
-    def test_the_plan_token_on_a_unix_machine_is_made_by_pb_not_read_from_a_home_file(self):
-        """G-48 linux: the CLI's token file is not under ~/.config/paperboat any more, so the check asks pb for a token."""
-        import free_plan
-        import cli_credential
-        calls = []
-
-        def pb_text(binary, arguments, **options):
-            calls.append(list(arguments))
-            return subprocess.CompletedProcess(arguments, 0, json.dumps({'data': {'secret': 'pbat_SECRET'}}), '')
-
-        with patch('winhost.device', return_value=None), patch('winhost.pb_text', pb_text), \
-                patch.object(cli_credential, 'server_url', return_value='https://api.example.test'), \
-                patch.object(cli_credential, 'access_token', side_effect=AssertionError('the home file was read')):
-            with free_plan.credential() as (token, server):
-                self.assertEqual(('pbat_SECRET', 'https://api.example.test'), (token, server))
-        self.assertEqual('create', calls[0][1])
-
     def test_gate_events_are_counted_in_the_device_diagnostics(self):
         import free_plan
         asked = []
@@ -1502,7 +1485,6 @@ class FreePlanUnixPath(unittest.TestCase):
     def run_main(self, plan=None, machines=None, exec_codes=(0,), diagnostics=''):
         import contextlib
         import io
-        import tempfile
         import free_plan
         machines = machines if machines is not None else [{'alias': 't', 'state': 'online', 'online': True, 'permissions': ['terminal', 'exec']}]
         codes = list(exec_codes)
@@ -1513,16 +1495,11 @@ class FreePlanUnixPath(unittest.TestCase):
             return (codes.pop(0) if len(codes) > 1 else codes[0]), 'out'
 
         fake = SimpleNamespace(access_token=lambda: 'tok', server_url=lambda: 'https://api.example.test', DARWIN=False)
-        with tempfile.TemporaryDirectory() as home:
-            diagnostics_dir = pathlib.Path(home) / '.local/state/paperboat/diagnostics'
-            diagnostics_dir.mkdir(parents=True)
-            (diagnostics_dir / 'e.ndjson').write_text(diagnostics)
-            out = io.StringIO()
-            made = subprocess.CompletedProcess([], 0, json.dumps({'data': {'secret': 'tok'}}), '')  # pb api-token create
-            with patch('winhost.device', return_value=None), patch.dict(sys.modules, {'cli_credential': fake}), \
-                    patch('winhost.pb_text', return_value=made), patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
-                    patch.object(free_plan, 'HOME', pathlib.Path(home)), patch('time.sleep'), \
-                    patch('sys.argv', ['free_plan.py', 't']), contextlib.redirect_stdout(out):
+        out = io.StringIO()
+        with patch('winhost.device', return_value=None), patch.dict(sys.modules, {'cli_credential': fake}), \
+                patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
+                patch.object(free_plan, 'diagnostics_text', lambda: diagnostics), patch('time.sleep'), \
+                patch('sys.argv', ['free_plan.py', 't']), contextlib.redirect_stdout(out):
                 free_plan.main()
         return json.loads(out.getvalue())
 
@@ -2495,7 +2472,7 @@ class RemainingFamilyPlumbing(unittest.TestCase):
                                  read_bytes=lambda path: files[path.name], cli_secrets=lambda: {'0123456789abcdef': 'dpapi-secret-value-of-the-device'})
         config = winhost.RemotePath(device, r'C:\Users\u\AppData\Local\paperboat')
         with patch.object(bugreport_lifecycle, 'DEVICE', device), patch.object(bugreport_lifecycle, 'CONFIG', config), \
-                patch.object(bugreport_lifecycle, 'RUNTIME', config / 'missing'), patch.object(bugreport_lifecycle, 'DARWIN', False):
+                patch.object(bugreport_lifecycle, 'RUNTIME', config / 'missing'):
             device.read_bytes = lambda path: files[path.name] if path.name in files else (_ for _ in ()).throw(FileNotFoundError(path))
             found = bugreport_lifecycle.secrets()
         self.assertIn('profile-*-access.secret', found.values())

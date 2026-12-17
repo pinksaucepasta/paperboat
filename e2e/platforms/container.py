@@ -53,11 +53,10 @@ SUDO_RETRIES = (SUDO_RETRY, ADMIN_RETRY)
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
 DAEMON_EXIT = '/var/log/pbe2e/daemon.exit'
-# Made by `pb daemon --foreground` once the machine is enrolled and its host child serves.
-# Sets $s to hostd's socket in the host child (cli statedir.RuntimeDir()/hostd): the foreground daemon runs as root
-# here, so the state is the system layout's.
-HOST_SOCKET_PATH = '/var/lib/paperboat/user/runtime/hostd/hostd.sock'
-HOST_SOCKET = f's={HOST_SOCKET_PATH}; '
+# `pb daemon --foreground` prints this once the machine is enrolled and its host child's hostd serves with its worker active
+# (cli/internal/hostruntimecmd/worker_unix.go runHostdWith). It is the one signal the product gives: hostd's sockets are
+# per generation (hostd.sock.<pid>, hostd.sock.handover), so no fixed socket path names "serving".
+SERVING_LINE = 'pb daemon hostd ready'
 
 # Fixture web server. Debian and Ubuntu images have perl-base; Alpine has busybox nc.
 PERL_SERVER = r'''
@@ -367,9 +366,7 @@ class ContainerDevice(PosixDevice):
             credential += f'export {key}={shlex.quote(str(value))}; '
         if self.daemon_running():
             raise V.CheckFailed('pb daemon --foreground is already running in the container')
-        # A socket left by an earlier run is not removed (the product must cope); it just does not count as serving.
-        identity = 'stat -c "%i:%Y:%Z" "$s" 2>/dev/null'
-        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOST_SOCKET}{identity} || true', timeout=30).ok().stdout.strip()
+        self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}', timeout=30).ok()
         script = (f'{self._prelude()}{credential}'
                   f'{self.pb_path} daemon --foreground >> {DAEMON_LOG} 2>&1 & '
                   f'echo $! > {DAEMON_PID}; wait $!; echo $? > {DAEMON_EXIT}')
@@ -380,8 +377,8 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'docker exec -d failed in {self.container}: {launch.stderr[-500:]}')
         state, code, note = '', 124, f'neither serving nor exited within {timeout}s'
         while time.monotonic() - started < timeout:
-            probe = self.sh(f'{HOST_SOCKET}if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
-                            f'elif [ -S "$s" ] && [ "$({identity})" != {shlex.quote(before)} ]; then echo serving; fi',
+            probe = self.sh(f'if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
+                            f'elif tail -c +{int(offset) + 1} {DAEMON_LOG} | grep -qF {shlex.quote(SERVING_LINE)}; then echo serving; fi',
                             timeout=30)
             state = probe.stdout.strip()
             if state:

@@ -1,33 +1,47 @@
-"""The signed-in CLI's access token and server URL, read in memory (never printed), on Linux and macOS.
+"""The signed-in CLI's account credential and server URL for smoke checks, on Linux and macOS.
 
-Linux keeps the token in ~/.config/paperboat/credentials/secrets/profile-*-access.secret and the server in
-config.json. macOS keeps both files too, under ~/Library/Application Support/paperboat (the daemon is a system
-LaunchDaemon with no login keychain, so the CLI sign-in is in owner-only files there: cli/internal/config/auth.go
-daemonReadsKeychain); it may have no config.json until a setting changes, so the server then comes from
-`pb config show --json`. The one helper for every smoke script that needs the token.
+The CLI's own token files live in the daemon's state directory (root-owned under /var/lib/paperboat or
+/Library/Application Support/Paperboat), not in the user's home, and their layout is pb's to change. So a check asks pb
+for what it needs: a one-day API token of the signed-in account, made on first use and revoked when the process ends
+(a killed check leaves it to expire), and the server URL from `pb config show`. The token is held in memory and never printed.
 """
-import glob
+import atexit
 import json
 import os
-from pathlib import Path
+import secrets
 import subprocess
+from pathlib import Path
 
-HOME = Path.home()
 DARWIN = os.uname().sysname == 'Darwin'
-CONFIG = HOME / ('Library/Application Support/paperboat' if DARWIN else '.config/paperboat')
-PB = HOME / '/usr/local/bin/pb'
+PB = os.environ.get('PAPERBOAT_SMOKE_PB') or '/usr/local/bin/pb'
+_token = None
+
+
+def state_base():
+    """statedir.Base() (cli/internal/hostruntime/statedir): user mode's own state home, else the system base."""
+    if os.environ.get('PAPERBOAT_USER_MODE') == '1' and os.getuid() != 0:
+        xdg = os.environ.get('XDG_STATE_HOME', '')
+        return Path(xdg) / 'paperboat' if os.path.isabs(xdg) else Path.home() / '.local/state/paperboat'
+    return Path('/Library/Application Support/Paperboat') if DARWIN else Path('/var/lib/paperboat')
+
+
+def _pb(*args):
+    return subprocess.run([PB, *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
 
 
 def access_token():
-    secrets = glob.glob(str(CONFIG / 'credentials/secrets/profile-*-access.secret'))
-    if secrets:
-        return Path(secrets[0]).read_text().strip()
-    raise RuntimeError('no CLI access secret file under %s; sign in with pb login first' % (CONFIG / 'credentials/secrets'))
+    global _token
+    if _token is None:
+        name = 'smoke-' + secrets.token_hex(4)
+        made = _pb('api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json')
+        if made.returncode:
+            raise RuntimeError('pb api-token create failed; sign in with pb login first: ' + (made.stdout + made.stderr)[-200:])
+        value = json.loads(made.stdout)
+        _token = value.get('data', value)['secret']
+        atexit.register(_pb, 'api-token', 'revoke', name, '--workspace', 'personal', '--yes')
+    return _token
 
 
 def server_url():
-    config = CONFIG / 'config.json'
-    if config.exists():
-        return json.loads(config.read_text())['server_url']
-    shown = json.loads(subprocess.run([str(PB), 'config', 'show', '--json'], capture_output=True, text=True, timeout=30).stdout)
+    shown = json.loads(_pb('config', 'show', '--json').stdout)
     return shown.get('data', shown)['server_url']

@@ -22,19 +22,14 @@ import cli_credential
 import windows_target
 import winhost
 
-HOME = Path.home()
 PB = winhost.pb_path()
 DEVICE = winhost.device()
-DARWIN = os.uname().sysname == 'Darwin'
 if DEVICE:  # xdg config and the daemon state root are both under %LOCALAPPDATA% on Windows
     LOCAL = winhost.RemotePath(DEVICE, DEVICE.env('LOCALAPPDATA'))
     CONFIG, STATE, RUNTIME = LOCAL / 'paperboat', LOCAL / 'Paperboat' / 'state', DEVICE.runtime_dir()
-elif DARWIN:
-    SUPPORT = HOME / 'Library/Application Support'
-    CONFIG, STATE, RUNTIME = SUPPORT / 'paperboat', SUPPORT / 'Paperboat/state', SUPPORT / 'Paperboat/runtime'
-else:
-    CONFIG, STATE = HOME / '.config/paperboat', HOME / '.local/state/paperboat'
-    RUNTIME = STATE / 'runtime'
+else:  # the daemon's state directory, root-owned: statedir user/config, user/runtime and runtime/daemon (diagnostics/)
+    CONFIG, RUNTIME = cli_credential.state_base() / 'user/config', cli_credential.state_base() / 'user/runtime'
+    STATE = RUNTIME / 'daemon'
 MARKER = 'pbsmoke-env-' + os.urandom(8).hex()
 
 
@@ -59,7 +54,10 @@ def secret_files():
     directory = CONFIG / 'credentials/secrets'
     if DEVICE:
         return [(name, (directory / name).read_bytes().decode(errors='replace')) for name in DEVICE.files(directory, '*.secret')]
-    return [(path.name, path.read_text(errors='replace')) for path in directory.glob('*.secret')]
+    found = [(path.name, path.read_text(errors='replace')) for path in directory.glob('*.secret')]
+    if not found:  # nothing gathered would let the leak checks pass on nothing
+        raise RuntimeError('no CLI credential could be read in %s; sign in with pb login first and run this as root' % directory)
+    return found
 
 
 def secrets():
