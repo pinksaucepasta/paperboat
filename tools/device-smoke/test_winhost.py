@@ -1519,6 +1519,27 @@ class FreePlanUnixPath(unittest.TestCase):
     def test_a_free_account_with_an_online_exec_machine_passes(self):
         self.assertEqual('PASS', self.run_main()['status'])
 
+    def test_the_unix_credential_is_a_one_day_token_made_by_pb_not_read_from_a_home_file(self):
+        import cli_credential
+        import free_plan
+        calls = []
+
+        def pb(*arguments):
+            calls.append(list(arguments))
+            body = {'data': {'secret': 'pbat_SECRET'}} if arguments[0] == 'api-token' else {'data': {'server_url': 'https://api.example.test'}}
+            return subprocess.CompletedProcess(arguments, 0, json.dumps(body), '')
+
+        def no_home(*arguments, **options):
+            raise AssertionError('a home credential file or keychain was read')
+
+        with patch('winhost.device', return_value=None), patch.object(cli_credential, '_token', None), \
+                patch.object(cli_credential, '_pb', pb), patch.object(cli_credential.atexit, 'register'), \
+                patch.object(pathlib.Path, 'home', no_home), patch.object(pathlib.Path, 'read_text', no_home), \
+                patch('builtins.open', no_home):
+            with free_plan.credential() as (token, server):
+                self.assertEqual(('pbat_SECRET', 'https://api.example.test'), (token, server))
+        self.assertEqual(['api-token', 'create', calls[0][2], '--workspace', 'personal', '--expires', '1d', '--json'], calls[0])
+
     def test_every_assertion_still_bites(self):
         for message, kwargs in (
                 ('plain Free', dict(plan=dict(self.plan, state='team'))),
