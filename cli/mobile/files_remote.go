@@ -54,11 +54,16 @@ func withStepTimeout[T any](ctx context.Context, step func(context.Context) (T, 
 }
 
 // untilDone returns fn's result, or ctx's error the moment ctx ends, so a layer that does not watch ctx cannot hold a
-// step past its bound. A result that arrives late is handed to release.
+// step past its bound. A result that arrives late is handed to release. A step whose ctx already ended never starts: it
+// would run on unwatched after the caller returned (reading credentials under the shared lock, say).
 func untilDone[T any](ctx context.Context, fn func() (T, error), release func(T)) (T, error) {
 	type result struct {
 		v   T
 		err error
+	}
+	if ctx.Err() != nil {
+		var zero T
+		return zero, context.Cause(ctx)
 	}
 	done := make(chan result, 1)
 	go func() { v, err := fn(); done <- result{v, err} }()
