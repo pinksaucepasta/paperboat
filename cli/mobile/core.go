@@ -321,11 +321,11 @@ func (c *Core) shown(area string, err error) *userError {
 }
 
 // PlatformFailure reports a failure on the Android side of a method call (an exception Kotlin did not expect) and
-// returns the sentence to show, with the step and a support reference. detail is the exception type only: never a
-// file name or other content.
+// returns it encoded like every core error, {"code","message","reference"}: the sentence names the step and the
+// reference it was reported with. detail is the exception type only: never a file name or other content.
 func (c *Core) PlatformFailure(method, detail string) string {
 	area, _, _ := strings.Cut(method, ".")
-	return c.shown(area, errors.New("android "+method+": "+detail)).text()
+	return c.encode(area, errors.New("android "+method+": "+detail)).Error()
 }
 
 // encode is shown, encoded for the platform channel.

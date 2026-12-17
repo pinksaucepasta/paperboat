@@ -325,6 +325,12 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 	if err := json.Unmarshal([]byte(encodeError(shown).Error()), &encoded); err != nil || encoded.Reference != server || encoded.Message != shown.text() {
 		t.Fatalf("encoded %+v (%v), want reference %q and the shown sentence", encoded, err, server)
 	}
+	// An unexpected Android exception comes back encoded the same way, its reference a field equal to the sentence's.
+	var platform struct{ Code, Message, Reference string }
+	if err := json.Unmarshal([]byte(c.PlatformFailure("files.pick", "IllegalStateException")), &platform); err != nil || platform.Code != "internal" ||
+		!supportref.Valid(platform.Reference) || !strings.HasSuffix(platform.Message, "Support reference: "+platform.Reference+".") {
+		t.Fatalf("platform failure %+v (%v)", platform, err)
+	}
 	var none struct{ Reference *string }
 	if err := json.Unmarshal([]byte(encodeError(failure("invalid_request", "Choose a file.", nil)).Error()), &none); err != nil || none.Reference == nil || *none.Reference != "" {
 		t.Fatalf("a failure without a reference must encode an empty reference: %v", err)
