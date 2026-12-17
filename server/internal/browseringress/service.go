@@ -240,8 +240,12 @@ WHERE p.id=$1 AND p.account_id=$2 AND a.route_id=$3 AND a.edge_node_id=$4 AND a.
 LIMIT 1`
 
 // failed logs the step and cause of a browser ingress decision that could not be made (the edge sees 503), then
-// returns the error unchanged. The cause is the error text, never a credential.
+// returns the error unchanged. The cause is the error text, never a credential. An edge request that was cancelled
+// (its visitor left) is not a failure and logs nothing.
 func failed(ctx context.Context, a browseraccess.Authorization, step string, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
 	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "cause", err.Error())
 	return err
 }

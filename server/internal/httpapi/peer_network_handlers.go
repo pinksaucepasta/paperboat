@@ -72,8 +72,10 @@ func peerNetworkError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: APIError{Code: "peer_network_unavailable", Message: "Peer network authority is busy. Retry after the delay.", RequestID: requestIDFromContext(r.Context()), Details: map[string]any{}}})
 	default:
 		// The causes here are package sentinels (no keys or addresses), and the
-		// step that failed is otherwise invisible in the error-type chain.
-		slog.Warn("peer network configuration unavailable", "error", err.Error())
+		// step that failed is otherwise invisible in the error-type chain. A client that went away is not a failure.
+		if r.Context().Err() == nil {
+			slog.Warn("peer network configuration unavailable", "error", err.Error())
+		}
 		writeError(w, r, http.StatusServiceUnavailable, "peer_network_unavailable", "Peer network authority is temporarily unavailable. Retry before the current configuration expires.", err)
 	}
 }
