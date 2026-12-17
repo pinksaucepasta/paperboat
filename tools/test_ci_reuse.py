@@ -32,7 +32,8 @@ class Keys(unittest.TestCase):
         sh("git", "init", "-q", cwd=self.dir.name)
         files = {f"{a}/file.txt": "1" for a in ci_reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "CHECKLIST.md": "1", "WHITEBOARD.md": "1",
                                                                    "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
-                                                                   "server/internal/httpapi/operator_handlers.go": "1"}
+                                                                   "server/internal/httpapi/operator_handlers.go": "1"} | {f"{d}/a_test.go": "1" for d in (
+            "cli/cmd/pb", "cli/cmd/browserterminal-wasm", "shared", "relay", "relay/selfhost", "server", "edge")}
         files |= {f"{m}/go.mod": subprocess.run(["git", "show", f"HEAD:{m}/go.mod"], cwd=ROOT, capture_output=True, text=True, check=True).stdout for m in GO_MODULES}
         self.cwd = os.getcwd()
         os.chdir(self.dir.name)
@@ -43,9 +44,51 @@ class Keys(unittest.TestCase):
         commit(self.dir.name, {path: "2"})
         return {g for g in ALL if ci_reuse.key(g, "HEAD") != ci_reuse.key(g, self.base)}
 
+    CLI_READERS = {"cli", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"}
+    CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root", "mobile"}
+
     def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
-        self.assertEqual(self.changed("cli/file.txt"),
-                         {"cli", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})
+        for path in ("cli/file.txt", "cli/cmd/pb/new.go", "cli/cmd/pb/testdata/a_test.golden"):
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), self.CLI_READERS)
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_a_cli_test_file_reruns_the_groups_that_run_cli_tests_and_not_the_ones_that_only_build_it(self):
+        for path in ("cli/cmd/pb/a_test.go", "cli/cmd/pb/new_test.go"):  # edited, and added
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), self.CLI_TESTERS)  # not e2e, e2e-multi, smoke, package, edge, console
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_edge_builds_the_browser_terminal_drain_test_binary_in_cli(self):
+        self.assertEqual(self.changed("cli/cmd/browserterminal-wasm/a_test.go"), self.CLI_TESTERS | {"edge"})
+
+    def test_a_test_file_of_another_module_reruns_only_the_groups_that_run_that_module_tests(self):
+        for path, readers in (("shared/a_test.go", {"shared", "platform-shared", "policy", "skip-audit"}),
+                              ("server/a_test.go", {"server", "e2e", "e2e-multi", "policy", "skip-audit"}),
+                              ("relay/a_test.go", {"relay", "policy", "skip-audit"}),
+                              ("relay/selfhost/a_test.go", {"relay", "e2e", "policy", "skip-audit"}),  # e2e builds relay's selfhost test binary
+                              ("edge/a_test.go", {"edge", "policy", "skip-audit"})):
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), readers)
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_mobile_reads_mobile_cli_and_shared_and_not_the_server(self):
+        for path, reruns in (("mobile/file.txt", True), ("cli/file.txt", True), ("shared/file.txt", True), ("cli/cmd/pb/a_test.go", True),
+                             ("server/file.txt", False), ("server/a_test.go", False), ("console/file.txt", False)):
+            with self.subTest(path=path):
+                self.assertEqual("mobile" in self.changed(path), reruns)
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_a_workflow_that_ran_a_group_itself_records_it_once(self):
+        pushed = []
+
+        def run(*args):
+            pushed.append(args) if args[0] == "push" else None
+            return f"{'a' * 40}\t{pushed[0][2].split(':')[1]}\n" if pushed and args[0] == "ls-remote" else ""
+        self.assertTrue(ci_reuse.mark("mobile", "HEAD", run))
+        self.assertEqual(pushed[0][2], f"HEAD:refs/ci-green/mobile/{ci_reuse.key('mobile')}")
+        self.assertFalse(ci_reuse.mark("mobile", "HEAD", run))
+        self.assertEqual(len(pushed), 1)
 
     def test_a_shared_change_reruns_every_group_that_imports_it(self):
         self.assertEqual(self.changed("shared/file.txt"), ALL - {"admin"})  # admin reads no Go module
@@ -58,7 +101,7 @@ class Keys(unittest.TestCase):
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
+                         {"server", "cli", "console", "admin", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "mobile"})
 
     def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
         """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
@@ -83,7 +126,7 @@ class Keys(unittest.TestCase):
 
     def test_only_policy_and_smoke_read_the_trackers_and_only_policy_marketing(self):
         for path, readers in (("CHECKLIST.md", {"policy", "smoke"}), ("WHITEBOARD.md", {"policy", "smoke"}), ("marketing/file.txt", {"policy"}),
-                              ("mobile/file.txt", {"policy"})):
+                              ("mobile/file.txt", {"policy", "mobile"})):
             with self.subTest(path=path):
                 self.assertEqual(self.changed(path), readers)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
@@ -109,6 +152,14 @@ class Keys(unittest.TestCase):
 
 class Table(unittest.TestCase):
     """The table says what each module reads; these fail when the repository drifts from it."""
+
+    def test_a_module_group_keeps_its_own_tests_and_no_test_entry_names_a_stranger(self):
+        for module in GO_MODULES:
+            self.assertIn(module, ci_reuse.TESTS[module], f"the {module} group runs {module}'s tests")
+        for group, entries in ci_reuse.TESTS.items():
+            self.assertIn(group, ci_reuse.GROUPS)
+            for entry in entries:
+                self.assertIn(entry.split("/")[0], ci_reuse.AREAS, f"{group}: {entry} is not an area")
 
     def test_the_go_modules_are_the_workspace(self):
         use = re.findall(r"^\s*\./(\w+)\s*$", (ROOT / "go.work").read_text(), re.M)
@@ -145,10 +196,33 @@ class Table(unittest.TestCase):
         self.assertEqual(ci_reuse.GROUPS["platform-cli"][1], [f"cli on {os}" for os in ci_reuse.OSES])
         self.assertEqual(ci_reuse.GROUPS["package"][1], [f"package {t}" for t in ci_reuse.PACKAGES])
 
+    def test_the_package_jobs_retry_the_module_download_and_nothing_else(self):
+        import yaml
+        steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["package"]["steps"]
+        names = [step.get("name") for step in steps]
+        download = steps[names.index("Download the Go modules")]
+        self.assertLess(names.index("Download the Go modules"), names.index("Build and smoke test the package"))
+        self.assertTrue("for attempt in 1 2 3" in download["run"] and "go mod download && exit 0" in download["run"] and download["run"].rstrip().endswith("exit 1"))
+        self.assertTrue(all("attempt" not in step.get("run", "") for step in steps if step is not download), "build and smoke steps are not retried")
+
     def test_a_narrowed_circleci_run_never_reports_a_full_job_name(self):
         import yaml
         narrow = yaml.safe_load((ROOT / ".circleci/continue.yml").read_text())["workflows"]["narrow"]["jobs"][0]["ci"]["name"]
         self.assertTrue(narrow.startswith("narrow-"), narrow)
+
+
+    def test_the_mobile_workflow_plans_runs_and_records_the_group_it_is(self):
+        import yaml
+        text = (ROOT / ".github/workflows/mobile.yml").read_text()
+        jobs = yaml.safe_load(text)["jobs"]
+        self.assertEqual([jobs[j]["name"] for j in ("flutter", "apk", "go", "pages")], ci_reuse.GROUPS["mobile"][1])
+        for name in ("flutter", "apk", "go", "pages"):  # a failed `changes` runs the job: it only ever skips on a clear reuse
+            self.assertEqual(jobs[name]["needs"], "changes")
+            self.assertIn("needs.changes.outputs.run != 'false'", jobs[name]["if"])
+        self.assertTrue(f'ci_reuse.py hit "{ci_reuse.GROUPS["mobile"][1][1]}"' in text, "the plan step asks about a job of the group")
+        self.assertEqual(jobs["record"]["permissions"], {"contents": "write"})
+        self.assertEqual(set(jobs["record"]["needs"]), {"changes", "flutter", "apk", "go", "pages"})
+        self.assertTrue("ci_reuse.py mark mobile" in text, "the record job marks the group")
 
 
 class Plan(unittest.TestCase):
