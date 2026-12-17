@@ -20,7 +20,7 @@ import (
 func TestRecipeBindWithoutTerminalRerunsThroughPasswordlessSudo(t *testing.T) {
 	dir := t.TempDir()
 	argv := filepath.Join(dir, "argv")
-	script := "#!/bin/sh\necho \"$@\" > '" + argv + "'\nexit 0\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > '" + argv + "'\nexit 0\n" // printf: sh's echo would eat -n
 	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
