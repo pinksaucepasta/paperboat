@@ -787,12 +787,15 @@ func (c *HTTPClient) startRequest(ctx context.Context, operation, call string) (
 		if err != nil {
 			outcome, code = "failed", "unavailable"
 			var status interface{ DiagnosticStatus() int }
-			if errors.Is(err, context.Canceled) {
+			// The caller's own context ended the call: with a cancel cause (a visitor stream whose preview was just
+			// removed, route.ErrStreamLeaseEnded) net/http returns that cause, not context.Canceled (12-17 GO-89).
+			canceled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
+			if canceled {
 				outcome, code = "canceled", "shutdown"
 			} else if errors.Is(err, ErrControlInvalid) || errors.Is(err, ErrNodeObservationStale) || errors.As(err, &status) && status.DiagnosticStatus() >= 400 && status.DiagnosticStatus() < 500 {
 				outcome, code = "rejected", "invalid"
 			}
-			if expectedAnswer(err) {
+			if canceled || expectedAnswer(err) {
 				if outcome == "failed" {
 					outcome, code = "rejected", "invalid"
 				}

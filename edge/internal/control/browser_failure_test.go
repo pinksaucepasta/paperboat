@@ -171,3 +171,34 @@ func TestBrowserBeginCarriesTheVisitorAddress(t *testing.T) {
 		t.Fatalf("begin bodies = %v", bodies)
 	}
 }
+
+// 12-17 GO-89: a visitor's browser-access authorize was in flight when its preview was removed; the visitor stream's
+// context ended with a cause (route.ErrStreamLeaseEnded), net/http returned that cause, and the call was reported as
+// "private control is unavailable" though the server was up (it logged the request as 499).
+func TestControlCallCanceledWithCauseIsNotAControlFailure(t *testing.T) {
+	arrived := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	var failures []error
+	var outcomes []string
+	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Credential: testControlCredential, Client: server.Client(), Timeout: 5 * time.Second,
+		ControlTrace: func(ctx context.Context, _ string) (string, string, func(string, string)) {
+			return "test-trace", "support_00000000-0000-4000-8000-000000000001", func(outcome, _ string) { outcomes = append(outcomes, outcome) }
+		},
+		ControlFailure: func(_ context.Context, _, _ string, err error) { failures = append(failures, err) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	go func() { <-arrived; cancel(errors.New("stream lease ended")) }()
+	if _, err := (&BrowserAccessClient{HTTP: client, NodeID: "edge_1", ProcessEpoch: "epoch_01"}).Begin(ctx, "app.example.test", "/"); err == nil {
+		t.Fatal("canceled call succeeded")
+	}
+	if len(failures) != 0 || len(outcomes) != 1 || outcomes[0] != "canceled" {
+		t.Fatalf("failures=%v outcomes=%v, want none and canceled", failures, outcomes)
+	}
+}
