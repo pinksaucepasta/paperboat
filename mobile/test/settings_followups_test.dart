@@ -60,7 +60,10 @@ void main() {
       await tester.tap(find.text('Reset to Downloads/Paperboat'));
       await settle(tester);
       expect(core.calls, contains('files.resetSaveFolder'));
-      expect(find.text('Downloads/Paperboat'), findsOneWidget);
+      expect(
+        find.text('Downloads/Paperboat', skipOffstage: false),
+        findsOneWidget,
+      );
       expect(find.text('Reset to Downloads/Paperboat'), findsNothing);
     },
   );
