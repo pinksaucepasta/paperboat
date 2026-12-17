@@ -122,10 +122,10 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _setMode(context, mode),
                   ),
               ],
-              const SectionHeader('Received files'),
-              const _SaveFolderRow(),
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),
+              const SectionHeader('Received files'),
+              const _SaveFolderRow(),
               const SectionHeader('Terminal'),
               _FontSize(settings: settings, models: models),
               NavRow(
@@ -383,7 +383,10 @@ class _FontSize extends StatelessWidget {
                 : () {
                     models.haptics.selection();
                     settings.setFontSize(
-                      Settings.steppedFontSize(size, larger: false),
+                      Settings.steppedFontSize(
+                        settings.fontSize,
+                        larger: false,
+                      ),
                     );
                   },
             icon: const Text('A−'),
@@ -403,7 +406,7 @@ class _FontSize extends StatelessWidget {
                 : () {
                     models.haptics.selection();
                     settings.setFontSize(
-                      Settings.steppedFontSize(size, larger: true),
+                      Settings.steppedFontSize(settings.fontSize, larger: true),
                     );
                   },
             icon: const Text('A+'),
