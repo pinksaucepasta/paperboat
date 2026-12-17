@@ -3,6 +3,7 @@ package cloud.paperboat.app.terminal
 import android.app.Activity
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -47,5 +48,18 @@ class TerminalEnterListenerTest {
       assertTrue("focus left the input after key $keyCode", input.isFocused)
     }
     assertEquals(2, sent)
+  }
+
+  @Test
+  fun anyActionAKeyboardSendsIsEnterOnceOnKeyDownOnly() {
+    var sent = 0
+    val listener = TerminalEnterListener({ false }) { sent += 1 }
+    for (action in listOf(EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_DONE, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT)) {
+      assertTrue(listener.onEditorAction(null, action, null))
+    }
+    assertEquals(4, sent)
+    // No action at all (IME_NULL, as a plain key event routes) is not an action.
+    assertEquals(false, listener.onEditorAction(null, EditorInfo.IME_NULL, null))
+    assertEquals(4, sent)
   }
 }

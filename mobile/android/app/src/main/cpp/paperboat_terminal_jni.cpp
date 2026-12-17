@@ -17,6 +17,8 @@ constexpr uint32_t kSnapshotMagic = 0x54564250;  // "PBVT" in little endian.
 constexpr uint16_t kSnapshotVersion = 1;
 // Match Ghostty's default scrollback-limit.
 constexpr size_t kMaxScrollbackBytes = 10'000'000;
+// The most screen text one call hands to Kotlin (link scan).
+constexpr size_t kMaxScreenTextBytes = 1'000'000;
 
 enum CellFlag : uint16_t {
   kBold = 1 << 0,
@@ -36,6 +38,7 @@ struct Session {
   GhosttyRenderStateRowIterator row_iterator = nullptr;
   GhosttyRenderStateRowCells row_cells = nullptr;
   std::vector<uint8_t> responses;
+  jint bells = 0;  // BEL characters the terminal saw since the last nativeTakeBells; guarded by mutex.
   std::mutex mutex;
 };
 
@@ -127,6 +130,11 @@ void OnWritePty(GhosttyTerminal, void* userdata, const uint8_t* data, size_t len
   auto* session = static_cast<Session*>(userdata);
   if (session == nullptr || data == nullptr || len == 0) return;
   session->responses.insert(session->responses.end(), data, data + len);
+}
+
+void OnBell(GhosttyTerminal, void* userdata) {
+  auto* session = static_cast<Session*>(userdata);
+  if (session != nullptr) session->bells++;
 }
 
 void ApplyTheme(Session* session, jint foreground, jint background, jint cursor,
@@ -222,6 +230,8 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeCreate(
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_USERDATA, session);
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY,
                        reinterpret_cast<const void*>(OnWritePty));
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_BELL,
+                       reinterpret_cast<const void*>(OnBell));
   ApplyTheme(session, foreground, background, cursor, env, palette);
   ghostty_terminal_resize(session->terminal, terminal_cols, terminal_rows,
                           static_cast<uint32_t>(std::max(cell_width, 1)),
@@ -247,6 +257,17 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeFeed(JNIEnv* env, jclass, 
     ghostty_terminal_vt_write(session->terminal, bytes.data(), bytes.size());
   }
   return ToJavaBytes(env, DrainResponses(session));
+}
+
+// How many BELs the terminal saw since the last call.
+extern "C" JNIEXPORT jint JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeTakeBells(JNIEnv*, jclass, jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return 0;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  const jint bells = session->bells;
+  session->bells = 0;
+  return bells;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
@@ -378,6 +399,40 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeGetSelectionText(JNIEnv* e
   if (result != nullptr && len > 0) {
     env->SetByteArrayRegion(result, 0, static_cast<jsize>(len),
                             reinterpret_cast<const jbyte*>(bytes));
+  }
+  ghostty_free(nullptr, bytes, len);
+  return result;
+}
+
+// The whole screen, scrollback included, as UTF-8 (soft-wrapped lines unwrapped, trailing whitespace
+// trimmed). Only the last kMaxScreenTextBytes are returned, cut on a character boundary.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScreenText(JNIEnv* env, jclass,
+                                                             jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return nullptr;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  GhosttyFormatter formatter = nullptr;
+  if (ghostty_formatter_terminal_new(nullptr, &formatter, session->terminal) !=
+      GHOSTTY_SUCCESS) {
+    return nullptr;
+  }
+  const bool unwrap = true;
+  uint8_t* bytes = nullptr;
+  size_t len = 0;
+  const auto result_code =
+      ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) == GHOSTTY_SUCCESS
+          ? ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &len)
+          : GHOSTTY_INVALID_VALUE;
+  ghostty_formatter_free(formatter);
+  if (result_code != GHOSTTY_SUCCESS || bytes == nullptr) return nullptr;
+  size_t start = len > kMaxScreenTextBytes ? len - kMaxScreenTextBytes : 0;
+  while (start < len && (bytes[start] & 0xC0) == 0x80) start++;
+  const size_t kept = len - start;
+  auto result = env->NewByteArray(static_cast<jsize>(kept));
+  if (result != nullptr && kept > 0) {
+    env->SetByteArrayRegion(result, 0, static_cast<jsize>(kept),
+                            reinterpret_cast<const jbyte*>(bytes + start));
   }
   ghostty_free(nullptr, bytes, len);
   return result;

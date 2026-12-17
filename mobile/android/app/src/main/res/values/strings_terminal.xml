@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_bell_channel">Terminal bell</string>
+    <string name="terminal_bell_title">Terminal bell</string>
+    <string name="terminal_bell_text">A terminal rang its bell</string>
+    <string name="terminal_bell_text_in">%1$s rang its bell</string>
+    <string name="terminal_a11y_output">Terminal output</string>
+    <string name="terminal_a11y_copy_line">Copy line</string>
+</resources>

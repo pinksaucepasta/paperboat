@@ -16,11 +16,18 @@ internal class TerminalKeys(
 ) {
   private var ctrl = false
   private var alt = false
+  private var ctrlLock = false
+  private var altLock = false
 
-  /** The row's Ctrl/Alt chips changed. Dart already shows them, so no event goes back. */
-  fun latch(ctrl: Boolean, alt: Boolean) {
+  /**
+   * The row's Ctrl/Alt chips changed. Dart already shows them, so no event goes back. A locked modifier stays on
+   * until the person turns it off (Termux: a long press on Ctrl/Alt locks it, ExtraKeysView.java:551-557).
+   */
+  fun latch(ctrl: Boolean, alt: Boolean, ctrlLock: Boolean = false, altLock: Boolean = false) {
     this.ctrl = ctrl
     this.alt = alt
+    this.ctrlLock = ctrl && ctrlLock
+    this.altLock = alt && altLock
   }
 
   /** A row key by name; null for an unknown name or a key with no bytes. */
@@ -29,8 +36,12 @@ internal class TerminalKeys(
     return hardwareKey(keyCode, 0, 0, down = true)
   }
 
-  /** Text the IME committed or the row typed: the first character takes the latch. */
-  fun commit(text: String): String {
+  /**
+   * Text the IME committed or the row typed: the first character takes the latch. A newline is Enter, which a
+   * terminal reads as CR (Termux sendTextToTerminal, TerminalView.java:393-398: the AOSP keyboard sends it as text).
+   */
+  fun commit(raw: String): String {
+    val text = raw.replace('\n', '\r')
     if (text.isEmpty() || !(ctrl || alt)) return text
     val first = text.offsetByCodePoints(0, 1)
     val head = text.substring(0, first)
@@ -52,9 +63,9 @@ internal class TerminalKeys(
   }
 
   private fun used() {
-    ctrl = false
-    alt = false
-    onLatchChanged(false, false)
+    if (!ctrlLock) ctrl = false
+    if (!altLock) alt = false
+    onLatchChanged(ctrl, alt)
   }
 
   private fun controlCode(c: Int): Int? = when (c) {

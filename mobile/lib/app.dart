@@ -20,6 +20,7 @@ class _PaperboatAppState extends State<PaperboatApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.models.terminalOpener.listen();
     widget.models.start();
   }
 
@@ -50,6 +51,7 @@ class _PaperboatAppState extends State<PaperboatApp>
                 ? dynamic
                 : brandScheme(b);
             return MaterialApp(
+              navigatorKey: widget.models.navigatorKey,
               title: 'Paperboat',
               debugShowCheckedModeBanner: false,
               theme: buildTheme(scheme(Brightness.light, lightDynamic)),
