@@ -92,6 +92,7 @@ func removeRootsUserDir(base, rootUID int) error {
 	if err := RemoveTreeOnDevice(ctx, UserDir()); err != nil {
 		return fmt.Errorf("removing the Paperboat state root made in %s before the install: %w", UserDir(), err)
 	}
+	fmt.Fprintf(os.Stderr, "paperboat: removed %s: root made it before the install, and the login user is another account\n", UserDir())
 	return nil
 }
 
