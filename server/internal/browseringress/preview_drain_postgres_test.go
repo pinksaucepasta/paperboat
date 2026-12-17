@@ -138,3 +138,21 @@ func TestListedPublicPreviewServesRestrictedDecisionPostgres(t *testing.T) {
 		t.Fatal("a public preview cleared back to everyone kept a restricted decision")
 	}
 }
+
+// A browser viewer's decision on an edge rests on that edge serving the route, not on the preview's readiness
+// (ready_at), which waits for every holder and the host's retry: india/anvit 2026-12-17 02:40Z served a new preview
+// ~6 s after us-west-1. Same rule as the public decision (ingressprojection.publicPreviewIngressSQL).
+func TestPreviewServedByThisEdgeBeforeReadinessPostgres(t *testing.T) {
+	f := newPreviewFixture(t, "team")
+	f.exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, f.lease)
+	svc := &Service{DB: f.store}
+	auth := browseraccess.Authorization{OwnerAccountID: f.owner, ResourceKind: "preview", ResourceID: f.lease, RouteID: f.lease, IssuedAt: f.now}
+	if _, err := svc.preview(f.ctx, auth, f.node, f.epoch); err != nil {
+		t.Fatalf("the edge serving the preview got no decision before readiness: %v", err)
+	}
+	// Only that edge: one that has not reported serving the route has no row and no decision.
+	f.exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, f.lease)
+	if _, err := svc.preview(f.ctx, auth, f.node, f.epoch); err == nil {
+		t.Fatal("an edge that does not serve the preview got a decision")
+	}
+}
