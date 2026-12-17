@@ -48,6 +48,10 @@ func (b *systrayBackend) run(ready func()) {
 
 func (b *systrayBackend) quit() { systray.Quit() }
 
+// openMenu is a no-op: the screenshot runs open the Windows menu with the icon's callback message and the Linux
+// panel's with a click (tools/tray-screenshots).
+func openMenu(backend) {}
+
 func (b *systrayBackend) setIcon(icon tray.Icon) {
 	b.mu.Lock()
 	b.icon = icon

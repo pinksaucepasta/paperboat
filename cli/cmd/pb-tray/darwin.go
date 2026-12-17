@@ -141,6 +141,12 @@ func (b *darwinBackend) drain() {
 	}
 }
 
+// openMenu opens the status item's menu as a click does (pb-tray -demo -open, for screenshots).
+func openMenu(ui backend) {
+	b := ui.(*darwinBackend)
+	b.onMain(func() { b.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0)) })
+}
+
 func (b *darwinBackend) quit() {
 	b.onMain(func() {
 		app := objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication"))

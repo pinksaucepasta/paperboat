@@ -45,8 +45,15 @@ type app struct {
 
 func main() {
 	login := flag.Bool("login", false, "started by the login item: quit when Open at Login is off")
+	demo := flag.String("demo", "", "show one of internal/tray's DemoNames instead of the live state (screenshots); list prints them")
+	open := flag.Bool("open", false, "with -demo: open the menu (macOS; Windows and Linux open it with a click)")
+	notify := flag.Bool("notify", false, "with -demo: post a sample notification")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	if *demo != "" {
+		runDemo(*demo, *open, *notify)
+		return
+	}
 	release, err := singleInstance()
 	if err != nil {
 		log.Printf("Paperboat menu: %v", err)
@@ -65,6 +72,35 @@ func main() {
 		_ = release()
 		relaunch()
 	}
+}
+
+// runDemo shows a fixed state with no feed behind it, for the screenshot runs of every state.
+func runDemo(name string, open, notify bool) {
+	if name == "list" {
+		for _, name := range tray.DemoNames {
+			fmt.Println(name)
+		}
+		return
+	}
+	state, ok := tray.DemoStates()[name]
+	if !ok {
+		log.Fatalf("Paperboat menu: no demo state %q (one of %v)", name, tray.DemoNames)
+	}
+	var ui backend
+	ui = newBackend(func(id string) {
+		if id == tray.ActionQuit {
+			ui.quit()
+		}
+	})
+	ui.run(func() {
+		ui.show(tray.Build(state))
+		if notify {
+			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From hermes: build.log, report.pdf", Action: tray.ActionInbox})
+		}
+		if open {
+			openMenu(ui)
+		}
+	})
 }
 
 // singleInstance holds a per-account lock for the app's lifetime: a second start (login item plus a click on the

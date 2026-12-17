@@ -1,0 +1,209 @@
+name: tray
+
+# Screenshots of the menu bar / system tray app (cli/cmd/pb-tray) in every state (pb-tray -demo list), light and dark, on a real macOS
+# desktop, a real Windows desktop and Linux (Xvfb + xfce4-panel). Review them against the references before a menu change ships.
+on:
+  push:
+    branches: ['feat/menubar-app', 'tray-shots/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tray-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: cli/go.sum
+      # An app bundle like the one paperboatd places, so notifications have a bundle identifier.
+      - name: Build Paperboat.app
+        working-directory: cli
+        run: |
+          mkdir -p "$RUNNER_TEMP/Paperboat.app/Contents/MacOS"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/Paperboat.app/Contents/MacOS/Paperboat" ./cmd/pb-tray
+          cat > "$RUNNER_TEMP/Paperboat.app/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>com.pinksaucepasta.paperboat-menu</string>
+          <key>CFBundleName</key><string>Paperboat</string>
+          <key>CFBundleExecutable</key><string>Paperboat</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>LSUIElement</key><true/>
+          </dict></plist>
+          EOF
+          codesign --force --sign - "$RUNNER_TEMP/Paperboat.app"
+      - name: Screenshots
+        run: |
+          app="$RUNNER_TEMP/Paperboat.app/Contents/MacOS/Paperboat"
+          out="$RUNNER_TEMP/shots/macos"; mkdir -p "$out"
+          appearance() { # System Events first; the global default (re-read by the menu bar on restart) if that is refused
+            osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" ||
+              { if [ "$1" = true ]; then defaults write -g AppleInterfaceStyle -string Dark; else defaults delete -g AppleInterfaceStyle || true; fi
+                killall SystemUIServer ControlCenter || true; }
+            sleep 3
+          }
+          for theme in light dark; do
+            appearance "$([ $theme = dark ] && echo true || echo false)"
+            for state in $("$app" -demo list); do
+              "$app" -demo "$state" -open & pid=$!
+              sleep 3
+              screencapture -x "$out/$state-$theme.png"
+              kill $pid; wait $pid 2>/dev/null || true
+            done
+            "$app" -demo inbox -notify & pid=$!
+            sleep 6
+            screencapture -x "$out/notification-$theme.png"
+            kill $pid; wait $pid 2>/dev/null || true
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tray-macos
+          path: ${{ runner.temp }}/shots
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: cli/go.sum
+      - name: Build Paperboat.exe
+        working-directory: cli
+        run: |
+          go run ./tools/mkwinres -tray -arch amd64 -out cmd/pb-tray/winres_windows_amd64.syso
+          $env:CGO_ENABLED = '0'
+          go build -ldflags '-H=windowsgui' -o "$env:RUNNER_TEMP\Paperboat.exe" ./cmd/pb-tray
+      - name: Screenshots
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class W {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+          }
+          '@
+          $app = "$env:RUNNER_TEMP\Paperboat.exe"
+          $out = "$env:RUNNER_TEMP\shots\windows"; New-Item -ItemType Directory -Force $out | Out-Null
+          # Show every notification area icon (no overflow) so the icon is visible.
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' EnableAutoTray 0 -Type DWord
+          Stop-Process -Name explorer -Force; Start-Sleep 5
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          function Shot($path) {
+            $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+          }
+          $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item -Force $personalize | Out-Null
+          foreach ($theme in 'light', 'dark') {
+            $light = [int]($theme -eq 'light')
+            Set-ItemProperty $personalize SystemUsesLightTheme $light -Type DWord
+            Set-ItemProperty $personalize AppsUseLightTheme $light -Type DWord
+            $r = [IntPtr]::Zero
+            [W]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r) | Out-Null
+            Start-Sleep 3
+            foreach ($state in (& $app -demo list | Out-String).Trim() -split "`r?`n") {
+              $p = Start-Process $app -ArgumentList '-demo', $state -PassThru
+              Start-Sleep 3
+              # The icon's callback message with a right click, as fyne.io/systray receives it: the menu opens at the cursor.
+              [W]::SetCursorPos($screen.Width - 200, $screen.Height - 20) | Out-Null
+              $hwnd = [W]::FindWindow('SystrayClass', $null)
+              [W]::PostMessage($hwnd, 0x401, [IntPtr]100, [IntPtr]0x205) | Out-Null
+              Start-Sleep 2
+              Shot "$out\$state-$theme.png"
+              Stop-Process -Id $p.Id -Force
+            }
+            $p = Start-Process $app -ArgumentList '-demo', 'inbox', '-notify' -PassThru
+            Start-Sleep 5
+            Shot "$out\notification-$theme.png"
+            Stop-Process -Id $p.Id -Force
+          }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tray-windows
+          path: ${{ runner.temp }}/shots
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache-dependency-path: cli/go.sum
+      - name: Desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends xvfb xfce4-panel xfce4-settings xfconf xfwm4 xfce4-notifyd dbus-x11 xdotool imagemagick gnome-themes-extra adwaita-icon-theme
+      - name: Build pb-tray
+        working-directory: cli
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/pb-tray" ./cmd/pb-tray
+      - name: Screenshots
+        run: |
+          out="$RUNNER_TEMP/shots/linux"; mkdir -p "$out"
+          export DISPLAY=:99 XDG_CONFIG_HOME="$RUNNER_TEMP/config"
+          # One top panel holding only the notification area (status notifier items included).
+          mkdir -p "$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml"
+          cat > "$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array"><value type="int" value="1"/>
+              <property name="panel-1" type="empty">
+                <property name="position" type="string" value="p=6;x=0;y=0"/>
+                <property name="length" type="uint" value="100"/>
+                <property name="position-locked" type="bool" value="true"/>
+                <property name="size" type="uint" value="28"/>
+                <property name="plugin-ids" type="array"><value type="int" value="1"/></property>
+              </property>
+            </property>
+            <property name="plugins" type="empty"><property name="plugin-1" type="string" value="systray"/></property>
+          </channel>
+          EOF
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          eval "$(dbus-launch --sh-syntax)"
+          xfsettingsd & xfwm4 & sleep 1
+          xfce4-panel & sleep 3
+          /usr/lib/x86_64-linux-gnu/xfce4/notifyd/xfce4-notifyd & sleep 1
+          for theme in light dark; do
+            xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "$([ $theme = dark ] && echo Adwaita-dark || echo Adwaita)"
+            sleep 2
+            for state in $("$RUNNER_TEMP/pb-tray" -demo list); do
+              "$RUNNER_TEMP/pb-tray" -demo "$state" & pid=$!
+              sleep 3
+              xdotool mousemove 14 14 click 1; sleep 2
+              import -window root "$out/$state-$theme.png"
+              xdotool key Escape
+              kill $pid; wait $pid 2>/dev/null || true
+            done
+            "$RUNNER_TEMP/pb-tray" -demo inbox -notify & pid=$!
+            sleep 4
+            import -window root "$out/notification-$theme.png"
+            kill $pid; wait $pid 2>/dev/null || true
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tray-linux
+          path: ${{ runner.temp }}/shots
