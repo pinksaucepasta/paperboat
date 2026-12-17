@@ -1,5 +1,0 @@
-appId: cloud.paperboat.app
----
-- runFlow:
-    file: _appearance.yaml
-    env: {THEME: "Light", WALLPAPER: "off"}

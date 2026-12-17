@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -110,7 +111,7 @@ func TestFailedTeamLookupKeepsTheMachinesAlreadyOffered(t *testing.T) {
 func TestActiveWorkspaceReadsWhatPbSwitchSaved(t *testing.T) {
 	dir := t.TempDir()
 	configPath, profileDir := filepath.Join(dir, "config.json"), filepath.Join(dir, "credentials")
-	if err := os.WriteFile(configPath, []byte(`{"server_url":"https://api.example.test","auth":{"allow_file_fallback":true,"profile_dir":"`+profileDir+`"}}`), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte(`{"server_url":"https://api.example.test","auth":{"allow_file_fallback":true,"profile_dir":`+strconv.Quote(profileDir)+`}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(configPath)
