@@ -97,7 +97,7 @@ await drive(async (h) => {
   // a poll shared by all rows (the console's presence poll of /api/v1/machines, every ~3 s) stays at its rate
   const problems = judgePolling([...counted], shown.length, seconds)
   check(problems.length === 0, problems.join("; "))
-  await see(page, main(page).locator("li time[datetime]"), `the rows are still there at ${where(page)}: ${await textOf(page, 100)}`)
+  await see(page, main(page).locator("tr[data-log-row] time[datetime]"), `the rows are still there at ${where(page)}: ${await textOf(page, 100)}`)
   h.noServerErrors("/logs")
   return { rows: shown.length, idle_requests: summary }
 })

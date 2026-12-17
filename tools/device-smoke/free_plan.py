@@ -2,15 +2,12 @@
 """F13-01 on a Free account: the paired machine works with no subscription, on the allowance model.
 
 Reads the plan with a one-day API token of the signed-in account, made by pb for this run and revoked at its end
-(never printed; the CLI's own token file moved with the state directory layout, and on Windows it is DPAPI-protected).
-Usage: free_plan.py TARGET
+(never printed; cli_credential.py on Linux and macOS, made here on the Windows device). Usage: free_plan.py TARGET
 """
 import argparse
 import contextlib
-import glob
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
@@ -19,7 +16,6 @@ import urllib.request
 
 import winhost
 
-HOME = Path.home()
 PB = winhost.pb_path()
 GATES = ('machine_plan_inactive', 'subscription_required', '"http_status":"402"')
 
@@ -40,17 +36,17 @@ def run(*args):
 def credential():
     """(access token, server URL) of the signed-in account."""
     device = winhost.device()
+    if not device:
+        import cli_credential
+        yield cli_credential.access_token(), cli_credential.server_url()
+        return
     name = 'free-plan-' + secrets.token_hex(4)
     created = winhost.pb_text(PB, ['api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json'], timeout=60)
     if created.returncode:
         raise RuntimeError('pb api-token create failed: ' + (created.stdout + created.stderr)[-200:])
     try:
         value = json.loads(created.stdout)
-        if device:
-            server = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url']
-        else:
-            import cli_credential
-            server = cli_credential.server_url()
+        server = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url']
         yield value.get('data', value)['secret'], server
     finally:
         run('api-token', 'revoke', name, '--workspace', 'personal', '--yes')
@@ -62,15 +58,23 @@ def gate_events():
     if device:
         directory = winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics'
         return sum(device.count_in_files(directory, '*.ndjson', text) for text in GATES + ('"http_status": "402"',))
-    import cli_credential
     gate = 0
-    state = HOME / ('Library/Application Support/Paperboat/state' if cli_credential.DARWIN else '.local/state/paperboat')
-    for path in glob.glob(str(state / 'diagnostics/*.ndjson')):
-        for line in open(path, errors='replace'):
-            lowered = line.lower()
-            if 'machine_plan_inactive' in lowered or 'subscription_required' in lowered or '"http_status":"402"' in lowered.replace(' ', ''):
-                gate += 1
+    for line in diagnostics_text().lower().splitlines():
+        if 'machine_plan_inactive' in line or 'subscription_required' in line or '"http_status":"402"' in line.replace(' ', ''):
+            gate += 1
     return gate
+
+
+def diagnostics_text():
+    """The daemon's diagnostics events as text. They sit root-owned under the state directory; a directory that cannot
+    be read fails the check, since counting nothing would pass it."""
+    import cli_credential
+    directory = cli_credential.state_base() / 'user/runtime/daemon/diagnostics'
+    done = subprocess.run((['sudo', '-n'] if os.getuid() else []) + ['sh', '-c', 'find "$0" -name "*.ndjson" -exec cat {} +', str(directory)],
+                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise RuntimeError('cannot read the daemon diagnostics in %s: %s' % (directory, done.stderr[-200:]))
+    return done.stdout
 
 
 def main():

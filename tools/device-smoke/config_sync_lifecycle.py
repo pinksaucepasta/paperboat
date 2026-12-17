@@ -43,18 +43,11 @@ import glob
 from pathlib import Path
 
 import winhost
+from cli_credential import state_base
 
 HOME = Path.home()
 ROOT = HOME / '.cache' / 'pb-cfg-lifecycle'
 DARWIN = platform.system() == 'Darwin'
-
-
-def state_base():
-    """statedir.Base() (cli/internal/hostruntime/statedir): user mode's own state home, else the system base."""
-    if os.environ.get('PAPERBOAT_USER_MODE') == '1' and hasattr(os, 'getuid') and os.getuid() != 0:
-        xdg = os.environ.get('XDG_STATE_HOME', '')
-        return Path(xdg) / 'paperboat' if os.path.isabs(xdg) else HOME / '.local/state/paperboat'
-    return Path('/Library/Application Support/Paperboat') if DARWIN else Path('/var/lib/paperboat')
 
 
 CONFIG_DIR = state_base() / 'user' / 'config'
@@ -318,10 +311,8 @@ def api_token_request(path, method='GET'):
         from bugreport_lifecycle import access_token
         token, server = access_token(), pb_json('config', 'show')['server_url']
     else:
-        from cli_credential import access_token
-        token = access_token()
-    if not DEVICE:
-        server = json.loads((CONFIG_DIR / 'config.json').read_text())['server_url']
+        import cli_credential
+        token, server = cli_credential.access_token(), cli_credential.server_url()
     request = urllib.request.Request(server + path, method=method, headers={'Authorization': 'Bearer ' + token, 'X-Paperboat-Workspace': 'personal'})
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.status
