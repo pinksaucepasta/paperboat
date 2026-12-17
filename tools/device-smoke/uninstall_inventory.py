@@ -127,7 +127,7 @@ def systemd_service_count(command):
 
 def linux_os_inventory(account, home, add):
     uid = account.pw_uid
-    paths = ['/usr/local/bin/pb', '/var/lib/paperboat',
+    paths = ['/usr/local/bin/pb', '/usr/lib/paperboat', '/var/lib/paperboat',
              '/var/lib/paperboat-machineguard']
     patterns = ['/etc/systemd/system/*paperboat*',
                 '/etc/systemd/system/*/*paperboat*', '/run/paperboat*',

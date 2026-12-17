@@ -2,11 +2,11 @@
 
 Dropped as stale (no creator in cli/: the one-service installer writes /usr/local/bin/pb on Linux and
 /Library/Application Support/Paperboat/bin/pb, linked from /usr/local/bin/pb, on macOS; statedir.Base() and
-statedir.RunDir() are /var/lib/paperboat and /run/paperboat on Linux, /Library/Application Support/Paperboat
+statedir.RunDir() are /var/lib/paperboat and /run/paperboat on Linux, the service binary is /usr/lib/paperboat/pb (8f2f303ea0), /Library/Application Support/Paperboat
 and /var/run/paperboat on macOS; the machine guard's state and socket are /var/lib/paperboat-machineguard and
 /run/paperboat-machineguard on Linux): the old multi-service layout paths (/usr/local/libexec/paperboat,
 /Library/PrivilegedHelperTools/Paperboat, /run/paperboat-hostd, /run/paperboat-updated,
-/var/lib/paperboat-updated), /var/lib/paperboat-installer, /usr/lib/paperboat, /usr/local/lib/paperboat,
+/var/lib/paperboat-updated), /var/lib/paperboat-installer, /usr/local/lib/paperboat,
 /opt/paperboat, /usr/bin/pb, /opt/homebrew/bin/pb and ~/.local/bin/pb, which no install writes.
 """
 import re
@@ -19,8 +19,7 @@ from e2e.platforms.linux import LinuxDevice
 from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
 
-STALE = ('/var/lib/paperboat-installer', '/var/lib/paperboat-updated', '/usr/lib/paperboat',
-         '/usr/local/lib/paperboat', '/usr/local/libexec/paperboat', '/opt/paperboat',
+STALE = ('/var/lib/paperboat-installer', '/var/lib/paperboat-updated', '/usr/local/lib/paperboat', '/usr/local/libexec/paperboat', '/opt/paperboat',
          'PrivilegedHelperTools', '/run/paperboat-hostd', '/run/paperboat-updated',
          '/usr/bin/pb', '/opt/homebrew/bin/pb', '.local/bin/pb', '/Library/Paperboat')
 
@@ -56,6 +55,7 @@ class LeftoverPathsTest(unittest.TestCase):
             self.assertTrue(token(where, '/run/paperboat-machineguard'))
             self.assertTrue(token(where, '/var/lib/paperboat'))
             self.assertTrue(token(where, '/var/lib/paperboat-machineguard'))
+            self.assertTrue(token(where, '/usr/lib/paperboat'), 'the service binary (8f2f303ea0)')
 
     def test_macos_binary_and_run_dir_are_checked(self):
         self.assertIn('/Library/Application Support/Paperboat/bin/pb', MacDevice.LEFTOVERS)

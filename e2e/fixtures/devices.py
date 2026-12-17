@@ -68,7 +68,17 @@ def acquire(t, role, platform, among=None, unused=False):
     need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
     lease_ends = {}  # name -> epoch its lease ends; None for a static host
 
-    def prepare(name, role=role, platform=platform, clean=True):
+    def leased(host, name, reserved=False):
+        """require_lease for the whole cell; for a host the cell's reservation checked (`reserved`), only what is left of
+        that need since the check. Asked the whole need again, a host the reservation found with 1855 s for 1800 failed the
+        cell 86 s later (golden-20261217, 39 cells)."""
+        since = t.lease_checked.get(name) if reserved else None
+        left = pool.require_lease(host, name, need if since is None else max(0, need - int(time.time() - since)), t.log)
+        if since is None:
+            t.lease_checked[name] = time.time()
+        lease_ends[name] = None if left is None else time.time() + left
+
+    def prepare(name, role=role, platform=platform, clean=True, reserved=False):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
         host = pool.golden_host(name)  # refused names run nothing at all
         if platform == P.WINDOWS:
@@ -84,8 +94,7 @@ def acquire(t, role, platform, among=None, unused=False):
         device.keep_logs = functools.partial(removal_logs.save, t)
         if platform not in P.CONTAINERS:
             netblock.sweep(host, name, t.log)  # a block an earlier cell left: lifted and verified, or not this host
-        left = pool.require_lease(host, name, need, t.log)
-        lease_ends[name] = None if left is None else time.time() + left
+        leased(host, name, reserved)
         if platform in P.CONTAINERS:
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
@@ -131,8 +140,7 @@ def acquire(t, role, platform, among=None, unused=False):
         host = pool.golden_host(name)
         if not host.probe():
             raise V.SetupError('does not answer over ssh')
-        left = pool.require_lease(host, name, need, t.log)
-        lease_ends[name] = None if left is None else time.time() + left
+        leased(host, name, reserved=True)
         label = f'{role}-{name}-{secrets.token_hex(2)}'
         device = packed.machine(platform, label, host, hostbudget.packing(), lambda result: t.command(label, result))
         device.keep_logs = functools.partial(removal_logs.save, t)
@@ -158,7 +166,7 @@ def acquire(t, role, platform, among=None, unused=False):
         reserved.remove(claim)
         shared = isinstance(claim, hostbudget.Slot)
         try:
-            device = prepare(claim.name, clean=not shared)
+            device = prepare(claim.name, clean=not shared, reserved=True)
         except BaseException:
             claim.release()  # it passed when reserved: the cell ends here and frees the rest, never waits holding them
             raise

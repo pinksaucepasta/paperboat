@@ -72,7 +72,7 @@ class Claiming(unittest.TestCase):
 
         # no reservation left: the claim itself is what asks here (test_hostbudget.py has the reservation)
         t = mock.Mock(platform='windows', copy=1, tag='abc', devices=[], last_host=None, linux_hosts=[],
-                      test=row('G-25', 2400))
+                      test=row('G-25', 2400), lease_checked={})
         t.watch_runner.side_effect = watched.append
         with mock.patch.object(pool, 'claim_prepared', claim_prepared), \
                 mock.patch.object(pool, 'golden_host', return_value=host), \

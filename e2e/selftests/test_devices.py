@@ -306,7 +306,6 @@ class DestructiveGuard(unittest.TestCase):
         for pool_name, count in (('linuxpool', 5), ('macpool', 1)):
             logged = []
             with mock.patch.object(pool, 'run_tool', side_effect=tool), mock.patch.object(pool.time, 'sleep'), \
-                    mock.patch.object(pool, 'start_runners', side_effect=V.SetupError('no runner is started here')), \
                     mock.patch.object(subprocess, 'run', side_effect=AssertionError('a process ran')), \
                     mock.patch.object(subprocess, 'Popen', side_effect=AssertionError('a process ran')):
                 with self.assertRaises(V.SetupError) as caught:

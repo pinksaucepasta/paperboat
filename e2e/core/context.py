@@ -53,14 +53,18 @@ class RunnerWait:
             self.queue_left -= seconds
 
     @contextlib.contextmanager
-    def spending(self):
-        """What happens in here is waiting for a runner too (a VM that is still starting)."""
+    def spending(self, queue=False):
+        """What happens in here is waiting for a runner too (a VM that is still starting). `queue`: out of the queue
+        budget, for what a Linux reservation does while it holds nothing (the shared state lock, the board, the takes)."""
         self.waiting, since = True, time.monotonic()
         try:
             yield
         finally:
             self.waiting = False
-            self.left -= time.monotonic() - since
+            if queue:
+                self.queue_left -= time.monotonic() - since
+            else:
+                self.left -= time.monotonic() - since
 
 
 def blame_lost_runner(t, record, failed_at, error, what):
@@ -102,6 +106,7 @@ class T:
         self.devices = []
         self.runner_wait = RunnerWait()
         self.linux_hosts = None  # reserved claims not yet used; None until the cell reserves (fixtures/hostbudget.py)
+        self.lease_checked = {}  # host name -> when this cell last found its lease long enough for the whole cell
         self.notes = {}
         self.support_refs = []
         self.leftovers = []

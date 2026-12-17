@@ -239,18 +239,36 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
     if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
         build.start_broken(manifest)  # in the background: cells that do not need them start at once
+    if any('dev-build' in test.needs for test, _, _ in flat(cells)):
+        build.start_dev(manifest)  # G-64's custom machine: a dev build of the same commit, also in the background
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
-    from e2e.fixtures import azure, warm
+    from e2e.fixtures import azure, poolwatch, warm
     wanted = plans.wave(cells, args.jobs) if getattr(args, 'preclaim', False) else {}
     if wanted:
         print(f'warm pool: claiming {wanted}', flush=True)
     vms = azure_names(cells, split(args.azure))
+    from e2e.core import group
+    from e2e.fixtures import durations
+    left, sizes, table = list(cells), plans.pool_sizes(), plans.measured()
+    lease = {id(cell): group.group_lease(cell.tests, cell.platform) if isinstance(cell, plans.Group)
+             else durations.lease_need(cell[0], cell[1]) for cell in cells}
+
+    def needed():  # what the cells still to finish hold at once, at most what each pool can hold
+        return {name: min(count, sizes.get(plans.POOL_KEYS.get(name, ''), count))
+                for name, count in plans.wave(list(left), args.jobs, table).items()}
+
+    def remaining():  # how long the cells still to finish take by the plan: a GitHub runner is started for that
+        cells_left = list(left)
+        return plans.simulate(plans.first_costs(cells_left, len(cells_left), table), {'total': args.jobs})['wall']
     with azure.held(vms, lambda text: print(text, flush=True), run_dir / 'azure.json'), \
+            poolwatch.Starter(run_dir / 'started', needed, lambda: max((lease[id(cell)] for cell in list(left)), default=0),
+                              lambda text: print(text, flush=True), remaining), \
             (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
              else contextlib.nullcontext()) as claims:
         if claims and plans.wants_browser(cells, args.jobs):
             warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
-        records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env,
+        records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env, left=left,
+                             dev_env=build.dev_env, limits={key: sizes[key] for key in ('macos', 'windows')},
                              **({'previous': previous} if previous else {}))
     print((run_dir / 'report.md').read_text(), end='')
     code = V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]

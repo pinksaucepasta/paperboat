@@ -11,8 +11,9 @@
 #
 # One flavour only: a privileged systemd container. Plain unprivileged Docker is what pb needs to run, but Linux rows install
 # pb as system services and use iptables/nft and docker, which need systemd as PID 1 and the
-# capabilities; one image then covers every container-capable row. The host is a pool runner locked under session SESSION;
-# reap takes every box's lock first, so a cell that is starting cannot lose its box, then removes them and frees the host.
+# capabilities; one image then covers every container-capable row. Docker inside a box keeps its images on volumes
+# (/var/lib/docker, /var/lib/containerd): on the box's own overlayfs every inner mount fails with "invalid argument".
+# The host is a pool runner locked under session SESSION; reap takes every box's lock first, so a cell that is starting cannot lose its box, then removes them and frees the host.
 set -euo pipefail
 . "$(dirname "$0")/ct_env.sh" # CT_DOCKER: how this fleet runs docker (SMOKE_CT_DOCKER)
 
@@ -84,7 +85,8 @@ start_box() {
   local host=$1 name=$2 port pub
   pub=$(on "$host" 'cat ~/.ssh/authorized_keys')
   on "$host" "$CT_DOCKER run -d --name $name --hostname $name --privileged --cgroupns=host --restart=no \
-    -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run:mode=755 --tmpfs /run/lock -p 127.0.0.1::22 $IMAGE >/dev/null"
+    -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run:mode=755 --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd \
+    -p 127.0.0.1::22 $IMAGE >/dev/null"
   port=$(on "$host" "$CT_DOCKER port $name 22/tcp" | sed -n '1s/.*://p')
   [[ $port =~ ^[0-9]+$ ]] || die "$name has no ssh port"
   printf '%s\n' "$pub" | on "$host" "$CT_DOCKER exec -i $name sh -c 'cat > /home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && chmod 600 /home/runner/.ssh/authorized_keys'"
@@ -134,7 +136,7 @@ up() {
 teardown() { # HOST: remove its boxes, their registration, and free the host. The boxes' locks are held by the caller.
   local host=$1 name port
   while read -r name port <&3; do
-    on "$host" "$CT_DOCKER rm -f $name >/dev/null 2>&1 || true" || true
+    on "$host" "$CT_DOCKER rm -f -v $name >/dev/null 2>&1 || true" || true
     unregister "$name"
     runner free "$name" >/dev/null 2>&1 || true
   done 3< "$STATE/$host"

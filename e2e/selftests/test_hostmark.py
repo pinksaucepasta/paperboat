@@ -34,9 +34,6 @@ class Claims(unittest.TestCase):
         patcher = mock.patch.object(blacksmith, 'KIND', {})  # no paid VM is ever asked for
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(pool, 'start_runners', lambda *args, **kwargs: [])  # on-demand start: none here
-        patcher.start()
-        self.addCleanup(patcher.stop)
         # no waiting for another runner: the first pass over the pool is the only one
         patcher = mock.patch.object(pool.time, 'sleep', lambda seconds: self.fail('waited for a runner'))
         patcher.start()
@@ -79,7 +76,7 @@ class Claims(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         t = T(meta.collect()['G-33'], platform, 1, 'run1', Path(directory.name))
-        t.runner_wait = mock.Mock(left=0)
+        t.runner_wait = mock.MagicMock(left=0)
         return t
 
     def claim(self, platform, unused=True):

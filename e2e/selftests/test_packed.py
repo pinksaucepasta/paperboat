@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, plan, verdict as V
-from e2e.fixtures import controller_pb, devices, durations, hostbudget, packed, pool
+from e2e.fixtures import controller_pb, devices, hostbudget, packed, pool
 from e2e.platforms.container import PackedDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.selftests.test_hostbudget import world_of
@@ -24,8 +24,10 @@ class Kinds(unittest.TestCase):
         self.assertEqual(plan.machine_kind(['G-10', 'G-11']), 'plain')
         self.assertEqual(plan.machine_kind(['G-12', 'G-13']), 'systemd')
         self.assertEqual(plan.machine_kind(['G-10', 'G-47']), 'real')
-        for test_id in ('G-32', 'G-37', 'G-47', 'G-48'):
+        for test_id in ('G-32', 'G-45', 'G-47', 'G-48'):
             self.assertEqual(plan.machine_kind([test_id]), 'real', test_id)
+        for test_id in ('G-37', 'G-39', 'G-46', 'G-51', 'G-59', 'G-60', 'G-61'):  # docker, iptables, nft: measured 2026-12-17
+            self.assertEqual(plan.machine_kind([test_id]), 'systemd', test_id)
 
     def test_the_runner_tells_the_cell_and_e2e_pack_0_turns_it_off(self):
         with mock.patch.dict(os.environ, {'E2E_PACK': ''}):
@@ -44,15 +46,14 @@ class Kinds(unittest.TestCase):
 
 
 class CircleLease(unittest.TestCase):
-    def test_a_circlepool_host_is_never_asked_for_more_than_half_an_hour(self):
-        from e2e.fixtures import durations
-        with mock.patch.dict(os.environ, {'E2E_LEASE_CAP': ''}):
-            self.assertEqual(durations.capped_for('circlepool-3', 4000), 1800)
-            self.assertEqual(durations.capped_for('circlepool-3', 600), 600)
-            for name in ('linuxpool-3', 'macpool-1', 'winpool-2', 'az-box-b1-1'):
-                self.assertEqual(durations.capped_for(name, 4000), 4000, name)
-        with mock.patch.dict(os.environ, {'E2E_LEASE_CAP': '2400'}):
-            self.assertEqual(durations.capped_for('circlepool-3', 4000), 2400)
+    def test_a_circlepool_host_must_cover_the_cells_whole_need(self):
+        """A cell never starts on a host that ends under it: capped at 1800 s, a cell that needs more took a circlepool
+        host with half an hour left."""
+        host = mock.Mock(**{'run.return_value.stdout': 'lease-left 3000\n'})
+        with mock.patch.object(pool, 'static_hosts', return_value={}), mock.patch.object(pool, 'lease_left', return_value=None):
+            with self.assertRaisesRegex(V.SetupError, 'its lease ends in 3000s, the cell needs 4000s'):
+                pool.require_lease(host, 'circlepool-3', 4000)
+            self.assertEqual(pool.require_lease(host, 'circlepool-3', 2900), 3000)
 
 
 class Places(unittest.TestCase):
@@ -126,8 +127,12 @@ class Places(unittest.TestCase):
 
 
 class Machines(unittest.TestCase):
-    def claim(self, kind, test_id='G-10'):
+    def claim(self, kind, test_id='G-10', require_lease=None):
         world = world_of(self, BOARD)
+        if require_lease:  # after the world's own fake
+            patch = mock.patch.object(pool, 'require_lease', require_lease)
+            patch.start()
+            self.addCleanup(patch.stop)
         calls = []
 
         def boxpool(*arguments, **_):
@@ -148,6 +153,21 @@ class Machines(unittest.TestCase):
         t = world.cell(test, P.LINUX)
         found = [devices.acquire(t, role, P.LINUX) for role in ('client', 'target')]
         return world, t, found, calls
+
+    def test_after_the_reservation_a_machine_asks_only_what_is_left_of_the_cells_lease(self):
+        """golden-20261217: the reservation found 1855 s on circlepool-7 for a need of 1800; 86 s later the packed
+        machine's own check asked 1800 again and failed the cell (39 cells and fixtures)."""
+        asked, clock = [], [1_000_000.0]
+
+        def require_lease(host, name, need, log=None):
+            asked.append(need)
+            clock[0] += 86
+            return 9000
+        with mock.patch.object(devices.time, 'time', lambda: clock[0]):
+            self.claim('plain', require_lease=require_lease)
+        need = asked[0]
+        self.assertEqual(asked[-1], need - 86, asked)
+        self.assertTrue(all(value <= need for value in asked), asked)
 
     def test_plain_machines_are_containers_of_their_own_on_one_shared_host(self):
         world, t, (client, target), _ = self.claim('plain')
@@ -185,9 +205,8 @@ class Machines(unittest.TestCase):
 
 class Hold(unittest.TestCase):
     def test_a_circlepool_host_can_be_taken_as_long_as_the_harness_offers_it(self):
-        # `runner take` wants the hold plus 20 minutes of lease left; the harness offers a host that has capped_for.
-        offered = durations.capped_for('circlepool-3', 10 ** 6)
-        self.assertLessEqual((pool.hold_minutes('circlepool-3') + pool.TAKE_MARGIN_MINUTES) * 60, offered)
+        # `runner take` wants the hold plus 20 minutes of lease left: a circlepool host (60 minutes) for its first half hour
+        self.assertLessEqual((pool.hold_minutes('circlepool-3') + pool.TAKE_MARGIN_MINUTES) * 60, 1800)
         self.assertGreater(pool.hold_minutes('circlepool-3') * 60, pool.RENEW_SECONDS)
         for name in ('linuxpool-3', 'winpool-3', 'az-wu2-3'):
             self.assertEqual(pool.hold_minutes(name), pool.HOLD_MINUTES, name)

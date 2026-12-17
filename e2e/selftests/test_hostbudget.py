@@ -2,6 +2,7 @@
 deadlock claiming one host at a time all finish when each reserves its whole need; and a reservation is all or nothing.
 The claim code is the real one over test_mac_last's fake runner tool. No ssh, no runners."""
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -300,6 +301,29 @@ class Reservation(unittest.TestCase):
         self.entry('old', 3, hostbudget.PRIORITY_AFTER + 1, pid=gone.pid)
         self.assertEqual(self.take(1), 1)
         self.assertNotIn('old', self.waiting())
+
+    def test_a_take_is_queue_time_and_reads_the_board_outside_the_state_lock(self):
+        """golden-20261217: every take read the board twice under the state lock all cells share, so each of some 150
+        cells waited minutes for that lock, and the wait counted as setup time: 149 cells timed out while claiming."""
+        seen, real = [], pool.run_tool
+
+        def tool(command, *arguments, **how):
+            if command == 'board':
+                with open(f'{hostbudget.state_path()}.lock', 'w') as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        seen.append(('unlocked', self.t.runner_wait.waiting))
+                    except BlockingIOError:
+                        seen.append(('under the state lock', self.t.runner_wait.waiting))
+            return real(command, *arguments, **how)
+        self.t.runner_wait = context.RunnerWait(queue_seconds=60)
+        with mock.patch.object(pool, 'run_tool', tool):
+            claims = self.reserve(2)
+        hostbudget.release(claims)
+        self.assertEqual(set(seen), {('unlocked', True)})
+        self.assertEqual(len(seen), 1, 'one board per take')
+        self.assertLess(self.t.runner_wait.queue_left, 60)
+        self.assertEqual(self.t.runner_wait.left, context.RUNNER_WAIT)
 
     def test_queueing_counts_against_neither_the_clocks_nor_the_claim_wait(self):
         wait = context.RunnerWait(seconds=100, queue_seconds=90)

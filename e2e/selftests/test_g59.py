@@ -17,7 +17,7 @@ class MetaAndPlan(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), P.HOSTS)
         self.assertEqual(test.needs, ('account', 'devices:2'))
         self.assertEqual(plan.kind('G-59'), plan.OWN)
-        self.assertTrue(plan.ROWS['G-59'].real)
+        self.assertEqual(plan.placement(['G-59'], P.LINUX), 'systemd', 'its firewall rules run in a privileged box (measured 2026-12-17)')
         self.assertEqual(plan.ROWS['G-59'].box, '')
 
 

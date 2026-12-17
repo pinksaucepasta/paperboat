@@ -43,6 +43,7 @@ class Row:
     group: str = ''   # SHARED and LAST rows: the cell they share (names below); OWN rows have none
     box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
     real: str = ''    # why the row keeps real Linux hosts when E2E_MODAL=1 makes every other Linux machine a Modal sandbox
+    # (not docker, iptables, nft or the TLS rig: a privileged box runs them all, measured 2026-12-17, boxpool.sh)
     reboot: str = ''  # why the row needs hosts that come back after a reboot (fixtures/pool.py reboot hosts)
     once: str = ''    # why the row runs in one cell per run, whatever --copies (it disturbs shared infrastructure)
 
@@ -96,28 +97,25 @@ ROWS = {
     'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account', box="recipe machines pull a private config; no service manager involved"),
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed', box="private local access, policy and tokens on the daemon; no service manager involved"),
-    'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host', real="its ssh checks run docker on the client host, which does not work inside a packed machine (overlayfs: invalid argument)"),
-    'G-39': own('buys its own teams, signs a second account in, enrolls containers and changes the smoke\'s SSO team (Require SSO, under a cross-copy lock): its README says OWN; its macOS cell runs only the keep-awake leg (one paired Mac, pmset checked), the rest is Linux-only', real="its audit stream check runs an S3 store in docker on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
+    'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
+    'G-39': own('buys its own teams, signs a second account in, enrolls containers and changes the smoke\'s SSO team (Require SSO, under a cross-copy lock): its README says OWN; its macOS cell runs only the keep-awake leg (one paired Mac, pmset checked), the rest is Linux-only'),
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row', box="exec timeout, Ctrl-C, long command, ping and wait are the daemon"),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package', box="completion scripts and machine names"),
     'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN', real="its refused-relay window cuts by systemd unit, which net_blip.py refuses inside a container"),
-    'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers', real="builds and runs docker containers on its Linux host, which does not work inside a packed machine (overlayfs: invalid argument)"),
+    'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
     'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel",
                  reboot='a rebooted pool runner never comes back (its GitHub job ends); Azure VMs tagged reboot do (Linux 3/3 on 2026-12-08)'),
     'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats', real="its sign-in burst gets the egress address refused for about a minute, which every container on the host shares"),
-    'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host', real="its fixture machines are docker containers on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
+    'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup', box="reads the CLI against the reference pages and runs refusals"),
     'G-58': own('restarts the edge container the browser terminal goes through on the real stack; needs account, a paired machine and a browser like G-10',
                 once='restarts a production edge: the coordinator authorized one restart per E2E run, not one per copy'),
-    'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer',
-                real='its firewall rig uses iptables/pf/Windows Firewall and mitmproxy on a whole host, never a packed container'),
+    'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
-    'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it',
-               real='its nft DNS drop is on a whole host, never a packed container'),
-    'G-61': own('buys its own team and S3 fixture store for a stored send to an offline teammate; sabotage blocks the bucket address on the sender host',
-               real='its sabotage nft block is on a whole host, never a packed container'),
+    'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it'),
+    'G-61': own('buys its own team and S3 fixture store for a stored send to an offline teammate; sabotage blocks the bucket address on the sender host'),
     'G-62': own('cuts one release-region edge off the control server for 100 s (tagged DROP rules in its container namespace, dead-man timed)',
                 once='cuts one test-environment edge off control once per run, not one per copy'),
     'G-63': own('holds idle public/TLS/private streams against edges that must run the 120 s idle limit; needs two paired machines (origin and pb access client)'),
@@ -137,6 +135,27 @@ def machine_kind(ids):
     if any(row.real for row in rows):
         return 'real'
     return 'plain' if all(row.box for row in rows) else 'systemd'
+
+
+PLACEMENTS = {'plain': 'unprivileged container', 'systemd': 'privileged container', 'real': 'real host'}
+
+
+def placement(ids, platform):
+    """Where a cell of these rows on `platform` puts its Linux machines (user rule 2026-12-17): an unprivileged container
+    when every row says its checks are the same there (Row.box), a real host only for a row that says why it cannot run in
+    any container (Row.real: a reboot, the kernel's network stack, systemd as PID 1, real hardware, a place), else a
+    privileged (systemd) container. A Mac or Windows cell is on its own runner."""
+    if platform in (P.MACOS, P.WINDOWS):
+        return 'runner'
+    return machine_kind(ids) if packs() else 'real'
+
+
+def placement_counts(groups, own):
+    """{placement: cells} of a plan."""
+    counts = {}
+    for key in [placement(group.ids, group.platform) for group in groups] + [placement([t.id], p) for t, p, _ in own]:
+        counts[key] = counts.get(key, 0) + 1
+    return counts
 
 
 def cell_env(ids):
@@ -259,7 +278,9 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
     """([Group], [(Test, platform, copy)]): the group cells (one per group name, platform and copy) and the cells of
     their own (OWN rows, container rows) of the selection. The same selection rules as runner.plan: an unknown id or an
     empty selection is an error. `containers`: on Linux (and the web cells, whose machines are Linux), the rows whose
-    Row.box says their checks are the same in a container run in a `<name>-box` cell of their own.
+    Row.box says their checks are the same in a container run in a `<name>-box` cell of their own, and the rows whose
+    Row.real says why they need a real host in a `<name>-real` one, so that no row is placed heavier than it needs
+    because of a row it shares a group with (placement()).
     `limit`: seconds; a group whose cell would take longer is split into `<name>`, `<name>-2`, ... (pack()), each with its
     own sign-up and machines."""
     unknown = sorted(set(ids or ()) - set(tests))
@@ -276,21 +297,25 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
             if platform in GROUPED and kind(test.id) != OWN:
                 named.setdefault(ROWS[test.id].group, []).append(test)
         by_id = {test.id: test for test in here}
-        boxed = {}
+        boxed, real = {}, {}
         if containers and platform in (P.LINUX, P.WEB):
             for name in list(named):
-                boxed[name] = [t for t in named[name] if ROWS[t.id].box]
-                named[name] = [t for t in named[name] if not ROWS[t.id].box]
+                real[name] = [t for t in named[name] if ROWS[t.id].real]
+                boxed[name] = [t for t in named[name] if ROWS[t.id].box and not ROWS[t.id].real]
+                named[name] = [t for t in named[name] if not ROWS[t.id].box and not ROWS[t.id].real]
         parts = []  # (name, rows, box)
         for name in sorted(named):
             parts += [(name if n == 1 else f'{name}-{n}', rows, False) for n, rows in enumerate(cut(named[name], platform, limit), 1)]
         for name in sorted(boxed):
             parts += [(f'{name}-box' if n == 1 else f'{name}-box-{n}', rows, True)
                       for n, rows in enumerate(cut(boxed[name], platform, limit), 1)]
+        for name in sorted(real):
+            parts += [(f'{name}-real' if n == 1 else f'{name}-real-{n}', rows, False)
+                      for n, rows in enumerate(cut(real[name], platform, limit), 1)]
         for copy in range(1, copies + 1):
             for name, rows, box in parts:
                 cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in rows)), box))
-            grouped = {test.id for rows in list(named.values()) + list(boxed.values()) for test in rows}
+            grouped = {test.id for rows in [*named.values(), *boxed.values(), *real.values()] for test in rows}
             own += [(test, platform, copy) for test in here if test.id not in grouped and copy <= copies_of(test.id, copies)]
     if not cells and not own:
         raise ValueError('the selection has no cells')
@@ -467,7 +492,9 @@ def group_cost(group, table=None, data=None):
 
 POOL_SCRIPTS = {'linux': (f'{P.LINUX_POOL}.sh', r'^MAX=(\d+)'), 'macos': ('macpool.sh', r'^MAX=(\d+)'),
                 'windows': ('winpool.sh', r'^SLOTS=\(([\d ]+)\)')}
-POOL_DEFAULT = {'linux': 60, 'macos': 30, 'windows': 30}  # what the scripts said on 2026-12-03, if they cannot be read
+# when a script cannot be read (macpool.sh and winpool.sh are not in this checkout): Linux and Windows as the scripts said
+# on 2026-12-03; macOS is what the two GitHub accounts run at once (5 macOS jobs each), not macpool.sh's 30 slots
+POOL_DEFAULT = {'linux': 60, 'macos': 10, 'windows': 30}
 # Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
 BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
 
@@ -498,16 +525,109 @@ def signup_spacing():
     return accounts.SIGNUP_SPACING
 
 
-def simulate(cells, scenario, pools=None, spacing=None):
+# {pool: (seconds a host serves once up, seconds a (re)started host takes to come up)}. circlepool: CircleCI ends a job
+# at 60 min, and its jobs queued behind lane CI 17.3 min median (p90 29.8) on 2026-12-17 (the org's 30 jobs are shared),
+# then ~3 min until the tunnel is up. GitHub pools: jobs started 1-5 s after dispatch (12-16/17 runs), ~3 min runner set-up
+# (not measured), each job asked for what the run still needs plus a margin (poolwatch.run_hours), at most 5 h: modelled
+# at that most, which a run of the plan's length never reaches.
+LEASES = {'circlepool': (57 * 60, 20 * 60), 'linuxpool': (5 * 3600, 3 * 60), 'macpool': (5 * 3600, 3 * 60),
+          'winpool': (5 * 3600, 3 * 60)}
+LEASE_MARGIN = 300  # group.GROUP_MARGIN: a cell starts only on a host that outlives it by this much
+
+
+def leases():
+    """{pool_sizes() key: (life, delay, take)} of the pools this run uses; take: the least lease a cell is given a host with
+    (poolwatch.take_left), and below which a free host is ended."""
+    from e2e.fixtures import poolwatch
+    return {key: LEASES[name] + (poolwatch.take_left(f'{name}-1'),) for name, key in POOL_KEYS.items() if name in LEASES}
+
+
+class Hosts:
+    """One pool's `size` slots as poolwatch keeps them (no warm pool): a slot's host is up `delay` after it is started,
+    gives cells hosts while it has `take` lease left and the cell plus LEASE_MARGIN fit in it, and is ended once below
+    `take` and free (at its death at the latest); the slot's next host is up `delay` later. A cell holds its share of hosts
+    (packing) for its whole length."""
+
+    def __init__(self, size, life, delay, take):
+        self.life, self.delay, self.take = life, delay, take
+        self.slots = [[] for _ in range(int(size))]  # per slot: its hosts in order, each [up, [(start, end, share)]]
+
+    def ended(self, host):
+        up, held = host
+        return min(up + self.life, max([up + self.life - self.take] + [end for _, end, _ in held]))
+
+    def host(self, slot, at):
+        """(index, host) of `slot` serving at `at`, or (index, None) before that host is up; the slot's next hosts are
+        started as the earlier ones end."""
+        hosts = self.slots[slot]
+        if not hosts:
+            hosts.append([self.delay, []])
+        for index, host in enumerate(hosts):
+            if at < host[0]:
+                return index, None
+            if at < self.ended(host):
+                return index, host
+            if index == len(hosts) - 1:
+                hosts.append([self.ended(host) + self.delay, []])
+        return len(hosts) - 1, None
+
+    def fits(self, slot, start, end):
+        """The load of the slot's host over [start, end), or None when that host cannot take the cell."""
+        index, host = self.host(slot, start)
+        if host is None:
+            return None
+        up, held = host
+        long = end - start + LEASE_MARGIN > self.life  # longer than any host lives (LIMIT and the leases disagree): a fresh one
+        if (start - up > 0 if long else up + self.life - start < self.take or end + LEASE_MARGIN > up + self.life):
+            return None
+        if index < len(self.slots[slot]) - 1 and end > self.ended(host):
+            return None  # the slot's next host is already planned from this one's end
+        points = [start] + [s for s, _, _ in held if start < s < end]
+        return host, max(sum(share for s, e, share in held if s <= point < e) for point in points)
+
+    def place(self, start, seconds, need):
+        """Hold `need` hosts for [start, start + seconds) -> what it holds [(held list, item)], or None when they are not
+        there then."""
+        end = start + seconds
+        found = [(slot, self.fits(slot, start, end)) for slot in range(len(self.slots))]
+        found = [(host, load) for _, fit in found if fit for host, load in [fit]]
+        whole, part = int(need + 1e-9), need - int(need + 1e-9)
+        idle = [host for host, load in found if load < 1e-9][:whole]
+        if len(idle) < whole:
+            return None
+        picks = [(host, 1.0) for host in idle]
+        if part > 1e-9:
+            shared = [(host, load) for host, load in found if all(host is not h for h in idle) and load + part <= 1 + 1e-9]
+            if not shared:
+                return None
+            picks.append((max(shared, key=lambda item: item[1])[0], part))  # the fullest host it fits on
+        taken = [(host[1], (start, end, share)) for host, share in picks]
+        for held, item in taken:
+            held.append(item)
+        return taken
+
+    def next_change(self, after):
+        """The first time after `after` a host comes up or a held share ends."""
+        for slot in range(len(self.slots)):
+            self.host(slot, after)
+        found = [host[0] for hosts in self.slots for host in hosts if host[0] > after]
+        found += [end for hosts in self.slots for host in hosts for _, end, _ in host[1] if end > after]
+        return min(found, default=after + self.delay)
+
+
+def simulate(cells, scenario, pools=None, spacing=None, terms=None):
     """Wall time of running `cells` the way the runner does: longest first, a cell starts when its platform's job limit
     (scenario['by'], and scenario['total'] over all), the hosts of every pool it holds (`pools`) and the sign-in ramp
     allow. The ramp is per egress address, as accounts._space_out paces it: each host of a pool is its own address, so a
     pool of k hosts takes k sign-ups per `spacing` seconds (accounts.SIGNUP_SPACING) and the n-th sign-up of a platform
     cannot start before (n // k) x spacing; hosts shared behind one address are a smaller `pools` entry. A platform
-    without a pool entry is one address.
+    without a pool entry is one address. A pool with lease `terms` ({pool: (life, delay, take)}, default leases()) is Hosts:
+    no host before its first one is up, and none for a cell it would not outlive.
     -> {'wall', 'ramp' (when the last cell started), 'peak' {pool: most held at once}}."""
     pools = pool_sizes() if pools is None else pools
     spacing = signup_spacing() if spacing is None else spacing
+    terms = leases() if terms is None else terms
+    hosts = {pool: Hosts(pools[pool], *term) for pool, term in terms.items() if pool in pools}
     running, tokens, peak, last_start = [], {}, {}, 0.0
     for cell in sorted(cells, key=lambda c: -c['seconds']):
         taken = tokens.get(cell['jobs'], 0)
@@ -520,10 +640,15 @@ def simulate(cells, scenario, pools=None, spacing=None):
             busy = (scenario.get('total') and len(live) >= scenario['total']) or \
                 len([item for item in live if item[1]['jobs'] == cell['jobs']]) >= scenario.get('by', {}).get(cell['jobs'], 1 << 30)
             full = any(sum(item[1]['hosts'].get(pool, 0) for item in live) + need > pools.get(pool, 1 << 30)
-                       for pool, need in cell['hosts'].items())
-            if not (busy or full) or not live:
+                       for pool, need in cell['hosts'].items() if pool not in hosts)
+            if not (busy or full) and leased(hosts, cell, start):
                 break
-            start = min(item[0] for item in live)
+            if not live and not (busy or full):
+                start = min(hosts[pool].next_change(start) for pool in cell['hosts'] if pool in hosts)
+                continue
+            if not live:
+                break
+            start = min([item[0] for item in live] + [hosts[pool].next_change(start) for pool in cell['hosts'] if pool in hosts])
         running.append((start + cell['seconds'], cell))
         last_start = max(last_start, start)
         for pool in cell['hosts']:
@@ -532,15 +657,34 @@ def simulate(cells, scenario, pools=None, spacing=None):
     return {'wall': max((item[0] for item in running), default=0), 'ramp': last_start, 'peak': peak}
 
 
+def leased(hosts, cell, start):
+    """Whether every leased pool of `cell` has its hosts at `start` (and then holds them), all or none."""
+    taken = []
+    for pool, need in cell['hosts'].items():
+        if pool in hosts and need > 1e-9:
+            # shortcut: a cell wanting more hosts than the pool has takes all of them (the run could not start it at all)
+            held = hosts[pool].place(start, cell['seconds'], min(need, len(hosts[pool].slots)))
+            if held is None:
+                for where, item in taken:  # from the very host it went on: an equal item of another cell stays
+                    where.remove(item)
+                return False
+            taken += held
+    return True
+
+
 def first_costs(cells, count, table=None):
     """The cost of each of the first `count` cells of a run (the order of runner.plan_grouped)."""
     return [group_cost(cell, table) if isinstance(cell, Group) else own_cost(cell[0], cell[1], table) for cell in cells[:count]]
 
 
+POOL_KEYS = {P.LINUX_POOL: 'linux', 'macpool': 'macos', 'winpool': 'windows'}  # pool name -> its key in pool_sizes()
+
+
 def wave(cells, count, table=None):
     """{pool name: hosts} the first `count` cells of a run hold at once: what `e2e run --preclaim` claims before the
-    first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
-    names = {'linux': P.LINUX_POOL, 'macos': 'macpool', 'windows': 'winpool'}
+    first cell starts (fixtures/warm.py), and what a run keeps started (fixtures/poolwatch.py). A browser runner is a
+    Linux host."""
+    names = {key: name for name, key in POOL_KEYS.items()}
     held, browsers = {}, 0
     for cost in first_costs(cells, count, table):
         share = cost['hosts'].get('browser', 0)
@@ -647,6 +791,13 @@ def render(groups, own, jobs=JOBS, roots=None, by=None):
     cannot = [item for item in near if item[1] > LIMIT]
     lines += ['', f'CELLS THAT CANNOT FIT {LIMIT // 60} MIN' + ('' if cannot else ': none')]
     lines += [f'  {label}: {seconds / 60:.0f} min; {why}' for label, seconds, why in cannot]
+    counts = placement_counts(groups, own)
+    lines += ['', 'PLACEMENT (cells; Linux machines: unprivileged container, else privileged, else a real host with its reason)']
+    lines += [f'  {dict(PLACEMENTS, runner="macOS or Windows runner")[key]}: {counts[key]}'
+              for key in ('plain', 'systemd', 'real', 'runner') if key in counts]
+    lines += [f'    real host: {test_id}: {ROWS[test_id].real}'
+              for test_id in sorted({i for group in groups for i in group.ids} | {t.id for t, _, _ in own})
+              if ROWS.get(test_id, Row('', '')).real]
     today, grouped = result['today'], result['grouped']
     lines += ['', f'{"":30}{"today (a cell per row)":>24}{"grouped":>12}']
     for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
@@ -676,6 +827,10 @@ def render(groups, own, jobs=JOBS, roots=None, by=None):
     lines.append('pools: ' + ', '.join(f'{pool} {count:g}' for pool, count in sorted(sizes.items()))
                  + f'; a browser runner counts as 1/{browser_slots()} of a host per cell.')
     lines.append('seconds per cell: measured steps (e2e/fixtures/steps.json; a row never measured: a tenth of its last golden cell, '
-                 f'else of its timeout) + setup (sign-up, installs one by one, team) + cleanup {CLEANUP // 60} min. No claim time: '
-                 'a warm pool.')
+                 f'else of its timeout) + setup (sign-up, installs one by one, team) + cleanup {CLEANUP // 60} min.')
+    lines.append('leases (no warm pool): ' + '; '.join(f'{key} hosts serve {life / 60:.0f} min once up, a (re)started one is '
+                                                    f'up {delay / 60:.0f} min later, a host below {take / 60:.0f} min left takes '
+                                                    'no cell and is ended once free'
+                                                    for key, (life, delay, take) in sorted(leases().items()))
+                 + f'; a cell starts only on a host that outlives it by {LEASE_MARGIN // 60} min.')
     return '\n'.join(lines)

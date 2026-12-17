@@ -181,17 +181,22 @@ that does not answer or whose lease is over, ssh failing) nothing is held agains
 SETUP-FAIL (`uninstall_not_checked_<device>`). A row that installs with its own commands calls `device.installed()` once
 the install exits 0.
 
-**Free runners on demand come first (`fixtures/pool.py` `start_runners`).** No keeper and no warm pool: a claim that finds
-too few free hosts starts exactly the missing ones with the pool's own `<pool>.sh start N HOURS` (a Linux claim:
-`circlepool.sh` first, CircleCI, 30 at once and free, then `linuxpool.sh` on the GitHub accounts `linuxpool.sh plan`
-lists as ready; macOS and Windows: `macpool.sh` / `winpool.sh`), waits for them to answer ssh, and claims them from the
-board like any host. A start is tried 3 times (30 s, 60 s backoff, 25 min each; a usage or missing-script error once);
-when none comes up the claim goes on to Blacksmith if it may, and its SetupError carries the failing step. A runner this
-harness started is listed in `~/.cache/paperboat-e2e/on-demand/` (`E2E_ON_DEMAND_DIR`) and ends when its claim is
-released (`POOL_END=1 <pool>.sh stop`, before `runner free`), or, if nobody held it, when the claim that asked for it is
-over. A cell process that is killed cannot end its runners: they end with their lease (1 h on circlepool, otherwise the
-claim's lease plus margin, 5 h at most). `RUNNER_POOL_DIR` is where `linuxpool.sh`, `macpool.sh` and `winpool.sh` are (as
-for `~/bin/runner`); `E2E_POOL_SCRIPTS` replaces every script (the selftests point it at nothing).
+**The run starts its free runners; a cell only claims (`fixtures/poolwatch.py`).** No keeper and no warm pool: the
+run's parent starts, in the background, what the cells still to finish hold at once (`plan.wave`, at most what each
+pool can hold) with the pool's own `<pool>.sh start N HOURS` in `E2E_LINUX_POOL` (circlepool: CircleCI, 30 at once,
+free; linuxpool on the GitHub accounts `linuxpool.sh plan` lists as ready), `macpool.sh` and `winpool.sh`. It never
+waits on a CircleCI job queued behind lane CI (`CIRCLEPOOL_SSH_WAIT=0`; the board shows the host once it is up), and
+counts a dispatched host as on its way for `circlepool.sh` QUEUE_WAIT (45 min). A host whose lease no longer covers a
+new cell's take (the hold plus `TAKE_MARGIN_MINUTES`) is not counted, and once nobody holds it, it is ended so that its
+CircleCI job slot goes to its replacement. Each host's real lease end, read from the host, goes into
+`~/.ssh/<pool>-claims/N.end`, which `runner` and `pool.lease_left` read before the dispatch note. The run prints
+`pools: <pool> held H, up U (K usable), coming C, need N [STARVING]` at its start and every 5 minutes. A runner stays up
+for cell after cell; the run ends what it started and nobody holds when it is over (its ledger: `<run dir>/started`).
+A run that is killed cannot end its runners: they end with their lease (1 h on circlepool; on GitHub what the
+run still needed by its plan when the runner was started, plus 30 minutes, 1 to 5 h: `poolwatch.run_hours`).
+`RUNNER_POOL_DIR` is where `linuxpool.sh`, `macpool.sh` and `winpool.sh` are (as for `~/bin/runner`); `E2E_POOL_SCRIPTS`
+replaces every script (the selftests point it at nothing). Everything a Linux reservation does while it holds nothing
+(the shared state lock, the board, the takes) is queue time (`E2E_QUEUE_WAIT`), never setup time.
 
 **Blacksmith macOS and Windows VMs** (`fixtures/blacksmith.py`) are paid by the minute. A claim asks for one
 (`runner take --blacksmith`) only after every free host of that OS was tried and none was usable, once per claim; the VM
@@ -236,10 +241,18 @@ A runner-started cell's Linux machines are containers on a pool host shared with
 `hostbudget.Place`), made for the cell and removed with it, each with its own address, hostname and ssh host keys. The
 kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=...` (pb's container mode, no systemd, 1
 unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
-whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address). A group's `box`
-rows run as a cell of their own (`<name>-box`). A host's units come from its memory (20 on 8 GB; `E2E_PACK_UNITS` overrides). The
+whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address, G-45 net_blip's
+systemd-unit cut). Docker, iptables, nft and the TLS rig run in a `systemd` box (its `/var/lib/docker` and
+`/var/lib/containerd` are volumes; measured 2026-12-17), so G-37/39/46/51/59/60/61 are boxes. A group's `box`
+rows run as a cell of their own (`<name>-box`), and so do its `real` rows (`<name>-real`): no row is placed heavier than
+it needs because of a group-mate; `e2e plan` prints the cells per placement and each real host's reason. A host's units come from its memory (20 on 8 GB; `E2E_PACK_UNITS` overrides). The
 browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
-(`E2E_LINUX_POOL=circlepool`, 60 minute hosts) a claim asks at most 30 minutes of lease (`E2E_LEASE_CAP` overrides).
+(`E2E_LINUX_POOL=circlepool`, 60 minute hosts) a claim asks the cell's whole lease, never less: a group cell asks the
+planner's own estimate of it (`group.group_lease`: its fixture, 1.5 x its rows' measured steps, its cleanup, 5 minutes),
+so a planned cell fits a fresh host and never starts on one that ends under it. `e2e plan` runs the cells against
+these leases (`plan.Hosts`, `plan.LEASES`): no host before its first one is up (circlepool: 20 min, the measured CircleCI
+queue behind lane CI plus the tunnel; GitHub: 3 min), a host serves 57 min (circlepool) or up to 5 h (GitHub, sized to the run), takes no cell
+below poolwatch's take lease (30 / 40 min) or one it would not outlive by 5 min, and is then ended and replaced.
 
 ## Linux hosts on Modal (`E2E_MODAL=1`)
 
@@ -960,8 +973,8 @@ two machines, warms the kept addresses (`pb team list`, `pb ping`), then drops D
 table (`pbe2e_g60dns`, output and input chains, tcp/udp port 53) armed with the machine's own 900 s removal timer,
 the `netblock.py` pattern narrowed to port 53 so it also catches the loopback stub resolver. A fresh lookup of the
 API host must fail; the daemon is restarted under the drop and must come back (host child up), answer a fresh
-daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, real hosts
-(the nft drop is on a whole host, never a packed container). Linux only: no port-53 drop mechanism for macOS or
+daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. Classification: OWN, a privileged box
+(the nft drop is in its own network namespace). Linux only: no port-53 drop mechanism for macOS or
 Windows exists in the harness. Sabotage `kept-address-blocked` also blocks the API host addresses (`netblock`)
 while DNS is down, so no kept dial can land and the step must fail. Selftests: `test_g60.py`.
 
@@ -977,6 +990,6 @@ takes the recipient machine offline and sends from the owner's machine: the rece
 `status: pending`, and nothing may be written on the recipient. The recipient comes online, lists the pending
 request by the receipt's id, approves it (the approving machine pulls the parts), and the file lands in its Inbox
 with the sent sha256; the request is then no longer pending. Classification: OWN (its own team and fixture store;
-real hosts so the sabotage block is on a whole host). Linux only. Sabotage `bucket-unreachable` blocks the fixture
+a privileged box: the sabotage block is in its own network namespace). Linux only. Sabotage `bucket-unreachable` blocks the fixture
 store's address on the sender (`netblock`) while the stored upload runs, so the send must fail at that step.
 Selftests: `test_g61.py`.

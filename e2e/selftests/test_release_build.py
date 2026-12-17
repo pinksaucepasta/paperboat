@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -126,6 +127,62 @@ class Release(unittest.TestCase):
 def cell(test_id, needs=()):
     test = types.SimpleNamespace(id=test_id, needs=needs, operator=False, timeout=10)
     return test, P.LINUX, 1
+
+
+class DevBuild(unittest.TestCase):
+    """golden-20261217: G-64 SETUP-FAILed on every copy, its custom machine running the official release the run used."""
+
+    def test_a_release_run_compiles_a_dev_build_of_the_same_commit_for_the_cells_that_need_it(self):
+        self.addCleanup(build._dev.clear)
+        root = temporary(self)
+        manifest = root / '2026.12.17.1' / 'manifest.json'
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({'commit': COMMIT}))
+        built = []
+        with mock.patch.object(build, 'CACHE', root / 'cache'), mock.patch.object(build, 'cached', return_value=None), \
+                mock.patch.object(build, 'build', lambda commit: built.append(commit) or Path('/c/dev-x/manifest.json')), \
+                mock.patch.object(build, 'ensure_gzs'):
+            build.start_dev(manifest)
+            self.assertEqual(build.dev_env(), {'E2E_BUILD': '/c/dev-x/manifest.json'})
+        self.assertEqual(built, [COMMIT])
+        compiled = root / 'dev-abc' / 'manifest.json'
+        build.start_dev(compiled)  # a compiled run: its own build, nothing more is built
+        self.assertEqual(build.dev_env(), {'E2E_BUILD': str(compiled)})
+
+    def test_only_a_cell_that_needs_it_gets_it(self):
+        started = []
+
+        def launch(run_dir, run_id, test, platform, copy, broken, lock, announce, extra=None):
+            started.append((test.id, extra))
+            return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
+        cells = [cell('G-64', ('dev-build',)), cell('G-04')]
+        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+            runner.run(temporary(self), 'r', cells, 1, announce=lambda *a, **k: None,
+                       dev_env=lambda: {'E2E_BUILD': '/c/dev-x/manifest.json'})
+        self.assertEqual(started, [('G-04', {}), ('G-64', {'E2E_BUILD': '/c/dev-x/manifest.json'})])
+        from e2e.core import meta
+        self.assertIn('dev-build', meta.collect()['G-64'].needs)
+
+
+class PoolLimits(unittest.TestCase):
+    def test_no_more_cells_of_a_platform_run_at_once_than_its_runner_pool_holds(self):
+        """221 cells at once against 10 Macs: the macOS cells beyond 10 waited for a Mac in their claim, whose wait for
+        runners (40 minutes) ends in SETUP-FAIL. A cell beyond the pool's size waits to start instead, holding nothing."""
+        live, most, lock = [], [], threading.Lock()
+
+        def launch(run_dir, run_id, test, platform, copy, broken, lock_, announce, extra=None):
+            with lock:
+                live.append(platform)
+                most.append(live.count(P.MACOS))
+            time.sleep(0.05)
+            with lock:
+                live.remove(platform)
+            return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
+        cells = [(cell(f'G-0{n}')[0], P.MACOS, 1) for n in range(1, 5)] + [cell('G-07'), cell('G-08')]
+        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+            records = runner.run(temporary(self), 'r', cells, 6, announce=lambda *a, **k: None, limits={P.MACOS: 2})
+        self.assertEqual(len(records), 6)
+        self.assertEqual(max(most), 2)
 
 
 class Background(unittest.TestCase):

@@ -12,7 +12,7 @@ class MetaAndPlan(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), (P.LINUX,))
         self.assertEqual(test.needs, ('account:2', 'team', 'devices:2'))
         self.assertEqual(plan.kind('G-61'), plan.OWN)
-        self.assertTrue(plan.ROWS['G-61'].real)
+        self.assertEqual(plan.placement(['G-61'], P.LINUX), 'systemd', 'its firewall rules run in a privileged box (measured 2026-12-17)')
         self.assertIn('bucket-unreachable', test.breaks)
 
 
