@@ -29,7 +29,7 @@ WITH private_routes AS (
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
   WHERE a.edge_node_id = $1 AND a.edge_process_epoch = $2
     AND p.access_mode = 'private' AND p.terminal_state = 'active' AND p.lease_deadline > $3
-    AND a.state = 'ready' AND a.expires_at > $3
+    AND a.expires_at > $3
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$3)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$3))
     AND n.last_heartbeat_at > $3 - interval '2 minutes'
   UNION ALL
@@ -217,7 +217,6 @@ WITH private_routes AS (
     AND p.owner_machine_id <> $1
     AND p.terminal_state = 'active'
     AND p.lease_deadline > $3
-    AND a.state = 'ready'
     AND a.expires_at > $3
     AND (((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$3)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$3))
     AND n.last_heartbeat_at > $3 - interval '2 minutes'

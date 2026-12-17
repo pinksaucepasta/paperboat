@@ -84,6 +84,23 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 		t.Fatalf("edge admissions=%d, want the preview route for two eligible machines", len(admissions))
 	}
 
+	// Before readiness (ready_at NULL) the route is listed as soon as an edge serves it, like the preview's own decision:
+	// ready_at waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z).
+	setReadyAt := func(v any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET ready_at=$2 WHERE id=$1`, f.previewID, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setReadyAt(nil)
+	if early, err := repository.MachineRoutes(ctx, f.accountID, f.accessorID); err != nil || len(early) != 1 {
+		t.Fatalf("routes of a private preview an edge serves, before readiness = %d, %v; want 1", len(early), err)
+	}
+	if early, err := repository.EdgeAdmissions(ctx, f.nodeID, f.epoch); err != nil || len(early) != 2 {
+		t.Fatalf("edge admissions before readiness = %d, %v; want 2", len(early), err)
+	}
+	setReadyAt(f.now)
+
 	if wrong, err := repository.MachineRoutes(ctx, f.otherAccountID, f.accessorID); err != nil || len(wrong) != 0 {
 		t.Fatalf("wrong-account routes=%#v err=%v", wrong, err)
 	}

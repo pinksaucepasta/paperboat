@@ -146,6 +146,42 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if ownerDecision.AccountID != owner || ownerDecision.OwnerAccountID != owner || ownerDecision.ResourceGeneration != 7 || ownerDecision.RouteGeneration != 7 || ownerDecision.TargetGeneration != 7 || ownerDecision.ExpiresAt.Sub(now) > 10*time.Second {
 		t.Fatalf("owner decision=%+v", ownerDecision)
 	}
+	// Before readiness (ready_at NULL) the inspector opens as soon as an edge serves the route, like the preview itself
+	// (india/anvit 2026-12-17 02:40Z: ready_at waits for every holder and the host's retry): issue, authorize and the
+	// edge channel rest on the edge's own served report.
+	exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, lease)
+	// ResolveAccess reads the node registry, so the node is a registered regional edge here.
+	regional := `UPDATE paperboat.control_tunnel_nodes SET region='test-region',failure_domain='test-domain',roles=ARRAY['edge']::text[],transports=ARRAY['http3','http2']::text[],capacity_observed_at=$2,registry_expires_at=$3 WHERE id=$1`
+	exec(regional, node, now, now.Add(time.Hour))
+	early, err := issue(owner, "preview", lease, lease, "inspect")
+	if err != nil {
+		t.Fatalf("inspector before readiness: %v", err)
+	}
+	if _, err = authorize(owner, early.Token, "preview", lease, lease, "inspect"); err != nil {
+		t.Fatalf("inspector authorize before readiness: %v", err)
+	}
+	// A second holder edge serves the route too: each edge's channel resolves to its own carrier (an unfiltered first row
+	// was the other edge's, and that edge refused the inspector).
+	node2, epoch2 := node+"-second", "epoch-ia2-"+suffix
+	session2 := fmt.Sprintf("session_00000000-0000-4000-8000-%012d", (time.Now().UnixNano()+1)%1e12)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge2.example.test',24001,24002,'edge2.example.test',25001,25002,'sha256:'||repeat('c',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node2, epoch2, now)
+	exec(regional, node2, now, now.Add(time.Hour))
+	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, "runtime2_"+suffix, machine)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,machine_id,account_id,installation_generation,worker_generation,process_id,generation,$2,$3,public_identity_key,route_revision,$4,$4,admission,expires_at,active FROM paperboat.runtime_carrier_attachments WHERE machine_id=$5 AND edge_node_id=$6`, "runtime2_"+suffix, node2, epoch2, session2, machine, node)
+	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$1,$2,$3,$4,1,true,$5)`, lease, node2, epoch2, session2, now)
+	for _, edge := range [][2]string{{node, "epoch-ia-" + suffix}, {node2, epoch2}} {
+		access, err := svc.ResolveAccess(ctx, AccessRequest{AccountID: owner, Token: early.Token, ResourceKind: "preview", ResourceID: lease, RouteID: lease, Action: "inspect", Transport: "edge", EdgeNodeID: edge[0], EdgeProcessEpoch: edge[1]})
+		if err != nil || access.Carrier.EdgeNodeID != edge[0] || access.Carrier.EdgeProcessEpoch != edge[1] {
+			t.Fatalf("inspector edge channel on %s before readiness = %+v, %v", edge[0], access.Carrier, err)
+		}
+	}
+	exec(`DELETE FROM paperboat.endpoint_edge_assignments WHERE route_id=$1 AND edge_node_id=$2`, lease, node2)
+	exec(`DELETE FROM paperboat.control_routes WHERE id=$1`, "runtime2_"+suffix)
+	exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node2)
+	if err = svc.RevokeCredential(ctx, owner, early.CredentialID); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE paperboat.preview_leases SET ready_at=$2 WHERE id=$1`, lease, now)
 	if _, err = issue(owner, "tunnel", tunnel, route, "replay"); err != nil {
 		t.Fatalf("owner issue tunnel replay: %v", err)
 	}
