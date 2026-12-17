@@ -5,6 +5,8 @@
     <string name="vpn_starting_title">Paperboat VPN is turning on</string>
     <string name="vpn_workspace_status">%1$s · %2$s</string>
     <string name="vpn_disconnect">Disconnect</string>
+    <string name="vpn_off_title">Paperboat VPN is off</string>
+    <string name="vpn_connect">Connect</string>
     <string name="vpn_tile_label">Paperboat VPN</string>
     <string name="vpn_status_connecting">Connecting</string>
     <string name="vpn_status_connected">Connected</string>

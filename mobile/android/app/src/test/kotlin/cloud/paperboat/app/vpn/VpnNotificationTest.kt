@@ -2,6 +2,7 @@ package cloud.paperboat.app.vpn
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.Intent
 import cloud.paperboat.app.MainActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -13,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowVpnService
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -85,6 +87,31 @@ class VpnNotificationTest {
         val n = VpnNotification.build(context)
         assertTrue(n.contentIntent.let { shadowOf(it).flags and PendingIntent.FLAG_IMMUTABLE != 0 })
         assertTrue(shadowOf(n.actions[0].actionIntent).flags and PendingIntent.FLAG_IMMUTABLE != 0)
+    }
+
+    @Test
+    fun offSaysSoAndConnectStartsTheVpnWhenAndroidAllowsIt() {
+        val n = VpnNotification.buildOff(context)
+        assertEquals("Paperboat VPN is off", title(n))
+        assertFalse(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(n.flags and Notification.FLAG_AUTO_CANCEL != 0)
+        assertEquals("Connect", n.actions.single().title.toString())
+        val connect = shadowOf(n.actions.single().actionIntent)
+        assertTrue(connect.isForegroundService)
+        assertEquals(PaperboatVpnService::class.java.name, connect.savedIntent.component?.className)
+        assertEquals(null, connect.savedIntent.action)
+    }
+
+    @Test
+    fun withoutVpnConsentConnectOpensTheApp() {
+        ShadowVpnService.setPrepareResult(Intent("android.net.vpn.SETUP_VPN"))
+        try {
+            val connect = shadowOf(VpnNotification.buildOff(context).actions.single().actionIntent)
+            assertTrue(connect.isActivity)
+            assertEquals(MainActivity::class.java.name, connect.savedIntent.component?.className)
+        } finally {
+            ShadowVpnService.setPrepareResult(null)
+        }
     }
 
     @Test

@@ -30,7 +30,7 @@ class PaperboatVpnService : VpnService() {
             if (VpnStatus.phase == "off" || VpnStatus.phase == "error") worker.execute { stoppedByCore() } else refresh()
         }
         // The server revoked this device: nothing the VPN serves answers any more (the account notice says why).
-        if (foreground && revoked(line)) worker.execute { if (foreground) shutDown() }
+        if (foreground && revoked(line)) worker.execute { if (foreground) shutDown(quiet = true) }
     }
 
     override fun onCreate() {
@@ -41,7 +41,8 @@ class PaperboatVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            worker.execute { shutDown() }
+            val quiet = intent.getBooleanExtra(EXTRA_QUIET, false)
+            worker.execute { shutDown(quiet) }
             return START_NOT_STICKY
         }
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
@@ -94,12 +95,16 @@ class PaperboatVpnService : VpnService() {
         }
     }
 
-    private fun shutDown() {
+    /** Turns the VPN off; unless [quiet] (signed out: the account notice says why), a VPN that was on says it is off. */
+    private fun shutDown(quiet: Boolean = false) {
+        val wasOn = foreground
         foreground = false
         VpnStatus.reset()
         CoreHolder.current()?.stopVPN()
         emit("off", null) // the core says it only when a tunnel was up; a start that is cancelled still ends in "off"
         stopForeground(STOP_FOREGROUND_REMOVE)
+        val manager = getSystemService(NotificationManager::class.java)
+        if (wasOn && !quiet) manager.notify(VpnNotification.ID, VpnNotification.buildOff(this)) else if (quiet) manager.cancel(VpnNotification.ID)
         stopSelf()
     }
 
@@ -148,18 +153,18 @@ class PaperboatVpnService : VpnService() {
         foreground = true
         val notification = VpnNotification.build(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+            startForeground(VpnNotification.ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(VpnNotification.ID, notification)
         }
     }
 
     /** The same notification again with the current workspace and what is wrong (starting, reconnecting). */
-    private fun refresh() = getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, VpnNotification.build(this))
+    private fun refresh() = getSystemService(NotificationManager::class.java).notify(VpnNotification.ID, VpnNotification.build(this))
 
     companion object {
         private const val ACTION_STOP = "cloud.paperboat.app.vpn.STOP"
-        private const val NOTIFICATION_ID = 1
+        private const val EXTRA_QUIET = "quiet"
         private const val MTU = 1280
         private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
@@ -170,8 +175,9 @@ class PaperboatVpnService : VpnService() {
         /** The one way the VPN is turned off: the app's toggle, the notification's Disconnect and the tile all send this. */
         fun stopIntent(context: Context) = Intent(context, PaperboatVpnService::class.java).setAction(ACTION_STOP)
 
-        fun stop(context: Context) {
-            context.startService(stopIntent(context))
+        /** [quiet]: signing out, so no "VPN is off · Connect" notification is left behind. */
+        fun stop(context: Context, quiet: Boolean = false) {
+            context.startService(stopIntent(context).putExtra(EXTRA_QUIET, quiet))
         }
 
         /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */

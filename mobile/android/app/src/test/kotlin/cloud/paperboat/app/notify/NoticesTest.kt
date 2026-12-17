@@ -3,6 +3,7 @@ package cloud.paperboat.app.notify
 import android.app.Notification
 import android.app.NotificationManager
 import android.provider.Settings
+import cloud.paperboat.app.vpn.VpnNotification
 import cloud.paperboat.app.vpn.VpnStatus
 import org.json.JSONObject
 import org.junit.After
@@ -75,6 +76,13 @@ class NoticesTest {
         assertEquals("An admin signed this device out.", text(shadowOf(manager).getNotification(Notices.ID_ACCOUNT)))
         Notices.onEvent(context, JSONObject("""{"type":"vpn","state":"on"}"""))
         assertNull(shadowOf(manager).getNotification(Notices.ID_ACCOUNT))
+    }
+
+    @Test
+    fun aRevokedSignInRemovesTheVpnOffNotificationWhoseConnectCannotWork() {
+        manager.notify(VpnNotification.ID, VpnNotification.buildOff(context))
+        Notices.onEvent(context, JSONObject("""{"type":"session","signedIn":false}"""))
+        assertNull(shadowOf(manager).getNotification(VpnNotification.ID))
     }
 
     @Test

@@ -48,8 +48,12 @@ object Notices {
         when (event.optString("type")) {
             "transfer" -> Transfers.onEvent(app, event)
             // The screen goes to sign-in by itself; with the VPN on or the app in the background, only this tells why.
-            "session" -> if (!event.optBoolean("signedIn", true) && (VpnStatus.running || !appVisible)) {
-                signedOut(app, event.optString("message").ifEmpty { app.getString(R.string.notice_signed_out_text) })
+            "session" -> if (!event.optBoolean("signedIn", true)) {
+                // Its Connect cannot work signed out; a running VPN's own notification goes with the service.
+                if (!VpnStatus.running) app.getSystemService(NotificationManager::class.java).cancel(VpnNotification.ID)
+                if (VpnStatus.running || !appVisible) {
+                    signedOut(app, event.optString("message").ifEmpty { app.getString(R.string.notice_signed_out_text) })
+                }
             }
             "vpn" -> if (event.optString("state") == "on") clear(app)
         }

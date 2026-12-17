@@ -111,7 +111,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 // Both close and reopen the core: one at a time, so neither answers from a core the other closed.
                 "signOut" -> synchronized(CoreHolder) {
-                    stopVpnService()
+                    PaperboatVpnService.stop(activity, quiet = true)
                     val out = runCatching { parse(core().call("signOut", "{}")) }
                     CoreHolder.wipeSecrets()
                     CoreHolder.reopen(activity) // back on the build's server

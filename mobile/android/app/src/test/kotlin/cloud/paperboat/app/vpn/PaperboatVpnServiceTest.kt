@@ -8,6 +8,7 @@ import android.os.Looper
 import cloud.paperboat.app.notify.Notices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class PaperboatVpnServiceTest {
     private val context = RuntimeEnvironment.getApplication()
+
+    /** A stop for a VPN that was not on (sign-out, a second tap) leaves no "VPN is off" notification behind. */
+    @Test
+    fun aStopWhenTheVpnWasNotOnPostsNothing() {
+        val controller = Robolectric.buildService(PaperboatVpnService::class.java, PaperboatVpnService.stopIntent(context)).create()
+        controller.startCommand(0, 1)
+        val manager = shadowOf(context.getSystemService(NotificationManager::class.java))
+        val deadline = System.currentTimeMillis() + 2_000
+        while (!shadowOf(controller.get()).isStoppedBySelf && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+        assertNull(manager.getNotification(VpnNotification.ID))
+    }
 
     /** Always-on VPN starts the service with Android's VpnService action, here before the app ever signed in. */
     @Test
