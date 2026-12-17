@@ -13,10 +13,8 @@ iptables rule). Prints one JSON line.
 """
 import argparse
 import datetime
-import glob
 import json
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -109,14 +107,7 @@ def parse_moment(text):
 def events_since(since, pattern='.'):
     """The daemon's diagnostic events written at or after `since` whose line matches the regex `pattern` (on the device for a
     Windows client, else this machine's state directory)."""
-    device = network_drop.DEVICE
-    if device:
-        lines = device.matching_lines(device.runtime_dir().parent / 'state' / 'diagnostics', '*.ndjson', pattern)
-    else:
-        lines = []
-        for path in glob.glob(str(network_drop.DIAGNOSTICS / '*.ndjson')):
-            with open(path, errors='replace') as handle:
-                lines += [line for line in handle if re.search(pattern, line)]
+    lines = network_drop.daemon_lines(pattern)
     cutoff = parse_moment(since)
     events = []
     for line in lines:
