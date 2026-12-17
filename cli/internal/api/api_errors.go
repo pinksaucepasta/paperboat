@@ -90,6 +90,14 @@ func (e *APIError) DiagnosticStatus() int {
 	return e.Status
 }
 
+// DiagnosticSupportReference is the reference the server recorded this refusal under (supportref.Carrier).
+func (e *APIError) DiagnosticSupportReference() string {
+	if e == nil {
+		return ""
+	}
+	return e.SupportReference
+}
+
 // IsNotFound reports whether the control plane explicitly rejected a request
 // because its resource or route is absent. Callers use it only for additive
 // capability discovery; authorization failures are never treated as absent.

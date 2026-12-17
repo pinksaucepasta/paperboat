@@ -58,6 +58,13 @@ func (e *referencedError) Error() string {
 
 func (e *referencedError) Unwrap() error { return e.err }
 
+// DiagnosticSupportReference makes the reference WrapError put in err's chain readable by FromError.
+func (e *referencedError) DiagnosticSupportReference() string { return e.reference }
+
+// Carrier is an error that carries the support reference its producer recorded it under (a server's refusal, a
+// daemon's answer). Every client reads it through FromError, so the reference shown, sent and stored is that one.
+type Carrier interface{ DiagnosticSupportReference() string }
+
 // WrapError names reference in err, so the line or report that records it
 // carries the request's reference. A nil error or an invalid reference
 // returns err unchanged.
@@ -72,11 +79,17 @@ func WrapError(err error, reference string) error {
 	return &referencedError{err: err, reference: reference}
 }
 
-// FromError is the reference WrapError put in err's chain, or "".
+// FromError is the first valid reference a Carrier in err's chain names, or "".
 func FromError(err error) string {
-	var referenced *referencedError
-	if errors.As(err, &referenced) {
-		return referenced.reference
+	for depth := 0; err != nil && depth < 16; depth++ {
+		var carrier Carrier
+		if !errors.As(err, &carrier) {
+			return ""
+		}
+		if reference := carrier.DiagnosticSupportReference(); Valid(reference) {
+			return reference
+		}
+		err = errors.Unwrap(carrier.(error))
 	}
 	return ""
 }

@@ -667,12 +667,7 @@ func (r *Reporter) ServiceLifecycle(ctx context.Context, component, stage string
 		if diagnosticlog.QuietFailure(err) {
 			return
 		}
-		fault := ProjectFault(ctx, "paperboat-daemon", stage, stage, prefix+"_failed", err)
-		if r != nil && supportref.FromContext(ctx) == "" {
-			if reference := r.ambientReference.Load(); reference != nil {
-				fault.SupportReference = *reference
-			}
-		}
+		fault := ProjectFault(r.ambient(ctx), "paperboat-daemon", stage, stage, prefix+"_failed", err)
 		switch fault.Cause {
 		case "context_canceled":
 			fault.Code = prefix + "_canceled"
