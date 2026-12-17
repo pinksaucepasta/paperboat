@@ -332,13 +332,23 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 // foreground paperboatd then ends with a failure, as Tailscale's containerboot exits when `tailscale up` fails,
 // instead of restarting the child with the same spent token forever. It reports whether supervision stops.
 func (d *paperboatd) enrollmentRefused(code int) bool {
+	if code != EnrollmentRefusedExitCode {
+		return false
+	}
 	d.mu.Lock()
 	offered := d.enrollment != nil
-	if code == EnrollmentRefusedExitCode {
-		d.enrollment = nil
-	}
+	d.enrollment = nil
 	d.mu.Unlock()
-	if code != EnrollmentRefusedExitCode || !offered || !d.container {
+	if !offered {
+		return false
+	}
+	if !d.container {
+		// Windows keeps the installer's credential (root\enrollment.json) to offer again until a child is ready: drop
+		// it too, or every service start offers the spent token once more.
+		if d.enrollmentConfirmed != nil {
+			d.enrollmentConfirmed()
+		}
+		fmt.Fprintln(d.stderr, "paperboatd: the server refused the enrollment credential; it is not offered again")
 		return false
 	}
 	fmt.Fprintln(d.stderr, "paperboatd: the server refused PAPERBOAT_ENROLLMENT_CREDENTIAL; start the container again with a new token from pb machine add")

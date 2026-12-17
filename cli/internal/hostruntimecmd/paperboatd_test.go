@@ -990,6 +990,8 @@ func TestPaperboatdStopsOfferingARefusedEnrollment(t *testing.T) {
 		d.enrollment = []byte(`{"enrollment_credential":"pbe_spent"}`)
 		var stopped atomic.Bool
 		d.stopRun = func() { stopped.Store(true) }
+		var dropped atomic.Int32 // Windows deletes root\enrollment.json here, or every service start offers it again
+		d.enrollmentConfirmed = func() { dropped.Add(1) }
 		stop := supervise(t, d)
 		waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
 		_, hosts, _ := platform.snapshot()
@@ -1008,8 +1010,9 @@ func TestPaperboatdStopsOfferingARefusedEnrollment(t *testing.T) {
 		platform.mu.Lock()
 		enrollments := platform.enrollments
 		platform.mu.Unlock()
-		if stopped.Load() || enrollments[1] != nil {
-			t.Fatalf("service: stopped %v, second offer %q; want running and no credential", stopped.Load(), enrollments[1])
+		if stopped.Load() || enrollments[1] != nil || dropped.Load() != 1 {
+			t.Fatalf("service: stopped %v, second offer %q, kept credential dropped %d times; want running, no credential, once",
+				stopped.Load(), enrollments[1], dropped.Load())
 		}
 	}
 }

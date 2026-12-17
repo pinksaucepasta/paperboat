@@ -239,12 +239,18 @@ func runHostChild(command *cobra.Command) error {
 	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
 	var enrollOnce sync.Mutex
 	enrollDone := false
+	var enrollErr error // the first part's failure, which ends this child: the second part never enrolls again
 	enrolled := func(ctx context.Context) error {
 		enrollOnce.Lock()
+		if enrollErr != nil {
+			enrollOnce.Unlock()
+			return enrollErr
+		}
 		if !enrollDone {
 			if err := enrollWithOffer(ctx, offered, configuredMachineID, func(ctx context.Context, offer hostEnrollment) error {
 				return enrollHostChild(ctx, command, layout.runtime, offer)
 			}); err != nil {
+				enrollErr = err
 				enrollOnce.Unlock()
 				return err
 			}
