@@ -52,3 +52,34 @@ func TestLinuxUserTrustCleanupLeavesNoEmptyPaperboatFolders(t *testing.T) {
 		}
 	}
 }
+
+// The leftover an older uninstall left (an empty ~/.config/paperboat/machineguard) never blocks a fresh install's
+// browser trust.
+func TestLinuxUserTrustInstallsOverAnEmptyLeftoverFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("browser trust cleanup refuses root by design; this runs in the unprivileged test step")
+	}
+	_, _, rootPEM := renewalFixture(t, 365)
+	root, err := parseLocalTrustRoot(rootPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if err = os.MkdirAll(filepath.Join(home, ".config", "paperboat", "machineguard"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(home, ".mozilla", "firefox", "profile.default")
+	if err = os.MkdirAll(profile, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeNSSDatabase{}
+	databases := []linuxNSSDatabase{{Path: profile, Create: true}}
+	if err = installLinuxUserTrustDatabases(t.Context(), home, uint32(os.Geteuid()), root, rootPEM, databases, fake.run); err != nil {
+		t.Fatalf("browser trust over the leftover folder: %v", err)
+	}
+	if present, err := nssLocalRootPresent(t.Context(), profile, root, fake.run); err != nil || !present {
+		t.Fatalf("root not installed over the leftover folder: present=%v err=%v", present, err)
+	}
+}
