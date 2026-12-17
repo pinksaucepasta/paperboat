@@ -13,7 +13,10 @@
 }
 # Origin access log, one JSON line per request on stdout (docker json-file keeps at most 4 x 50 MB, compose.yaml). `duration` is the
 # whole request at the origin and `upstream_latency` the wait for the app's first byte, so a slow page shows which hop held it
-# (this log, the app, or Cloudflare before the origin). Credentials never reach it: cookies and the OAuth code/state are cut.
+# (this log, the app, or Cloudflare before the origin). Credentials never reach it: cookies, Authorization headers and the OAuth
+# code/state are cut. The code/state also ride in Referer (pages under /github/callback and /cli/authorize set no Referrer-Policy)
+# and in Location (sign-in redirects to the WorkOS authorize URL with state=), so both headers go too. Proxy-Authorization is
+# deleted here rather than left to Caddy's default redaction, which log_credentials would turn off. It keeps client IPs.
 (access_log) {
 	log {
 		output stdout
@@ -22,7 +25,10 @@
 			fields {
 				request>headers>Cookie delete
 				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Referer delete
 				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
 				request>uri query {
 					replace code REDACTED
 					replace state REDACTED

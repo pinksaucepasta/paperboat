@@ -26,7 +26,7 @@ The console and the admin panel run on their own host: `paperboat-console.servic
 (`console-host/Caddyfile` names the console and admin domains; ufw allows 22, 80, 443 and `pb0` to 3100-3101). Deploy with
 `tools/console-prod.sh` (built on a GitHub runner by the `console-build` action of `release.yml`) and `tools/admin-prod.sh`; both take the host from
 the `console_host` development target.
-The proxy writes an origin access log (one JSON line per request with `duration` and `upstream_latency`, cookies and the OAuth code/state removed) to `docker logs paperboat-proxy-1`, capped at 4 x 50 MB.
+The proxy writes an origin access log (one JSON line per request with `duration` and `upstream_latency`) to `docker logs paperboat-proxy-1`, capped at 4 x 50 MB (200 MB, oldest file dropped first). It removes the Cookie, Authorization, Proxy-Authorization and Referer request headers, the Set-Cookie and Location response headers, and the `code`/`state` query values of the logged URI, so no session cookie or OAuth code/state is kept. It does keep client IP addresses (`remote_ip`, `Cf-Connecting-Ip`, `X-Forwarded-For`) and the other headers.
 
 ## Database host
 

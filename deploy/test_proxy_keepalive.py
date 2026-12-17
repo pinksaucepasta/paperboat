@@ -69,15 +69,26 @@ class ProxyKeepAlive(unittest.TestCase):
 
     def test_console_host_access_log_has_timing_and_no_credentials(self):
         # A stalled page must show at the origin how long the request took (2026-12-17: console sign-in stalled 5-10 min with no
-        # origin log), and the log must not hold session cookies or the OAuth code/state.
+        # origin log), and the log must not hold session cookies or the OAuth code/state. The code/state also travel in Referer
+        # (callback pages set no Referrer-Policy) and Location (the sign-in redirect to the WorkOS authorize URL carries state=).
         caddy = (HERE / "console-host/Caddyfile").read_text()
         snippet = re.search(r"\(access_log\) \{(.*?)\n\}\n", caddy, re.S).group(1)
         self.assertIn("output stdout", snippet)
         self.assertIn("upstream_latency {http.reverse_proxy.upstream.latency}", snippet)
-        for secret in ("request>headers>Cookie delete", "request>headers>Authorization delete", "resp_headers>Set-Cookie delete",
-                       "replace code REDACTED", "replace state REDACTED"):
-            self.assertIn(secret, snippet)
-        self.assertEqual(len(re.findall(r"^\timport access_log$", caddy, re.M)), 2, "console and admin both log")
+        deleted = set(re.findall(r"^\t+(\S+) delete$", snippet, re.M))
+        for field in ("request>headers>Cookie", "request>headers>Authorization", "request>headers>Proxy-Authorization",
+                      "request>headers>Referer", "resp_headers>Set-Cookie", "resp_headers>Location"):
+            self.assertIn(field, deleted)
+        query = re.search(r"request>uri query \{([^}]*)\}", snippet)
+        self.assertIsNotNone(query, "the logged URI's query string is not filtered")
+        for name in ("code", "state"):
+            self.assertRegex(query.group(1), r"\b(replace|delete) %s\b" % name)
+        self.assertNotRegex(caddy, r"(?m)^[^#\n]*\blog_credentials", "it would stop the default redaction of credentials")
+        # Both sites log only through the filtered snippet: one import each and no log of their own.
+        sites = re.findall(r"^\{\$(PAPERBOAT_\w+_HOST)\} \{(.*?)^\}$", caddy, re.S | re.M)
+        self.assertEqual([name for name, _ in sites], ["PAPERBOAT_CONSOLE_HOST", "PAPERBOAT_ADMIN_HOST"])
+        for name, body in sites:
+            self.assertEqual(re.findall(r"^\t(import access_log|log\b.*)$", body, re.M), ["import access_log"], name)
         compose = (HERE / "console-host/compose.yaml").read_text()
         self.assertIn('max-size: "50m", max-file: "4"', compose, "stdout is the container log: its size is capped")
 
