@@ -513,12 +513,17 @@ func (c *UserChild) AnswerSessions(err error) error {
 	if pipe == nil {
 		return errors.New("the host child's supervisor pipe is closed")
 	}
-	if deadline, ok := pipe.(interface{ SetWriteDeadline(time.Time) error }); ok {
+	deadline, ok := pipe.(interface{ SetWriteDeadline(time.Time) error })
+	if ok {
 		if err := deadline.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
 			return err
 		}
 	}
 	_, writeErr := io.WriteString(pipe, supervisor.SessionsAnswerLine(err))
+	if ok {
+		// Cleared: left set, it failed Retire's write at the next install (canary-t 2026-12-17, Unix).
+		writeErr = errors.Join(writeErr, deadline.SetWriteDeadline(time.Time{}))
+	}
 	return writeErr
 }
 

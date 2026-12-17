@@ -21,8 +21,8 @@ func TestInstallRefusedForDiskSpaceChangesNothingAndStopsThere(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	top := filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "opt")
 	h.binary = filepath.Join(top, "paperboat", "bin", "pb")
-	h.readExecutable = func(string, int, installsource.Source) ([]byte, error) {
-		return nil, fmt.Errorf("reading the supplied pb: %w", syscall.ENOSPC)
+	h.copyExecutable = func(string, int, installsource.Source, string) error {
+		return fmt.Errorf("writing the supplied pb: %w", syscall.ENOSPC)
 	}
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	err := h.install(context.Background(), request, loginAccount, nil)

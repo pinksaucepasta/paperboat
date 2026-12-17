@@ -250,6 +250,9 @@ func TestHostPipeCarriesReady(t *testing.T) {
 
 // The host child's "sessions" line reaches Sessions, so paperboatd starts the sessions process for it.
 func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
+	oldLimit := sessionsAnswerLimit
+	sessionsAnswerLimit = 50 * time.Millisecond
+	t.Cleanup(func() { sessionsAnswerLimit = oldLimit })
 	parent, child, err := hostservice.NewChannel()
 	if err != nil {
 		t.Fatal(err)
@@ -276,9 +279,19 @@ func TestHostPipeCarriesTheSessionsRequest(t *testing.T) {
 	if err := host.AnswerSessions(errors.New("starting the sessions process failed: no such user")); err != nil {
 		t.Fatal(err)
 	}
-	line, err := bufio.NewReader(childConn).ReadString('\n')
+	reader := bufio.NewReader(childConn)
+	line, err := reader.ReadString('\n')
 	if err != nil || line != "sessions failed starting the sessions process failed: no such user\n" {
 		t.Fatalf("the host child read %q, %v; want the failure and its cause", line, err)
+	}
+	// The answer's write deadline is gone once it passed: the next install's "retire" still reaches the child
+	// (canary-t 2026-12-17: "telling the host child to hand over failed: write unix @->@: i/o timeout").
+	time.Sleep(2 * sessionsAnswerLimit)
+	if err := host.Retire(); err != nil {
+		t.Fatalf("retire after a sessions answer: %v", err)
+	}
+	if line, err := reader.ReadString('\n'); err != nil || line != "retire\n" {
+		t.Fatalf("the host child read %q, %v; want retire", line, err)
 	}
 }
 

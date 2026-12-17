@@ -47,7 +47,7 @@ func TestCovHostInstBDefaultUnixHostWiringMatchesThePlatform(t *testing.T) {
 		t.Fatalf("manDir = %q, want ManualDirectory %q", h.manDir, ManualDirectory)
 	}
 	if h.run == nil || h.ready == nil || h.now == nil || h.ensure == nil ||
-		h.readExecutable == nil || h.readInstall == nil || h.processes == nil || h.signal == nil ||
+		h.copyExecutable == nil || h.readInstall == nil || h.processes == nil || h.signal == nil ||
 		h.stopSessions == nil || h.cleanHome == nil {
 		t.Fatal("defaultUnixHost left a function field nil")
 	}
@@ -59,7 +59,7 @@ func TestCovHostInstBDefaultUnixHostWiringMatchesThePlatform(t *testing.T) {
 		{"run", reflect.ValueOf(h.run).Pointer(), reflect.ValueOf(runCommand).Pointer()},
 		{"ready", reflect.ValueOf(h.ready).Pointer(), reflect.ValueOf(hostReady).Pointer()},
 		{"ensure", reflect.ValueOf(h.ensure).Pointer(), reflect.ValueOf(statedir.Ensure).Pointer()},
-		{"readExecutable", reflect.ValueOf(h.readExecutable).Pointer(), reflect.ValueOf(readSuppliedExecutable).Pointer()},
+		{"copyExecutable", reflect.ValueOf(h.copyExecutable).Pointer(), reflect.ValueOf(copySuppliedExecutable).Pointer()},
 		{"readInstall", reflect.ValueOf(h.readInstall).Pointer(), reflect.ValueOf(statedir.ReadInstall).Pointer()},
 		{"processes", reflect.ValueOf(h.processes).Pointer(), reflect.ValueOf(installedProcesses).Pointer()},
 		{"signal", reflect.ValueOf(h.signal).Pointer(), reflect.ValueOf(syscall.Kill).Pointer()},

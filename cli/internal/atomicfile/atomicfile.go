@@ -3,7 +3,9 @@
 package atomicfile
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,7 +44,13 @@ type Options struct {
 	OwnerGID int
 }
 
-func Write(path string, data []byte, options Options) (resultErr error) {
+func Write(path string, data []byte, options Options) error {
+	return WriteFrom(path, bytes.NewReader(data), options)
+}
+
+// WriteFrom is Write with the content streamed from r, so a large file (a pb binary) is never held in memory. An
+// error from r leaves path as it was.
+func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 	path = filepath.Clean(path)
 	if !filepath.IsAbs(path) || options.Mode.Perm() == 0 || options.Mode&^fs.ModePerm != 0 || options.OwnerUID < -1 || options.OwnerGID < -1 {
 		return &Error{Stage: StageValidate, Path: path, Err: errors.New("invalid path, mode, or owner")}
@@ -78,7 +86,7 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 			resultErr = errors.Join(resultErr, &Error{Stage: StageWrite, Path: path, Err: err})
 		}
 	}()
-	if _, err := pending.Write(data); err != nil {
+	if _, err := io.Copy(pending, r); err != nil {
 		return &Error{Stage: StageWrite, Path: path, Err: err}
 	}
 	if options.OwnerUID >= 0 || options.OwnerGID >= 0 {

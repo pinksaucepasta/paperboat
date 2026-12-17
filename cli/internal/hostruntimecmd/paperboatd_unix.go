@@ -323,15 +323,21 @@ func (h *unixHost) Ready() <-chan struct{}    { return h.ready }
 func (h *unixHost) Sessions() <-chan struct{} { return h.sessions }
 func (h *unixHost) Done() <-chan struct{}     { return h.done }
 
-// AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within a second
-// does not hold paperboatd.
+// AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within
+// sessionsAnswerLimit does not hold paperboatd. The deadline is cleared after the write: left set, it failed the
+// "retire" line of the next install (canary-t 2026-12-17: "telling the host child to hand over failed: write unix
+// @->@: i/o timeout"), and the new host child's handover failed.
 func (h *unixHost) AnswerSessions(err error) error {
-	if deadlineErr := h.channel.SetWriteDeadline(time.Now().Add(time.Second)); deadlineErr != nil {
+	if deadlineErr := h.channel.SetWriteDeadline(time.Now().Add(sessionsAnswerLimit)); deadlineErr != nil {
 		return deadlineErr
 	}
 	_, writeErr := h.channel.Write([]byte(supervisor.SessionsAnswerLine(err)))
-	return writeErr
+	return errors.Join(writeErr, h.channel.SetWriteDeadline(time.Time{}))
 }
+
+// sessionsAnswerLimit bounds one sessions answer (a variable for tests).
+var sessionsAnswerLimit = time.Second
+
 func (h *unixHost) ExitCode() int {
 	select {
 	case <-h.done:

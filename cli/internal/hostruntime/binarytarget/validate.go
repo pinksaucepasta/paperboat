@@ -31,8 +31,13 @@ func Validate(path, platform, architecture string) (result error) {
 			result = errors.Join(result, validationIOFailure(err))
 		}
 	}()
+	return ValidateFile(file, platform, architecture)
+}
+
+// ValidateFile is Validate on an open file; it reads at fixed offsets and leaves the file's offset as it was.
+func ValidateFile(file *os.File, platform, architecture string) error {
 	header := make([]byte, 32)
-	if _, err := io.ReadFull(file, header); err != nil {
+	if _, err := file.ReadAt(header, 0); err != nil {
 		return validationIOFailure(err)
 	}
 	switch platform {

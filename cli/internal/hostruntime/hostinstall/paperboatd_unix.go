@@ -177,8 +177,8 @@ type unixHost struct {
 	launchdDisabled func(context.Context) bool
 	now             func() time.Time
 	ensure          func(statedir.Install) error
-	// readExecutable returns the checked bytes of the supplied pb (readSuppliedExecutable).
-	readExecutable func(path string, loginUID int, source installsource.Source) ([]byte, error)
+	// copyExecutable writes the checked bytes of the supplied pb to target (copySuppliedExecutable).
+	copyExecutable func(path string, loginUID int, source installsource.Source, target string) error
 	// readInstall reads the root-owned record (statedir.ReadInstall checks its owner and mode).
 	readInstall func() (statedir.Install, error)
 	// uninstall
@@ -197,7 +197,7 @@ type unixHost struct {
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), launchdGoneWait: launchdJobGoneLimit, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), restarting: statedir.RestartingFile(), launchdGoneWait: launchdJobGoneLimit, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, copyExecutable: copySuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second,
 		drain: func(ctx context.Context, from, to, digest string) (func(), error) {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest, func(note string) { fmt.Fprintln(os.Stderr, note) })
@@ -385,11 +385,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		if same, err := sameFile(request.Executable, target); err == nil && same {
 			return nil // installing the service binary over itself
 		}
-		data, err := h.readExecutable(request.Executable, account.UID, request.Source)
-		if err != nil {
-			return err
-		}
-		return atomicfile.Write(target, data, ownedBy(0o755))
+		return h.copyExecutable(request.Executable, account.UID, request.Source, target)
 	})
 	if err != nil {
 		return fmt.Errorf("copying pb to %s: %w", h.binary, err)

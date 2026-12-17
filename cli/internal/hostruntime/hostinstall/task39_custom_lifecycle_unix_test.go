@@ -27,7 +27,7 @@ import (
 // paperboatd_unix.go:287-302 (undo on failure), paperboatd_unix.go:539-545 (previous file restored).
 func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 	h, _ := testHost(t, runtime.GOOS)
-	h.readExecutable = readSuppliedExecutable
+	h.copyExecutable = copySuppliedExecutable
 	uid, gid := os.Getuid(), os.Getgid()
 	if uid == 0 {
 		uid, gid = 1000, 1000 // the record never gives the login user root's id: the next install refuses such a record
