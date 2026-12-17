@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -54,6 +55,11 @@ func Ensure(record Install) error {
 		return err
 	}
 	defer unix.Close(base)
+	if userUID != rootUID {
+		if err := removeRootsUserDir(base, rootUID); err != nil {
+			return err
+		}
+	}
 	if err := ensureChildren(base, Base(), rootUID, []dirSpec{{"root", rootUID, rootGID, 0o700}, {"user", userUID, userGID, 0o700}}); err != nil {
 		return err
 	}
@@ -63,6 +69,31 @@ func Ensure(record Install) error {
 	}
 	defer unix.Close(run)
 	return ensureChildren(run, RunDir(), rootUID, []dirSpec{{"user", userUID, userGID, 0o700}})
+}
+
+// removeRootsUserDir removes a user/ that root owns before it is handed to a login user who is not root. Only root
+// can have put anything inside it: a root shell's `pb login` or `pb config set` before any install writes there as
+// root. Chowned over, the root-owned config/ inside stayed unreadable to the login user, and root's sign-in is not
+// that user's to inherit.
+func removeRootsUserDir(base, rootUID int) error {
+	var stat unix.Stat_t
+	err := unix.Fstatat(base, "user", &stat, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return &os.PathError{Op: "lstat", Path: UserDir(), Err: err}
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || int(stat.Uid) != rootUID {
+		return nil // ensureDir refuses what is not a directory
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := RemoveTreeOnDevice(ctx, UserDir()); err != nil {
+		return fmt.Errorf("removing the Paperboat state root made in %s before the install: %w", UserDir(), err)
+	}
+	fmt.Fprintf(os.Stderr, "paperboat: removed %s: root made it before the install, and the login user is another account\n", UserDir())
+	return nil
 }
 
 // UserDirEnsure creates config/, runtime/ and logs/ inside user/. It runs as the login user (pb daemon __userdir

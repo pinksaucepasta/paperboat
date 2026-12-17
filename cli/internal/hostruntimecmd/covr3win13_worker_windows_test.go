@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Microsoft/go-winio"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
@@ -235,9 +238,30 @@ func TestCovR3Win13WaitForWindowsHostdPipeRefusals(t *testing.T) {
 		cause := errors.New("covr3win13 lifecycle server boom")
 		done := make(chan error, 1)
 		done <- cause
-		err := covR3win13CallBounded(t, func() error {
-			return waitForWindowsHostdPipe(context.Background(), pipe, sidValue, token, done)
+		// A pipe that accepts and never answers holds a dial for its whole 1 s probe (the flake's 5 s were such dials
+		// on a loaded runner): an exited listener must be reported before any dial.
+		silent := fmt.Sprintf(`\\.\pipe\paperboat-covr3win13-silent-%d`, os.Getpid())
+		listener, err := winio.ListenPipe(silent, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;SY)(A;;GA;;;" + sidValue + ")"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = listener.Close() })
+		go func() {
+			for {
+				connection, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer connection.Close()
+			}
+		}()
+		started := time.Now()
+		err = covR3win13CallBounded(t, func() error {
+			return waitForWindowsHostdPipe(context.Background(), silent, sidValue, token, done)
 		})
+		if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+			t.Fatalf("an exited listener took %v to report: it was dialed first", elapsed)
+		}
 		if err == nil || !strings.Contains(err.Error(), "exited before readiness") {
 			t.Fatalf("err = %v, want the exited-before-readiness refusal", err)
 		}

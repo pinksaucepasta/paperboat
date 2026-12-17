@@ -232,6 +232,18 @@ func waitForWindowsHostdPipe(ctx context.Context, socket, ownerSID string, token
 	defer tick.Stop()
 	var lastErr error
 	for {
+		// Checked before every dial, never against the tick: select picks among ready cases at random, so a tick that
+		// kept winning dialed a listener that had already exited again and again, up to 1 s each time (the probe's
+		// timeout, which cuts winpipe.AbsentWait's 2 s short).
+		select {
+		case serverErr := <-done:
+			return runtimeFailure("hostd lifecycle listener exited before readiness", serverErr, lastErr)
+		case <-ctx.Done():
+			return runtimeFailure("hostd lifecycle readiness canceled", runtimeContextFailure(ctx), lastErr)
+		case <-deadline.C:
+			return runtimeFailure("hostd lifecycle named pipe did not become ready", context.DeadlineExceeded, lastErr)
+		default:
+		}
 		client, err := hostdproto.NewClient(socket, token, time.Second, ownerSID)
 		if err == nil {
 			probeCtx, cancel := context.WithTimeout(ctx, time.Second)
@@ -244,15 +256,7 @@ func waitForWindowsHostdPipe(ctx context.Context, socket, ownerSID string, token
 		if err != nil && !runtimeCausesOnly(err, os.ErrNotExist, context.Canceled) {
 			lastErr = err
 		}
-		select {
-		case serverErr := <-done:
-			return runtimeFailure("hostd lifecycle listener exited before readiness", serverErr, lastErr)
-		case <-ctx.Done():
-			return runtimeFailure("hostd lifecycle readiness canceled", runtimeContextFailure(ctx), lastErr)
-		case <-deadline.C:
-			return runtimeFailure("hostd lifecycle named pipe did not become ready", context.DeadlineExceeded, lastErr)
-		case <-tick.C:
-		}
+		<-tick.C
 	}
 }
 

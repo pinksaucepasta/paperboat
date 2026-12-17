@@ -271,3 +271,32 @@ func TestHostStopSignalsTheChildNotItsGroup(t *testing.T) {
 		t.Fatal("the worker got the group SIGTERM; only the host child may")
 	}
 }
+
+// pb set --user root after another account: set-user parks both of the old account's trees (user/ and RunDir()/user),
+// so root gets fresh ones and nothing of the old account's is refused as "another account".
+func TestSetUserToRootAfterAnotherAccountGetsFreshTrees(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: parked trees live in root-only directories")
+	}
+	t.Setenv(localtestroot.EnvName, t.TempDir())
+	platform := &unixPlatform{root: true, stderr: io.Discard}
+	alice := statedir.Install{LoginUser: "alice", UID: 4242, GID: 4242, Home: "/home/alice"}
+	root := statedir.Install{LoginUser: "root", UID: 0, GID: 0, Home: "/root"}
+	if err := platform.PrepareDirs(alice); err != nil {
+		t.Fatal(err)
+	}
+	ownedFile(t, filepath.Join(statedir.UserDir(), "identity"), alice)
+	ownedFile(t, filepath.Join(filepath.Dir(statedir.WorkSocket()), "left"), alice)
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.PrepareDirs(root); err != nil {
+		t.Fatalf("set-user to root after alice: %v", err)
+	}
+	for _, dir := range userDirs() {
+		assertDir(t, dir.path, 0, 0o700)
+		if entries, _ := os.ReadDir(dir.path); len(entries) != 0 {
+			t.Fatalf("root's %s holds alice's files: %v", dir.path, entries)
+		}
+	}
+}
