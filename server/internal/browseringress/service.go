@@ -243,7 +243,7 @@ LIMIT 1`
 // returns the error unchanged. The cause is the error text, never a credential. An edge request that was cancelled
 // (its visitor left) is not a failure and logs nothing.
 func failed(ctx context.Context, a browseraccess.Authorization, step string, err error) error {
-	if ctx.Err() != nil {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return err
 	}
 	slog.WarnContext(ctx, "browser ingress failed", "step", step, "resource_kind", a.ResourceKind, "resource_id", a.ResourceID, "route_id", a.RouteID, "cause", err.Error())

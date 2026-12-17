@@ -28,6 +28,15 @@ func TestFailedWarnsOnlyForLiveRequests(t *testing.T) {
 	if strings.Contains(buf.String(), "browser ingress failed") {
 		t.Fatalf("cancelled request warned: %q", buf.String())
 	}
+	// A server deadline is a slow decision, not a visitor leaving: it still warns.
+	expired, stop := context.WithTimeout(context.Background(), 0)
+	defer stop()
+	<-expired.Done()
+	failed(expired, browseraccess.Authorization{}, "usage", context.DeadlineExceeded)
+	if !strings.Contains(buf.String(), "browser ingress failed") {
+		t.Fatalf("deadline did not warn: %q", buf.String())
+	}
+	buf.Reset()
 	if err := failed(context.Background(), browseraccess.Authorization{}, "usage", cause); err != cause {
 		t.Fatalf("error changed: %v", err)
 	}

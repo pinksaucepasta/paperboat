@@ -162,3 +162,58 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 		t.Errorf("code %q (first written at %s) is missing from knownFaultCodes", code, missing[code])
 	}
 }
+
+// reportArgs names this package's reporters and which argument is the code; any server package may call them.
+var reportArgs = map[string]int{
+	"ProjectFault": 4, "ProjectFaultWithStack": 4, "CaptureFromContext": 4, "ObserveFromContext": 4,
+	"RecordReferencedFromContext": 3, "CaptureStreak": 5,
+}
+
+// A literal code handed to a reporter from any server package must be known too (machine_access_denied_audit_failed
+// and renewal_refusal_storm were reported as internal_error).
+func TestEveryReportedCodeIsKnown(t *testing.T) {
+	var files []string
+	for _, pattern := range []string{"../*/*.go", "../*/*/*.go", "../../cmd/*/*.go"} {
+		matched, _ := filepath.Glob(pattern)
+		files = append(files, matched...)
+	}
+	fset := token.NewFileSet()
+	checked := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if pkg, isIdent := sel.X.(*ast.Ident); !isIdent || pkg.Name != "supportreport" {
+				return true
+			}
+			index, ok := reportArgs[sel.Sel.Name]
+			if !ok || index >= len(call.Args) {
+				return true
+			}
+			if lit, ok := call.Args[index].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				code, _ := strconv.Unquote(lit.Value)
+				checked++
+				if !knownFaultCode(code) {
+					t.Errorf("code %q (%s) is missing from knownFaultCodes", code, fset.Position(lit.Pos()))
+				}
+			}
+			return true
+		})
+	}
+	if checked < 20 {
+		t.Fatalf("only %d reported codes found; the scan no longer sees the reporters", checked)
+	}
+}

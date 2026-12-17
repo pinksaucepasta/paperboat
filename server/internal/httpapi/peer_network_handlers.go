@@ -73,7 +73,7 @@ func peerNetworkError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		// The causes here are package sentinels (no keys or addresses), and the
 		// step that failed is otherwise invisible in the error-type chain. A client that went away is not a failure.
-		if r.Context().Err() == nil {
+		if !errors.Is(r.Context().Err(), context.Canceled) {
 			slog.Warn("peer network configuration unavailable", "error", err.Error())
 		}
 		writeError(w, r, http.StatusServiceUnavailable, "peer_network_unavailable", "Peer network authority is temporarily unavailable. Retry before the current configuration expires.", err)

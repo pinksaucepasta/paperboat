@@ -27,6 +27,15 @@ func TestPeerNetworkErrorWarnsOnlyForLiveRequests(t *testing.T) {
 		t.Fatalf("cancelled request warned: %q", buf.String())
 	}
 
+	// A server deadline (the timeout middleware) is a slow authority, not a client leaving: it still warns.
+	expired, stop := context.WithTimeout(context.Background(), 0)
+	defer stop()
+	<-expired.Done()
+	peerNetworkError(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/peer-network/config", nil).WithContext(expired), context.DeadlineExceeded)
+	if !strings.Contains(buf.String(), "peer network configuration unavailable") {
+		t.Fatalf("deadline did not warn: %q", buf.String())
+	}
+	buf.Reset()
 	peerNetworkError(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/peer-network/config", nil), errors.New("authority read failed"))
 	if !strings.Contains(buf.String(), "peer network configuration unavailable") {
 		t.Fatalf("live failure did not warn: %q", buf.String())
