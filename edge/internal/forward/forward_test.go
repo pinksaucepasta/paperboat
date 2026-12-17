@@ -146,8 +146,8 @@ func TestForwardHolderThatLeftAfterAnnouncingIsErased(t *testing.T) {
 	cluster(h, f)
 	eventually(t, "f to learn h's name", func() bool { return holdersOf(f, appName) == "edge-a" })
 
-	h.held.drop(appName) // the carrier leaves; f's map has not caught up
-	time.Sleep(20 * time.Millisecond)
+	h.held.drop(appName)              // the carrier leaves; f's map has not caught up
+	time.Sleep(20 * time.Millisecond) // outlasts the 5 ms heldRecent, so h's holds() re-reads the holdings
 	if status, _, _, err := visit(t, f, appName, c.holder.pool); err == nil && status == 200 {
 		t.Fatal("a holder that left served the name")
 	}
