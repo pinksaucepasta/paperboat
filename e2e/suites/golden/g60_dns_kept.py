@@ -85,7 +85,7 @@ def run(t):
 
     with t.step('baseline under working DNS: team list and ping warm the kept addresses'):
         common.pb_json(t, subject, 'team', 'list', '--json', timeout=120)
-        subject.pb('ping', peer.name, '--timeout', '90s', timeout=180).ok()
+        subject.pb('ping', peer.name, '--timeout', '60s', timeout=180).ok()
 
     t.cleanup(lambda: lift_dns(subject), 'lift the DNS drop on the subject')
     drop_dns(subject)
