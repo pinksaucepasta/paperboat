@@ -230,20 +230,6 @@ func (h unixHost) withLoginUserSteps() unixHost {
 	return h
 }
 
-// binaryOnlyLayout is the installation of a Linux machine without systemd: pb install copied pb itself to the
-// command path (hostruntimecmd.installBinaryOnly) and wrote no service binary, so that copy is the binary uninstall
-// runs as the login user, stops and removes.
-func (h unixHost) binaryOnlyLayout() unixHost {
-	if h.platform != "linux" || h.managedUnit || h.link == "" || exists(h.binary) {
-		return h
-	}
-	if info, err := os.Lstat(h.link); err != nil || !info.Mode().IsRegular() {
-		return h
-	}
-	h.binary = h.link
-	return h.withLoginUserSteps()
-}
-
 // serviceCommandLimit bounds one systemctl or launchctl call: a wedged service manager must not hold the root step.
 const serviceCommandLimit = time.Minute
 

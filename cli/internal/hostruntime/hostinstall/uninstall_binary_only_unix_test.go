@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // golden 2026.12.17.1, every box cell (G-03, CELL-pair-box, CELL-team-box, ...): a container without systemd has
@@ -24,6 +25,7 @@ func TestUninstallOfABinaryOnlyInstallRunsAndRemovesTheCommandCopy(t *testing.T)
 	if err != nil {
 		t.Skip("the test account is not in the account database:", err)
 	}
+	t.Setenv(usermode.Env, "") // declared off: a non-root test process could otherwise be inferred user mode
 	h, _ := testHost(t, "linux")
 	h.managedUnit = false
 	h.stopSessions = stopSessionsAsLoginUser(h.binary) // as defaultUnixHost wires them
@@ -62,5 +64,46 @@ func TestUninstallOfABinaryOnlyInstallRunsAndRemovesTheCommandCopy(t *testing.T)
 	}
 	if _, err := os.Stat(commandDir); err != nil {
 		t.Fatalf("the shared command folder went with pb: %v", err)
+	}
+}
+
+// A pb-named file at the command path is pb's only when the install record or the running uninstall proves it; a
+// link (the service layout) and a user-mode account never take this path.
+func TestBinaryOnlyLayoutNeedsProofTheCommandIsPb(t *testing.T) {
+	t.Setenv(usermode.Env, "")
+	h, _ := testHost(t, "linux")
+	h.managedUnit = false
+	h.link = filepath.Join(t.TempDir(), "pb")
+	if err := os.WriteFile(h.link, []byte("someone else's pb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.binaryOnlyLayout(); got.binary == h.link {
+		t.Fatal("without an install record a pb this process does not run was taken for the installation")
+	}
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"login_user":"root","uid":0,"gid":0,"home":"/root","control_url":"https://pprbt.example","version":"test"}`
+	if err := os.WriteFile(statedir.InstallFile(), []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.binaryOnlyLayout(); got.binary != h.link {
+		t.Fatalf("with the install record the command copy is the installation; binary %q", got.binary)
+	}
+	if os.Geteuid() != 0 { // user mode is off for root
+		t.Setenv(usermode.Env, "1")
+		if got := h.binaryOnlyLayout(); got.binary == h.link {
+			t.Fatal("a user-mode uninstall took the system command copy")
+		}
+	}
+	t.Setenv(usermode.Env, "")
+	if err := os.Remove(h.link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(h.binary, h.link); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.binaryOnlyLayout(); got.binary == h.link {
+		t.Fatal("a link at the command path (the service layout) was taken for a binary-only install")
 	}
 }

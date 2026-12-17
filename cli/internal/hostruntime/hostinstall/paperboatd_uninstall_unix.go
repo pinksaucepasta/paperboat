@@ -148,6 +148,34 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	return result
 }
 
+// binaryOnlyLayout is the installation of a Linux machine without systemd: pb install copied pb itself to the
+// command path (hostruntimecmd.installBinaryOnly) and wrote no service binary, so that copy is the binary uninstall
+// runs as the login user, stops and removes. Only a root install's copy, and only when it is proven pb's: the install
+// record pb daemon --foreground wrote, or the pb running this uninstall. A user mode pb is in ~/.local/bin.
+func (h unixHost) binaryOnlyLayout() unixHost {
+	if h.platform != "linux" || h.managedUnit || h.link == "" || usermode.Enabled() || exists(h.binary) {
+		return h
+	}
+	if info, err := os.Lstat(h.link); err != nil || !info.Mode().IsRegular() {
+		return h
+	}
+	if _, err := h.readInstall(); err != nil && !runningExecutable(h.link) {
+		return h
+	}
+	h.binary = h.link
+	return h.withLoginUserSteps()
+}
+
+// runningExecutable reports path is the file this process runs.
+func runningExecutable(path string) bool {
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	same, err := sameFile(self, path)
+	return err == nil && same
+}
+
 // unreadableRecord is uninstall's refusal over an install record it cannot use, with the one command that clears
 // the cause: a stray file or link where root/ belongs is removed, a root/ with another owner or open to others is
 // fixed in place, a directory where the record belongs is removed with its contents, anything else at the record

@@ -243,7 +243,8 @@ func cleanupLinuxUserTrust(ctx context.Context, run nssCommand) error {
 
 // pruneLinuxUserTrustParents removes <config>/paperboat/machineguard and <config>/paperboat once the receipts folder
 // below them is gone, each only while it is an empty real directory: a service install's login user has nothing else
-// there, and anything pb or the user keeps in them stays (os.Remove refuses a non-empty directory).
+// there, and anything pb or the user keeps in them stays (os.Remove refuses a non-empty directory). After a local
+// domain change (the other CleanupUserTrust caller) the daemon's next trust install re-creates them.
 func pruneLinuxUserTrustParents() {
 	if os.Geteuid() == 0 {
 		return
