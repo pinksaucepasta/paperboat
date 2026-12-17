@@ -1,8 +1,8 @@
 /**
  * The id a person quotes to support for any error they saw. The server's `support_reference` (and `request_id`)
- * arrive in the error body and the Support-Reference / Request-Id headers; an error with none (the browser never got
- * an answer, a bug in the page, a render error) gets a support reference of its own, minted once for that error and
- * logged to the browser console. Next's digest is not a reference: it goes to the tracker as its own tag (sentry-mask.ts).
+ * arrive in the error body and the Support-Reference / Request-Id headers; an error with none that is reported (a bug in
+ * the page, a render error) gets a support reference of its own, minted once for that error and logged to the browser
+ * console. An error with no answer from Paperboat (offline, timeout) shows none (sentry-report.ts mintsFindableReference). Next's digest is not a reference: it goes to the tracker as its own tag (sentry-mask.ts).
  */
 export type ServerTrace = { reference?: string; requestId?: string }
 

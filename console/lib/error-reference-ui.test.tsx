@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/api"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import RouteError from "@/app/error"
+import GlobalError from "@/app/global-error"
 import { checked } from "@/lib/api"
 
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
@@ -32,9 +33,18 @@ test("every error state shows its reference with a copy button: a form error, a 
   expect(refusal).toContain("Use SSO.")
   expect(refusal).toContain(reference)
 
-  // No server answered: a support reference of the console's own stands in, in the same place.
-  const offline = renderToStaticMarkup(<ErrorMessage error={new ApiError(0, "network", "Couldn’t reach Paperboat.")} />)
-  expect(offline).toMatch(/Reference:.*support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/)
+  // No server answered (offline, timeout): the browser made the error, nothing would find a reference, so none is shown.
+  for (const [code, message] of [["network", "Couldn’t reach Paperboat."], ["timeout", "Paperboat took too long to answer."]]) {
+    const error = new ApiError(0, code, message)
+    const form = renderToStaticMarkup(<ErrorMessage error={error} />)
+    expect(form).toContain(message)
+    const load = renderToStaticMarkup(<LoadError what="machines" error={error} retry={() => {}} />)
+    expect(load).toContain("Couldn’t load machines.")
+    for (const html of [form, load]) {
+      expect(html).not.toContain("Reference:")
+      expect(html).not.toMatch(/support_/)
+    }
+  }
 })
 
 test("an error only the browser made shows no reference: nothing on the server or in the tracker would answer to it", () => {
@@ -59,6 +69,15 @@ test("no text promises a reference the page does not show", () => {
   const made = renderToStaticMarkup(<RouteError error={new ApiError(0, "bucket_unreachable", "x")} retry={() => {}} />)
   expect(made).not.toContain("reference below")
   expect(made).not.toContain("Reference:")
+  for (const code of ["network", "timeout"]) {
+    const offline = renderToStaticMarkup(<RouteError error={new ApiError(0, code, "x")} retry={() => {}} />)
+    expect(offline).not.toContain("reference below")
+    expect(offline).not.toContain("Reference:")
+  }
+  const root = renderToStaticMarkup(<GlobalError error={new ApiError(0, "network", "x")} retry={() => {}} />)
+  expect(root).not.toContain("reference below")
+  expect(root).not.toContain("Reference:")
+  expect(renderToStaticMarkup(<GlobalError error={new Error("render")} retry={() => {}} />)).toContain("Reference:")
   const bug = renderToStaticMarkup(<RouteError error={new Error("render")} retry={() => {}} />)
   expect(bug).toContain("send us the reference below")
   expect(bug).toContain("Reference:")

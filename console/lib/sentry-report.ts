@@ -25,11 +25,12 @@ export function reportsShownError(error: unknown): boolean {
 
 /**
  * Whether the reference shown for `error` finds anything: the server's own, or one minted for an error without it. Minted
- * ones are found by their tag when reported (above), and the browser's own offline notice
- * (no answer at all) stays in the browser console. A refusal the console worded itself (a 4xx it made, a team bucket or
- * machine connection that failed in the browser) never reached the server or the tracker: a reference for it finds nothing.
+ * ones are found by their tag when reported (above). What the browser made with no answer from Paperboat (the offline
+ * notice, code network or timeout, status 0) is never reported and never reached the server: a reference for it finds
+ * nothing, so none is shown. The same holds for a refusal the console worded itself (a 4xx it made, a team bucket or
+ * machine connection that failed in the browser).
  */
 export function mintsFindableReference(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true
-  return Boolean(error.reference) || reportsShownError(error) || error.code === "network" || error.code === "timeout"
+  return Boolean(error.reference) || reportsShownError(error)
 }
