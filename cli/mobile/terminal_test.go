@@ -113,6 +113,7 @@ func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
 			c.mu.Unlock()
 			conn := term.supervised(s, raw)
 			defer conn.Close()
+			term.link(conn, false, term.currentEpoch()) // as run does
 			terminalIs := func(state string) func(map[string]any) bool {
 				return func(e map[string]any) bool {
 					return e["type"] == "terminal" && e["handle"] == "t_silent" && e["state"] == state
