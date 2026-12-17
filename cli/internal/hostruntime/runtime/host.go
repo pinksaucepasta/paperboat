@@ -648,6 +648,13 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.EngineTunnels != nil {
 		stableComponents = append(stableComponents, stablehostd.Component{Name: "engine_tunnels", Required: false, Service: dependencies.EngineTunnels})
 	}
+	if dependencies.ManagedSSHService != nil {
+		// Managed SSH is an independently selectable incoming capability. An
+		// unavailable target authority must fail SSH closed without taking the
+		// terminal, file-transfer, or preview services down with it. Its Start only launches its loop, so it
+		// is local: behind the Remote ones it would publish host keys and report ssh.v1 late after a restart.
+		stableComponents = append(stableComponents, stablehostd.Component{Name: "managed_ssh_authority", Required: false, Service: dependencies.ManagedSSHService})
+	}
 	// Components that ask the control plane while they start are Remote: their Start waits out request timeouts when
 	// Paperboat is unreachable (35 s after a restart in an outage), so they start after hostd's Start returned and the
 	// host serves exec, terminals and files from its cached state, and reports ready, meanwhile (offline until revoked).
@@ -662,12 +669,6 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		// observation loop alive with the same daemon that owns the machine
 		// identity and local control plane.
 		stableComponents = append(stableComponents, stablehostd.Component{Name: "runtime_observation", Required: false, Remote: true, Service: dependencies.RuntimeObservationService})
-	}
-	if dependencies.ManagedSSHService != nil {
-		// Managed SSH is an independently selectable incoming capability. An
-		// unavailable target authority must fail SSH closed without taking the
-		// terminal, file-transfer, or preview services down with it.
-		stableComponents = append(stableComponents, stablehostd.Component{Name: "managed_ssh_authority", Required: false, Remote: true, Service: dependencies.ManagedSSHService})
 	}
 	if storedControl != nil {
 		stableComponents = append(stableComponents, stablehostd.Component{Name: "stored_files", Required: false, Service: storedControl})

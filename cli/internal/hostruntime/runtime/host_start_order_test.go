@@ -26,6 +26,12 @@ func (s blockedStart) Start(ctx context.Context) error {
 }
 func (blockedStart) Shutdown(context.Context) error { return nil }
 
+// startedSignal records that Start ran.
+type startedSignal chan struct{}
+
+func (s startedSignal) Start(context.Context) error  { close(s); return nil }
+func (startedSignal) Shutdown(context.Context) error { return nil }
+
 type acceptSignalListener struct {
 	*hostListener
 	once     sync.Once
@@ -43,6 +49,7 @@ func (l *acceptSignalListener) Accept() (net.Conn, error) {
 // ready after it, and `pb service restart` waits for that ready (30 s) while the machine serves from its cached state.
 func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) {
 	blocked := blockedStart{release: make(chan struct{})}
+	managedSSH := make(startedSignal)
 	listener := &acceptSignalListener{hostListener: &hostListener{closed: make(chan struct{})}, accepted: make(chan struct{})}
 	root := t.TempDir()
 	host, err := NewHost(context.Background(), HostConfig{
@@ -55,6 +62,7 @@ func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) 
 		SessionLauncherFactory:    testSessionLauncherFactory("/bin/sh", []string{"-l"}, []string{"PATH=/usr/bin:/bin"}),
 		RuntimeObservationService: blocked,
 		PreviewRecovery:           blocked,
+		ManagedSSHService:         managedSSH,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +82,12 @@ func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) 
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("host Start waited for the control-plane components: the restart's ready would wait out an outage")
+	}
+	// Managed SSH only launches its loop: it must not queue behind the control-plane components (host keys, ssh.v1).
+	select {
+	case <-managedSSH:
+	default:
+		t.Fatal("managed_ssh_authority had not started when host Start returned")
 	}
 	select {
 	case <-listener.accepted:
