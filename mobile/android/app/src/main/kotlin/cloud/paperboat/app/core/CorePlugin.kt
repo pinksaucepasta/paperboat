@@ -42,6 +42,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var pendingPick: MethodChannel.Result? = null
     private var pendingVpn: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
+    @Volatile private var signInUrl: String? = null // the page signIn.start gave: browser.open shows it in a Custom Tab
     private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
     private val screen = ScreenGuard(activity)
@@ -94,7 +95,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 val uri = Uri.parse(args["url"] as? String ?: "")
                 if (uri.host.isNullOrEmpty() || !(uri.scheme == "https" || uri.scheme == "http" && machineHost(uri.host!!))) {
                     result.error("invalid_request", "Paperboat sent a link this app will not open.", null)
-                } else ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                } else ui(result) { activity.startActivity(SignInBrowser.open(uri, signIn = uri.toString() == signInUrl)) }
             }
             "share.pending" -> {
                 val files = synchronized(sharedIn) { sharedIn.toList().also { sharedIn.clear() } }
@@ -139,11 +140,17 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
                 "signIn.start" -> {
                     PaperboatVpnService.hold(activity)
-                    runCatching { parse(core().call(method, "{}")) }.onFailure { PaperboatVpnService.release(activity) }.getOrThrow()
+                    val start = runCatching { parse(core().call(method, "{}")) }.onFailure { PaperboatVpnService.release(activity) }.getOrThrow()
+                    signInUrl = (start as? Map<*, *>)?.get("verificationUriComplete") as? String
+                    start
                 }
                 "signIn.wait" -> try {
-                    parse(core().call(method, "{}"))
+                    parse(core().call(method, "{}")).also {
+                        // Approved: back over the sign-in page, as Tailscale (MainActivity.kt:476-494).
+                        if (!Notices.appVisible) activity.runOnUiThread { runCatching { activity.startActivity(SignInBrowser.backToApp(activity)) } }
+                    }
                 } finally {
+                    signInUrl = null
                     PaperboatVpnService.release(activity)
                 }
                 "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {

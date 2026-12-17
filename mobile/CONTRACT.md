@@ -74,7 +74,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
 | `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads (Android 8-9 first ask for storage) |
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
-| `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
+| `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address. The page `signIn.start` returned opens in a Custom Tab in the app's task, and when `signIn.wait` succeeds the app comes back over it (as Tailscale's login) |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
 | `inbox.save` | `{id}` | `{name, folder}`: copies a received file out of the app (same `id` checks as `inbox.open`) to the folder chosen with `files.chooseSaveFolder`, else `Downloads/Paperboat` (MediaStore; Android 8-9 first ask for storage), where the Files app sees it and it outlives the app. `name` is the name it got (a taken name gets a number), `folder` where it is. Errors `not_found` (no longer in the Inbox), `file` (the message says why: no room, the chosen folder is gone, storage not allowed) |
