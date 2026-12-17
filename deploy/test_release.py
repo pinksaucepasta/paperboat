@@ -210,7 +210,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(any("update --abort" in s for _, s in fake.calls), upgraded)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))
-                self.assertEqual("point-in-time restore to" in said, upgraded)
+                self.assertEqual("paperboat-backup restore" in said, upgraded)
 
     def test_a_red_region_is_rolled_back_and_later_regions_are_untouched(self):
         fake = Fake()
@@ -320,7 +320,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(state["steps"]["server"].endswith("rolled back"), state["steps"]["server"])
         self.assertLess(index(fake, "update --server-image"), index(fake, "update --abort"))
         self.assertIn("eu: boom", state["steps"]["server"])
-        self.assertIn("point-in-time restore to", said)
+        self.assertIn("paperboat-backup restore", said)
 
     def test_an_upgrade_that_fails_after_the_switch_stops_without_rollback(self):
         fake = Fake(red="update --server-image")

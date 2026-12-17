@@ -420,14 +420,14 @@ def stale_backup(info, now):
 
 
 def restore_point(since):
-    """The release's ISO time as restore-test.sh and pgbackrest --target take it: 'YYYY-MM-DD HH:MM:SS' (UTC)."""
+    """The release's ISO time as paperboat-backup restore takes it: 'YYYY-MM-DD HH:MM:SS' (UTC)."""
     return since.replace("T", " ").rstrip("Z")
 
 
 def restore_advice(db, since):
     return (f"Pre-deploy migrations may have run. The previous server keeps serving on them (they are additive). Restore only "
-            f"if it fails because of them, and only after every server is stopped: on {db}, a pgBackRest point-in-time "
-            f"restore to {since} UTC (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
+            f"if it fails because of them, and only after every server is stopped: on {db}, "
+            f"paperboat-backup restore '{since}' (deploy/pgbackrest/README.md 'Restore'). Never restore while a server serves.")
 
 
 def shell(target, script, stdin=None, timeout=1800):

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 
 // A database restore rolled config_generation back, so the restored server signed generations a daemon already held
 // (or lower) and the daemon refused them as stale until the counter climbed back (tailnet/authority.go Apply). The
-// restore procedure now runs deploy/pgbackrest/issuer-epoch.sql (this test runs that file): the first configuration
+// restore procedure now runs the issuer epoch SQL in deploy/pgbackrest/backup.sh (this test runs it): the first configuration
 // after it is above everything issued before the restore, so the daemon takes it, and the other restore-sensitive
 // counters move with it.
 func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
@@ -43,13 +44,18 @@ func TestRestoreRaisesIssuerEpochOnPostgres(t *testing.T) {
 		}
 		return peernetwork.ConfigurationGeneration(r.Configuration)
 	}
-	epochSQL, err := os.ReadFile("../../../deploy/pgbackrest/issuer-epoch.sql")
+	script, err := os.ReadFile("../../../deploy/pgbackrest/backup.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, epochSQL, ok := strings.Cut(string(script), "<<'ISSUER_EPOCH'\n")
+	epochSQL, _, ok2 := strings.Cut(epochSQL, "\nISSUER_EPOCH\n")
+	if !ok || !ok2 {
+		t.Fatal("deploy/pgbackrest/backup.sh has no ISSUER_EPOCH heredoc")
+	}
 	raise := func() {
 		t.Helper()
-		if _, err := store.SQL().ExecContext(ctx, string(epochSQL)); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, epochSQL); err != nil {
 			t.Fatal(err)
 		}
 	}
