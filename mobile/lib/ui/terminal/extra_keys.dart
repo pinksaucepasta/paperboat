@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
-import '../../theme/space.dart';
 import 'extra_key_defs.dart';
 
 /// How long a key is held before it repeats or a modifier locks (Android's long-press time, as Termux
