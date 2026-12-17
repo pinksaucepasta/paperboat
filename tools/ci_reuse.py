@@ -11,6 +11,9 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
   tools/ci_reuse.py hit JOB                          # CircleCI job: exit 0 = its group has a green donor (the job halts), 1 = run it
   tools/ci_reuse.py github --repo R --sha S [--dispatch --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate: record every group that is fully green on S
+  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml) records it green on S
+A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
+that run those tests, not the ones that only build or read the module's other files.
 tools/test_ci_reuse.py checks the module table against go.mod, the paths the modules read and the jobs of .circleci/continue.yml.
 """
 import argparse, datetime, hashlib, json, re, subprocess, sys
@@ -32,6 +35,15 @@ AREAS = GO + ("console", "admin", "marketing", "mobile", "brand", "status")  # t
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
 EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs"),
          "admin": ("server/docs", "server/internal/httpapi/operator_handlers.go")}
+# The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
+# A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
+TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
+         "edge": ("edge", "cli/cmd/browserterminal-wasm"),  # ci-job.sh edge_extras: the drain test binary is built in cli
+         "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/internal/app) builds relay's selfhost test binary
+         "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/internal/app's test binary
+         "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
+         "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
+         "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
 OSES = ("macos-latest", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
             "windows-arm64": "windows-11-arm", "darwin-arm64": "blacksmith-6vcpu-macos-26"}
@@ -61,6 +73,8 @@ GROUPS = {
     "s4u": (("cli",), ["Windows logged-out S4U"]),
     "macos-root": (("cli",), ["cli root on macOS"]),
     "package": (("cli",), [f"package {target}" for target in PACKAGES]),
+    # .github/workflows/mobile.yml (its own workflow on the feat/mobile-app branches: it records its group itself, `mark`); cli/mobile links shared/redact
+    "mobile": (("mobile", "cli"), ["Flutter analyze and test", "Android APK", "Go core (cli/mobile) vet and tests", "Gateway pages fit a phone (tests and screenshots)"]),
 }
 JOB_GROUP = {job: group for group, (_, jobs) in GROUPS.items() for job in jobs}
 
@@ -89,8 +103,21 @@ def expand(areas, rev="HEAD"):
     return {a for a in seen if "/" not in a}, sorted(p for p in seen if "/" in p and p.split("/")[0] not in seen)
 
 
+def without_tests(area, keep, rev):
+    """The lines of a Go area's files without its *_test.go files, except the ones under a path in `keep`."""
+    lines = []
+    for entry in git("ls-tree", "-r", "-z", rev, "--", area).split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            if not name.endswith("_test.go") or any(name.startswith(p + "/") for p in keep):
+                mode, _, sha = meta.split()
+                lines.append(f"{name} {mode} {sha}\n")  # the mode too: a tree hash covers it
+    return lines
+
+
 def key(group, rev="HEAD"):
     read, paths = expand(GROUPS[group][0], rev)
+    tests = TESTS.get(group, ())
     lines = []
     for entry in git("ls-tree", "-z", rev).split("\0"):
         if not entry:
@@ -98,7 +125,10 @@ def key(group, rev="HEAD"):
         meta, name = entry.split("\t", 1)
         if (name in TRACKERS and group not in TRACKER_READERS) or (name in AREAS and name not in read):
             continue
-        lines.append(f"{name} {meta.split()[2]}\n")
+        if name in GO and name not in tests:  # this group runs none of the module's tests
+            lines += without_tests(name, [p for p in tests if p.startswith(name + "/")], rev)
+        else:
+            lines.append(f"{name} {meta.split()[2]}\n")
     for path in paths:  # one path of an area the group does not otherwise read
         entry = git("ls-tree", rev, "--", path).split()
         lines.append(f"{path} {entry[2] if entry else 'missing'}\n")
@@ -153,6 +183,14 @@ def record(repo, sha, run_id, fetch=ci_gate.gh, run=git):
     return recorded
 
 
+def mark(group, sha, run=git):
+    """Record `group` as green on `sha`, for a workflow that ran every job of the group itself (the CI job of test.yml sees only its own)."""
+    if donor(group, sha, run):
+        return False
+    run("push", "origin", f"{sha}:{REF}/{group}/{key(group, sha)}")
+    return True
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -164,6 +202,9 @@ def main(argv=None):
     modes.choices["github"].add_argument("--dispatch", action="store_true")
     modes.choices["github"].add_argument("--shared", default="true")
     modes.choices["record"].add_argument("--run-id", required=True)
+    sub = modes.add_parser("mark")
+    sub.add_argument("group", choices=sorted(GROUPS))
+    sub.add_argument("--sha", required=True)
     args = parser.parse_args(argv)
     try:
         if args.mode == "hit":
@@ -176,6 +217,9 @@ def main(argv=None):
             plan = github_plan(args.sha, args.dispatch, args.shared == "true")
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
+            return 0
+        if args.mode == "mark":
+            print(f"ci reuse: {args.group} " + ("recorded" if mark(args.group, args.sha) else "already recorded"), file=sys.stderr)
             return 0
         print(f"ci reuse: recorded {record(args.repo, args.sha, args.run_id) or 'nothing new'}", file=sys.stderr)
     except (OSError, ValueError, subprocess.SubprocessError) as error:  # a plan that cannot be made runs everything; a record that fails records nothing

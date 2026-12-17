@@ -12,7 +12,8 @@ Always here, with no way to skip them short of `git push --no-verify`:
 On CI (only the modules and packages the push changed):
   - go build and go vet of the pushed commit, so a file left out of a commit (the usual way main stops compiling)
     shows although the working tree still has it; for cli/cmd/pb also the test of the generated CLI docs.
-A failed or unfinished check refuses the push.
+A failed or unfinished check refuses the push. A push to a ci/** branch skips this build and vet step only (the full CI builds and
+vets the same commit minutes later); gofmt, the rollback check and the source-policy check run for it like for every other branch.
 
 Where it runs: a CircleCI job of its own for each push (tools/circle-test.sh prepush: the pushed commit goes to a
 throwaway ci/ branch, one pipeline, the branch is deleted when it ends). Parallel pushes never queue behind each other,
@@ -37,6 +38,7 @@ ZERO = "0" * 40
 MODULES = ("cli", "relay", "edge", "server", "helper", "shared")
 # Modules the source-policy gate covers: the ones whose Go code the policy rules watch.
 POLICY_MODULES = ("cli", "server", "edge", "relay", "shared")
+CI_BRANCHES = "refs/heads/ci/"  # throwaway branches pushed only to start the full CI (tools/ci-test.sh): that CI builds and vets the commit anyway
 TIMEOUT = 600
 GO_TIMEOUT = 900  # one go command on the remote host, cold cache included
 REMOTE_TIMEOUT = 2400  # one whole check: CI queue and start, or the host's sync, and every go command
@@ -400,6 +402,9 @@ def main():
                     print(f"pre-push: WARNING: PB_PREPUSH_SKIP=1: the remote go build and vet of {', '.join(modules)} at "
                           f"{local[:10]} were SKIPPED. Only gofmt, the rollback check and the source-policy check ran. Nothing here has compiled "
                           "this commit: do not push a tree you have not built.", file=sys.stderr)
+                elif modules and remote_ref.startswith(CI_BRANCHES):
+                    print(f"pre-push: {remote_ref.removeprefix('refs/heads/')} is a throwaway CI branch: the full CI builds and vets {local[:10]} "
+                          f"next, so the CircleCI build and vet step is skipped for it (gofmt, rollback and source-policy checks ran).", file=sys.stderr)
                 elif modules:
                     failures = check(local, modules, paths)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:

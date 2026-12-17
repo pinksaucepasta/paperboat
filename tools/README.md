@@ -35,6 +35,8 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
   it ends), so parallel pushes never queue behind each other and nothing stays up afterwards. It never runs on
   pbvm2, pbvm3, hermes or oracle. A failed or unfinished run (40 min limit) refuses the push and prints the
   CircleCI job link. A module that passed with the same Go sources is not checked again.
+- **`ci/**` branches** skip the CI build and vet step only: the full CI builds and vets the same commit minutes
+  later. The local checks above run for them as for every other branch.
 - **Own host:** `PB_PREPUSH_HOST=<name>` runs the same check on that Linux host through `remote-test.sh`
   (it holds the host's runner-board lock) instead of CI.
 - `PB_PREPUSH_SKIP=1` skips only the build and vet and prints a warning (for a docs-only fix when CI is down;
@@ -46,7 +48,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 |---|---|---|
 | `ci-job.sh` | every CI check, written once: the Linux jobs of `.circleci/config.yml` and the macOS and Windows jobs of `test.yml` call it | CircleCI, `test.yml` |
 | `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job. Every push of a `batch/**` lane branch starts the full CircleCI `test` workflow and `test.yml`: a lane SHA is green only when `ci/circleci: gate` and `test.yml` are green on that SHA | `test.yml` |
-| `ci_reuse.py`, `test_ci_reuse.py` | result reuse: a job group (cli, server, e2e, the macOS/Windows jobs, the package builds) whose inputs (a hash of the tree without the modules it cannot read) were green on an earlier commit is not run again; green groups are recorded as the refs `refs/ci-green/<group>/<key>` by the `CI` job. The tests check the table against `go.mod`, the paths each module reads and `continue.yml`. `ci-shard-circle.py` holds the measured e2e cell seconds | CircleCI (`hit`, second step of every job), `test.yml` (`changes`, `CI`) |
+| `ci_reuse.py`, `test_ci_reuse.py` | result reuse: a job group (cli, server, e2e, the macOS/Windows jobs, the package builds) whose inputs (a hash of the tree without the modules it cannot read) were green on an earlier commit is not run again; a group's key leaves out the `*_test.go` files of the modules it does not run tests of (`TESTS`), so a test-only change reruns only the groups that run those tests; green groups are recorded as the refs `refs/ci-green/<group>/<key>` by the `CI` job (the `mobile` group, whose workflow `mobile.yml` is its own, by that workflow's `record` job). The tests check the table against `go.mod`, the paths each module reads and `continue.yml`. `ci-shard-circle.py` holds the measured e2e cell seconds | CircleCI (`hit`, second step of every job), `test.yml` (`changes`, `CI`) |
 | `ci-test.sh`, `circle-test.sh` | the committed HEAD on CI: the full suite (CircleCI and GitHub) or a narrowed job | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
 | `remote-test.sh` | one module's tests on a spare host | manual (AGENTS.md) |
 | `go-ensure.sh`, `verify-go-version.sh` | the one Go release (`.go-version`): `go-ensure.sh` prints the bin directory of exactly that Go (the one on PATH, else downloaded once into `~/.local/go<version>`, sha256-checked; `--check` fails when PATH's go differs); `verify-go-version.sh` fails when a go.mod, Dockerfile or release doc names another | `remote-test.sh`, `win-test.sh`, `ci-job.sh`, `cli-root-tests.sh`, `nightly.sh`, `skew_run.sh`, `verify-static-analysis.sh`, `gate.sh`, `linuxpool.yml` |

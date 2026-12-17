@@ -247,6 +247,17 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
+      # Only the download is retried (proxy.golang.org answered "stream error ... INTERNAL_ERROR" once): a build or smoke failure below fails at once.
+      - name: Download the Go modules
+        shell: bash
+        working-directory: cli
+        run: |
+          for attempt in 1 2 3; do
+            go mod download && exit 0
+            echo "go mod download failed (attempt $attempt of 3)" >&2
+            [ "$attempt" = 3 ] || sleep $((attempt * 15))
+          done
+          exit 1
       - name: Build and smoke test the package
         if: ${{ runner.os != 'Windows' }}
         shell: bash

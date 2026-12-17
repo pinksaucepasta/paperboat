@@ -1,6 +1,9 @@
 name: mobile
 
 # The Paperboat Android app (mobile/) and its Go core (cli/mobile). Runs only for the mobile branches.
+# Result reuse (tools/ci_reuse.py, group `mobile`): a push whose inputs (mobile/, cli/ and the modules cli reads, tools/, .github/, every
+# other root path) were green on an earlier commit runs none of the jobs below (they report skipped) and so builds no APK; `record`
+# marks the commit green when every job passed, as refs/ci-green/mobile/<key>, the refs the CircleCI and test.yml groups use.
 on:
   push:
     branches: ['feat/mobile-app', 'feat/mobile-app-**']
@@ -14,8 +17,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: reuse plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.reuse.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Only a clear hit skips; a dispatched run, a lookup that fails and a job that fails all leave `run` != false, so the jobs run.
+      - id: reuse
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ] && python3 tools/ci_reuse.py hit "Android APK"; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+
   flutter:
     name: Flutter analyze and test
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -67,6 +87,8 @@ jobs:
 
   apk:
     name: Android APK
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -208,6 +230,8 @@ jobs:
 
   go:
     name: Go core (cli/mobile) vet and tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -226,6 +250,8 @@ jobs:
 
   pages:
     name: Gateway pages fit a phone (tests and screenshots)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -265,3 +291,19 @@ jobs:
           path: page-shots/
           if-no-files-found: error
           retention-days: 14
+
+  # The commit's inputs were green: the next push with the same inputs reuses it. A failed recording only costs that reuse.
+  record:
+    name: record the green result
+    needs: [changes, flutter, apk, go, pages]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.changes.outputs.run == 'true' && needs.flutter.result == 'success' && needs.apk.result == 'success' && needs.go.result == 'success' && needs.pages.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the ref of the green group (tools/ci_reuse.py mark); nothing else is written
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - continue-on-error: true
+        env:
+          SHA: ${{ github.sha }}
+        run: python3 tools/ci_reuse.py mark mobile --sha "$SHA"
