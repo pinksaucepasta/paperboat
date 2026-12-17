@@ -57,6 +57,13 @@ func fakeDarwinTray(t *testing.T, payload []byte, console int) *darwinTray {
 		line := strings.Join(append([]string{name}, args...), " ")
 		f.commands = append(f.commands, line)
 		f.agentAt[line] = exists(trayDarwinAgent)
+		if name == "/usr/bin/codesign" && f.failures[name] == nil { // the seal, written as codesign does (umask applies)
+			bundle := args[len(args)-1]
+			if err := os.MkdirAll(filepath.Join(bundle, "Contents", "_CodeSignature"), 0o777); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(bundle, "Contents", "_CodeSignature", "CodeResources"), []byte("seal"), 0o666)
+		}
 		return f.failures[name]
 	}
 	trayPayload = func() []byte { return payload }
@@ -414,6 +421,9 @@ func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
 	}
 	if exists(filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update")) {
 		t.Error("the staging folder was left behind")
+	}
+	if mode := modeOf(t, filepath.Join(contents, "_CodeSignature", "CodeResources")); mode != 0o644 {
+		t.Errorf("the seal codesign wrote is mode %v, want 0644", mode)
 	}
 	// A bundle left with closed folders (an earlier build) is placed again.
 	if err := os.Chmod(contents, 0o700); err != nil {

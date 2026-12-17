@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -97,6 +98,27 @@ func trayBundleCurrent(payload, plist []byte) bool {
 	return true
 }
 
+// openTrayTree makes every folder under root 0755 and every file 0644 (the executable 0755). Modes are not part of
+// the code signature.
+func openTrayTree(root string) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		mode := os.FileMode(0o644)
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			return nil
+		case entry.IsDir() || filepath.Base(filepath.Dir(path)) == "MacOS":
+			mode = 0o755
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			return fmt.Errorf("opening %s to every account: %w", path, err)
+		}
+		return nil
+	})
+}
+
 // placeTrayBundle builds the bundle beside /Applications/Paperboat.app, seals it with this Mac's ad-hoc signature
 // (notifications need a valid one) and swaps it in with two renames: a running app or a relaunch only ever sees a
 // whole, signed bundle. Modes are set explicitly: paperboatd's umask (077) would leave the folders to root alone.
@@ -142,6 +164,11 @@ func placeTrayBundle(ctx context.Context, payload, plist []byte) error {
 		sealErr = fmt.Errorf("signing the menu bar app: %w", err)
 	}
 	cancel()
+	// codesign writes Contents/_CodeSignature under the same umask: open it to every account too, or the seal
+	// reads as broken for the person at the screen (codesign -v: invalid resource directory; found on a real Mac).
+	if err := openTrayTree(bundle); err != nil {
+		return errors.Join(sealErr, err)
+	}
 	old := filepath.Join(stage, "previous.app")
 	hadOld := false
 	if info, err := os.Lstat(trayDarwinApp); err == nil {

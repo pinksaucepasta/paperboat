@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image/png"
 	"log"
+	"os"
 	"runtime"
 	"strconv"
 	"sync"
@@ -274,7 +275,8 @@ func (b *darwinBackend) notify(n tray.Notification) {
 			return
 		}
 		notificationCounter++
-		identifier := "paperboat-" + strconv.Itoa(notificationCounter)
+		// Unique across restarts: macOS replaces a delivered notification that has the same identifier.
+		identifier := "paperboat-" + strconv.Itoa(os.Getpid()) + "-" + strconv.Itoa(notificationCounter)
 		notificationActions.Store(identifier, n.Action)
 		content := objc.ID(objc.GetClass("UNMutableNotificationContent")).Send(selAlloc).Send(selInit)
 		content.Send(sel("setTitle:"), nsstr(n.Title))
