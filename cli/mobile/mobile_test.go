@@ -320,6 +320,15 @@ func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
 	if len(faults) != 1 || faults[0].SupportReference != server {
 		t.Fatalf("reported faults %+v, want one under the server's %q", faults, server)
 	}
+	// Dart reads the reference as a field, never out of the sentence; the sentence is unchanged.
+	var encoded struct{ Code, Message, Reference string }
+	if err := json.Unmarshal([]byte(encodeError(shown).Error()), &encoded); err != nil || encoded.Reference != server || encoded.Message != shown.text() {
+		t.Fatalf("encoded %+v (%v), want reference %q and the shown sentence", encoded, err, server)
+	}
+	var none struct{ Reference *string }
+	if err := json.Unmarshal([]byte(encodeError(failure("invalid_request", "Choose a file.", nil)).Error()), &none); err != nil || none.Reference == nil || *none.Reference != "" {
+		t.Fatalf("a failure without a reference must encode an empty reference: %v", err)
+	}
 }
 
 // Every failure the screen shows names its step and, unless the user caused it, carries the support reference that

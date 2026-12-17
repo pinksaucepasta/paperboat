@@ -485,7 +485,8 @@ func encodeError(err error) error {
 	if !errors.As(err, &u) {
 		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
 	}
-	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text()})
+	// reference is the support reference the sentence names, as a field: Dart never parses it out of the sentence.
+	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text(), "reference": u.reference})
 	return errors.New(string(line))
 }
 
