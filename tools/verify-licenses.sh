@@ -20,7 +20,7 @@ cli)
 	while IFS= read -r ignored_module; do
 		set -- "$@" "--ignore=$ignored_module"
 	done < "$snapshot/ignored"
-	GOTOOLCHAIN=local go run github.com/google/go-licenses@v1.6.0 check "$@" ./cmd/pb
+	GOTOOLCHAIN=local go run github.com/google/go-licenses@v1.6.0 check "$@" ./cmd/pb ./cmd/pb-tray
 	;;
 server)
 	GOTOOLCHAIN=local go run github.com/google/go-licenses@v1.6.0 check \

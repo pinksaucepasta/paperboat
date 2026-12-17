@@ -48,6 +48,7 @@ func platformInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			startMenuApp()
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
 			warnings := installedTrustWarnings(c.Context())
 			if len(warnings) > 0 {

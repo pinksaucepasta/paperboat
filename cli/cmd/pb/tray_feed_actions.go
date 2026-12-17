@@ -1,0 +1,349 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+)
+
+// Bounds of the menu's longer actions: an update as `pb update` allows, a sign-in as long as the server's
+// device grant (30 min by default) and a bug report's upload.
+const (
+	trayUpdateTimeout = 17*time.Minute + 30*time.Second
+	traySignInTimeout = 35 * time.Minute
+	trayReportTimeout = 5 * time.Minute
+	trayActionTimeout = 2 * time.Minute
+)
+
+// do runs one menu item. An action already running ignores repeated clicks.
+func (f *trayFeed) do(ctx context.Context, action string) {
+	id, target, _ := strings.Cut(action, ":")
+	f.mu.Lock()
+	if f.busy[id] {
+		f.mu.Unlock()
+		return
+	}
+	f.busy[id] = true
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		delete(f.busy, id)
+		f.mu.Unlock()
+	}()
+	if err := f.act(ctx, id, target); err != nil {
+		f.notify(trayFailureTitle(id), err.Error(), "")
+	}
+}
+
+func trayFailureTitle(id string) string {
+	switch id {
+	case tray.ActionConnect:
+		return "Couldn't connect Paperboat"
+	case tray.ActionDisconnect:
+		return "Couldn't disconnect Paperboat"
+	case tray.ActionUpdate:
+		return "Couldn't update Paperboat"
+	case tray.ActionSignIn:
+		return "Couldn't sign in"
+	case tray.ActionSignOut:
+		return "Couldn't sign out"
+	case tray.ActionWorkspace:
+		return "Couldn't switch workspace"
+	case tray.ActionTrust:
+		return "Browser HTTPS isn't set up"
+	case tray.ActionReport:
+		return "Couldn't send the problem report"
+	}
+	return "Paperboat couldn't do that"
+}
+
+func (f *trayFeed) act(ctx context.Context, id, target string) error {
+	switch id {
+	case tray.ActionConnect, tray.ActionDisconnect:
+		op := adminapi.OpOnline
+		if id == tray.ActionDisconnect {
+			op = adminapi.OpOffline
+		}
+		return f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
+	case tray.ActionUpdate:
+		f.update(func(s *tray.State) { s.Updating = true })
+		defer f.update(func(s *tray.State) { s.Updating = false })
+		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateNow}, trayUpdateTimeout)
+	case tray.ActionAutoUpdate:
+		f.mu.Lock()
+		enabled := f.state.Update != nil && !f.state.Update.Automatic
+		f.mu.Unlock()
+		args, _ := json.Marshal(adminapi.UpdateSettingsArgs{Enabled: &enabled})
+		return f.admin(ctx, adminapi.Request{Op: adminapi.OpUpdateSettings, Args: args}, trayActionTimeout)
+	case tray.ActionSignIn:
+		return f.signIn(ctx)
+	case tray.ActionSignOut:
+		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+		defer cancel()
+		if _, err := f.deps.pb(runCtx, "logout", "--json"); err != nil {
+			return err
+		}
+		f.askRefresh()
+		return nil
+	case tray.ActionWorkspace:
+		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+		defer cancel()
+		if _, err := f.deps.pb(runCtx, "switch", target); err != nil {
+			return err
+		}
+		f.askRefresh()
+		return nil
+	case tray.ActionCopyMachine:
+		f.mu.Lock()
+		name := f.state.ThisMachine
+		f.mu.Unlock()
+		return f.send(tray.Message{Copy: name})
+	case tray.ActionCopySSH:
+		command, err := f.sshCommand(target)
+		if err != nil {
+			return err
+		}
+		return f.send(tray.Message{Copy: command})
+	case tray.ActionTerminal:
+		f.mu.Lock()
+		workspace := f.server.Workspace
+		f.mu.Unlock()
+		return f.openConsole("/terminals/new", url.Values{"machine": {target}, "workspace": {workspace}})
+	case tray.ActionMachinePage:
+		return f.openConsole("/machines/"+url.PathEscape(target), nil)
+	case tray.ActionMachines:
+		return f.openConsole("/machines", nil)
+	case tray.ActionInbox:
+		return f.openConsole("/files", nil)
+	case tray.ActionAccount:
+		return f.openConsole("/account", nil)
+	case tray.ActionConsole:
+		return f.openConsole("/", nil)
+	case tray.ActionTrust:
+		return f.trust(ctx)
+	case tray.ActionOpenAtLogin:
+		return f.toggleOpenAtLogin()
+	case tray.ActionReport:
+		return f.report(ctx)
+	}
+	return errors.New("this menu item is unknown to this pb (" + id + ")")
+}
+
+// admin runs one paperboatd operation as this account. A role refusal means another account installed Paperboat
+// here: the menu stops offering what only that account may do.
+func (f *trayFeed) admin(ctx context.Context, request adminapi.Request, timeout time.Duration) error {
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, err := f.deps.admin(callCtx, request)
+	var role *adminapi.RoleError
+	if errors.As(err, &role) {
+		f.update(func(s *tray.State) { s.Controls, s.Owner = false, role.LoginUser })
+	}
+	go f.readLocal(ctx)
+	return err
+}
+
+func (f *trayFeed) openConsole(path string, query url.Values) error {
+	link := f.consoleLink(path, query)
+	if link == "" {
+		return errors.New("the Paperboat server hasn't said where its Console is yet; try again in a minute")
+	}
+	return f.deps.open(link)
+}
+
+// sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
+func (f *trayFeed) sshCommand(machineID string) (string, error) {
+	f.mu.Lock()
+	machines, domain := f.state.Machines, f.state.Snapshot.SSHDomain
+	f.mu.Unlock()
+	for _, machine := range machines {
+		if machine.ID != machineID {
+			continue
+		}
+		return traySSHCommand(machine, domain), nil
+	}
+	return "", errors.New("that machine is no longer in this workspace")
+}
+
+func traySSHCommand(machine localapi.MachineStatus, domain string) string {
+	if domain == "" {
+		return "pb ssh " + machine.Alias
+	}
+	command := "ssh "
+	if machine.SSHPort != 0 && machine.SSHPort != 22 {
+		command += "-p " + strconv.Itoa(int(machine.SSHPort)) + " "
+	}
+	if machine.SSHUser != "" {
+		command += machine.SSHUser + "@"
+	}
+	return command + strings.ToLower(machine.Alias+"."+domain)
+}
+
+// signIn runs `pb login --json`, opens the approval page it names and waits for the approval.
+func (f *trayFeed) signIn(ctx context.Context) error {
+	runCtx, cancel := context.WithTimeout(ctx, traySignInTimeout)
+	defer cancel()
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	command := trayCommand(runCtx, executable, "login", "--json")
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr strings.Builder
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		return err
+	}
+	var account string
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		var line struct {
+			State       string `json:"state"`
+			ApprovalURL string `json:"approval_url"`
+			SignedIn    bool   `json:"signed_in"`
+			Account     struct {
+				Email       string `json:"email"`
+				DisplayName string `json:"display_name"`
+			} `json:"account"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &line) != nil {
+			continue
+		}
+		if line.ApprovalURL != "" {
+			if err := f.deps.open(line.ApprovalURL); err != nil {
+				_ = command.Process.Kill()
+				return errors.New("open the approval page: " + err.Error())
+			}
+		}
+		if line.SignedIn {
+			account = firstNonEmpty(line.Account.Email, line.Account.DisplayName)
+		}
+	}
+	if err := command.Wait(); err != nil {
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return errors.New(lastLine(message))
+		}
+		return err
+	}
+	if account != "" {
+		f.notify("Signed in to Paperboat", "Signed in as "+account+".", "")
+	}
+	f.askRefresh()
+	return nil
+}
+
+// trust runs `pb trust` as an administrator (the OS asks for the password), the step that approves the machine
+// guard's browser certificate.
+func (f *trayFeed) trust(ctx context.Context) error {
+	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := trayElevated(runCtx, executable, "trust"); err != nil {
+		return err
+	}
+	go f.readLocal(ctx)
+	return nil
+}
+
+// report uploads a redacted diagnostic bundle (`pb bugreport --json`) and copies its support reference.
+func (f *trayFeed) report(ctx context.Context) error {
+	runCtx, cancel := context.WithTimeout(ctx, trayReportTimeout)
+	defer cancel()
+	f.notify("Sending a problem report", "Paperboat is collecting and uploading a redacted diagnostic bundle.", "")
+	output, err := f.deps.pb(runCtx, "bugreport", "--json")
+	var result struct {
+		SupportReference string `json:"support_reference"`
+		Error            *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(output, &result)
+	if err != nil {
+		if result.Error != nil && result.Error.Message != "" {
+			return errors.New(result.Error.Message)
+		}
+		return err
+	}
+	if result.SupportReference == "" {
+		return errors.New("the report was sent but no support reference came back")
+	}
+	_ = f.send(tray.Message{Copy: result.SupportReference})
+	f.notify("Problem report sent", "Support reference "+result.SupportReference+" (copied). Include it when you contact support.", "")
+	return nil
+}
+
+// trayPref is the menu bar app's per-account setting. The autostart entry is installed for every account; one
+// that turns Open at Login off keeps it here and the app quits when the login starts it.
+type trayPref struct {
+	OpenAtLogin bool `json:"open_at_login"`
+}
+
+// trayPrefPath is the setting's file in the account's own configuration folder.
+func trayPrefPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	name := "Paperboat"
+	if runtime.GOOS == "linux" {
+		name = "paperboat"
+	}
+	return filepath.Join(dir, name, "menu.json"), nil
+}
+
+func (f *trayFeed) openAtLogin() (bool, error) {
+	path, err := f.deps.prefPath()
+	if err != nil {
+		return true, nil // no configuration folder: the default
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var pref trayPref
+	if err := json.Unmarshal(data, &pref); err != nil {
+		return true, nil // a damaged file is replaced at the next toggle; on is the default
+	}
+	return pref.OpenAtLogin, nil
+}
+
+func (f *trayFeed) toggleOpenAtLogin() error {
+	path, err := f.deps.prefPath()
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	next := !f.state.OpenAtLogin
+	f.mu.Unlock()
+	data, _ := json.Marshal(trayPref{OpenAtLogin: next})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := atomicfile.Write(path, append(data, '\n'), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+		return err
+	}
+	f.update(func(s *tray.State) { s.OpenAtLogin = next })
+	return nil
+}

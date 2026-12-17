@@ -1089,6 +1089,8 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		start("update confirmation", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
+		// The menu bar app this pb carries, placed (or replaced after an update or rollback) on every start.
+		start("menu bar app", func(ctx context.Context) error { return hostinstall.EnsureTray(ctx, record) })
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{
 				ControlURL: record.ControlURL,

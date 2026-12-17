@@ -1,0 +1,120 @@
+package tray
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// golden compares got with testdata/name, or rewrites it with -update.
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/tray -update to create it); the menu is:\n%s", err, got)
+	}
+	if got != string(want) {
+		t.Errorf("%s changed:\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+// Every demo state's menu, as text: the menu a user sees in each state is reviewed in testdata/menu-*.txt.
+func TestMenuForEveryState(t *testing.T) {
+	states := DemoStates()
+	if len(states) != len(DemoNames) {
+		t.Fatalf("DemoNames lists %d states, DemoStates has %d", len(DemoNames), len(states))
+	}
+	for _, name := range DemoNames {
+		state, ok := states[name]
+		if !ok {
+			t.Fatalf("no demo state %q", name)
+		}
+		t.Run(name, func(t *testing.T) { golden(t, "menu-"+name+".txt", Build(state).Text()) })
+	}
+}
+
+func findItem(items []Item, id string) (Item, bool) {
+	for _, item := range items {
+		if item.ID == id {
+			return item, true
+		}
+		if found, ok := findItem(item.Children, id); ok {
+			return found, true
+		}
+	}
+	return Item{}, false
+}
+
+func TestMenuRules(t *testing.T) {
+	states := DemoStates()
+	// Hundreds of machines stay a usable native menu: at most MaxMachines, the rest in the Console.
+	menu := Build(states["many-machines"])
+	machines := 0
+	for _, item := range menu.Items {
+		if strings.HasPrefix(item.Title, "Machines") {
+			for _, child := range item.Children {
+				if len(child.Children) > 0 {
+					machines++
+				}
+			}
+		}
+	}
+	if machines != MaxMachines {
+		t.Fatalf("listed %d machines, want %d", machines, MaxMachines)
+	}
+	if _, ok := findItem(menu.Items, ActionMachines); !ok {
+		t.Fatal("no Show All in Console item")
+	}
+	// Online machines come first.
+	if text := menu.Text(); strings.Index(text, "build-01") > strings.Index(text, "build-03") {
+		t.Fatal("an offline machine is listed before an online one")
+	}
+	// Another account sees status only: no Connect, Update or sign-in.
+	other := Build(states["other-account"])
+	for _, id := range []string{ActionDisconnect, ActionConnect, ActionUpdate, ActionSignIn, ActionAutoUpdate, ActionSignOut} {
+		if _, ok := findItem(other.Items, id); ok {
+			t.Errorf("another account's menu offers %s", id)
+		}
+	}
+	// Quit is last everywhere, with its macOS key equivalent.
+	for name, state := range states {
+		items := Build(state).Items
+		if last := items[len(items)-1]; last.ID != ActionQuit || last.Key != "q" {
+			t.Errorf("%s: last item is %+v, want Quit", name, last)
+		}
+	}
+	// The icon names the most urgent state.
+	for name, want := range map[string]Icon{
+		"connected": IconConnected, "disconnected": IconOff, "connecting": IconConnecting, "reconnecting": IconConnecting,
+		"signed-out": IconAttention, "health-error": IconAttention, "update-rolled-back": IconAttention,
+		"update-available": IconUpdate, "updating": IconUpdate, "inbox": IconInbox, "not-running": IconOff,
+	} {
+		if got := Build(states[name]).Icon; got != want {
+			t.Errorf("%s: icon %s, want %s", name, got, want)
+		}
+	}
+}
+
+// Build is a pure function: the same state gives the same menu text.
+func TestBuildIsStable(t *testing.T) {
+	for _, name := range DemoNames {
+		state := DemoStates()[name]
+		if Build(state).Text() != Build(state).Text() {
+			t.Fatalf("%s: two builds differ", name)
+		}
+	}
+}

@@ -1033,7 +1033,7 @@ func UninstallReportingRestart(ctx context.Context) error {
 		func() error { _, err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName); return err },
 		func() error { return removeSSHDService(ctx, config) },
 		func() error { return terminateInstalledProcesses(installedBinaryPath()) })
-	result = errors.Join(result, err)
+	result = errors.Join(result, err, removeTray(ctx))
 	result = errors.Join(result, cleanLoginUserHome(ctx, install))
 	result = errors.Join(result, sshdErr, windowsopenssh.RemovePaperboatState(ctx, config))
 	result = errors.Join(result, deleteWindowsService(manager, WindowsServiceName))

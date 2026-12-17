@@ -345,6 +345,8 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	if !baseExisted {
 		changes = append(changes, installChange{"the state directory", removeStateKeepingLog})
+		// The started service places the menu bar app (EnsureTray); a first install that fails takes it away again.
+		changes = append(changes, installChange{"the menu bar app", removeTray})
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so); the pending mark is there before any file changes.
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
