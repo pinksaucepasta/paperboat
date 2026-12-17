@@ -207,6 +207,11 @@ func (c *ControlClient) Credential(ctx context.Context) (result Credential, resu
 		classification := error(ErrControlClientInvalid)
 		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
 			classification = ErrAuthorization
+			// A refused machine credential is replaced at once (as the API client does), not served until its
+			// renewal: config sync retried a superseded one every 30 s for 28 minutes (golden run 2026-12-17).
+			if rejected, ok := c.identities.(interface{ CredentialRejected(string) }); ok && response.StatusCode == http.StatusUnauthorized {
+				rejected.CredentialRejected(identity)
+			}
 		} else if response.StatusCode == http.StatusNotFound && controlErrorCode(response.Body) == "config_not_assigned" {
 			classification = ErrNotAssigned
 		}

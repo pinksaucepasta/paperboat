@@ -6,7 +6,7 @@ import "errors"
 
 type runtimeIdentityRenewalLock struct{}
 
-func openRuntimeIdentityRenewalLock(string) (*runtimeIdentityRenewalLock, error) {
+func openStateLock(string, string) (*runtimeIdentityRenewalLock, error) {
 	return nil, errors.ErrUnsupported
 }
 

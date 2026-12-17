@@ -405,6 +405,10 @@ func (w *signedWaiter) wait(ctx context.Context, topics map[Topic]int64) (map[To
 		return answer.Topics, nil
 	default:
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, responseLimit))
+		// A refused machine credential is replaced at once (as the API client does), not served until its renewal.
+		if rejected, ok := w.tokens.(interface{ CredentialRejected(string) }); ok && response.StatusCode == http.StatusUnauthorized {
+			rejected.CredentialRejected(token)
+		}
 		return nil, errorreport.HTTPStatusFailure(response)
 	}
 }

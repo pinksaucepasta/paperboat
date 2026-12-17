@@ -234,6 +234,14 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 		}
 	}
 	defer func() { <-s.renewal }()
+	unlock, err := enrollment.LockMachineControl(ctx, s.config.StateRoot)
+	if err != nil {
+		if usable {
+			return current.Credential, nil
+		}
+		return "", unavailable(err)
+	}
+	defer func() { _ = unlock() }()
 	return s.tokenLocked(ctx, store)
 }
 
@@ -357,10 +365,26 @@ func (s *Source) EnsureInitial(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", unavailable(err)
 	}
-	if current, currentErr := store.MachineControl(s.config.Clock().UTC(), 0); currentErr == nil {
-		return current.Credential, nil
-	} else if !expectedInvalidMachineControl(currentErr) {
-		return "", unavailable(currentErr)
+	stored := func() (string, bool, error) {
+		current, err := store.MachineControl(s.config.Clock().UTC(), 0)
+		if err == nil {
+			return current.Credential, true, nil
+		} else if !expectedInvalidMachineControl(err) {
+			return "", false, unavailable(err)
+		}
+		return "", false, nil
+	}
+	if token, ok, err := stored(); ok || err != nil {
+		return token, err
+	}
+	// Another Source or process may be minting now; its credential, once saved, is the one to use.
+	unlock, err := enrollment.LockMachineControl(ctx, s.config.StateRoot)
+	if err != nil {
+		return "", unavailable(err)
+	}
+	defer func() { _ = unlock() }()
+	if token, ok, err := stored(); ok || err != nil {
+		return token, err
 	}
 	return s.mintInitialLocked(ctx, store, false)
 }
