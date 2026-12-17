@@ -235,9 +235,14 @@ func TestCovR3Win13WaitForWindowsHostdPipeRefusals(t *testing.T) {
 		cause := errors.New("covr3win13 lifecycle server boom")
 		done := make(chan error, 1)
 		done <- cause
+		started := time.Now()
 		err := covR3win13CallBounded(t, func() error {
 			return waitForWindowsHostdPipe(context.Background(), pipe, sidValue, token, done)
 		})
+		// A dial of the absent pipe waits its full second: an exited listener is reported before any dial.
+		if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+			t.Fatalf("an exited listener took %v to report: it was dialed first", elapsed)
+		}
 		if err == nil || !strings.Contains(err.Error(), "exited before readiness") {
 			t.Fatalf("err = %v, want the exited-before-readiness refusal", err)
 		}
