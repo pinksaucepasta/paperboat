@@ -306,7 +306,8 @@ ORDER BY p.id,publication.hostname`, nodeID)
 // runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
 // not the 90 s before it is swept offline), or the machine is offline. The edge answers it 502 upstream_unavailable on
 // every edge instead of 503 tunnel_starting where the route lingers until its admission lapses and 404 elsewhere
-// (G-17). A tunnel whose machine never had a ready carrier is starting and is not listed. Prior art: cloudflared's
+// (G-17). A tunnel whose machine has a carrier admitted within its 45 s attach window and not ready yet is starting
+// (the window of migration 528), and one whose ended carrier's admission lapsed is left to the offline sweep. Prior art: cloudflared's
 // 1033 and ngrok's ERR_NGROK_3200 pages for a tunnel whose connector is gone. It grants no authority.
 func offlineTunnels(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
 	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT substring(t.stable_endpoint from 9) FROM tunnels t
@@ -318,8 +319,9 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
  AND EXISTS (SELECT 1 FROM tunnel_routes tr WHERE tr.tunnel_id=t.id AND tr.protocol='http' AND tr.desired_state='active')
  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND (NOT (m.state='online' AND m.online)
-  OR (EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ever_ready)
-   AND NOT EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ready)))
+  OR (EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ever_ready AND NOT a.ready AND a.expires_at>now())
+   AND NOT EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id
+    AND (a.ready OR (NOT a.ever_ready AND a.attached_at>now()-interval '45 seconds')))))
  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
  AND paperboat.node_workspace_edge_eligible($1,t.account_id,t.owner_team_id)
 ORDER BY 1`, nodeID)

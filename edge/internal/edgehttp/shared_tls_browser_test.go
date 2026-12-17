@@ -625,6 +625,17 @@ func (a *ownerOfflineAuthority) OwnerOffline(host string) bool {
 	return a.asleep.Load() && host == a.host
 }
 
+// tunnelOfflineAuthority lists host as a tunnel whose machine stopped serving it while stopped is set.
+type tunnelOfflineAuthority struct {
+	tlsAuthorityFixture
+	host    string
+	stopped atomic.Bool
+}
+
+func (a *tunnelOfflineAuthority) TunnelOffline(host string) bool {
+	return a.stopped.Load() && host == a.host
+}
+
 // serverWithheldAuthority lists host as withheld for the server's own failure while failed is set.
 type serverWithheldAuthority struct {
 	tlsAuthorityFixture
@@ -643,11 +654,14 @@ func (a *serverWithheldAuthority) Unavailable(host string) bool {
 func TestSharedTLSOwnerOfflinePreviewWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
 	offline := &ownerOfflineAuthority{}
 	withheld := &serverWithheldAuthority{}
+	stopped := &tunnelOfflineAuthority{}
 	for name, c := range map[string]struct {
 		authority PublicTCPAuthority
 		host      *string
 		listed    *atomic.Bool
-	}{"owner offline": {offline, &offline.host, &offline.asleep}, "server withheld": {withheld, &withheld.host, &withheld.failed}} {
+	}{"owner offline": {offline, &offline.host, &offline.asleep}, "server withheld": {withheld, &withheld.host, &withheld.failed},
+		// G-17: a stopped tunnel with no holder to forward to answered the unknown-name 404 on this edge.
+		"tunnel stopped": {stopped, &stopped.host, &stopped.stopped}} {
 		t.Run(name, func(t *testing.T) { testListedNameReachesTheHTTPSHandler(t, c.authority, c.host, c.listed) })
 	}
 }

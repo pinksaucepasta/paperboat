@@ -69,6 +69,24 @@ func TestOfflineTunnelsListAStoppedMachinesTunnelAtOnce(t *testing.T) {
 	if listed() {
 		t.Fatal("a tunnel whose new carrier is not ready yet is listed offline instead of starting")
 	}
+	// The daemon came back on another edge (a restart or failover) while the ended row here lingers: starting.
+	exec(carrier, f.hostOne, false, true)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes (id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at) VALUES ($1,'trk15-zone-b','1.0',$2,'ready',true,now(),'region-b','domain-b',ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour')`, f.nodeID+"-b", f.epoch)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.runtime_carrier_attachments WHERE edge_node_id=$1`, f.nodeID+"-b")
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, f.nodeID+"-b")
+	})
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active,agent_capabilities,attached_at,ever_ready)
+SELECT route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,$2,edge_process_epoch,public_identity_key,route_revision,$3,$3,admission,now()+interval '10 minutes',false,NULL,true,agent_capabilities,now(),false FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1 AND edge_node_id=$4`,
+		f.hostOne, f.nodeID+"-b", fmt.Sprintf("session_00000000-0000-4000-8000-%012d", (f.now.UnixNano()+1)%1e12), f.nodeID)
+	if listed() {
+		t.Fatal("a tunnel whose machine has a fresh admission on another edge is listed offline instead of starting")
+	}
+	exec(`DELETE FROM paperboat.runtime_carrier_attachments WHERE edge_node_id=$1`, f.nodeID+"-b")
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=now()-interval '1 second' WHERE machine_id=$1`, f.hostOne)
+	if listed() {
+		t.Fatal("an ended carrier whose admission lapsed (an old row) lists a machine still marked online")
+	}
 	exec(`UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, f.hostOne)
 	if !listed() {
 		t.Fatal("a tunnel whose machine was swept offline is not listed")

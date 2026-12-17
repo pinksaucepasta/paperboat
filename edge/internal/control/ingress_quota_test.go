@@ -108,9 +108,10 @@ func TestIngressAuthorityListsOwnerOfflinePreviews(t *testing.T) {
 	if !authority.OwnerOffline("asleep.preview.test") || authority.OwnerOffline("other.preview.test") || authority.AdmitsPreview("asleep.preview.test") {
 		t.Fatal("owner-offline set wrong: it must list only the named preview and grant no carrier decision")
 	}
-	// A stopped tunnel gets TLS like an asleep preview, and the tunnel's 502 page instead of the preview's (G-17).
-	if !authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.preview.test") {
-		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it still gets TLS")
+	// A stopped tunnel is its own set (G-17): the tunnel's 502 page, and never the preview's owner-offline answer, which
+	// would stop the edge forwarding it to a holder whose carrier came back.
+	if authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.preview.test") {
+		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it is not an owner-offline preview")
 	}
 	listed.Store(false)
 	if _, err := authority.snapshot(t.Context(), true); err != nil {
