@@ -54,6 +54,9 @@ func (CommandRunner) Run(ctx context.Context, name string, arguments ...string) 
 	command.Stdin = bytes.NewReader(nil)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
+	// A descendant that inherited the output pipes must not hold Wait past the deadline; the job's release below
+	// then ends that descendant too.
+	command.WaitDelay = time.Second
 	if err := command.Start(); err != nil {
 		return nil, err
 	}
