@@ -128,6 +128,41 @@ def cell(test_id, needs=()):
     return test, P.LINUX, 1
 
 
+class DevBuild(unittest.TestCase):
+    """golden-20261217: G-64 SETUP-FAILed on every copy, its custom machine running the official release the run used."""
+
+    def test_a_release_run_compiles_a_dev_build_of_the_same_commit_for_the_cells_that_need_it(self):
+        self.addCleanup(build._dev.clear)
+        root = temporary(self)
+        manifest = root / '2026.12.17.1' / 'manifest.json'
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({'commit': COMMIT}))
+        built = []
+        with mock.patch.object(build, 'CACHE', root / 'cache'), mock.patch.object(build, 'cached', return_value=None), \
+                mock.patch.object(build, 'build', lambda commit: built.append(commit) or Path('/c/dev-x/manifest.json')), \
+                mock.patch.object(build, 'ensure_gzs'):
+            build.start_dev(manifest)
+            self.assertEqual(build.dev_env(), {'E2E_BUILD': '/c/dev-x/manifest.json'})
+        self.assertEqual(built, [COMMIT])
+        compiled = root / 'dev-abc' / 'manifest.json'
+        build.start_dev(compiled)  # a compiled run: its own build, nothing more is built
+        self.assertEqual(build.dev_env(), {'E2E_BUILD': str(compiled)})
+
+    def test_only_a_cell_that_needs_it_gets_it(self):
+        started = []
+
+        def launch(run_dir, run_id, test, platform, copy, broken, lock, announce, extra=None):
+            started.append((test.id, extra))
+            return {'id': test.id, 'platform': platform, 'copy': copy, 'verdict': V.PASS}
+        cells = [cell('G-64', ('dev-build',)), cell('G-04')]
+        with mock.patch.object(runner, 'launch', launch), mock.patch.object(runner.durations, 'load', side_effect=OSError):
+            runner.run(temporary(self), 'r', cells, 1, announce=lambda *a, **k: None,
+                       dev_env=lambda: {'E2E_BUILD': '/c/dev-x/manifest.json'})
+        self.assertEqual(started, [('G-04', {}), ('G-64', {'E2E_BUILD': '/c/dev-x/manifest.json'})])
+        from e2e.core import meta
+        self.assertIn('dev-build', meta.collect()['G-64'].needs)
+
+
 class Background(unittest.TestCase):
     def test_cells_that_do_not_need_the_broken_candidates_start_before_they_exist(self):
         event, started = threading.Event(), []

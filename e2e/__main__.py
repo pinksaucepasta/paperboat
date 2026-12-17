@@ -239,6 +239,8 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
     os.environ.pop('E2E_BUILD_BROKEN', None)  # never one inherited from another run
     if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
         build.start_broken(manifest)  # in the background: cells that do not need them start at once
+    if any('dev-build' in test.needs for test, _, _ in flat(cells)):
+        build.start_dev(manifest)  # G-64's custom machine: a dev build of the same commit, also in the background
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
     from e2e.fixtures import azure, poolwatch, warm
     wanted = plans.wave(cells, args.jobs) if getattr(args, 'preclaim', False) else {}
@@ -262,6 +264,7 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
         if claims and plans.wants_browser(cells, args.jobs):
             warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
         records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env, left=left,
+                             dev_env=build.dev_env,
                              **({'previous': previous} if previous else {}))
     print((run_dir / 'report.md').read_text(), end='')
     code = V.EXIT[V.worst(record['verdict'] for record in runner.fold(records))]

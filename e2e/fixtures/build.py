@@ -289,6 +289,47 @@ def broken_env():
     return {'E2E_BUILD_BROKEN': broken_paths()}
 
 
+_dev = {}  # the background build of the dev build G-64 runs as its custom machine: thread, path, error
+
+
+def start_dev(manifest_path):
+    """G-64's custom machine must run a dev build of the commit under test (an official-format build is refused there);
+    a run of the published release (the default) compiles one in the background, as for G-25's candidates. A run that
+    compiles uses its own build."""
+    _dev.clear()
+    if Path(manifest_path).parent.name.startswith('dev-'):
+        _dev['path'] = str(manifest_path)
+        return
+
+    def work():
+        try:
+            commit = json.loads(Path(manifest_path).read_text())['commit']
+            CACHE.mkdir(parents=True, exist_ok=True)
+            with open(CACHE / f'.lock-{commit}', 'w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)  # parallel runs build once
+                path = cached(commit) or build(commit)
+            ensure_gzs(path)
+            _dev['path'] = str(path)
+        except BaseException as problem:  # the cell that waits for it must hear of it
+            _dev['error'] = f'{type(problem).__name__}: {problem}'
+    _dev['thread'] = threading.Thread(target=work, name='dev-build', daemon=True)
+    _dev['thread'].start()
+
+
+def dev_env():
+    """The environment a cell that needs a dev build is started with (E2E_BUILD: its manifest), once it is built."""
+    thread = _dev.get('thread')
+    if thread is not None:
+        thread.join(BUILD_SECONDS + 600)
+        if thread.is_alive():
+            raise V.SetupError(f'the dev build is not built after {BUILD_SECONDS + 600} s')
+    if 'error' in _dev:
+        raise V.SetupError(f'building the dev build failed: {_dev["error"]}')
+    if 'path' not in _dev:
+        raise V.SetupError('harness bug: no dev build was started for a cell that needs one (build.start_dev)')
+    return {'E2E_BUILD': _dev['path']}
+
+
 def say(text):
     print(f'{time.strftime("%H:%M:%S", time.gmtime())}Z build: {text}', flush=True)
 

@@ -228,22 +228,28 @@ def read_result(directory, test, platform, copy, code, hung):
     return record
 
 
-def needs_broken(cell):
-    return any('broken-candidate' in test.needs for test in (cell.tests if isinstance(cell, plans.Group) else (cell[0],)))
+def needs_broken(cell, need='broken-candidate'):
+    """Whether a row of the cell needs a build made in the background: G-25's broken candidates, or a dev build (G-64)."""
+    return any(need in test.needs for test in (cell.tests if isinstance(cell, plans.Group) else (cell[0],)))
+
+
+def needs_dev(cell):
+    return needs_broken(cell, 'dev-build')
 
 
 def cell_key(record):
     return (record['id'], record['platform'], record['copy'])
 
 
-def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None):
+def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=None, previous=(), left=None, dev_env=None):
     """broken: {test_id: sabotage name}. Returns the records of every attempt; results.json and report.md are rewritten as
     they come. A cell is (Test, platform, copy), or a plan.Group: one process for its rows (`e2e run --grouped`).
     broken_env: () -> env, called (it waits for the background build) only before a cell that needs the broken candidates
     starts; those cells go last, so no slot idles while they build.
     previous: the attempts an earlier `run` of this run dir made. A plain cell in `cells` that has one is a rerun: its next
     attempt, in its own `attempt-N` directory, same copy number.
-    left: a list the runner keeps to the cells that have not finished (fixtures/poolwatch.py starts runners for them)."""
+    left: a list the runner keeps to the cells that have not finished (fixtures/poolwatch.py starts runners for them).
+    dev_env: () -> env, as broken_env, before a cell that needs a dev build (build.dev_env)."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     operator_lock, write_lock, records = threading.Lock(), threading.Lock(), list(previous)
@@ -267,14 +273,19 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
                 extra = broken_env()
             except V.SetupError as problem:  # the cell starts without them and fails by itself
                 say(f'broken update candidates: {problem}')
+        if dev_env and needs_dev(cell):
+            try:
+                extra = dict(extra, **dev_env())
+            except V.SetupError as problem:  # the cell starts with the run's build and says it needs a dev one
+                say(f'dev build: {problem}')
         if isinstance(cell, plans.Group):
             return launch_group(run_dir, run_id, cell, broken, say, extra)
         test, platform, copy = cell
         attempt = attempts.get((test.id, platform, copy), 0) + 1
         return [launch(run_dir, run_id, test, platform, copy, (broken or {}).get(test.id, ''), operator_lock, say, extra,
                        **({'attempt': attempt} if attempt > 1 else {}))]
-    if broken_env:
-        cells = sorted(cells, key=needs_broken)  # stable: False first
+    if broken_env or dev_env:
+        cells = sorted(cells, key=lambda cell: needs_broken(cell) or needs_dev(cell))  # stable: False first
     try:
         if left is not None:
             left[:] = cells

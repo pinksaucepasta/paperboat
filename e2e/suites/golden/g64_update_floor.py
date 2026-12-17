@@ -4,9 +4,9 @@ custom builds are unaffected (F14-07).
 Ported from the deleted device-smoke update_floor.py to the configured test environment: the operator API
 (e2e/fixtures/operator_api.py, the run's configured API) sets and clears the client-update-policy floor;
 the official machine runs the previous published release (the published installer, as G-25 installs it) and
-the floor is the newest published release above it; the custom machine runs the build under test, which
-must be a dev build (E2E_BUILD_SOURCE=compile) — an official-format build is refused as a custom machine
-before anything changes. The floor is cleared in a cleanup registered before it is set, so a failed cell
+the floor is the newest published release above it; the custom machine runs the build under test as a dev build: a run of the published release compiles one of the
+same commit in the background for this row (need `dev-build`, build.start_dev); an official-format build is
+refused as a custom machine before anything changes. The floor is cleared in a cleanup registered before it is set, so a failed cell
 never leaves the test environment floored. The floor's reason is shown to users in the refusal, so it names
 this row.
 """
@@ -65,7 +65,7 @@ def doctor_overall(device):
                  'the dev (custom) build works and its doctor health is unchanged under the floor',
                  'the floor is cleared (also on failure, by cleanup) and the official build works again at its '
                  'unchanged version within 180 s'],
-        timeout=2400, needs=['account', 'devices:2', 'published-release'],
+        timeout=2400, needs=['account', 'devices:2', 'published-release', 'dev-build'],
         breaks={'floor-not-set': 'the floor is never set, so the official build is never refused and the refusal '
                                  'step fails within its bound'},
         proof_pending='not run live yet: sets the configured environment\'s update floor; coordinator runs it')
@@ -103,7 +103,7 @@ def run(t):
         custom_version = lifecycle.installed_version(t, custom)
         if re.fullmatch(OFFICIAL_VERSION, custom_version or ''):
             raise V.SetupError(f'the custom machine runs official version {custom_version}; G-64 needs a dev build '
-                               'there (run with E2E_BUILD_SOURCE=compile)')
+                               'there (the run compiles one for it: see "dev build:" in progress.log)')
         t.note('custom_version', custom_version)
         baseline = doctor_overall(custom)
     floor = latest
