@@ -10,9 +10,12 @@ set -eu
 conf=/etc/pgbackrest/pgbackrest.conf stanza=paperboat self=/usr/local/sbin/paperboat-backup
 say() { echo "$(date -u +%FT%TZ) paperboat-backup: $*"; }
 die() { say "$*" >&2; exit 1; }
-pgbr() { t=$1; shift; timeout "$t" runuser -u postgres -- pgbackrest --stanza=$stanza "$@"; }  # pgbr TIMEOUT ARGS...
+# pgbr TIMEOUT ARGS...; idle (backup, verify, restore-test) runs at low CPU and IO priority, as the old systemd units did
+# shellcheck disable=SC2086 # idle is a word list
+pgbr() { t=$1; shift; timeout "$t" ${idle:-} runuser -u postgres -- pgbackrest --stanza=$stanza "$@"; }
 time_ok() {
   case $1 in [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]\ [0-2][0-9]:[0-5][0-9]:[0-5][0-9]) ;; *) return 1 ;; esac
+  date -u -d "$1" >/dev/null 2>&1  # a real date and time, checked before anything stops
 }
 [ "$(id -u)" = 0 ] || die "run as root on the database host"
 cluster() {  # the Debian cluster pgBackRest backs up, from the config setup wrote
@@ -79,7 +82,7 @@ EOF
   chown root:postgres "$conf.new" && mv "$conf.new" "$conf"
   log=/var/log/pgbackrest/paperboat-backup.log
   cat > /etc/cron.d/paperboat-backup <<EOF
-# deploy/pgbackrest/backup.sh setup; host time (UTC). Output in $log.
+# deploy/pgbackrest/backup.sh setup; the host time zone (UTC on our hosts). Output in $log.
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 1 * * 0   root paperboat-backup backup full >> $log 2>&1
 0 1 * * 1-6 root paperboat-backup backup diff >> $log 2>&1
@@ -172,9 +175,9 @@ restore() {  # TIME|latest: replace the live cluster (pgBackRest user guide "Poi
     pg_ctlcluster "$version" main stop
   fi
   say "restore: restoring ${target:-the newest archived state}${target:+ UTC} into $live"
-  pgbr 4h --delta \
-    ${target:+--type=time} ${target:+--target=$target+00} ${target:+--target-action=promote} restore
-  pg_ctlcluster "$version" main start
+  if [ -n "$target" ]; then set -- --type=time "--target=$target+00" --target-action=promote; else set --; fi
+  pgbr 4h --delta "$@" restore
+  pg_ctlcluster "$version" main start || true  # a long replay outlasts its wait; promoted below watches it to the end
   promoted "$live"
   issuer_epoch | sql -d paperboat
   say "restore: done: $(sql -d paperboat -c "$q_check"). Start the server whose schema that is; then: paperboat-backup backup full"
@@ -214,6 +217,9 @@ END $$;
 ISSUER_EPOCH
 }
 
+case ${1:-}:$# in
+  backup:2 | verify:1 | restore-test:*) idle="nice -n 10 ionice -c 3" ;;
+esac
 case ${1:-}:$# in
   setup:1) setup ;;
   backup:2) case $2 in full | diff) pgbr 6h --type="$2" backup && say "backup $2 done" ;; *) die "backup full|diff" ;; esac ;;

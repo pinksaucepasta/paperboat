@@ -56,6 +56,8 @@ paperboat-backup restore-test | tee /tmp/rt.out; grep -q 'restore-test: PASS' /t
 paperboat-backup restore-test "$at" | grep -q "holds 5 tables, migration 700, 52 users" || fail "restore-test $at"
 [ ! -e /var/lib/postgresql/restoretest ] || fail "restore-test left its copy"
 
+! paperboat-backup restore '2026-19-01 00:00:00' 2>/dev/null || fail "restore took month 19"
+[ "$(q 'select 1')" = 1 ] || fail "a refused time stopped Postgres"
 runuser -u postgres -- psql -X -d paperboat -c 'select pg_sleep(60)' >/dev/null 2>&1 &
 sleep 2
 ! paperboat-backup restore "$at" 2>/tmp/busy.err || fail "restore ran while a client was connected"
