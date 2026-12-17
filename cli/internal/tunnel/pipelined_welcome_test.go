@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // pipelinedExec sends hello and starts an exec over a pipelined welcome; first answers in place of the welcome.
@@ -103,12 +104,28 @@ func TestExecStartWriteRefusalIsNotStarted(t *testing.T) {
 	}
 }
 
-type refusingWrites struct {
-	*execMessageConnection
-	err error
+// The start request carries this invocation's reference, so the machine runs and reports the command under the
+// reference pb shows (before, the machine reported a failed exec under a reference of its own).
+func TestExecStartRequestCarriesTheSupportReference(t *testing.T) {
+	reference := supportref.New()
+	message := &refusingWrites{execMessageConnection: newExecMessageConnection(), err: &native.AdmissionRefusal{Code: native.AdmissionDenied}}
+	_, _ = helperRequestSyncOperation(supportref.WithContext(t.Context(), reference), message, "exec.v1", "operation_exec_1", json.RawMessage(`{}`), nil)
+	var sent helperFrame
+	if json.Unmarshal(message.written, &sent) != nil || sent.SupportReference != reference {
+		t.Fatalf("start request %s, want support_reference %q", message.written, reference)
+	}
 }
 
-func (r *refusingWrites) WriteMessage(context.Context, helperMessageType, []byte) error { return r.err }
+type refusingWrites struct {
+	*execMessageConnection
+	err     error
+	written []byte
+}
+
+func (r *refusingWrites) WriteMessage(_ context.Context, _ helperMessageType, data []byte) error {
+	r.written = append([]byte(nil), data...)
+	return r.err
+}
 
 // Anything else in place of the welcome fails closed, and since the start request may have reached the host it is
 // uncertain, never "not started": a lost transport, or the start response arriving before the welcome.

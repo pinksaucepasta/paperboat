@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -31,6 +33,14 @@ func TestControlRequestPropagatesAndPreservesSupportReference(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.SupportReference != serverReference {
 		t.Fatalf("error = %#v", err)
+	}
+	// One failure, one reference: the caller's report of it is filed under the server's, not the caller's own.
+	wrapped := fmt.Errorf("sign in: %w", err)
+	if got := supportref.FromError(wrapped); got != serverReference {
+		t.Fatalf("FromError = %q, want the server's %q", got, serverReference)
+	}
+	if got := errorreport.ProjectFault(ctx, "paperboat-mobile", "login", "command", "command_failed", wrapped).SupportReference; got != serverReference {
+		t.Fatalf("fault reference = %q, want the server's %q", got, serverReference)
 	}
 }
 

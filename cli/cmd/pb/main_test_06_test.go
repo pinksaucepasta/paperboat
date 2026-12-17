@@ -322,6 +322,15 @@ func TestCommandFailureBorrowsTerminalReferenceWithoutHidingIndependentFault(t *
 	}
 }
 
+// A server refusal the daemon relays keeps the server's reference, so pb shows and reports the one the server stored.
+func TestCommandFailureKeepsTheReferenceTheDaemonRelayed(t *testing.T) {
+	const ref = "support_01234567-89ab-4def-8123-456789abcdef"
+	err := fmt.Errorf("open exec stream: %w", &localapi.RemoteError{StatusCode: http.StatusForbidden, Code: localapi.TokenScopeCode, Message: "refused", SupportReference: ref})
+	if failure := classifyCommandFailure(err); failure.supportReference != ref {
+		t.Fatalf("failure = %+v, want it under %q", failure, ref)
+	}
+}
+
 // Round 10 (Linux test machine, test-r10a/b): a just-paired peer stayed cached offline in the daemon's snapshot until its next
 // refresh, and pb exec refused it ("the machine is offline") for ~2 min while ping worked. A cached presence must
 // never refuse: a machine the snapshot does not see ready is resolved on the server.

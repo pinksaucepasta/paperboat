@@ -31,7 +31,7 @@ import java.util.concurrent.Executors
 /**
  * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
  * as JSON, the OS-shaped ones (consent, pickers, files, settings) are handled here. Errors reach Dart as
- * PlatformException(code, message) with the core's stable code and user sentence.
+ * PlatformException(code, message, details) with the core's stable code, user sentence and support reference.
  */
 class CorePlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     private val pool = Executors.newFixedThreadPool(4)
@@ -131,8 +131,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             }
             activity.runOnUiThread { result.success(value) }
         } catch (e: Exception) {
-            val (code, message) = coreError(method, e)
-            activity.runOnUiThread { result.error(code, message, null) }
+            val (code, message, reference) = coreError(method, e)
+            activity.runOnUiThread { result.error(code, message, reference) }
         }
     }
 
@@ -373,10 +373,19 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         else -> value
     }
 
-    /** The core's errors are JSON {"code","message"}; anything else is a local failure with a plain sentence. */
-    private fun coreError(method: String, e: Exception): Pair<String, String> {
+    /**
+     * The core's errors are JSON {"code","message","reference"?}; the reference (null when the core sent none) reaches Dart as
+     * the PlatformException's details. A known local failure is a plain sentence with no reference; anything else is
+     * reported by the core (platformFailure), which answers with the same JSON.
+     */
+    private fun coreError(method: String, e: Exception): Triple<String, String, String?> {
         val text = e.message ?: ""
-        runCatching { JSONObject(text) }.getOrNull()?.let { return it.optString("code", "internal") to it.optString("message", GENERIC) }
+        parseCoreError(text)?.let { return it }
+        localError(e, text)?.let { (code, message) -> return Triple(code, message, null) }
+        return platformFailure(method, e)
+    }
+
+    private fun localError(e: Exception, text: String): Pair<String, String>? {
         return when (text) {
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
@@ -384,19 +393,19 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
-            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else "internal" to platformFailure(method, e)
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else null
         }
     }
 
-    /** An unexpected exception, reported by the core: the sentence names the step and carries a support reference. */
-    private fun platformFailure(method: String, e: Exception): String =
-        runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull() ?: GENERIC
+    /** An unexpected exception, reported by the core: its JSON error names the step and the reference it was reported with. */
+    private fun platformFailure(method: String, e: Exception): Triple<String, String, String?> =
+        runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull()?.let(::parseCoreError)
+            ?: Triple("internal", GENERIC, null)
 
     private companion object {
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
-        const val GENERIC = "Something went wrong in Paperboat. Try again."
         const val ERROR_NOT_STARTED = "core not started"
         const val ERROR_FILE_OPEN = "file open"
         const val ERROR_INBOX_GONE = "inbox gone"
@@ -409,3 +418,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_SAVE = "save failed"
     }
 }
+
+private const val GENERIC = "Something went wrong in Paperboat. Try again."
+
+/** The core's JSON error {"code","message","reference"?} as code, sentence and reference (null when absent), or null when text is not one. */
+internal fun parseCoreError(text: String): Triple<String, String, String?>? =
+    runCatching { JSONObject(text) }.getOrNull()?.let {
+        Triple(it.optString("code", "internal"), it.optString("message", GENERIC), it.optString("reference").ifEmpty { null })
+    }

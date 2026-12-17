@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 func TestDeviceAddressKeepsTheLaptopSlot(t *testing.T) {
@@ -302,6 +303,37 @@ func TestFlowGuardCapsMachineAndRemembersRefusals(t *testing.T) {
 	g.refuse("mch_2", 22)
 	if !g.refused("mch_2", 22) || g.refused("mch_2", 23) {
 		t.Fatal("refusal not remembered for exactly its port inside refusalMemory")
+	}
+}
+
+// One failure, one reference (12-17 09:09 IST: a sign-in refused with 400 was stored by the server under its
+// reference while the app minted, showed and reported another): the server's reference is the one shown and reported.
+func TestServerReferenceIsTheOneShownAndReported(t *testing.T) {
+	c := testCore(t)
+	server := supportref.New()
+	var faults []errorreport.Fault
+	t.Cleanup(errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) }))
+	shown := c.shown("signIn", failure("network", "Paperboat could not start sign-in. Check the connection and try again.", &api.APIError{Status: 400, Code: "invalid_request", SupportReference: server}))
+	if shown.reference != server {
+		t.Fatalf("shown reference %q, want the server's %q", shown.reference, server)
+	}
+	if len(faults) != 1 || faults[0].SupportReference != server {
+		t.Fatalf("reported faults %+v, want one under the server's %q", faults, server)
+	}
+	// Dart reads the reference as a field, never out of the sentence; the sentence is unchanged.
+	var encoded struct{ Code, Message, Reference string }
+	if err := json.Unmarshal([]byte(encodeError(shown).Error()), &encoded); err != nil || encoded.Reference != server || encoded.Message != shown.text() {
+		t.Fatalf("encoded %+v (%v), want reference %q and the shown sentence", encoded, err, server)
+	}
+	// An unexpected Android exception comes back encoded the same way, its reference a field equal to the sentence's.
+	var platform struct{ Code, Message, Reference string }
+	if err := json.Unmarshal([]byte(c.PlatformFailure("files.pick", "IllegalStateException")), &platform); err != nil || platform.Code != "internal" ||
+		!supportref.Valid(platform.Reference) || !strings.HasSuffix(platform.Message, "Support reference: "+platform.Reference+".") {
+		t.Fatalf("platform failure %+v (%v)", platform, err)
+	}
+	var none struct{ Reference *string }
+	if err := json.Unmarshal([]byte(encodeError(failure("invalid_request", "Choose a file.", nil)).Error()), &none); err != nil || none.Reference == nil || *none.Reference != "" {
+		t.Fatalf("a failure without a reference must encode an empty reference: %v", err)
 	}
 }
 

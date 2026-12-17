@@ -768,7 +768,9 @@ type RemoteError struct {
 	Code       string
 	Message    string
 	RequestID  string
-	cause      error
+	// SupportReference is the reference the failure was recorded under upstream (a server refusal), or "".
+	SupportReference string
+	cause            error
 }
 
 func (e *RemoteError) Error() string {
@@ -782,6 +784,14 @@ func (e *RemoteError) Error() string {
 }
 
 func (e *RemoteError) Unwrap() error { return e.cause }
+
+// DiagnosticSupportReference is the upstream reference the daemon passed on (supportref.Carrier).
+func (e *RemoteError) DiagnosticSupportReference() string {
+	if e == nil {
+		return ""
+	}
+	return e.SupportReference
+}
 func (e *RemoteError) DiagnosticStatus() int {
 	if e == nil {
 		return 0
@@ -795,8 +805,9 @@ func decodeRemoteErrorReader(status int, reader io.Reader) error {
 		Code      string `json:"code"`
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
+		Reference string `json:"support_reference"`
 	}
-	if decodeStrictJSON(reader, &remote) != nil || remote.Schema != ProtocolV1 || !safeValue(remote.Code) || !safeText(remote.Message) || !validRequestID(remote.RequestID) {
+	if decodeStrictJSON(reader, &remote) != nil || remote.Schema != ProtocolV1 || !safeValue(remote.Code) || !safeText(remote.Message) || !validRequestID(remote.RequestID) || (remote.Reference != "" && !supportref.Valid(remote.Reference)) {
 		return ErrInvalidResponse
 	}
 	var cause error
@@ -815,7 +826,7 @@ func decodeRemoteErrorReader(status int, reader io.Reader) error {
 	if remote.Code == "exec_start_uncertain" {
 		cause = ErrExecStartUncertain
 	}
-	return &RemoteError{StatusCode: status, Code: remote.Code, Message: remote.Message, RequestID: remote.RequestID, cause: cause}
+	return &RemoteError{StatusCode: status, Code: remote.Code, Message: remote.Message, RequestID: remote.RequestID, SupportReference: remote.Reference, cause: cause}
 }
 
 func decodeStrictJSON(reader io.Reader, target any) error {

@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, authorizer Authorizer, connectionCtx context.Context, conn Connection, terminalState *terminalConnectionState) {
@@ -57,7 +58,7 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 		if frame.Capability == "config.compare.v1" {
 			operationParent = connectionCtx
 		}
-		opCtx, cancel := context.WithTimeout(operationParent, deadline)
+		opCtx, cancel := context.WithTimeout(supportref.WithContext(operationParent, frame.SupportReference), deadline)
 		authorization, err := authorizer.Authorize(opCtx, frame)
 		if err != nil {
 			if reportAuthorizationFailure(opCtx, err) {

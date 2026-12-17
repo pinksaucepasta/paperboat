@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -89,7 +88,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		ObserveStreamError: func(err error) {
 			if err != nil {
 				logPreviewStreamError(err)
-				errorreport.Current().CaptureFailure(supportref.WithContext(config.RunContext, supportref.FromError(err)), "paperboat-daemon", "preview", "delivery", "transport_failed", err)
+				errorreport.Current().CaptureFailure(config.RunContext, "paperboat-daemon", "preview", "delivery", "transport_failed", err)
 			}
 		},
 	})

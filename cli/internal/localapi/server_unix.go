@@ -456,7 +456,7 @@ func (s *Server) fileTransfer(writer http.ResponseWriter, request *http.Request,
 		if writeServerRefusal(writer, requestID, err) {
 			return
 		}
-		writeError(writer, http.StatusServiceUnavailable, requestID, "file_transfer_unavailable", "file transfer setup failed; retry the transfer")
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, "file_transfer_unavailable", "file transfer setup failed; retry the transfer", supportref.FromError(err))
 		return
 	}
 	hijacker, ok := writer.(http.Hijacker)
@@ -526,7 +526,7 @@ func (s *Server) fileTransferStream(writer http.ResponseWriter, request *http.Re
 		if writeServerRefusal(writer, requestID, err) {
 			return
 		}
-		writeError(writer, http.StatusServiceUnavailable, requestID, "file_transfer_stream_unavailable", "file transfer stream could not open; refresh the target and retry the transfer")
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, "file_transfer_stream_unavailable", "file transfer stream could not open; refresh the target and retry the transfer", supportref.FromError(err))
 		return
 	}
 	hijacker, ok := writer.(http.Hijacker)
@@ -595,7 +595,7 @@ func (s *Server) peerProbe(writer http.ResponseWriter, request *http.Request, re
 		}
 		errorreport.Current().CaptureFailure(request.Context(), "paperboatd", "peer_probe", "peer_connect", "native_private_failed", err)
 		s.recordCause(request.Context(), "peer_probe", err)
-		writeError(writer, http.StatusServiceUnavailable, requestID, "peer_probe_unavailable", "peer probe failed; check target connectivity with pb doctor")
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, "peer_probe_unavailable", "peer probe failed; check target connectivity with pb doctor", supportref.FromError(err))
 		return
 	}
 	if !validNativeProbePath(result.Path) || result.RTTNanoseconds < 0 {
@@ -642,7 +642,7 @@ func (s *Server) inspectorRequest(writer http.ResponseWriter, request *http.Requ
 		}
 		errorreport.Current().CaptureFailure(request.Context(), "paperboatd", "inspector", "peer_connect", "native_private_failed", err)
 		s.recordCause(request.Context(), "inspector", err)
-		writeError(writer, http.StatusServiceUnavailable, requestID, "inspector_unavailable", "inspector request failed; check target connectivity with pb doctor")
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, "inspector_unavailable", "inspector request failed; check target connectivity with pb doctor", supportref.FromError(err))
 		return
 	}
 	encoded, err := json.Marshal(result)
@@ -770,7 +770,7 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 				}
 			}
 		}
-		writeError(writer, http.StatusServiceUnavailable, requestID, code, message)
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, code, message, supportref.FromError(err))
 		return
 	}
 	hijacker, ok := writer.(http.Hijacker)
@@ -990,7 +990,7 @@ func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request,
 		if writeServerRefusal(writer, requestID, err) {
 			return
 		}
-		writeError(writer, http.StatusServiceUnavailable, requestID, "recipe_enroll_failed", "recipe enrollment failed")
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, "recipe_enroll_failed", "recipe enrollment failed", supportref.FromError(err))
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json")
@@ -1252,6 +1252,12 @@ func (s *Server) watch(writer http.ResponseWriter, request *http.Request, reques
 }
 
 func writeError(writer http.ResponseWriter, status int, requestID, code, message string) {
+	writeErrorReference(writer, status, requestID, code, message, "")
+}
+
+// writeErrorReference is writeError for a failure whose error may carry the reference another producer recorded it
+// under (a server's answer, supportref.FromError): pb shows and reports that one instead of its own; "" when none.
+func writeErrorReference(writer http.ResponseWriter, status int, requestID, code, message, reference string) {
 	if len(message) > 512 {
 		message = message[:512]
 	}
@@ -1263,7 +1269,8 @@ func writeError(writer http.ResponseWriter, status int, requestID, code, message
 		Code      string `json:"code"`
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
-	}{ProtocolV1, code, message, requestID})
+		Reference string `json:"support_reference,omitempty"`
+	}{ProtocolV1, code, message, requestID, reference})
 }
 
 func localRequestID() string {

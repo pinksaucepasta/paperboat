@@ -20,10 +20,13 @@ no domain literal anywhere in code (tools/check_domains.py). Dart passes it to n
 ## 1. Dart ↔ Kotlin
 
 MethodChannel `paperboat/core`. Every call: `invokeMethod(name, Map args)` → `Map` result (or `null`).
-Errors: `PlatformException(code, message)` where `code` is a stable string (below) and `message` is a
+Errors: `PlatformException(code, message, details)` where `code` is a stable string (below) and `message` is a
 user-facing sentence that names the step that failed and what to do (console wording rules: say "machine",
 ≤20 words, no raw server codes). Unless the user caused it, `message` ends "Support reference: support_…."
 (the server's reference for a refusal, else the one the core reported it with). Dart shows `message` as is.
+`details` is that same support reference as a plain string (the core's JSON error `{"code","message","reference"}`;
+absent when the user caused it): Dart tags its own events with it (`support_reference`)
+and never reads the sentence for it.
 Transfer and terminal event messages follow the same rule.
 
 EventChannel `paperboat/events`: stream of `Map` with key `type`.
@@ -142,7 +145,7 @@ func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin 
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
 func (c *Core) CACertificatePEM() (string, error)
-func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the sentence with step + support reference
+func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns its JSON error {"code","message","reference"} like any core error
 ```
 Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
 `model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,

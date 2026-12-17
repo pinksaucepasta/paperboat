@@ -259,6 +259,35 @@ func TransportOperation(base http.RoundTripper, origin, operation string) http.R
 	return ownedTransport{base: base, scheme: u.Scheme, host: u.Host, operation: Operation(operation)}
 }
 
+// ReferenceTransport names the support reference on requests to origin and nothing else, for clients whose callers
+// observe and report their own failures (the daemons' control loops): the reference is ctx's, else the process's, the
+// same one a later report of the failure resolves to, so the server records it under the reference the caller reports.
+func ReferenceTransport(base http.RoundTripper, origin string) http.RoundTripper {
+	u, err := url.Parse(origin)
+	if err != nil || base == nil {
+		return base
+	}
+	return referenceTransport{base: base, scheme: u.Scheme, host: u.Host}
+}
+
+type referenceTransport struct {
+	base         http.RoundTripper
+	scheme, host string
+}
+
+func (t referenceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != t.scheme || req.URL.Host != t.host || supportref.Valid(req.Header.Get(supportref.Header)) {
+		return t.base.RoundTrip(req)
+	}
+	reference := supportref.FromContext(Current().ambient(req.Context()))
+	if reference == "" {
+		return t.base.RoundTrip(req)
+	}
+	clone := req.Clone(req.Context())
+	clone.Header.Set(supportref.Header, reference)
+	return t.base.RoundTrip(clone)
+}
+
 type ownedTransport struct {
 	base         http.RoundTripper
 	scheme, host string
@@ -307,12 +336,7 @@ func (t ownedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	reference := clone.Header.Get(supportref.Header)
 	if !supportref.Valid(reference) {
-		reference = supportref.FromContext(req.Context())
-	}
-	if reference == "" && r != nil {
-		if ambient := r.ambientReference.Load(); ambient != nil {
-			reference = *ambient
-		}
+		reference = supportref.FromContext(r.ambient(req.Context()))
 	}
 	if !supportref.Valid(reference) {
 		reference = supportref.New()
@@ -667,12 +691,7 @@ func (r *Reporter) ServiceLifecycle(ctx context.Context, component, stage string
 		if diagnosticlog.QuietFailure(err) {
 			return
 		}
-		fault := ProjectFault(ctx, "paperboat-daemon", stage, stage, prefix+"_failed", err)
-		if r != nil && supportref.FromContext(ctx) == "" {
-			if reference := r.ambientReference.Load(); reference != nil {
-				fault.SupportReference = *reference
-			}
-		}
+		fault := ProjectFault(r.ambient(ctx), "paperboat-daemon", stage, stage, prefix+"_failed", err)
 		switch fault.Cause {
 		case "context_canceled":
 			fault.Code = prefix + "_canceled"

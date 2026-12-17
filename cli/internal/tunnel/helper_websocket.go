@@ -44,6 +44,8 @@ type helperFrame struct {
 	Capability  string          `json:"capability,omitempty"`
 	DeadlineMS  uint32          `json:"deadline_ms,omitempty"`
 	Payload     json.RawMessage `json:"payload,omitempty"`
+	// SupportReference is this invocation's reference: the machine runs and reports the request under it.
+	SupportReference string `json:"support_reference,omitempty"`
 }
 
 type helperRemoteError struct {

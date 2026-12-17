@@ -64,7 +64,8 @@ func InstallFaultObserver(observe func(context.Context, Fault)) func() {
 }
 
 // ProjectFault traverses at most sixteen error nodes, including joined errors.
-// The finite traversal also handles cyclic wrappers.
+// The finite traversal also handles cyclic wrappers. Its reference is the one a producer in err recorded the failure
+// under (supportref.FromError), else ctx's, else a new one: one failure is found under one reference everywhere.
 func ProjectFault(ctx context.Context, component, operation, stage, code string, err error) (f Fault) {
 	if err == nil || !safeComponent(component) || !safeClassification(stage) || !safeClassification(code) {
 		return Fault{}
@@ -88,6 +89,9 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 			f.Errno, f.HTTPStatus = 0, 0
 		}
 	}()
+	if reference := supportref.FromError(err); reference != "" {
+		f.SupportReference = reference
+	}
 	p := reporting.Project(err, reporting.Options{Classify: []reporting.NodeClassifier{remoteCause}, Visit: func(current error) {
 		if staged, ok := current.(interface{ DiagnosticStage() string }); ok {
 			if stage := faultStage(staged.DiagnosticStage()); stage != "unknown" {

@@ -293,7 +293,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	// Every control-plane call shares one backoff, so a computer the account no longer accepts asks
 	// about it rarely instead of once per loop iteration.
-	controlTransport := &controlbackoff.Transport{Base: peerHTTPTransport, Host: controlHost(cfg.ServerURL)}
+	controlTransport := &controlbackoff.Transport{Base: errorreport.ReferenceTransport(peerHTTPTransport, cfg.ServerURL), Host: controlHost(cfg.ServerURL)}
 	source.HTTPClient = &http.Client{Transport: controlTransport}
 	// steps is the daemon's one step tracker: failing start steps and loops show in pb status and pb doctor.
 	steps := health.New(buildinfo.Version, nil, nil)

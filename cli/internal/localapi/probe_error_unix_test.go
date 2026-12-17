@@ -59,6 +59,35 @@ func TestProbeFailureKeepsCausePrivateAndCorrelated(t *testing.T) {
 	}
 }
 
+// A failure the server recorded under its reference reaches pb with that reference, and the daemon reports it under
+// the same one, though pb's own request reference differs: one failure, one reference.
+func TestProbeFailurePassesOnTheServersReference(t *testing.T) {
+	value, err := NewPeerStreamRequest("machine_test", "environment_test", 1, "health_probe", "operation_test", "credential_test", time.Now().Add(time.Minute), 1024, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := supportref.New()
+	input := httptest.NewRequest(http.MethodPost, "/v1/peer-probes", bytes.NewReader(body))
+	input = input.WithContext(supportref.WithContext(input.Context(), supportref.New()))
+	input.Header.Set("Content-Type", "application/json")
+	var faults []errorreport.Fault
+	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
+	defer restore()
+	response := httptest.NewRecorder()
+	(&Server{config: ServerConfig{PeerProbes: failingProbe{supportref.WrapError(errors.New("descriptor refused"), server)}}}).peerProbe(response, input, localRequestID(), Peer{})
+	remote, ok := decodeRemoteErrorReader(response.Code, response.Body).(*RemoteError)
+	if !ok || remote.SupportReference != server || supportref.FromError(remote) != server {
+		t.Fatalf("remote error %#v, want the server's reference %q", remote, server)
+	}
+	if len(faults) != 1 || faults[0].SupportReference != server {
+		t.Fatalf("faults %#v, want one under the server's reference", faults)
+	}
+}
+
 func (p reportingProbe) ProbePeer(context.Context, Peer, PeerStreamRequest) (PeerProbeResult, error) {
 	return p.result, nil
 }

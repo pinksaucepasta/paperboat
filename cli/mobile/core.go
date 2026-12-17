@@ -280,18 +280,14 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	case "vpn", "vpn_listing", "ca":
 		operation, code = "access", "native_private_failed"
 	}
-	ctx := c.lifetime
-	if u != nil && u.reference != "" { // the server's reference for this refusal: one reference on both sides
-		ctx = supportref.WithContext(ctx, u.reference)
-	}
 	// The person is shown this reference, so the report must exist even for an expected fault (a timeout, a reset): the
-	// setup path sends those too. A refusal carrying the server's reference is already on the server, so it keeps the
-	// ordinary path.
+	// setup path sends those too. A failure carrying the server's reference is already on the server, so it keeps the
+	// ordinary path; either way the report is filed under that reference (errorreport.ProjectFault), one on both sides.
 	capture := errorreport.Current().CaptureSetupFailure
-	if u != nil && u.reference != "" {
+	if supportref.FromError(err) != "" {
 		capture = errorreport.Current().CaptureFailure
 	}
-	fault := capture(ctx, "paperboat-mobile", operation, "command", code, err)
+	fault := capture(c.lifetime, "paperboat-mobile", operation, "command", code, err)
 	c.mu.Lock()
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
@@ -325,11 +321,11 @@ func (c *Core) shown(area string, err error) *userError {
 }
 
 // PlatformFailure reports a failure on the Android side of a method call (an exception Kotlin did not expect) and
-// returns the sentence to show, with the step and a support reference. detail is the exception type only: never a
-// file name or other content.
+// returns it encoded like every core error, {"code","message","reference"}: the sentence names the step and the
+// reference it was reported with. detail is the exception type only: never a file name or other content.
 func (c *Core) PlatformFailure(method, detail string) string {
 	area, _, _ := strings.Cut(method, ".")
-	return c.shown(area, errors.New("android "+method+": "+detail)).text()
+	return c.encode(area, errors.New("android "+method+": "+detail)).Error()
 }
 
 // encode is shown, encoded for the platform channel.
@@ -477,6 +473,14 @@ func (e *userError) text() string {
 }
 func (e *userError) Unwrap() error { return e.cause }
 
+// DiagnosticSupportReference is the server's reference this failure was given, if any (supportref.Carrier).
+func (e *userError) DiagnosticSupportReference() string {
+	if e == nil {
+		return ""
+	}
+	return e.reference
+}
+
 func failure(code, message string, cause error) error {
 	return &userError{code: code, message: message, cause: cause}
 }
@@ -486,7 +490,8 @@ func encodeError(err error) error {
 	if !errors.As(err, &u) {
 		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
 	}
-	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text()})
+	// reference is the support reference the sentence names, as a field: Dart never parses it out of the sentence.
+	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text(), "reference": u.reference})
 	return errors.New(string(line))
 }
 

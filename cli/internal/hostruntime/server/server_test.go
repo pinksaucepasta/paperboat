@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	hostauth "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type authorizerFunc func(context.Context, protocol.Frame) (Authorization, error)
@@ -415,6 +416,37 @@ func TestHelloRejectsDuplicateCapabilities(t *testing.T) {
 	_ = client.Close()
 	if err := <-done; !errors.Is(err, ErrHandshakeRequired) {
 		t.Fatalf("serve err=%v", err)
+	}
+}
+
+// One failure, one reference: an operation runs, and reports a failure, under the reference the client sent with it,
+// so the reference pb shows is the one this machine reported (before, the machine minted its own).
+func TestRequestRunsUnderTheClientsSupportReference(t *testing.T) {
+	reference := supportref.New()
+	seen := make(chan string, 1)
+	server := testServer(t, func(context.Context, protocol.Frame) (Authorization, error) {
+		return Authorization{JournalBinding: "user:1"}, nil
+	}, func(ctx context.Context, _ Authorization, _ string, _ json.RawMessage) operation.Outcome {
+		seen <- supportref.FromContext(ctx)
+		return operation.Outcome{Result: json.RawMessage(`{"sessions":[]}`)}
+	}, 2)
+	client, peer := net.Pipe()
+	go server.Serve(peer)
+	hello(t, client)
+	frame := request("req_1", "op_00000001", json.RawMessage(`{"action":"list"}`))
+	frame.SupportReference = reference
+	if err := protocol.WriteFrame(client, frame); err != nil {
+		t.Fatal(err)
+	}
+	if response, err := protocol.ReadFrame(client); err != nil || response.Type != "response" {
+		t.Fatalf("response=%#v err=%v", response, err)
+	}
+	if got := <-seen; got != reference {
+		t.Fatalf("handler reference = %q, want the client's %q", got, reference)
+	}
+	frame.SupportReference = "support_not-a-reference"
+	if frame.Validate() == nil {
+		t.Fatal("an invalid support reference was accepted")
 	}
 }
 

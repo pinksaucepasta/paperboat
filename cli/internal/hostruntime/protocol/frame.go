@@ -8,6 +8,8 @@ import (
 	"io"
 	"regexp"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 const MaxStructuredFrame = 64 << 10
@@ -49,6 +51,9 @@ type Frame struct {
 	Capability  string          `json:"capability,omitempty"`
 	DeadlineMS  uint32          `json:"deadline_ms,omitempty"`
 	Payload     json.RawMessage `json:"payload,omitempty"`
+	// SupportReference is the client's reference for a request: the operation runs and reports under it, so the
+	// failure pb shows and the one this machine reports are one reference.
+	SupportReference string `json:"support_reference,omitempty"`
 }
 
 var allowedTypes = map[string]bool{"hello": true, "welcome": true, "request": true, "response": true, "error": true, "event": true, "cancel": true, "heartbeat": true, "detach": true}
@@ -62,6 +67,9 @@ func (f Frame) Validate() error {
 		return &Error{Code: InvalidFrame}
 	}
 	if f.OperationID != "" && (len(f.OperationID) < 8 || len(f.OperationID) > 128) {
+		return &Error{Code: InvalidFrame}
+	}
+	if f.SupportReference != "" && !supportref.Valid(f.SupportReference) {
 		return &Error{Code: InvalidFrame}
 	}
 	if f.Capability != "" && !capabilityPattern.MatchString(f.Capability) {
