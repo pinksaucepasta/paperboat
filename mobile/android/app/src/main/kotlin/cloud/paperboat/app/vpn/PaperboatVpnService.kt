@@ -185,10 +185,10 @@ class PaperboatVpnService : VpnService() {
     private fun hold() {
         if (foreground) return // the VPN is on: already in the foreground
         Notices.channels(this)
-        val consent = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
         try {
             val notification = VpnNotification.buildSigningIn(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val consent = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
                 startForeground(VpnNotification.ID, notification, holdType(consent))
             } else {
                 startForeground(VpnNotification.ID, notification)

@@ -77,7 +77,7 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `ca.info` | `{}` | `{domain: String?, fingerprint: String, installed: bool?}` (`installed` null when unknown) |
 | `ca.save` | `{}` | `{fileName}` — writes `Paperboat-local-CA.crt` to Downloads (Android 8-9 first ask for storage) |
 | `settings.openSecurity` | `{}` | `null` (opens Android "Encryption & credentials" / security settings) |
-| `browser.open` | `{url, inApp?: bool}` | `null` (ACTION_VIEW; with `inApp` a `CustomTabsIntent` in the app's own task, falling back to ACTION_VIEW: the sign-in page, so `app.focus` may start the app from the background, as Tailscale's login does, MainActivity.kt:476-515). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
+| `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address. The page `signIn.start` returned opens in a Custom Tab in the app's task, and when `signIn.wait` succeeds the app comes back over it (as Tailscale's login) |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
 | `about.info` | `{}` | `{commit, privacyUrl, privacyError?}`: the core's source revision and the privacy policy address from the server's discovery (`privacy_url`; `""` when the server publishes none; `privacyError` is why it could not be asked). Go core, passes through Kotlin's default branch |

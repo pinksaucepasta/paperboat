@@ -44,6 +44,18 @@ class AccountStepsTest {
     }
 
     @Test
+    fun aReplyWithoutACountAsksTheReopenedCoreAndKeepsKeysItStillNeeds() {
+        signOut({ null }, left = 1)
+        assertEquals(listOf("stop vpn", "sign out", "reopen", "accounts"), steps)
+    }
+
+    @Test
+    fun aKeystoreErrorDoesNotHideHowTheSignOutWent() {
+        val out = AccountSteps.signOut({}, { mapOf("accounts" to 0) }, { "core" }, { 0 }, { throw IllegalStateException("keystore") })
+        assertEquals(0, (out as Map<*, *>)["accounts"])
+    }
+
+    @Test
     fun aSwitchStopsTheVpnThenAnswersTheReopenedCoresState() {
         val state = AccountSteps.switch(
             stopVpn = { steps += "stop vpn" },
