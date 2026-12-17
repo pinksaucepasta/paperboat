@@ -155,7 +155,8 @@ void main() {
     await tester.tap(find.byTooltip('Smaller terminal text'));
     await tester.tap(find.byTooltip('Smaller terminal text'));
     await settle(tester);
-    expect(models.settings.fontSize, 13);
+    // Steps are a tenth of the size, at least 1: 15 − 2 = 13, 13 − 1 = 12.
+    expect(models.settings.fontSize, 12);
   });
 
   testWidgets('vibration feedback can be turned off', (tester) async {

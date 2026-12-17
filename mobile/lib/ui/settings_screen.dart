@@ -18,6 +18,7 @@ import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
 import 'report_problem_screen.dart';
+import 'terminal/terminal_settings_screen.dart';
 
 /// Settings: account, appearance, browser HTTPS, terminal text size, Help (permissions, report a problem, about), Sign out.
 class SettingsScreen extends StatelessWidget {
@@ -121,10 +122,18 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _setMode(context, mode),
                   ),
               ],
+              const SectionHeader('Received files'),
+              const _SaveFolderRow(),
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),
               const SectionHeader('Terminal'),
               _FontSize(settings: settings, models: models),
+              NavRow(
+                icon: Icons.keyboard_outlined,
+                title: 'Terminal settings',
+                subtitle: 'Bell, volume keys and extra keys',
+                onTap: () => _push(context, const TerminalSettingsScreen()),
+              ),
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: Space.x4,
@@ -132,6 +141,17 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Vibration feedback'),
                 value: settings.haptics,
                 onChanged: settings.setHaptics,
+              ),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                ),
+                title: const Text('Send error reports'),
+                subtitle: const Text(
+                  'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                ),
+                value: settings.errorReports,
+                onChanged: settings.setErrorReports,
               ),
               const SectionHeader('Help'),
               NavRow(
@@ -362,7 +382,9 @@ class _FontSize extends StatelessWidget {
                 ? null
                 : () {
                     models.haptics.selection();
-                    settings.setFontSize(settings.fontSize - 1);
+                    settings.setFontSize(
+                      Settings.steppedFontSize(size, larger: false),
+                    );
                   },
             icon: const Text('A−'),
           ),
@@ -380,12 +402,72 @@ class _FontSize extends StatelessWidget {
                 ? null
                 : () {
                     models.haptics.selection();
-                    settings.setFontSize(settings.fontSize + 1);
+                    settings.setFontSize(
+                      Settings.steppedFontSize(size, larger: true),
+                    );
                   },
             icon: const Text('A+'),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Where received files are saved: the folder's name (Downloads/Paperboat until one is chosen), Choose, and Reset
+/// (Tailscale's Taildrop folder setting).
+class _SaveFolderRow extends StatefulWidget {
+  const _SaveFolderRow();
+
+  @override
+  State<_SaveFolderRow> createState() => _SaveFolderRowState();
+}
+
+class _SaveFolderRowState extends State<_SaveFolderRow> {
+  static const _default = 'Downloads/Paperboat';
+  String? _folder;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run(AppScope.read(context).core.saveFolder));
+  }
+
+  Future<void> _run(Future<String?> Function() call) async {
+    try {
+      final folder = await call();
+      if (mounted) setState(() => _folder = folder);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = AppScope.of(context).core;
+    return Column(
+      children: [
+        NavRow(
+          icon: Icons.folder_outlined,
+          title: 'Save received files to',
+          subtitle: _folder ?? _default,
+          onTap: () => _run(core.chooseSaveFolder),
+        ),
+        if (_folder != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+              child: TextButton(
+                onPressed: () => _run(() async {
+                  await core.resetSaveFolder();
+                  return null;
+                }),
+                child: const Text('Reset to $_default'),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

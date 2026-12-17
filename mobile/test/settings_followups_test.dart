@@ -1,0 +1,75 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/ui/terminal/terminal_settings_screen.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+/// Opens Settings, brings [label] onto the screen and returns once it can be tapped.
+Future<void> openSettingsAt(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('Account and settings'));
+  await settle(tester);
+  await tester.scrollUntilVisible(find.text(label), 200);
+  await tester.ensureVisible(find.text(label));
+  await settle(tester);
+}
+
+void main() {
+  testWidgets('Settings links the terminal settings next to the text size', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await openSettingsAt(tester, 'Terminal settings');
+    expect(find.text('Terminal text size'), findsOneWidget);
+    expect(find.text('Bell, volume keys and extra keys'), findsOneWidget);
+    await tester.tap(find.text('Terminal settings'));
+    await settle(tester);
+    expect(find.byType(TerminalSettingsScreen), findsOneWidget);
+  });
+
+  testWidgets('the error reports switch is on, saved and handed to the core', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final models = await pumpApp(tester, core);
+    await openSettingsAt(tester, 'Send error reports');
+    expect(models.settings.errorReports, isTrue);
+    await tester.tap(find.text('Send error reports'));
+    await settle(tester);
+    expect(models.settings.errorReports, isFalse);
+    expect(core.errorReports, isFalse);
+    await tester.tap(find.text('Send error reports'));
+    await settle(tester);
+    expect(core.errorReports, isTrue);
+  });
+
+  testWidgets(
+    'received files go to Downloads/Paperboat until a folder is chosen',
+    (tester) async {
+      final core = FakeCore();
+      await pumpApp(tester, core);
+      await openSettingsAt(tester, 'Save received files to');
+      expect(find.text('Downloads/Paperboat'), findsOneWidget);
+      expect(find.text('Reset to Downloads/Paperboat'), findsNothing);
+
+      await tester.tap(find.text('Save received files to'));
+      await settle(tester);
+      expect(core.calls, contains('files.chooseSaveFolder'));
+      expect(find.text('Paperboat files'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Reset to Downloads/Paperboat'));
+      await tester.tap(find.text('Reset to Downloads/Paperboat'));
+      await settle(tester);
+      expect(core.calls, contains('files.resetSaveFolder'));
+      expect(find.text('Downloads/Paperboat'), findsOneWidget);
+      expect(find.text('Reset to Downloads/Paperboat'), findsNothing);
+    },
+  );
+
+  testWidgets('a folder chosen earlier is shown when Settings opens', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore()..folder = 'Camera uploads');
+    await openSettingsAt(tester, 'Save received files to');
+    expect(find.text('Camera uploads'), findsOneWidget);
+  });
+}
