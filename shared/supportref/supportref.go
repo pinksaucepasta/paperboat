@@ -79,17 +79,26 @@ func WrapError(err error, reference string) error {
 	return &referencedError{err: err, reference: reference}
 }
 
-// FromError is the first valid reference a Carrier in err's chain names, or "".
+// FromError is the first valid reference a Carrier in err's chain names, joined errors included, or "". It visits at
+// most sixteen errors, so a cyclic chain ends (errors.As would loop forever).
 func FromError(err error) string {
-	for depth := 0; err != nil && depth < 16; depth++ {
-		var carrier Carrier
-		if !errors.As(err, &carrier) {
-			return ""
+	remaining := []error{err}
+	for visited := 0; len(remaining) > 0 && visited < 16; visited++ {
+		current := remaining[0]
+		remaining = remaining[1:]
+		if carrier, ok := current.(Carrier); ok {
+			if reference := carrier.DiagnosticSupportReference(); Valid(reference) {
+				return reference
+			}
 		}
-		if reference := carrier.DiagnosticSupportReference(); Valid(reference) {
-			return reference
+		switch wrapped := current.(type) {
+		case interface{ Unwrap() error }:
+			if next := wrapped.Unwrap(); next != nil {
+				remaining = append(remaining, next)
+			}
+		case interface{ Unwrap() []error }:
+			remaining = append(remaining, wrapped.Unwrap()...)
 		}
-		err = errors.Unwrap(carrier.(error))
 	}
 	return ""
 }
