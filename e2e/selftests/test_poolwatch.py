@@ -79,6 +79,58 @@ class Rounds(od.Scripts):
         self.assertEqual(self.reports()[-1], 'pools: circlepool held 1, up 2 (2 usable), coming 3, need 5')
         self.assertEqual(len(self.calls()), 1)
 
+    def test_free_hosts_that_cover_the_need_start_nothing(self):
+        """C1 of the deleted-tests audit: no runner is started while usable hosts alone cover what the cells need."""
+        self.note(1, 60)
+        self.note(2, 60, held_by='golden G-12 linux#1 abc target linux')
+        self.note(3, 60)
+        starter = self.starter(3)
+        starter.round(report=True)
+        self.settle(starter)
+        self.assertEqual(self.reports(), ['pools: circlepool held 1, up 3 (3 usable), coming 0, need 3'])
+        self.assertEqual(self.calls(), [])
+
+    def test_mac_and_windows_runners_are_started_by_the_run_for_what_it_still_needs(self):
+        """C3 and R4: macpool and winpool are started like circlepool, each for the hours the run still needs by its plan
+        plus RUN_MARGIN (not a fixed 2 h a longer run outlives), and circlepool stays at its 1 h CircleCI job."""
+        for name in ('macpool', 'winpool'):
+            self.script(name, f'#!/usr/bin/env bash\necho "{name} $*" >> "$CALLS"\n'
+                              'echo "started machines $(seq -s " " 1 $2) for $3 h; waiting for SSH" >&2\n')
+        starter = poolwatch.Starter(self.dir / 'started', lambda: {'macpool': 2, 'winpool': 1, 'circlepool': 1},
+                                    lambda: 0, self.lines.append, remaining=lambda: 3 * 3600 + 600)
+        starter.round(report=True)
+        self.settle(starter)
+        self.assertEqual(sorted(call.split(' end=')[0] for call in self.calls()),
+                         ['circlepool start 1 1', 'macpool start 2 4', 'winpool start 1 4'])  # 3 h 10 + 30 min
+        self.assertIn('macpool held 0, up 0 (0 usable), coming 0, need 2 STARVING', self.reports()[0])
+        self.assertEqual(sorted(p.name for p in (self.dir / 'started').iterdir()),
+                         ['circlepool-11', 'macpool-1', 'macpool-2', 'winpool-1'])
+
+    def test_a_github_runner_lives_what_the_run_still_needs_one_to_five_hours(self):
+        self.assertEqual([poolwatch.run_hours(s) for s in (0, 1800, 1801, 2 * 3600, 4 * 3600, 20 * 3600)], [1, 1, 2, 3, 5, 5])
+
+    def test_a_failed_start_is_kept_for_the_cells_claims_and_cleared_by_the_next_good_one(self):
+        """C2: a cell that gets no host names why the run could not start runners, not only the run's log."""
+        self.script('circlepool', '#!/usr/bin/env bash\necho "circlepool: only 0 of 30 machines are free" >&2\nexit 1\n')
+        starter = self.starter(2)
+        starter.round(report=False)
+        self.settle(starter)
+        problem = (self.dir / 'pool-starts' / 'circlepool').read_text()
+        self.assertIn('only 0 of 30 machines are free', problem)
+        with mock.patch.dict('os.environ', {'E2E_RUN_DIR': str(self.dir)}), \
+                mock.patch.object(pool, 'candidates', lambda *a, **k: []):
+            with self.assertRaises(pool.V.SetupError) as raised:
+                pool.claim_prepared('circlepool', 1800, 'golden G-12', lambda name: None, wait=0)
+        self.assertIn('the run could not start circlepool runners:', str(raised.exception))
+        self.assertIn('only 0 of 30 machines are free', str(raised.exception))
+        self.script('circlepool', CIRCLE)
+        starter.retry.clear()
+        starter.round(report=False)
+        self.settle(starter)
+        self.assertFalse((self.dir / 'pool-starts' / 'circlepool').exists())
+        with mock.patch.dict('os.environ', {'E2E_RUN_DIR': str(self.dir)}):
+            self.assertEqual(pool.start_problem('circlepool'), '')
+
     def test_one_start_per_pool_at_a_time(self):
         release, asked = threading.Event(), []
 

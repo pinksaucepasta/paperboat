@@ -510,7 +510,8 @@ def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=
                     return claims + held
             if t.runner_wait.queue_left <= 0:
                 raise V.SetupError(f'could not get {count} Linux host(s) at once within the queue budget of '
-                                   f'{t.runner_wait.queue_budget}s (need {need}s of lease); holding none; last: {last}')
+                                   f'{t.runner_wait.queue_budget}s (need {need}s of lease); holding none; last: {last}'
+                                   + pool.start_problem(LINUX))
             if not said:
                 said = True
                 t.log(f'queued for {count} Linux host(s) at once, holding {len(held)}')

@@ -528,9 +528,10 @@ def signup_spacing():
 # {pool: (seconds a host serves once up, seconds a (re)started host takes to come up)}. circlepool: CircleCI ends a job
 # at 60 min, and its jobs queued behind lane CI 17.3 min median (p90 29.8) on 2026-12-17 (the org's 30 jobs are shared),
 # then ~3 min until the tunnel is up. GitHub pools: jobs started 1-5 s after dispatch (12-16/17 runs), ~3 min runner set-up
-# (not measured), each job runs poolwatch.RUN_HOURS.
-LEASES = {'circlepool': (57 * 60, 20 * 60), 'linuxpool': (2 * 3600, 3 * 60), 'macpool': (2 * 3600, 3 * 60),
-          'winpool': (2 * 3600, 3 * 60)}
+# (not measured), each job asked for what the run still needs plus a margin (poolwatch.run_hours), at most 5 h: modelled
+# at that most, which a run of the plan's length never reaches.
+LEASES = {'circlepool': (57 * 60, 20 * 60), 'linuxpool': (5 * 3600, 3 * 60), 'macpool': (5 * 3600, 3 * 60),
+          'winpool': (5 * 3600, 3 * 60)}
 LEASE_MARGIN = 300  # group.GROUP_MARGIN: a cell starts only on a host that outlives it by this much
 
 

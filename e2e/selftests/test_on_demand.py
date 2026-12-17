@@ -114,6 +114,18 @@ class Starting(Scripts):
 
 
 class Ending(Scripts):
+    def test_a_failed_start_ends_the_runners_it_announced(self):
+        """C4 of the deleted-tests audit: a start that announced runners and then failed leaves none running (each would
+        hold its lease: 1 h on circlepool, up to 5 h on GitHub) and none in the ledger."""
+        self.script('circlepool', '#!/usr/bin/env bash\necho "circlepool $* end=${POOL_END:-}" >> "$CALLS"\n'
+                                  'case "$1" in start) echo "started machines 11 12 for $3 h; waiting for SSH" >&2\n'
+                                  'echo "circlepool: CircleCI refused the pipeline" >&2; exit 1 ;; esac\n')
+        with mock.patch.object(pool, 'START_TRIES', 1), self.assertRaises(V.SetupError) as raised:
+            pool.start_one('circlepool', 2, 1, log=lambda text: None)
+        self.assertIn('CircleCI refused the pipeline', str(raised.exception))
+        self.assertEqual(self.calls(), ['circlepool start 2 1 end=', 'circlepool stop 11 end=1', 'circlepool stop 12 end=1'])
+        self.assertEqual(self.ledger(), [])
+
     def test_only_a_runner_in_the_ledger_is_ended_and_with_pool_end(self):
         self.script('circlepool', CIRCLE)
         self.assertFalse(pool.end_runner('circlepool-9'))

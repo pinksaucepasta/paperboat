@@ -15,6 +15,7 @@ tool and pool.lease_left read before the dispatch note: a job CircleCI queued be
 2026-12-17) ends that much later. SIGTERM and SIGHUP end the run through the same exit, so its runners are ended too.
 """
 from concurrent import futures
+import math
 import os
 from pathlib import Path
 import signal
@@ -27,13 +28,20 @@ from e2e.fixtures import pool
 INTERVAL = 60
 REPORT_EVERY = 300
 QUEUE_WAIT = 2700  # circlepool.sh QUEUE_WAIT: a dispatched runner that is not up yet is still on its way this long
-RUN_HOURS = 2      # a GitHub runner's job: longer than a run (75-110 minutes planned); the run ends it when it is over
+MAX_RUN_HOURS = 5  # a GitHub runner's job lives what the run still needs (run_hours), at most this (the scripts take 1-5)
+RUN_MARGIN = 1800  # past the plan's end: a cell that runs long, a queue the plan does not see
 WORKERS = 8        # lease probes and ends at once
 
 
 def take_left(name):
     """The least lease `runner take` gives a host with (the hold plus the margin)."""
     return (pool.hold_minutes(name) + pool.TAKE_MARGIN_MINUTES) * 60
+
+
+def run_hours(remaining):
+    """Hours a GitHub runner started now is asked for: what the run still needs by its plan (`remaining` seconds) and
+    RUN_MARGIN, 1 to MAX_RUN_HOURS. A run longer than that gets replacements as leases run short (tally)."""
+    return max(1, min(MAX_RUN_HOURS, math.ceil((remaining + RUN_MARGIN) / 3600)))
 
 
 def golden(name):
@@ -98,11 +106,15 @@ def _stop(signum, frame):
 
 
 class Starter:
-    """`with Starter(ledger, wanted, longest, log):` around a run. wanted() -> {pool: hosts} the cells still to finish
-    hold at once; longest() -> the most lease one of them asks."""
+    """`with Starter(ledger, wanted, longest, log, remaining):` around a run. wanted() -> {pool: hosts} the cells still to
+    finish hold at once; longest() -> the most lease one of them asks; remaining() -> seconds the run still needs by its
+    plan (how long a GitHub runner is started for). A failed start is written to <ledger's directory>/pool-starts/<pool>
+    for the cells' claims to name (pool.start_problem), and removed by the next start that starts any."""
 
-    def __init__(self, ledger, wanted, longest=lambda: 0, log=print):
-        self.ledger, self.wanted, self.longest, self.log = Path(ledger), wanted, longest, log
+    def __init__(self, ledger, wanted, longest=lambda: 0, log=print, remaining=lambda: 0):
+        self.ledger, self.wanted, self.longest, self.log, self.remaining = Path(ledger), wanted, longest, log, remaining
+        self.problems = self.ledger.parent / 'pool-starts'
+
         self.done = threading.Event()
         self.starts, self.retry, self.probed, self.handlers = {}, {}, set(), {}
         self.thread = threading.Thread(target=self.loop, daemon=True)
@@ -194,13 +206,22 @@ class Starter:
             return
 
         def run():
-            hours = pool.MAX_HOURS.get(pool_name, RUN_HOURS)
+            problem_file = self.problems / pool_name
+            try:
+                hours = pool.MAX_HOURS.get(pool_name) or run_hours(self.remaining())
+            except Exception as problem:  # the plan could not say: the longest a runner lives; the run's end still ends it
+                self.log(f'pools: the run\'s remaining time is unknown ({type(problem).__name__}: {problem}), '
+                         f'starting {pool_name} runners for {MAX_RUN_HOURS}h'[:400])
+                hours = MAX_RUN_HOURS
             try:
                 names = pool.start_one(pool_name, count, hours, self.log, self.ledger, stop=self.done)
                 self.log(f'pools: started {", ".join(names)}')
+                problem_file.unlink(missing_ok=True)
             except V.SetupError as problem:
                 self.retry[pool_name] = time.monotonic() + pool.START_RETRY
                 self.log(f'pools: could not start {count} {pool_name} runner(s): {problem}'[:600])
+                self.problems.mkdir(parents=True, exist_ok=True)
+                problem_file.write_text(f'{time.strftime("%H:%M:%S")} {problem}'[:600] + '\n')
         self.starts[pool_name] = threading.Thread(target=run, daemon=True)
         self.starts[pool_name].start()
 

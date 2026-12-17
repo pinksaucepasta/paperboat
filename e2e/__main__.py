@@ -256,9 +256,13 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
     def needed():  # what the cells still to finish hold at once, at most what each pool can hold
         return {name: min(count, sizes.get(plans.POOL_KEYS.get(name, ''), count))
                 for name, count in plans.wave(list(left), args.jobs, table).items()}
+
+    def remaining():  # how long the cells still to finish take by the plan: a GitHub runner is started for that
+        cells_left = list(left)
+        return plans.simulate(plans.first_costs(cells_left, len(cells_left), table), {})['wall']
     with azure.held(vms, lambda text: print(text, flush=True), run_dir / 'azure.json'), \
             poolwatch.Starter(run_dir / 'started', needed, lambda: max((lease[id(cell)] for cell in list(left)), default=0),
-                              lambda text: print(text, flush=True)), \
+                              lambda text: print(text, flush=True), remaining), \
             (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
              else contextlib.nullcontext()) as claims:
         if claims and plans.wants_browser(cells, args.jobs):

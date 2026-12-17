@@ -444,6 +444,17 @@ def run_script(pool_name, *arguments, timeout, account=None, end=False):
         return subprocess.CompletedProcess(problem.cmd, None, '', text + f'\ntimed out after {timeout}s')
 
 
+def start_problem(pool_name):
+    """Why the run's last start of `pool_name` runners failed (fixtures/poolwatch.py writes it under the run's directory),
+    '' when it did not: a cell that gets no host says it, not only the run's log."""
+    run_dir = os.environ.get('E2E_RUN_DIR')
+    try:
+        text = (Path(run_dir) / 'pool-starts' / pool_name).read_text().strip() if run_dir else ''
+    except OSError:
+        return ''
+    return f'; the run could not start {pool_name} runners: {text}' if text else ''
+
+
 def tail(done):
     return ' '.join((done.stderr or '').split())[-300:]
 
@@ -609,7 +620,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
             only = f' among {", ".join(sorted(among))}' if among is not None else ''
             raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
-                               f'rejected {len(rejected)}{unlisted}{paid}')
+                               f'rejected {len(rejected)}{unlisted}{paid}{start_problem(pool)}')
         if patience:
             patience.idle(30)
         else:
