@@ -146,9 +146,10 @@ type ReconnectingConn struct {
 	mu          sync.RWMutex
 	current     Conn
 	available   chan struct{}
-	redialed    Conn                       // guarded by mu: the link Redial closed; only its own end is a requested redial
-	probed      atomic.Pointer[probedLink] // a fresh link dialed while the current one was stalled
-	probing     sync.Mutex                 // held by the one running probeStalled; supervise waits on it after a handover end
+	redialed    Conn                          // guarded by mu: the link Redial closed; only its own end is a requested redial
+	probed      atomic.Pointer[probedLink]    // a fresh link dialed while the current one was stalled
+	probing     sync.Mutex                    // held by the one running probeStalled; supervise waits on it after a handover end
+	probeDone   atomic.Pointer[chan struct{}] // closed when the latest probeStalled has ended; Close waits on it
 	linkStalled atomic.Bool
 	// refused is a permanent refusal the stalled-link probe met (access revoked); supervise ends with it.
 	refused           atomic.Pointer[error]
@@ -667,6 +668,9 @@ func (c *ReconnectingConn) probeStalled(ctx context.Context, stalled Conn, conne
 		return
 	}
 	defer c.probing.Unlock()
+	done := make(chan struct{})
+	c.probeDone.Store(&done)
+	defer close(done)
 	current := func() bool {
 		c.mu.RLock()
 		current := c.current
@@ -743,19 +747,19 @@ func (c *ReconnectingConn) Close() error {
 // probeCloseWait bounds how long Close waits for a probe's dial to notice its cancelled context.
 const probeCloseWait = 2 * time.Second
 
-// waitForProbe returns once a probe dialing when Close cancelled its context has ended, so the reconnect function (an app's
-// credential and state files included) is not used after Close returned; a dial that ignores its context cannot hold Close
-// longer than probeCloseWait.
+// waitForProbe returns once the latest probe has ended (at once when none ran or it already ended), so the reconnect
+// function (an app's credential and state files included) is not used after Close returned; a dial that ignores its
+// context cannot hold Close longer than probeCloseWait. A probe that starts after Close sees its context ended and dials nothing.
 func (c *ReconnectingConn) waitForProbe() {
-	ended := make(chan struct{})
-	go func() {
-		c.probing.Lock()
-		c.probing.Unlock()
-		close(ended)
-	}()
+	done := c.probeDone.Load()
+	if done == nil {
+		return
+	}
+	timer := time.NewTimer(probeCloseWait)
+	defer timer.Stop()
 	select {
-	case <-ended:
-	case <-time.After(probeCloseWait):
+	case <-*done:
+	case <-timer.C:
 	}
 }
 
