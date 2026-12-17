@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 /// What the app sends to GlitchTip (project "mobile"), and how much.
@@ -14,7 +15,7 @@ class ReportFilter {
   final _sent = <String>{};
 
   SentryEvent? call(SentryEvent event, Hint hint) {
-    final key = fingerprint(event);
+    final key = '${fingerprint(event)}|${event.tags?[referenceTag]}';
     if (_sent.length >= maxEvents || !_sent.add(key)) return null;
     return scrub(event);
   }
@@ -44,6 +45,21 @@ class ReportFilter {
     }
     return event;
   }
+}
+
+/// The tag every event about a failure the user saw carries: the support reference shown in the sentence.
+const referenceTag = 'support_reference';
+
+/// Reports [error] (type and stack only: [ReportFilter] removes its text) under the reference the core sent with it
+/// (PlatformException.details), so this event, the core's report and the server's record are found by the one
+/// reference the user read. A failure the user caused has none and sends no event.
+void reportShown(PlatformException error) {
+  final reference = error.details;
+  if (reference is! String || reference.isEmpty) return;
+  Sentry.captureException(
+    error,
+    withScope: (scope) => scope.setTag(referenceTag, reference),
+  );
 }
 
 /// Sentry options for the app: errors only (no traces, screenshots, view trees or breadcrumbs), scrubbed and

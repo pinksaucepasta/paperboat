@@ -356,10 +356,12 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 // root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
 // reports whether the process is such a root process; before an install there is no root/ and the diagnostics stay
 // in memory.
-// notInstalled: a system layout (Linux, macOS; not user mode) with no root/ yet. Before `pb install` no account may
-// create anything in the state directory, so diagnostics stay in memory, without a warning on every command.
+// notInstalled: a system layout (not user mode) with no root/ yet. Before `pb install` no account may create anything
+// in the state directory, so diagnostics stay in memory, without a warning on every command. Windows too: an elevated
+// pb asks for root\diagnostics (rootDiagnosticsDirectory), so `pb --version` in an admin shell or on a GitHub runner
+// warned before install (release 2026.12.17.0's Windows package smoke).
 func notInstalled() bool {
-	if runtime.GOOS == "windows" || usermode.Enabled() {
+	if usermode.Enabled() {
 		return false
 	}
 	info, err := os.Lstat(statedir.RootDir())

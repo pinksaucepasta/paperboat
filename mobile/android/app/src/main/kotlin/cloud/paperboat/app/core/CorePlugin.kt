@@ -31,7 +31,7 @@ import java.util.concurrent.Executors
 /**
  * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
  * as JSON, the OS-shaped ones (consent, pickers, files, settings) are handled here. Errors reach Dart as
- * PlatformException(code, message) with the core's stable code and user sentence.
+ * PlatformException(code, message, details) with the core's stable code, user sentence and support reference.
  */
 class CorePlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     private val pool = Executors.newFixedThreadPool(4)
@@ -131,8 +131,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             }
             activity.runOnUiThread { result.success(value) }
         } catch (e: Exception) {
-            val (code, message) = coreError(method, e)
-            activity.runOnUiThread { result.error(code, message, null) }
+            val (code, message, reference) = coreError(method, e)
+            activity.runOnUiThread { result.error(code, message, reference) }
         }
     }
 
@@ -373,10 +373,20 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         else -> value
     }
 
-    /** The core's errors are JSON {"code","message"}; anything else is a local failure with a plain sentence. */
-    private fun coreError(method: String, e: Exception): Pair<String, String> {
+    /**
+     * The core's errors are JSON {"code","message","reference"?}; the reference (null when the core sent none) reaches Dart as
+     * the PlatformException's details. Anything else is a local failure with a plain sentence and no reference.
+     */
+    private fun coreError(method: String, e: Exception): Triple<String, String, String?> {
         val text = e.message ?: ""
-        runCatching { JSONObject(text) }.getOrNull()?.let { return it.optString("code", "internal") to it.optString("message", GENERIC) }
+        runCatching { JSONObject(text) }.getOrNull()?.let {
+            return Triple(it.optString("code", "internal"), it.optString("message", GENERIC), it.optString("reference").ifEmpty { null })
+        }
+        val (code, message) = localError(method, e, text)
+        return Triple(code, message, null)
+    }
+
+    private fun localError(method: String, e: Exception, text: String): Pair<String, String> {
         return when (text) {
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
