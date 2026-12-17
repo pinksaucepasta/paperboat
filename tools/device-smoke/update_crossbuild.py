@@ -54,8 +54,8 @@ def switch(binary, expected, guard_required, ping_target=''):
             doctor = json.loads(result.stdout)
             doctor = doctor.get('data', doctor)
             guard = [c for c in doctor.get('checks', []) if c.get('code') == 'machine_guard_version']
-            guard_ok = guard[0].get('status') == 'pass' if guard else not guard_required
-            if version() == expected and doctor.get('overall') == 'healthy' and guard_ok:
+            guard_ok = p.guard_passes(guard[0]) if guard else not guard_required
+            if version() == expected and p.doctor_healthy(doctor) and guard_ok:
                 ready = True
                 break
             problem = 'version %s, doctor %s, guard %s%s' % (version(), doctor.get('overall'), guard[0].get('status') if guard else 'missing',

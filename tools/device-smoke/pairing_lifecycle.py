@@ -434,7 +434,12 @@ def browser_trust_pending_warning(check):
     """macOS: the browser HTTPS certificate waits for a person to approve its prompt at the Mac's screen, which a CI
     runner never has. pb says everything else works (cli/cmd/pb/install_trust.go browserTrustPendingMessage)."""
     return (sys.platform == 'darwin' and check.get('code') == 'machine_guard_version' and check.get('status') == 'warning'
-            and check.get('fix') == 'pb trust')
+            and check.get('fix') == 'pb trust' and check.get('summary', '').startswith('Browser HTTPS'))
+
+
+def guard_passes(check):
+    """The machine_guard_version check passes, or carries only the certificate prompt a Mac runner cannot approve."""
+    return check.get('status') == 'pass' or browser_trust_pending_warning(check)
 
 
 def doctor_healthy(report):

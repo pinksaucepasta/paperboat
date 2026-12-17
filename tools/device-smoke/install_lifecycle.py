@@ -61,7 +61,7 @@ def command(pb, *args, timeout=45, env=None):
     except ValueError:
         raise RuntimeError('command did not return a JSON receipt') from None
     if args == ('doctor', '--json'):
-        # a degraded doctor exits 1; doctor_healthy accepts only healthy, or on Windows only the HTTP.sys busy-port warning
+        # a degraded doctor exits 1; doctor_healthy accepts only healthy, or only the warning this host cannot clear (Windows HTTP.sys port, Mac certificate prompt)
         if not doctor_healthy(receipt):
             raise RuntimeError('doctor did not report healthy after daemon recovery')
         return receipt
