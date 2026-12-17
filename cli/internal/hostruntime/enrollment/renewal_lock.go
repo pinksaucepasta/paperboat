@@ -3,6 +3,7 @@ package enrollment
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -28,7 +29,7 @@ func lockRuntimeIdentityRenewal(ctx context.Context, stateRoot string) (func() e
 // runtime attachment minting its first credential while config sync recovered the missing one, golden run
 // 2026-12-17) left one holder with a credential refused as machine_not_active 30 s later.
 func LockMachineControl(ctx context.Context, stateRoot string) (func() error, error) {
-	return lockState(ctx, stateRoot, machineControlLockFile)
+	return lockState(ctx, filepath.Clean(stateRoot), machineControlLockFile)
 }
 
 // lockState takes the named lock file in stateRoot, waiting until ctx ends. The lock file is persistent; deleting

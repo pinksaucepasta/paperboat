@@ -91,3 +91,24 @@ func TestSourcesOnOneStateRootMintOnce(t *testing.T) {
 		t.Fatalf("mints=%d, same credential=%v; want one mint shared by both Sources", got, a == b)
 	}
 }
+
+// Config sync and the machine-events wait report a refused credential on every poll. Reporting the same credential
+// again must not clear the recovery backoff, or a revoked machine mints every 30 s instead of backing off.
+func TestRepeatedRejectionKeepsTheRecoveryBackoff(t *testing.T) {
+	f := newRecoveryFixture(t, http.StatusCreated, time.Hour)
+	*f.deny = true
+	refused, err := f.source.Token(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.source.CredentialRejected(refused)
+	if _, err := f.source.Token(t.Context()); err == nil {
+		t.Fatal("a denied recovery returned a credential")
+	}
+	attempts := *f.initial
+	f.source.CredentialRejected(refused)
+	_, _ = f.source.Token(t.Context())
+	if *f.initial != attempts {
+		t.Fatalf("mints=%d after a repeated report, want %d (still inside the backoff)", *f.initial, attempts)
+	}
+}

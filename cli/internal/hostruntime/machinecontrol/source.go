@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 	"io"
@@ -172,9 +173,14 @@ func (s *Source) CredentialRejected(credential string) {
 		return
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Once per credential: a loop that keeps reporting the same refused credential (config sync polls every 30 s)
+	// must not clear the recovery backoff on every report.
+	if s.rejected == credential {
+		return
+	}
 	s.rejected = credential
 	s.recoverAfter = time.Time{}
-	s.mu.Unlock()
 }
 
 const (
@@ -234,12 +240,19 @@ func (s *Source) Token(ctx context.Context) (string, error) {
 		}
 	}
 	defer func() { <-s.renewal }()
-	unlock, err := enrollment.LockMachineControl(ctx, s.config.StateRoot)
+	lockCtx := ctx
+	if usable {
+		// A credential still valid is served rather than waiting for another process's renewal: try the lock once.
+		var cancel context.CancelFunc
+		lockCtx, cancel = context.WithTimeout(ctx, time.Millisecond)
+		defer cancel()
+	}
+	unlock, err := enrollment.LockMachineControl(lockCtx, s.config.StateRoot)
 	if err != nil {
 		if usable {
 			return current.Credential, nil
 		}
-		return "", unavailable(err)
+		return "", unavailable(fmt.Errorf("lock machine control state: %w", err))
 	}
 	defer func() { _ = unlock() }()
 	return s.tokenLocked(ctx, store)
@@ -380,7 +393,7 @@ func (s *Source) EnsureInitial(ctx context.Context) (string, error) {
 	// Another Source or process may be minting now; its credential, once saved, is the one to use.
 	unlock, err := enrollment.LockMachineControl(ctx, s.config.StateRoot)
 	if err != nil {
-		return "", unavailable(err)
+		return "", unavailable(fmt.Errorf("lock machine control state: %w", err))
 	}
 	defer func() { _ = unlock() }()
 	if token, ok, err := stored(); ok || err != nil {
