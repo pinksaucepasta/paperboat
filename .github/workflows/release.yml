@@ -160,7 +160,7 @@ jobs:
                       'Build and natively qualify Windows arm64 executable',
                       'Build macOS arm64 executable',
                       'Service images server', 'Service images relay', 'Service images edge',
-                      'Relay and edge images pull without credentials',
+                      'Server, relay and edge images pull without credentials',
                       "Require the commit's CI to be green (already run, not re-run)",
                       'Release rehearsal (tools/circle-test.sh release)', 'Skew check (tools/circle-test.sh skew)',
                       'Create the draft release from the qualified products'}

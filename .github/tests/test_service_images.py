@@ -1,5 +1,6 @@
 """Guard the public image action inputs consumed by the runtime build."""
 from pathlib import Path
+import re
 import unittest
 
 import yaml
@@ -73,6 +74,24 @@ class ServiceImageContractTest(unittest.TestCase):
         for name in ("console-build", "quick-update-plan", "final-recheck-plan"):
             self.assertIn("inputs.action ==", release["jobs"][name]["if"])
             self.assertNotIn("release-authority", str(release["jobs"][name].get("needs", "")))
+
+    def test_the_publish_run_requires_only_job_names_the_tag_run_has(self):
+        # 2026.12.17.1: a renamed image job left the publish run requiring a job no tag run has, so publish always failed.
+        release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+        names = set()
+        for job in release["jobs"].values():
+            name = job.get("name", "")
+            rows = job.get("strategy", {}).get("matrix", {}).get("include", [])
+            if "${{ matrix.service }}" in name:
+                names |= {name.replace("${{ matrix.service }}", row["service"]) for row in rows}
+            else:
+                names.add(name)
+        source = next(step for step in release["jobs"]["release-authority"]["steps"] if step.get("id") == "source")
+        block = source["run"].split("expected = {", 1)[1].split("}", 1)[0]
+        required = set(re.findall(r"'([^']+)'|\"([^\"]+)\"", block))
+        required = {single or double for single, double in required}
+        self.assertEqual(len(required), 14)
+        self.assertEqual(required - names, set())
 
 
 if __name__ == "__main__":
