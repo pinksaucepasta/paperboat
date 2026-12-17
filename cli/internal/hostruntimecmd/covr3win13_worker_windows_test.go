@@ -272,7 +272,7 @@ func TestCovR3Win13StartWindowsRuntimeWorkerForReleaseRefusesInvalidParameters(t
 
 	assertRefused := func(t *testing.T, sidText, version string, apiMin, apiMax uint16) {
 		t.Helper()
-		worker, err := startWindowsRuntimeWorkerForRelease(context.Background(), executable, socket, token, sidText, "covr3win13-worker", version, apiMin, apiMax)
+		worker, err := startWindowsRuntimeWorkerForRelease(context.Background(), executable, socket, token, nil, sidText, "covr3win13-worker", version, apiMin, apiMax)
 		if worker != nil {
 			t.Fatalf("worker = %+v, want nil for refused parameters", worker)
 		}

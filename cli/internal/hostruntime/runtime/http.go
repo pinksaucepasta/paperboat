@@ -231,7 +231,7 @@ func (s *HTTPService) StopAccepting() {
 	s.retiring = true
 	s.mu.Unlock()
 	if running {
-		_ = listener.Close()
+		_ = releaseListener(listener)
 	}
 }
 

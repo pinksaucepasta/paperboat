@@ -41,3 +41,10 @@ func cleanupProductionManagedSSH(ctx context.Context, registration runtimeidenti
 	_, err = reconcilePlatformAuthorizedKeys(account.HomeDir, uint32(uid), nil)
 	return err
 }
+
+// maxRuntimeListenerDescriptor bounds the inherited runtime listener's descriptor: hostd passes it as one of the
+// worker's first extra files. The worker adopts it once (keepRuntimeListenerFile).
+const (
+	maxRuntimeListenerDescriptor = 16
+	keepRuntimeListenerFile      = false
+)

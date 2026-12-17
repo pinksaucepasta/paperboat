@@ -85,6 +85,15 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	if err != nil {
 		return err
 	}
+	// Then its runtime listener, shared with this process: the feature host adopts it as the Unix worker adopts its
+	// inherited descriptor (PAPERBOAT_RUNTIME_LISTEN_FD), so the loopback socket stays open across generations.
+	listener, err := readWorkerControlListener(input)
+	if err != nil {
+		return err
+	}
+	if err := os.Setenv("PAPERBOAT_RUNTIME_LISTEN_FD", strconv.FormatUint(uint64(listener), 10)); err != nil {
+		return runtimeFailure("the runtime worker could not adopt its listener", err, windows.Closesocket(listener))
+	}
 	client, err := hostdproto.NewClient(*socket, token, 5*time.Second, *ownerSID)
 	if err != nil {
 		return err
@@ -198,6 +207,24 @@ func awaitWindowsWorkerActivation(ctx context.Context, input io.Reader) (unbound
 	return false, runtimeFailure("invalid worker activation")
 }
 
+// readWorkerControlListener reads the runtime listener hostd shares next on the control pipe (hostdproto.ShareSocket
+// for this process, hex and a newline) and opens it.
+func readWorkerControlListener(input io.Reader) (windows.Handle, error) {
+	line := make([]byte, hex.EncodedLen(hostdproto.SharedSocketBytes)+1)
+	if _, err := io.ReadFull(input, line); err != nil || line[len(line)-1] != '\n' {
+		return windows.InvalidHandle, runtimeFailure("the runtime worker did not get its listener", err)
+	}
+	shared := make([]byte, hostdproto.SharedSocketBytes)
+	if _, err := hex.Decode(shared, line[:len(line)-1]); err != nil {
+		return windows.InvalidHandle, runtimeFailure("the runtime worker listener is invalid", err)
+	}
+	listener, err := hostdproto.OpenSharedSocket(shared)
+	if err != nil {
+		return windows.InvalidHandle, runtimeFailure("the runtime worker could not open its listener", err)
+	}
+	return listener, nil
+}
+
 func currentWindowsSID() (string, error) {
 	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
 	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
@@ -286,11 +313,15 @@ func windowsWorkerCommand(ctx context.Context, executable string, args ...string
 }
 
 // startWindowsRuntimeWorkerForRelease starts the worker as a same-user child; its first control line is the
-// capability token (hex), so the token never touches a file, the command line or the environment.
-func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket string, token []byte, ownerSID, workerID, version string, apiMin, apiMax uint16) (*windowsRuntimeWorker, error) {
+// capability token (hex), so the token never touches a file, the command line or the environment, and its second
+// hostd's runtime listener shared with the worker's process (hex protocol info).
+func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket string, token []byte, listener *os.File, ownerSID, workerID, version string, apiMin, apiMax uint16) (*windowsRuntimeWorker, error) {
 	sid, sidErr := windows.StringToSid(ownerSID)
 	if sidErr != nil || sid == nil || !sid.IsValid() || sid.String() != ownerSID || version == "" || apiMin == 0 || apiMin > apiMax || apiMax > 1024 {
 		return nil, runtimeFailure("Windows runtime worker release parameters are invalid", sidErr)
+	}
+	if listener == nil {
+		return nil, runtimeFailure("the runtime worker needs hostd's runtime listener")
 	}
 	command := windowsWorkerCommand(ctx, executable, "daemon", "__host", "worker", "--socket", socket, "--token-stdin", "--owner-sid", ownerSID, "--worker-id", workerID, "--version", version, "--api-min", strconv.FormatUint(uint64(apiMin), 10), "--api-max", strconv.FormatUint(uint64(apiMax), 10), "--wait-activation")
 	control, err := command.StdinPipe()
@@ -313,8 +344,15 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 	line[len(line)-1] = '\n'
 	_, err = control.Write(line)
 	clear(line)
+	var shared []byte
+	if err == nil {
+		shared, err = hostdproto.ShareSocket(listener, uint32(command.Process.Pid))
+	}
+	if err == nil {
+		_, err = control.Write(append([]byte(hex.EncodeToString(shared)), '\n'))
+	}
 	if err != nil {
-		return nil, runtimeFailure("handing the runtime worker its capability failed", err, closeControl(), stdout.Close(), command.Process.Kill(), command.Wait())
+		return nil, runtimeFailure("handing the runtime worker its capability and listener failed", err, closeControl(), stdout.Close(), command.Process.Kill(), command.Wait())
 	}
 	return &windowsRuntimeWorker{command: command, control: control, closeControl: closeControl, lines: bufio.NewReader(io.LimitReader(stdout, 4096)), workerID: workerID, stdout: stdout, stderr: stderr}, nil
 }

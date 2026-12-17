@@ -45,6 +45,7 @@ type generationDialer struct {
 	mu       sync.Mutex
 	seen     []string
 	failures []error
+	slowest  time.Duration
 	quit     chan struct{}
 	done     chan struct{}
 }
@@ -59,8 +60,11 @@ func startGenerationDialer(address string) *generationDialer {
 				return
 			case <-time.After(2 * time.Millisecond):
 			}
+			started := time.Now()
 			owner, err := greet(address)
+			took := time.Since(started)
 			d.mu.Lock()
+			d.slowest = max(d.slowest, took)
 			if err != nil {
 				d.failures = append(d.failures, err)
 			} else {
@@ -90,6 +94,13 @@ func (d *generationDialer) last() string {
 		return ""
 	}
 	return d.seen[len(d.seen)-1]
+}
+
+// slowestDial is the longest a connection took to be dialed and greeted.
+func (d *generationDialer) slowestDial() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.slowest
 }
 
 func (d *generationDialer) counts() map[string]int {

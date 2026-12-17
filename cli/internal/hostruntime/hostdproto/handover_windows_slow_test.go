@@ -30,9 +30,11 @@ func TestWindowsHandoverSurvivesAnActivationLongerThanTheStepDeadline(t *testing
 	}
 	defer listener.Close()
 	var resumes atomic.Int32
+	runtime := testRuntimeListener(t)
 	config := HandoverConfig{
 		Token:         token,
 		Listener:      func() net.Listener { return listener },
+		Share:         func(pid uint32) ([]byte, error) { return ShareSocket(runtime, pid) },
 		StopAccepting: func(context.Context) error { return nil },
 		Resume:        func(context.Context) error { resumes.Add(1); return nil },
 	}
@@ -42,7 +44,7 @@ func TestWindowsHandoverSurvivesAnActivationLongerThanTheStepDeadline(t *testing
 	go func() { served <- ServeHandover(ctx, config) }()
 	var h *Handover
 	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if h, err = DialHandover(ctx, path, token); !errors.Is(err, ErrNoHandover) || time.Now().After(deadline) {
+		if h, _, err = DialHandover(ctx, path, token); !errors.Is(err, ErrNoHandover) || time.Now().After(deadline) {
 			break
 		}
 	}

@@ -457,14 +457,20 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 // to every worker it starts, so neither a worker swap nor a hostd generation
 // handover closes the port (connections queue instead of being refused).
 func inheritedRuntimeListener(descriptor, listen string) ListenerFactory {
+	var file *os.File
 	return func() (net.Listener, error) {
-		fd, err := strconv.Atoi(descriptor)
-		if err != nil || fd < 3 || fd > 16 {
-			return nil, errors.Join(ErrProductionInvalid, errors.New("invalid inherited runtime listener descriptor"))
+		if file == nil {
+			fd, err := strconv.Atoi(descriptor)
+			if err != nil || fd < 3 || fd > maxRuntimeListenerDescriptor {
+				return nil, errors.Join(ErrProductionInvalid, errors.New("invalid inherited runtime listener descriptor"))
+			}
+			file = os.NewFile(uintptr(fd), "runtime-listener")
 		}
-		file := os.NewFile(uintptr(fd), "runtime-listener")
 		listener, err := net.FileListener(file)
-		closeErr := file.Close()
+		var closeErr error
+		if !keepRuntimeListenerFile {
+			closeErr = file.Close()
+		}
 		if err != nil {
 			return nil, errors.Join(ErrProductionInvalid, errors.New("inherited runtime listener is not a listening socket"), err, closeErr)
 		}

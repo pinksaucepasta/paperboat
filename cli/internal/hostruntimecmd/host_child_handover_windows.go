@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
 // windowsHandoverFile, in hostd's protected state directory (SYSTEM, Administrators and the login user only), names
@@ -85,4 +88,55 @@ func watchWindowsSuccessor(ctx context.Context, stateDir, own string, gone func(
 			return
 		}
 	}
+}
+
+// windowsRuntimeListener is the loopback listener this generation's workers serve: the socket the previous generation
+// shared (hostdproto.OpenSharedSocket), checked to be bound to the runtime address, or a fresh bind of that address
+// (worker_listeners_unix.go bindRuntime on Unix). hostd never accepts on it, so it gives its completion port
+// association up (Fd): only the process that accepts may hold it. A host without a runtime address starts its
+// workers without one.
+func windowsRuntimeListener(host hostdHost, shared []byte) (*os.File, error) {
+	addresser, ok := host.(interface{ RuntimeAddress() string })
+	if !ok {
+		return nil, nil
+	}
+	address := addresser.RuntimeAddress()
+	if !hostruntime.LoopbackAddress(address) {
+		return nil, runtimeFailure("hostd runtime address is not a loopback address")
+	}
+	if shared == nil {
+		listener, err := net.Listen("tcp", address)
+		if err != nil {
+			return nil, runtimeFailure("hostd could not bind the runtime address "+address, err)
+		}
+		file, err := listener.(*net.TCPListener).File()
+		if err = errors.Join(err, listener.Close()); err != nil {
+			if file != nil {
+				_ = file.Close()
+			}
+			return nil, runtimeFailure("hostd could not keep the runtime listener", err)
+		}
+		file.Fd()
+		return file, nil
+	}
+	handle, err := hostdproto.OpenSharedSocket(shared)
+	if err != nil {
+		return nil, runtimeFailure("hostd could not open the runtime listener the running generation shared", err)
+	}
+	// Checked on the handle: a net listener would need the completion port association the old worker holds.
+	var bound string
+	switch name, err := windows.Getsockname(handle); sockaddr := name.(type) {
+	case *windows.SockaddrInet4:
+		bound = (&net.TCPAddr{IP: sockaddr.Addr[:], Port: sockaddr.Port}).String()
+	case *windows.SockaddrInet6:
+		bound = (&net.TCPAddr{IP: sockaddr.Addr[:], Port: sockaddr.Port}).String()
+	default:
+		return nil, runtimeFailure("the shared runtime listener is not a TCP socket", err, windows.Closesocket(handle))
+	}
+	if bound != address {
+		return nil, runtimeFailure("the shared runtime listener is bound to "+bound+", not "+address, windows.Closesocket(handle))
+	}
+	file := os.NewFile(uintptr(handle), "runtime-listener")
+	file.Fd()
+	return file, nil
 }

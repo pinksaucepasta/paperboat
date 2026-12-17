@@ -3,53 +3,124 @@
 package hostdproto
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"errors"
 	"io"
 	"net"
+	"os"
+	"strconv"
 	"time"
+	"unsafe"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 )
 
-// Generation handover on Windows: the same bytes as handover_unix.go without the descriptors, because a named pipe
-// instance or a socket cannot be passed to an unrelated process here (WSADuplicateSocket needs the target's
-// process id and a copy; PLAN Log has that later design). The old generation instead gives its fixed names up
-// at commit and the new one binds them a few milliseconds later; clients retry an absent pipe or a refused
-// connection for up to 2 s (winpipe.Dial, the carrier's worker dial).
+// Generation handover on Windows: the steps of handover_unix.go. A pipe cannot carry a socket, so the old generation
+// duplicates the runtime listener into the new generation's process with WSADuplicateSocket and sends the protocol
+// info it returns; the new one opens the same socket from it (WSASocket with FROM_PROTOCOL_INFO): Winsock's way to
+// share a socket between processes (Microsoft "Shared Sockets"; Go's net/file_windows.go dupSocket uses the same pair
+// within one process). The socket then never closes across an update, so no connection is refused and none waiting
+// in its queue is reset. Unlike Unix, only one process at a time can accept on it: a socket's I/O completion port
+// association belongs to the socket, not the handle (Go's net/fd_windows.go dup disassociates before sharing), so
+// only acceptance moves at commit and connections wait in the queue meanwhile.
 //
-// Wire, on one connection to HandoverPath(socket), whose pipe DACL admits only SYSTEM, Administrators and the
-// enrolled owner:
+// Wire, on one connection to the old generation's handover pipe, whose DACL admits only SYSTEM, Administrators and
+// the enrolled owner:
 //
 //	new -> old: 32-byte installation token
-//	old -> new: 'S'
-//	new -> old: 'C' once its worker is ready (started, nothing bound)
-//	old -> new: 'C' once it closed its fixed pipes and its worker's loopback listener (accepted work keeps running)
-//	new -> old: 'A' once it bound them and activated its worker; the old generation then drains and exits.
+//	old -> new: 'S' + the runtime listener's WSAPROTOCOL_INFOW, duplicated for the pipe client's process
+//	new -> old: 'C' once its worker is ready (started, not accepting)
+//	old -> new: 'C' once its worker stopped accepting and released the socket (accepted work keeps running)
+//	new -> old: 'A' once its worker accepts on the socket; the old generation then drains and exits.
 //
 // A new generation that fails before its 'C' leaves the old one serving. No 'A' within handoverAckTimeout of the
-// old one's 'C': the old one binds its names again and keeps serving.
+// old one's 'C': the old one accepts again and keeps serving.
 
-// handoverAckTimeout is a ceiling: the new worker has started every component before its commit and only binds the
-// address after it, which takes milliseconds. It was 5 s while the bind waited for the components that call the
+// handoverAckTimeout is a ceiling: the new worker has started every component before its commit and only starts
+// accepting after it, which takes milliseconds. It was 5 s while the bind waited for the components that call the
 // control plane; a slow control plane then made the old generation take the address back before the new one bound
 // it ("address already in use", the install timed out: a Windows test VM, 2026-11-12, staging server).
 const handoverAckTimeout = time.Minute
 
-// HandoverConfig is the old generation's side: Listener is the handover pipe it serves now, StopAccepting gives the
-// fixed names up and Resume takes them back (binding a new handover pipe that Listener then returns).
+// SharedSocketBytes is the size of the protocol info a shared socket is opened from (WSAPROTOCOL_INFOW).
+const SharedSocketBytes = int(unsafe.Sizeof(windows.WSAProtocolInfo{}))
+
+// ShareSocket duplicates a socket (a listener's file) for process pid and returns the protocol info that process
+// opens it from (OpenSharedSocket).
+func ShareSocket(file *os.File, pid uint32) ([]byte, error) {
+	raw, err := file.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var info windows.WSAProtocolInfo
+	var shareErr error
+	if err := raw.Control(func(fd uintptr) { shareErr = windows.WSADuplicateSocket(windows.Handle(fd), pid, &info) }); err != nil {
+		return nil, err
+	}
+	if shareErr != nil {
+		return nil, causedFailure{message: "the socket could not be shared with process " + strconv.FormatUint(uint64(pid), 10), cause: shareErr}
+	}
+	return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(&info)), SharedSocketBytes)), nil
+}
+
+// OpenSharedSocket opens the socket another process shared with this one (ShareSocket); the caller owns the handle.
+func OpenSharedSocket(shared []byte) (windows.Handle, error) {
+	var info windows.WSAProtocolInfo
+	if len(shared) != SharedSocketBytes {
+		return windows.InvalidHandle, ErrInvalidFrame
+	}
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(&info)), SharedSocketBytes), shared)
+	// FROM_PROTOCOL_INFO (-1) for the family, type and protocol, as Go's net/file_windows.go dupSocket.
+	handle, err := windows.WSASocket(-1, -1, -1, &info, 0, windows.WSA_FLAG_OVERLAPPED|windows.WSA_FLAG_NO_HANDLE_INHERIT)
+	if err != nil {
+		return windows.InvalidHandle, causedFailure{message: "the shared socket could not be opened", cause: err}
+	}
+	return handle, nil
+}
+
+// ReleaseListener stops accepting on a listener whose socket another process accepts on next, and gives up this
+// process's I/O completion port association: it belongs to the socket, so until it is released the next process
+// cannot accept there (its CreateIoCompletionPort fails). It closes listener; the socket stays open in its other
+// holders, so connections wait in its queue.
+func ReleaseListener(listener *net.TCPListener) error {
+	_ = listener.SetDeadline(time.Now()) // ends the pending accept, which keeps the association busy
+	var err error
+	retry := time.NewTicker(time.Millisecond) // the serving goroutine's accept holds the listener for a moment
+	defer retry.Stop()
+	for deadline := time.Now().Add(2 * time.Second); ; <-retry.C {
+		// File disassociates the listener before it duplicates it (Go's net/fd_windows.go dup); the duplicate is
+		// associated again when it is made, so its Fd releases that too before it closes.
+		var file *os.File
+		if file, err = listener.File(); err == nil {
+			file.Fd()
+			err = file.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			err = causedFailure{message: "the listener could not be released for the next process", cause: err}
+			break
+		}
+	}
+	return errors.Join(err, listener.Close())
+}
+
+// HandoverConfig is the old generation's side: Listener is the handover pipe it serves now, Share duplicates the
+// runtime listener for the process id taking over (SharedSocketBytes of protocol info), StopAccepting has its worker
+// stop accepting on it and Resume has it accept again.
 type HandoverConfig struct {
 	Token         []byte
 	Listener      func() net.Listener
+	Share         func(pid uint32) ([]byte, error)
 	StopAccepting func(context.Context) error
 	Resume        func(context.Context) error
 }
 
 // ServeHandover answers new generations until one completes the handover, and returns nil then.
 func ServeHandover(ctx context.Context, config HandoverConfig) error {
-	if len(config.Token) != installationTokenBytes || config.Listener == nil || config.StopAccepting == nil || config.Resume == nil {
+	if len(config.Token) != installationTokenBytes || config.Listener == nil || config.Share == nil || config.StopAccepting == nil || config.Resume == nil {
 		return ErrSocketConfig
 	}
 	for {
@@ -88,7 +159,18 @@ func serveHandoverOne(ctx context.Context, connection net.Conn, config HandoverC
 	if subtle.ConstantTimeCompare(token, config.Token) != 1 {
 		return false, ErrUnauthorized
 	}
-	if err := writeAll(connection, []byte{handoverStart}); err != nil {
+	pid, err := pipeClientProcessID(connection)
+	if err != nil {
+		return false, err
+	}
+	shared, err := config.Share(pid)
+	if err != nil {
+		return false, err
+	}
+	if len(shared) != SharedSocketBytes {
+		return false, ErrSocketConfig
+	}
+	if err := writeAll(connection, append([]byte{handoverStart}, shared...)); err != nil {
 		return false, err
 	}
 	if err := expectHandoverByte(connection, handoverCommit, handoverCommitTimeout); err != nil {
@@ -106,42 +188,65 @@ func serveHandoverOne(ctx context.Context, connection net.Conn, config HandoverC
 	return true, expectHandoverByte(connection, handoverAck, handoverAckTimeout)
 }
 
+// pipeClientProcessID is the process at the other end of an accepted handover pipe connection (go-winio's pipe
+// connection exposes its handle).
+func pipeClientProcessID(connection net.Conn) (uint32, error) {
+	pipe, ok := connection.(interface{ Fd() uintptr })
+	if !ok {
+		return 0, ErrSocketConfig
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeClientProcessId(windows.Handle(pipe.Fd()), &pid); err != nil {
+		return 0, causedFailure{message: "hostd handover pipe client could not be identified", cause: err}
+	}
+	return pid, nil
+}
+
 // Handover is the new generation's side of one handover connection.
 type Handover struct{ connection net.Conn }
 
-// DialHandover authenticates to the generation serving path. ErrNoHandover means no generation serves it.
-func DialHandover(ctx context.Context, path string, token []byte) (*Handover, error) {
+// DialHandover authenticates to the generation serving path and returns the runtime listener's protocol info,
+// duplicated for this process (OpenSharedSocket). ErrNoHandover means no generation serves it.
+func DialHandover(ctx context.Context, path string, token []byte) (*Handover, []byte, error) {
 	if len(token) != installationTokenBytes || !validPipePath(path) {
-		return nil, ErrSocketConfig
+		return nil, nil, ErrSocketConfig
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, handoverStepTimeout)
 	defer cancel()
 	connection, err := winio.DialPipeContext(dialCtx, path)
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-		return nil, ErrNoHandover
+		return nil, nil, ErrNoHandover
 	}
 	if err != nil {
-		return nil, causedFailure{message: "hostd handover pipe connection failed", cause: err}
+		return nil, nil, causedFailure{message: "hostd handover pipe connection failed", cause: err}
 	}
 	h := &Handover{connection: connection}
-	if err := h.start(token); err != nil {
-		return nil, errors.Join(err, h.Close())
+	shared, err := h.start(token)
+	if err != nil {
+		return nil, nil, errors.Join(err, h.Close())
 	}
-	return h, nil
+	return h, shared, nil
 }
 
-func (h *Handover) start(token []byte) error {
+func (h *Handover) start(token []byte) ([]byte, error) {
 	if err := h.connection.SetDeadline(time.Now().Add(handoverStepTimeout)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeAll(h.connection, token); err != nil {
-		return causedFailure{message: "hostd handover token could not be written", cause: err}
+		return nil, causedFailure{message: "hostd handover token could not be written", cause: err}
 	}
-	return expectHandoverByte(h.connection, handoverStart, handoverStepTimeout)
+	reply := make([]byte, 1+SharedSocketBytes)
+	if _, err := io.ReadFull(h.connection, reply); err != nil {
+		return nil, causedFailure{message: "hostd handover listener could not be received", cause: err}
+	}
+	if reply[0] != handoverStart {
+		return nil, ErrInvalidFrame
+	}
+	return reply[1:], nil
 }
 
-// Commit asks the old generation to give its names up, runs bind once it has (bind takes the names and activates
-// the worker, within handoverAckTimeout), and acknowledges. A bind error is returned without the
+// Commit asks the old generation to stop accepting, runs bind once it has (bind has the new worker accept on the
+// shared listener, within handoverAckTimeout), and acknowledges. A bind error is returned without the
 // acknowledgement, so the old generation serves again.
 func (h *Handover) Commit(bind func() error) error {
 	if err := h.connection.SetDeadline(time.Now().Add(handoverStepTimeout)); err != nil {
@@ -151,7 +256,7 @@ func (h *Handover) Commit(bind func() error) error {
 		return causedFailure{message: "hostd handover commit could not be written", cause: err}
 	}
 	if err := expectHandoverByte(h.connection, handoverCommit, handoverStepTimeout); err != nil {
-		return causedFailure{message: "the running hostd generation did not give its pipes up", cause: err}
+		return causedFailure{message: "the running hostd generation did not stop accepting", cause: err}
 	}
 	if err := bind(); err != nil {
 		return err

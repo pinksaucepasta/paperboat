@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -173,3 +174,12 @@ func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registra
 	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"), 0, nil)
 	return err
 }
+
+// The Windows worker opens the runtime listener hostd shares with it itself (WSASocket from the protocol info,
+// hostdproto.OpenSharedSocket), so the descriptor is a socket handle, not a small inherited descriptor. The worker
+// keeps it: acceptance moves between generations, so it adopts the socket again when a handover does not complete
+// (HTTPService.ResumeAccepting).
+const (
+	maxRuntimeListenerDescriptor = math.MaxInt32
+	keepRuntimeListenerFile      = true
+)
