@@ -125,10 +125,21 @@ func (m *Mesh) admitName(open nodemesh.Open) error {
 	if sni, err := a.ServerName(open.Hello); err != nil || sni != open.Name {
 		return errNotHeld
 	}
-	return a.Admit(open.Name)
+	err := a.Admit(open.Name)
+	// Announced (its carrier is attached) but not served yet: not_holder would make the forwarder forget this node until
+	// it announces the name again, which it never does while the carrier stays (12-17 eu-1: one early refusal, then
+	// every forward of a Live preview failed with 503 although this holder served it seconds later).
+	// holds re-reads at most every 5 ms; Held's authority read is the held snapshot (control.IngressAuthority.snapshotFor).
+	if err != nil && !errors.Is(err, ErrDraining) && !errors.Is(err, ErrBusy) && m.holds(open.Name) {
+		return errNotReady
+	}
+	return err
 }
 
-var errNotHeld = errors.New("this node does not hold the name")
+var (
+	errNotHeld  = errors.New("this node does not hold the name")
+	errNotReady = errors.New("this node holds the name's carrier but does not serve the name yet")
+)
 
 // attestedVisitor validates the visitor address a peer claims: a unicast address that is neither this link's nor the
 // forwarder's own (those name the nodes, never a visitor). IPv4-mapped addresses are normalised.
@@ -168,6 +179,8 @@ func refusalFor(err error) string {
 		return nodemesh.RefusalDraining
 	case errors.Is(err, ErrBusy):
 		return nodemesh.RefusalBusy
+	case errors.Is(err, errNotReady):
+		return nodemesh.RefusalNotReady
 	}
 	return nodemesh.RefusalNotHolder
 }

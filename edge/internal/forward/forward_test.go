@@ -109,6 +109,31 @@ func TestForwardHolderMovedMidRequest(t *testing.T) {
 	eventually(t, "f's map to drop h1", func() bool { return holdersOf(f, appName) == "edge-b" })
 }
 
+// A holder announces a name when its carrier attaches, before the server publishes the name's decision; a visitor
+// forwarded in that gap is refused. The forwarder must try that holder again for the next visitor: forgetting it
+// (not_holder) left every later visitor of a Live preview at this node with a 503 (12-17 eu-1 02:40Z, the holder
+// announces a name only once).
+func TestForwardHolderNotReadyYetIsRetried(t *testing.T) {
+	c := newTrio(t)
+	h, f := c.node(t, "edge-a"), c.node(t, "edge-b")
+	h.held.put(appName)
+	h.notReady.put(appName)
+	cluster(h, f)
+	eventually(t, "f to learn h's name", func() bool { return holdersOf(f, appName) == "edge-a" })
+
+	if status, _, _, err := visit(t, f, appName, c.holder.pool); err == nil && status == 200 {
+		t.Fatal("a holder that does not serve the name yet served it")
+	}
+	if got := holdersOf(f, appName); got != "edge-a" {
+		t.Fatalf("f's holders after the not-ready refusal = %q, want edge-a", got)
+	}
+	h.notReady.drop(appName)
+	status, body, _, err := visit(t, f, appName, c.holder.pool)
+	if err != nil || status != 200 || !strings.Contains(body, "holder=edge-a") {
+		t.Fatalf("visit once the holder serves the name: %d %q %v", status, body, err)
+	}
+}
+
 func TestForwardHolderDead(t *testing.T) {
 	c := newTrio(t)
 	dead, live, f := c.node(t, "edge-a"), c.node(t, "edge-b"), c.node(t, "edge-c")
