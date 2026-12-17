@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 )
 
@@ -108,5 +110,45 @@ func TestForwardedVisitorLeavesALogLine(t *testing.T) {
 	}
 	if strings.Contains(logged.String(), "app.example.test") {
 		t.Fatalf("log line holds the clear name: %q", logged.String())
+	}
+}
+
+// noHolder is a peer list that has no holder for the name: the visitor gets the not-found page.
+type noHolder struct{}
+
+func (noHolder) Holders(string) []string { return []string{"peer"} }
+func (noHolder) Forward(context.Context, net.Conn, string) error {
+	return &forward.Failure{Stage: forward.StageLookup, Err: forward.ErrNoHolder}
+}
+
+// The branded pages the listener serves itself (not-found, 503) bypass the request handler, yet carry the same node
+// header the probe reads, naming the node that answered.
+func TestBrandedPageNamesTheAnsweringNode(t *testing.T) {
+	withNodeName(t, "europe-helsinki-1")
+	match, _ := browserTestMatch()
+	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS.ServerName = match.Host
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+	defer registry.Close()
+	shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return false }, "", nil, nil, nil)
+	shared.ServeUnknownNamesWithPage(serverTLS)
+	shared.SetForwarding(ForwardHooks{Forwarder: noHolder{}})
+	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
+	defer server.Close()
+	go server.ServeTLS(shared, "", "")
+	client := &http.Client{Timeout: exchangeBudget, Transport: &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", raw.Addr().String())
+	}}}
+	response, err := client.Get("https://" + match.Host + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound || response.Header.Get(edgeNodeHeader) != testNodeID {
+		t.Fatalf("status %d, %s = %q, want 404 and %s", response.StatusCode, edgeNodeHeader, response.Header.Get(edgeNodeHeader), testNodeID)
 	}
 }
