@@ -501,32 +501,10 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      - name: Build official Linux amd64 package
+      # The same script test.yml runs on every commit (package jobs): build, then smoke test the candidate.
+      - name: Build and smoke test the official Linux amd64 package
         shell: bash
-        run: |
-          set -euo pipefail
-          ./tools/build-release-asset.sh \
-            --platform linux \
-            --architecture amd64 \
-            --output dist/pb-linux-amd64 \
-            --version "$RELEASE_VERSION" \
-            --server-url "$DEFAULT_SERVER_URL" \
-            --release-url "$DEFAULT_RELEASE_URL"
-      - name: Smoke test Linux package
-        shell: bash
-        run: |
-          set -euo pipefail
-          asset=dist/pb-linux-amd64
-          file "$asset" | grep -E 'ELF|executable'
-          if ! version_output=$("$asset" --version); then
-            echo "Linux candidate failed its version smoke test: $asset" >&2
-            exit 1
-          fi
-          version_line=$(printf '%s\n' "$version_output" | grep -Eo 'Version[[:space:]]+[0-9A-Za-z._-]+' | tail -n 1 || true)
-          if [ "$version_line" != "Version $RELEASE_VERSION" ]; then
-            echo "Linux candidate reported an unexpected version: ${version_line:-<missing>} (want $RELEASE_VERSION)" >&2
-            exit 1
-          fi
+        run: ./tools/package-smoke.sh linux amd64 dist/pb-linux-amd64 "$RELEASE_VERSION" "$DEFAULT_SERVER_URL" "$DEFAULT_RELEASE_URL"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-product-linux-amd64
@@ -557,32 +535,10 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      - name: Build official Linux arm64 package
+      # The same script test.yml runs on every commit (package jobs): build, then smoke test the candidate.
+      - name: Build and smoke test the official Linux arm64 package
         shell: bash
-        run: |
-          set -euo pipefail
-          ./tools/build-release-asset.sh \
-            --platform linux \
-            --architecture arm64 \
-            --output dist/pb-linux-arm64 \
-            --version "$RELEASE_VERSION" \
-            --server-url "$DEFAULT_SERVER_URL" \
-            --release-url "$DEFAULT_RELEASE_URL"
-      - name: Smoke test Linux package
-        shell: bash
-        run: |
-          set -euo pipefail
-          asset=dist/pb-linux-arm64
-          file "$asset" | grep -E 'ELF|executable'
-          if ! version_output=$("$asset" --version); then
-            echo "Linux candidate failed its version smoke test: $asset" >&2
-            exit 1
-          fi
-          version_line=$(printf '%s\n' "$version_output" | grep -Eo 'Version[[:space:]]+[0-9A-Za-z._-]+' | tail -n 1 || true)
-          if [ "$version_line" != "Version $RELEASE_VERSION" ]; then
-            echo "Linux candidate reported an unexpected version: ${version_line:-<missing>} (want $RELEASE_VERSION)" >&2
-            exit 1
-          fi
+        run: ./tools/package-smoke.sh linux arm64 dist/pb-linux-arm64 "$RELEASE_VERSION" "$DEFAULT_SERVER_URL" "$DEFAULT_RELEASE_URL"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-product-linux-arm64
@@ -612,43 +568,16 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      - name: Build official Windows amd64 executable
+      # The same script test.yml runs on every commit (package jobs): build, check the version resource, then smoke test the candidate.
+      - name: Build and smoke test the official Windows amd64 executable
         shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $output = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-amd64.exe'
-          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
-          $env:CGO_ENABLED = '0'
-          $env:GOOS = 'windows'
-          $env:GOARCH = 'amd64'
-          if ($env:SENTRY_DSN -cnotmatch '\Ahttps://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+\z') { throw 'Official candidate requires a valid HTTPS SENTRY_DSN.' }
-          $ldflags = "-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryDSN=$env:SENTRY_DSN -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryRelease=paperboat:$env:RELEASE_VERSION -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Distribution=official -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$env:RELEASE_VERSION -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$env:GITHUB_SHA -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$env:DEFAULT_SERVER_URL -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$env:DEFAULT_SERVER_URL"
-          & go run ./tools/mkwinres -arch amd64 -out cmd/pb/windows_manifest_windows_amd64.syso -version $env:RELEASE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
-          & go build -buildvcs=false -trimpath -ldflags $ldflags -o $output ./cmd/pb
-          if ($LASTEXITCODE -ne 0) { throw 'Unified Windows candidate build failed.' }
-          $info = (Get-Item $output).VersionInfo
-          if ($info.FileDescription -ne 'Paperboat' -or $info.ProductName -ne 'Paperboat' -or $info.OriginalFilename -ne 'pb.exe') { throw "pb.exe version info is not Paperboat: $($info.FileDescription) / $($info.ProductName) / $($info.OriginalFilename)" }
+        run: ./tools/package-smoke.ps1 -Arch amd64 -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
       # Release 2026.11.09.7: the published installer confirmed `pb reset` with a host name pb rejected.
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
           & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
-      - name: Smoke test Windows package
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $output = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-amd64.exe'
-          if (-not (Test-Path -LiteralPath $output -PathType Leaf)) { throw 'Windows candidate is missing.' }
-          $versionOutput = (& $output --version 2>&1 | Out-String)
-          $exitCode = $LASTEXITCODE
-          if ($exitCode -ne 0) { throw 'Windows candidate failed its version smoke test.' }
-          $versionMatches = [regex]::Matches($versionOutput, 'Version[\t ]+[0-9A-Za-z._-]+')
-          $expectedVersionLine = "Version $env:RELEASE_VERSION"
-          if ($versionMatches.Count -ne 1 -or $versionMatches[0].Value -ne $expectedVersionLine) {
-            throw "Windows candidate reported an unexpected version (want $env:RELEASE_VERSION): $versionOutput"
-          }
       # 2026.11.10.0 baked a release URL its own code could not use: pairing and `pb update bundle` got 404.
       - name: Candidate saves the published release from its built-in release repository
         shell: powershell
@@ -711,43 +640,16 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      - name: Build official Windows arm64 executable
+      # The same script test.yml runs on every commit (package jobs): build, check the version resource, then smoke test the candidate.
+      - name: Build and smoke test the official Windows arm64 executable
         shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $output = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-arm64.exe'
-          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
-          $env:CGO_ENABLED = '0'
-          $env:GOOS = 'windows'
-          $env:GOARCH = 'arm64'
-          if ($env:SENTRY_DSN -cnotmatch '\Ahttps://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+\z') { throw 'Official candidate requires a valid HTTPS SENTRY_DSN.' }
-          $ldflags = "-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryDSN=$env:SENTRY_DSN -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryRelease=paperboat:$env:RELEASE_VERSION -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Distribution=official -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$env:RELEASE_VERSION -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$env:GITHUB_SHA -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$env:DEFAULT_SERVER_URL -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$env:DEFAULT_SERVER_URL"
-          & go run ./tools/mkwinres -arch arm64 -out cmd/pb/windows_manifest_windows_arm64.syso -version $env:RELEASE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
-          & go build -buildvcs=false -trimpath -ldflags $ldflags -o $output ./cmd/pb
-          if ($LASTEXITCODE -ne 0) { throw 'Unified Windows candidate build failed.' }
-          $info = (Get-Item $output).VersionInfo
-          if ($info.FileDescription -ne 'Paperboat' -or $info.ProductName -ne 'Paperboat' -or $info.OriginalFilename -ne 'pb.exe') { throw "pb.exe version info is not Paperboat: $($info.FileDescription) / $($info.ProductName) / $($info.OriginalFilename)" }
+        run: ./tools/package-smoke.ps1 -Arch arm64 -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
       # Release 2026.11.09.7: the published installer confirmed `pb reset` with a host name pb rejected.
       - name: Installer and pb agree on this machine's host name
         shell: powershell
         run: |
           & python ..\tools\testwrapper.py go test ./tools -run TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'The Windows installer would confirm the reset with a host name pb rejects.' }
-      - name: Smoke test Windows package
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $output = Join-Path $env:GITHUB_WORKSPACE 'cli\dist\pb-windows-arm64.exe'
-          if (-not (Test-Path -LiteralPath $output -PathType Leaf)) { throw 'Windows candidate is missing.' }
-          $versionOutput = (& $output --version 2>&1 | Out-String)
-          $exitCode = $LASTEXITCODE
-          if ($exitCode -ne 0) { throw 'Windows candidate failed its version smoke test.' }
-          $versionMatches = [regex]::Matches($versionOutput, 'Version[\t ]+[0-9A-Za-z._-]+')
-          $expectedVersionLine = "Version $env:RELEASE_VERSION"
-          if ($versionMatches.Count -ne 1 -or $versionMatches[0].Value -ne $expectedVersionLine) {
-            throw "Windows candidate reported an unexpected version (want $env:RELEASE_VERSION): $versionOutput"
-          }
       # 2026.11.10.0 baked a release URL its own code could not use: pairing and `pb update bundle` got 404.
       - name: Candidate saves the published release from its built-in release repository
         shell: powershell
@@ -811,28 +713,10 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: cli/go.sum
-      - name: Build official macOS arm64 executable
+      # The same script test.yml runs on every commit (package jobs): build, sign ad hoc, then smoke test the candidate.
+      - name: Build and natively qualify the official macOS arm64 executable
         shell: bash
-        run: |
-          set -euo pipefail
-          ./tools/build-release-asset.sh \
-            --platform darwin \
-            --architecture arm64 \
-            --output "$RUNNER_TEMP/pb-darwin-arm64" \
-            --version "$RELEASE_VERSION" \
-            --server-url "$DEFAULT_SERVER_URL" \
-            --release-url "$DEFAULT_RELEASE_URL"
-          mkdir -p dist
-          codesign --force --sign - "$RUNNER_TEMP/pb-darwin-arm64"
-          codesign --verify --strict "$RUNNER_TEMP/pb-darwin-arm64"
-          mv "$RUNNER_TEMP/pb-darwin-arm64" dist/pb-darwin-arm64
-      - name: Natively qualify macOS executable
-        shell: bash
-        run: |
-          set -euo pipefail
-          version_output=$(dist/pb-darwin-arm64 --version)
-          version_line=$(printf '%s\n' "$version_output" | grep -Eo 'Version[[:space:]]+[0-9A-Za-z._-]+' | tail -n 1)
-          test "$version_line" = "Version $RELEASE_VERSION"
+        run: ./tools/package-smoke.sh darwin arm64 dist/pb-darwin-arm64 "$RELEASE_VERSION" "$DEFAULT_SERVER_URL" "$DEFAULT_RELEASE_URL"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-product-darwin-arm64

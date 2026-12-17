@@ -181,7 +181,10 @@ class TUFWorkflowSignerTest(unittest.TestCase):
             self.assertTrue(any("TestInstallPowerShellConfirmsTheResetWithTheHostNamePbReads" in str(step.get("run", "")) for step in job["steps"]))
             # 2026.11.10.0: the Windows builds baked in the /tuf URL, the code appends /tuf itself (as for the Unix builds,
             # which bake in the server origin): pairing asked https://<host>/tuf/tuf/metadata and got 404.
-            self.assertTrue(any("buildinfo.DefaultReleaseURL=$env:DEFAULT_SERVER_URL" in str(step.get("run", "")) for step in job["steps"]))
+            # The build is cli/tools/package-smoke.ps1, the script test.yml runs on every commit; the release hands it the server origin.
+            self.assertTrue(any("package-smoke.ps1 -Arch " + architecture in str(step.get("run", "")) and "-ServerUrl $env:DEFAULT_SERVER_URL" in str(step.get("run", ""))
+                                for step in job["steps"]))
+            self.assertIn("buildinfo.DefaultReleaseURL=$ServerUrl", (ROOT / "cli/tools/package-smoke.ps1").read_text())
             self.assertNotIn("DEFAULT_RELEASE_URL", str(job))
             self.assertTrue(any("update bundle --output" in str(step.get("run", "")) for step in job["steps"]))
         self.assertIn('release_url="$server_url"', (ROOT / "cli/tools/build-release-asset.sh").read_text())

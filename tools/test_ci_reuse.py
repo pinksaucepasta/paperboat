@@ -1,0 +1,150 @@
+import json, os, re, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_reuse
+
+ROOT = Path(__file__).resolve().parent.parent
+ALL = set(ci_reuse.GROUPS)
+GO_MODULES = set(ci_reuse.GO)
+
+
+def sh(*args, cwd):
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+def commit(repo, files):
+    for name, text in files.items():
+        path = Path(repo, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    sh("git", "add", "-A", cwd=repo)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "c", cwd=repo)
+    return sh("git", "rev-parse", "HEAD", cwd=repo).strip()
+
+
+class Keys(unittest.TestCase):
+    """Which groups a change reruns, on a tree shaped like this repository (the real go.mod files give the module graph)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        sh("git", "init", "-q", cwd=self.dir.name)
+        files = {f"{a}/file.txt": "1" for a in ci_reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "CHECKLIST.md": "1", "WHITEBOARD.md": "1",
+                                                                   "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
+                                                                   "server/internal/httpapi/operator_handlers.go": "1"}
+        files |= {f"{m}/go.mod": subprocess.run(["git", "show", f"HEAD:{m}/go.mod"], cwd=ROOT, capture_output=True, text=True, check=True).stdout for m in GO_MODULES}
+        self.cwd = os.getcwd()
+        os.chdir(self.dir.name)
+        self.addCleanup(os.chdir, self.cwd)
+        self.base = commit(self.dir.name, files)
+
+    def changed(self, path):
+        commit(self.dir.name, {path: "2"})
+        return {g for g in ALL if ci_reuse.key(g, "HEAD") != ci_reuse.key(g, self.base)}
+
+    def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
+        self.assertEqual(self.changed("cli/file.txt"),
+                         {"cli", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})
+
+    def test_a_shared_change_reruns_every_group_that_imports_it(self):
+        self.assertEqual(self.changed("shared/file.txt"), ALL - {"smoke", "admin"})  # admin reads no Go module
+
+    def test_a_relay_change_reaches_cli_edge_helper_and_through_them_the_rest(self):
+        self.assertEqual(self.changed("relay/file.txt"), ALL - {"smoke", "shared", "platform-shared", "admin"})
+
+    def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
+        self.assertEqual(self.changed("server/file.txt"), {"server", "policy", "e2e", "e2e-multi", "skip-audit"})
+
+    def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
+        self.assertEqual(self.changed("server/docs/openapi.json"),
+                         {"server", "cli", "console", "admin", "policy", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
+
+    def test_anything_outside_the_module_directories_reruns_everything(self):
+        for path in ("tools/x.sh", "go.work", ".go-version", ".circleci/continue.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), ALL)
+
+    def test_only_policy_reads_the_trackers_and_marketing(self):
+        for path in ("CHECKLIST.md", "WHITEBOARD.md", "marketing/file.txt", "mobile/file.txt"):
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), {"policy"})
+
+    def test_the_same_tree_gives_the_same_key_and_groups_differ(self):
+        self.assertEqual(ci_reuse.key("cli", self.base), ci_reuse.key("cli", self.base))
+        self.assertEqual(len({ci_reuse.key(g, self.base) for g in ALL}), len(ALL))
+
+
+class Table(unittest.TestCase):
+    """The table says what each module reads; these fail when the repository drifts from it."""
+
+    def test_the_go_modules_are_the_workspace(self):
+        use = re.findall(r"^\s*\./(\w+)\s*$", (ROOT / "go.work").read_text(), re.M)
+        self.assertEqual(set(use), GO_MODULES)
+
+    def test_a_module_reads_no_other_module_it_does_not_declare(self):
+        areas = "|".join(ci_reuse.AREAS)
+        for module in ("cli", "server", "relay", "edge", "helper", "shared", "console", "admin"):
+            out = subprocess.run(["git", "grep", "-hoE", rf"\.\./+({areas})/[A-Za-z0-9_./-]*", "--", module, ":!*.md", ":!*.lock", ":!*node_modules*"],
+                                 cwd=ROOT, capture_output=True, text=True).stdout
+            read, paths = ci_reuse.expand([module])
+            for ref in {re.sub(r"^(\.\./+)+", "", line) for line in out.split()}:
+                with self.subTest(module=module, path=ref):
+                    self.assertTrue(ref.split("/")[0] in read or any(ref.startswith(p) for p in paths),
+                                    f"{module} reads {ref}: add it to EXTRA in tools/ci_reuse.py")
+
+    def test_every_circleci_job_has_a_group(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML is not installed")
+        config = yaml.safe_load((ROOT / ".circleci/continue.yml").read_text())
+        names = {job["ci"]["name"] for job in config["workflows"]["test"]["jobs"] if isinstance(job, dict) and "ci" in job}
+        self.assertEqual(names - set(ci_reuse.JOB_GROUP), set(), "a job without a group never reuses a result: add it to GROUPS")
+        self.assertEqual({j for g, (_, jobs) in ci_reuse.GROUPS.items() for j in jobs if g in ("shared", "cli", "relay", "edge", "helper", "server",
+                                                                                              "console", "admin", "smoke", "policy", "e2e", "e2e-multi",
+                                                                                              "skip-audit")} - names, set(), "a group names a job the workflow does not run")
+
+
+class Plan(unittest.TestCase):
+    def test_every_group_with_a_donor_is_reused(self):
+        plan = ci_reuse.github_plan("HEAD", find=lambda group, rev: "a" * 40)
+        self.assertEqual(json.loads(plan["platform"]), {"include": []})
+        self.assertEqual((plan["run_platform"], plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false",) * 4)
+        self.assertEqual(plan["reused"], "platform-shared,platform-cli,s4u,macos-root,package")
+
+    def test_a_cli_only_donor_gap_runs_the_cli_cells_and_nothing_else(self):
+        plan = ci_reuse.github_plan("HEAD", find=lambda group, rev: None if group in ("platform-cli", "package") else "a" * 40)
+        self.assertEqual({(c["os"], c["module"]) for c in json.loads(plan["platform"])["include"]}, {(os, "cli") for os in ci_reuse.OSES})
+        self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false", "false", "true"))
+        self.assertEqual(len(json.loads(plan["package"])["include"]), len(ci_reuse.PACKAGES))
+
+    def test_a_dispatched_run_reuses_nothing_and_a_package_shard_leaves_shared_out(self):
+        never = lambda *args: self.fail("a dispatched run looks nothing up")
+        plan = ci_reuse.github_plan("HEAD", dispatch=True, shared=False, find=never)
+        self.assertEqual({c["module"] for c in json.loads(plan["platform"])["include"]}, {"cli"})
+        self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"], plan["reused"]), ("false", "false", "false", ""))
+
+
+class Record(unittest.TestCase):
+    def test_a_group_is_recorded_only_when_every_one_of_its_jobs_is_green(self):
+        circle = {"statuses": [{"context": f"ci/circleci: {j}", "state": "success"} for j in ci_reuse.GROUPS["cli"][1] if j != "cli-shard-3"] +
+                  [{"context": "ci/circleci: relay", "state": "success"}, {"context": "ci/circleci: shared", "state": "failure"}]}
+        jobs = {"jobs": [{"name": "Windows logged-out S4U", "conclusion": "success"}, {"name": "cli root on macOS", "conclusion": "skipped"}]}
+
+        def fetch(path):
+            return json.dumps(circle if path.endswith("/status?per_page=100") else {"check_runs": []} if "check-runs" in path else jobs)
+
+        pushed = []
+
+        def run(*args):
+            if args[0] == "ls-remote":
+                return ""
+            pushed.append(args[2].split(":")[1].split("/")[2])
+            return ""
+        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", fetch, run), ["relay", "s4u"])
+        self.assertEqual(pushed, ["relay", "s4u"])
+
+
+if __name__ == "__main__":
+    unittest.main()

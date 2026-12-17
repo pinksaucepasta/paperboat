@@ -6,6 +6,8 @@ name: Test
 # and on dispatch (tools/ci-test.sh and tools/ci-shards.py dispatch it for a worktree's commit).
 # A push that changes only paths no test builds or runs (tools/ci_changes.py: marketing/, WHITEBOARD.md) skips the platform jobs, and `CI`
 # takes the verdict of the earlier run that tested the same code, plus CircleCI's `policy` and `gate` of this commit.
+# Result reuse (tools/ci_reuse.py): a group of jobs below whose inputs were green on an earlier commit is not run (`changes` says which);
+# `CI` accepts that skip, and records every group that is fully green on this commit (CircleCI jobs included) for the commits after it.
 
 on:
   push:
@@ -67,6 +69,13 @@ jobs:
     outputs:
       skip: ${{ steps.changes.outputs.skip }}
       anchor: ${{ steps.changes.outputs.anchor }}
+      platform: ${{ steps.reuse.outputs.platform }}
+      package: ${{ steps.reuse.outputs.package }}
+      run_platform: ${{ steps.reuse.outputs.run_platform }}
+      run_s4u: ${{ steps.reuse.outputs.run_s4u }}
+      run_macos_root: ${{ steps.reuse.outputs.run_macos_root }}
+      run_package: ${{ steps.reuse.outputs.run_package }}
+      reused: ${{ steps.reuse.outputs.reused }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -77,23 +86,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: python3 tools/ci_changes.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" >> "$GITHUB_OUTPUT"
+      # Which job groups run: the matrices of the jobs below. A dispatched run (narrowed, by hand) reuses nothing.
+      - id: reuse
+        env:
+          SHA: ${{ github.sha }}
+          DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '--dispatch' || '' }}
+          SHARED: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
+        run: python3 tools/ci_reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH | tee -a "$GITHUB_OUTPUT"
 
   # Build and test shared and cli on macOS, Windows and Windows ARM (Windows through tools/win-test.sh, without the race detector unless winrace is set; never on ARM, which Go's race detector does not support).
   platform:
     name: ${{ matrix.module }} on ${{ matrix.os }}
     needs: changes
     # Also runs when `changes` failed: only a clear "skip" skips.
-    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
     # macOS runs on Blacksmith: hosted macos-latest gave this repo a runner to one of two simultaneous
     # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
     runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, windows-11-arm]
-        # A package shard (shared=false) tests cli only: every shard would otherwise repeat the shared module on the scarce macOS runners.
-        module: ${{ fromJSON(github.event_name == 'workflow_dispatch' && !inputs.shared && '["cli"]' || '["shared","cli"]') }}
+      # os x module (macOS, Windows, Windows ARM x shared, cli) without the modules whose result is reused. A package shard (shared=false)
+      # tests cli only: every shard would otherwise repeat the shared module on the scarce macOS runners.
+      matrix: ${{ fromJSON(needs.changes.outputs.platform) }}
     defaults:
       run:
         shell: bash
@@ -147,8 +162,8 @@ jobs:
   s4u:
     name: Windows logged-out S4U
     needs: changes
-    # A package shard (shared=false) tests cli packages only: it would repeat this job once per shard.
-    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.shared) }}
+    # Not a package shard (shared=false, which tests cli packages only) and not a reused result: the plan says.
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_s4u == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -174,8 +189,8 @@ jobs:
   macos-root:
     name: cli root on macOS
     needs: changes
-    # A package shard (shared=false) tests cli packages only: it would repeat this job once per shard.
-    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.shared) }}
+    # Not a package shard (shared=false, which tests cli packages only) and not a reused result: the plan says.
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_macos_root == 'true' }}
     runs-on: blacksmith-6vcpu-macos-26
     timeout-minutes: 45
     steps:
@@ -206,15 +221,51 @@ jobs:
           path: ${{ runner.temp }}/flaky
           if-no-files-found: ignore
 
+  # What release.yml builds at a tag, built on every commit with placeholder endpoints and a DSN of the right shape (nothing is published or
+  # signed): each package is built and started on its own OS, the Windows ones on a clean, elevated runner. The same scripts release.yml runs,
+  # so a package that cannot be built or started fails the commit, not the release.
+  package:
+    name: package ${{ matrix.target }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_package == 'true' }}
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.package) }}
+    env:
+      RELEASE_VERSION: 2000.01.01.0
+      SENTRY_DSN: https://ci0000@sentry.example.test/1
+      DEFAULT_SERVER_URL: https://api.example.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: cli/go.sum
+      - name: Build and smoke test the package
+        if: ${{ runner.os != 'Windows' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cli/tools/package-smoke.sh "${TARGET%-*}" "${TARGET#*-}" "dist/pb-$TARGET" "$RELEASE_VERSION" "$DEFAULT_SERVER_URL" "$DEFAULT_SERVER_URL"
+      - name: Build and smoke test the package
+        if: ${{ runner.os == 'Windows' }}
+        shell: powershell
+        env:
+          TARGET: ${{ matrix.target }}
+        run: ./cli/tools/package-smoke.ps1 -Arch ($env:TARGET.Split('-')[1]) -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
+
   # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
   ci:
     name: CI
-    needs: [changes, platform, s4u, macos-root]
+    needs: [changes, platform, s4u, macos-root, package]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
-      contents: read
+      contents: write # the refs of the green groups (tools/ci_reuse.py record); nothing else is written
       statuses: read
       checks: read
       issues: write
@@ -224,9 +275,16 @@ jobs:
       - name: wait for the CircleCI jobs of this commit
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANGES: ${{ needs.changes.result }}
           PLATFORM: ${{ needs.platform.result }}
           S4U: ${{ needs.s4u.result }}
           MACOS_ROOT: ${{ needs.macos-root.result }}
+          PACKAGE: ${{ needs.package.result }}
+          RUN_PLATFORM: ${{ needs.changes.outputs.run_platform }}
+          RUN_S4U: ${{ needs.changes.outputs.run_s4u }}
+          RUN_MACOS_ROOT: ${{ needs.changes.outputs.run_macos_root }}
+          RUN_PACKAGE: ${{ needs.changes.outputs.run_package }}
+          REUSED: ${{ needs.changes.outputs.reused }}
           SHA: ${{ github.sha }}
           SKIP: ${{ needs.changes.outputs.skip }}
           ANCHOR: ${{ needs.changes.outputs.anchor }}
@@ -236,12 +294,28 @@ jobs:
             echo "no code changed since $ANCHOR: its run is this commit's platform and Linux verdict"
             inherit=(--inherit "$ANCHOR")
           else
-            [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
-            [ "$S4U" = success ] || { echo "Windows logged-out S4U: $S4U" >&2; exit 1; }
-            [ "$MACOS_ROOT" = success ] || { echo "cli root on macOS: $MACOS_ROOT" >&2; exit 1; }
+            [ "$CHANGES" = success ] || { echo "changed paths and reuse plan: $CHANGES" >&2; exit 1; }
+            # A group that ran must have passed; one that did not run must have been reused (its job is skipped), never failed or cancelled.
+            [ -z "$REUSED" ] || echo "reused green results of the same inputs (tools/ci_reuse.py): $REUSED"
+            expect() { # NAME RESULT RAN
+              if [ "$3" = true ]; then [ "$2" = success ] || { echo "$1: $2" >&2; exit 1; }
+              else [ "$2" = skipped ] || { echo "$1: reused, but its job is $2" >&2; exit 1; }; fi
+            }
+            expect "macOS or Windows" "$PLATFORM" "$RUN_PLATFORM"
+            expect "Windows logged-out S4U" "$S4U" "$RUN_S4U"
+            expect "cli root on macOS" "$MACOS_ROOT" "$RUN_MACOS_ROOT"
+            expect "release packages" "$PACKAGE" "$RUN_PACKAGE"
           fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
           python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
+      # The groups fully green on this commit, for the commits after it to reuse. Records what is green even when the check above failed.
+      - name: record the green job groups
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: python3 tools/ci_reuse.py record --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID"
       # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
       # sends it. Never fails the gate: it only reports.
       - name: flaky tests
@@ -263,6 +337,7 @@ jobs:
       - platform
       - s4u
       - macos-root
+      - package
       - ci
     runs-on: ubuntu-24.04
     timeout-minutes: 5
