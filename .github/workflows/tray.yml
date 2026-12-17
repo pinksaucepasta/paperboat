@@ -71,6 +71,8 @@ jobs:
           <key>CFBundleIdentifier</key><string>com.pinksaucepasta.paperboat-menu</string>
           <key>CFBundleName</key><string>Paperboat</string>
           <key>CFBundleExecutable</key><string>Paperboat</string>
+          <key>CFBundleShortVersionString</key><string>1.0</string>
+          <key>CFBundleVersion</key><string>1</string>
           <key>CFBundlePackageType</key><string>APPL</string>
           <key>LSUIElement</key><true/>
           </dict></plist>
@@ -114,12 +116,22 @@ jobs:
               screencapture -x "$out/connected-$name-$theme.png"
               kill $pid; wait $pid 2>/dev/null || true
             done
-            "$app" -demo inbox -notify 2>>"$out/app.log" & pid=$!
+            # Notifications as installed: the app in /Applications, registered with Launch Services, started directly (the
+            # LaunchAgent's way) and through Launch Services (pb install's `open -g -a`).
+            sudo rm -rf /Applications/Paperboat.app; sudo cp -R "$RUNNER_TEMP/Paperboat.app" /Applications/
+            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Paperboat.app
+            echo "-- direct ($theme)" >>"$out/app.log"
+            /Applications/Paperboat.app/Contents/MacOS/Paperboat -demo inbox -notify 2>>"$out/app.log" & pid=$!
             sleep 2
             screencapture -x "$out/notification-$theme.png"
             sleep 3
-            screencapture -x "$out/notification-later-$theme.png"
             kill $pid; wait $pid 2>/dev/null || true
+            echo "-- open ($theme)" >>"$out/app.log"
+            open -n -g -a /Applications/Paperboat.app --stderr "$out/open-$theme.log" --args -demo inbox -notify
+            sleep 3
+            screencapture -x "$out/notification-open-$theme.png"
+            pkill -x Paperboat || true; sleep 1
+            cat "$out/open-$theme.log" >>"$out/app.log" || true
           done
           cat "$out/app.log" || true
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

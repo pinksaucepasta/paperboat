@@ -453,8 +453,8 @@ func TestTrayFeedAutoUpdateTogglesTheUpdateSettings(t *testing.T) {
 
 func TestTrayFeedARoleRefusalTurnsTheControlsOffSoTheMenuShowsStatusOnly(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.setState(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} })
-	fake.loginUser = "owner-account" // the account paperboatd belongs to is not this one
+	f.update(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} }) // sends the menu
+	fake.loginUser = "owner-account"                                                                      // the account paperboatd belongs to is not this one
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		if request.Op == adminapi.OpOnline {
 			return true, adminapi.Response{}, &adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "owner-account", Message: "Paperboat on this computer is used by owner-account"}
