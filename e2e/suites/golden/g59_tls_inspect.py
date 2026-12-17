@@ -211,12 +211,12 @@ def run(t):
         lifecycle.wait_online(t, account, name)
 
     with t.step('ping, exec and ssh work in both directions behind the rig', independent=True):
-        rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180, env=PROXY_ENV).ok()
+        rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180, env=PROXY_ENV).ok()
         for direction, client, target, env in (
                 (f'{rigged.platform}->linux', rigged, outside, PROXY_ENV),
                 (f'linux->{rigged.platform}', outside, rigged, None)):
             marker = f'PB_G59_EXEC_{t.unique("ex")}'
-            out = client.pb('exec', target.name, '--timeout', '90s', '--', *target.echo(marker),
+            out = client.pb('exec', target.name, '--timeout', '60s', '--', *target.echo(marker),
                             timeout=180, env=env).ok().stdout
             t.check(marker in out, f'pb exec ({direction}) missing marker {marker}: {out[-400:]}')
             ssh_trust_and_echo(t, client, target, f'PB_G59_SSH_{t.unique("sh")}', env=env)
@@ -225,7 +225,7 @@ def run(t):
                 'fails bounded naming certificate trust without it, and works again once restored',
                 independent=True):
         # trusted: a pb call that must go through the inspecting proxy (its TLS intercepted) succeeds
-        rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180, env=PROXY_ENV).ok()
+        rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180, env=PROXY_ENV).ok()
         rig_cmd(rigged, staged, 'untrust', timeout=300).ok()
         try:
             # a fresh daemon reads the store as it is now; a running one may hold the pool it loaded at start
@@ -242,7 +242,7 @@ def run(t):
         finally:
             rig_cmd(rigged, staged, 'trust', timeout=300).ok()
             rigged.daemon_restart()
-        rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180, env=PROXY_ENV).ok()
+        rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180, env=PROXY_ENV).ok()
 
     with t.step('pb preview and pb tunnel serve through the rig and tear down', independent=True):
         preview_and_tunnel(t, rigged, PROXY_ENV)
@@ -259,9 +259,9 @@ def run(t):
             rig_cmd(rigged, staged, 'verify', timeout=180).ok()
             # rig down unset every proxy env var, so a fresh daemon has none: only the system PAC can carry pb
             rigged.daemon_restart()
-            rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180).ok()
+            rigged.pb('ping', outside.name, '--timeout', '60s', timeout=180).ok()
             marker = f'PB_G59_PAC_{t.unique("pac")}'
-            out = rigged.pb('exec', outside.name, '--timeout', '90s', '--', *outside.echo(marker),
+            out = rigged.pb('exec', outside.name, '--timeout', '60s', '--', *outside.echo(marker),
                             timeout=180).ok().stdout
             t.check(marker in out, f'pb exec (pac) missing marker {marker}: {out[-400:]}')
             ssh_trust_and_echo(t, rigged, outside, f'PB_G59_PACSSH_{t.unique("pacsh")}')

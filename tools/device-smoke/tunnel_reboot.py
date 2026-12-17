@@ -203,9 +203,10 @@ def main():
             if outcome['boot_post'] == outcome['boot_pre']:
                 raise RuntimeError('device did not reboot (boot time unchanged)')
             outcome['services_post'] = device_services(device)
-            if len(outcome['services_post']) != 6 or not all(
+            # The same services as before the reboot, all running: the count is the install's, not a fixed 6 (root-only install: 2).
+            if not outcome['services_pre'] or outcome['services_post'] != outcome['services_pre'] or not all(
                     s.endswith(':Running/Automatic') for s in outcome['services_post']):
-                raise RuntimeError('Paperboat services not all Running/Automatic after reboot')
+                raise RuntimeError('Paperboat services after the reboot are not the ones before it, all Running/Automatic')
             stamp('services_post_ok')
             doctor_deadline = time.monotonic() + 360
             doctor_last = 'no result'

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 import unittest.mock
+from pathlib import PurePath
 from unittest.mock import MagicMock, patch
 
 import net_blip
@@ -173,10 +174,22 @@ class NetBlipTests(unittest.TestCase):
     def test_events_older_than_the_cut_are_not_counted(self):
         old = json.dumps({'at': '2025-12-31T23:59:59Z', 'code': 'a'})
         new = json.dumps({'at': '2026-01-01T00:00:01Z', 'code': 'b'})
-        with patch.object(net_blip.network_drop, 'DEVICE', None), patch.object(net_blip.glob, 'glob', return_value=['f']), \
-                patch('builtins.open', unittest.mock.mock_open(read_data=old + '\n' + new + '\n')):
+        read = subprocess.CompletedProcess([], 0, stdout=old + '\n' + new + '\n', stderr='')
+        with patch.object(net_blip.network_drop, 'DEVICE', None), \
+                patch.object(net_blip.network_drop.subprocess, 'run', return_value=read) as run:
             found = net_blip.events_since('2026-01-01T00:00:00Z')
         self.assertEqual(['b'], [event['code'] for event in found])
+        # the root daemon's own directory, not the empty per-user state/diagnostics (golden G-45 2026-12-17: every count read 0)
+        self.assertTrue(run.call_args[0][0][-1].endswith('/user/runtime/daemon/diagnostics'))
+
+    def test_a_windows_client_reads_the_root_daemon_diagnostics(self):
+        device = unittest.mock.Mock()
+        device.runtime_dir.return_value = PurePath('C:/ProgramData/Paperboat/user/runtime')
+        device.matching_lines.return_value = []
+        with patch.object(net_blip.network_drop, 'DEVICE', device):
+            net_blip.events_since('2026-01-01T00:00:00Z', 'x')
+        self.assertEqual(PurePath('C:/ProgramData/Paperboat/root/diagnostics'),
+                         device.matching_lines.call_args[0][0])
 
     def test_a_terminal_that_answers_after_30_seconds_fails_the_row(self):
         clock = Clock()

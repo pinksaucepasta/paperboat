@@ -19,7 +19,6 @@ import json
 import os
 from pathlib import Path
 import datetime
-import glob
 import re
 import subprocess
 import sys
@@ -36,8 +35,9 @@ PB = winhost.pb_path()
 DEVICE = winhost.device()
 RULE = ['OUTPUT', '-m', 'owner', '--uid-owner', str(os.getuid()), '!', '-o', 'lo', '-j', 'DROP']
 DARWIN = not DEVICE and os.uname().sysname == 'Darwin'
-DIAGNOSTICS = Path.home() / ('Library/Application Support/Paperboat/state/diagnostics' if DARWIN
-                             else '.local/state/paperboat/diagnostics')
+# The root daemon's diagnostics: <StateRoot>/diagnostics (cli/internal/localdaemon daemon_unix.go/daemon_windows.go). The per-user
+# state/diagnostics of the pre-root-only install stays empty, so every event count read 0 (golden G-45 2026-12-17).
+DIAGNOSTICS = Path(('/Library/Application Support/Paperboat' if DARWIN else '/var/lib/paperboat') + '/user/runtime/daemon/diagnostics')
 # The stock macOS pf.conf evaluates com.apple/* anchors, so no change to the main ruleset is needed.
 ANCHOR = 'com.apple/pbsmoke'
 PF_RULE = 'block drop out quick on ! lo0 proto { tcp udp } all user %d\n' % os.getuid()
@@ -140,11 +140,21 @@ def shell_pid(raw):
     return found.group()
 
 
-def diagnostic_lines():
-    """Every line of the daemon's diagnostic event files (on the device for a Windows client)."""
+def daemon_lines(pattern='.'):
+    """The lines of the daemon's diagnostic event files that match the regex `pattern` (on the device for a Windows client:
+    %ProgramData%\\Paperboat\\root\\diagnostics). The root daemon's directory is read with sudo -n."""
     if DEVICE:
-        return DEVICE.matching_lines(DEVICE.runtime_dir().parent / 'state' / 'diagnostics', '*.ndjson', '"severity":"(error|warning)"')
-    return (line for path in glob.glob(str(DIAGNOSTICS / '*.ndjson')) for line in open(path, errors='replace'))
+        return DEVICE.matching_lines(DEVICE.runtime_dir().parent.parent / 'root' / 'diagnostics', '*.ndjson', pattern)
+    read = subprocess.run(['sudo', '-n', 'sh', '-c', 'cat "$1"/*.ndjson', 'sh', str(DIAGNOSTICS)], capture_output=True, text=True,
+                          errors='replace', timeout=60)
+    if read.returncode and not read.stdout:
+        raise RuntimeError('could not read the daemon diagnostics in %s: %s' % (DIAGNOSTICS, read.stderr.strip()[-200:]))
+    return [line for line in read.stdout.splitlines() if re.search(pattern, line)]
+
+
+def diagnostic_lines():
+    """The error and warning lines of the daemon's diagnostic event files."""
+    return daemon_lines('"severity":"(error|warning)"')
 
 
 def failures_since(moment):

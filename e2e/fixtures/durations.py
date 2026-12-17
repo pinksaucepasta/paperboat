@@ -39,6 +39,7 @@ def lease_capped(need):
 
 
 CIRCLE_LEASE_CAP = 1800  # a circlepool host lives 60 minutes: asked for more, long cells queue forever
+CIRCLE_HOST_SECONDS = 3600  # CircleCI's free plan ends a job, and its host, after 60 minutes
 
 
 def capped_for(name, need):
