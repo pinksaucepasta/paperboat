@@ -116,6 +116,10 @@ type Config struct {
 
 type routeMatchContextKey struct{}
 
+// tunnelOfflineContextKey marks a request for a tunnel the server lists as stopped serving (Config.TunnelOffline),
+// so the proxy's error handler answers its failed forward 502 upstream_unavailable, not 503 tunnel_starting.
+type tunnelOfflineContextKey struct{}
+
 // RouteMatchFromContext returns the generation-fenced match selected by the
 // edge policy, if this request passed through a configured route matcher.
 func RouteMatchFromContext(ctx context.Context) (route.RouteMatch, bool) {
@@ -431,7 +435,7 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 		// A tunnel route the edge holds as still starting (pending) is forwarded, since its carrier usually serves it
 		// already; when the device ends the stream before answering, the tunnel is starting, not broken (panel event D,
 		// 2026-11-28: a first request right after pb tunnel create got 502 and the route activated about 1 s later).
-		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) && !p.tunnelOffline(request.Host) {
+		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) && request.Context().Value(tunnelOfflineContextKey{}) != true {
 			writer.Header().Set("X-Paperboat-Error", "tunnel_starting")
 			writer.Header().Set("Retry-After", "1")
 			writeErrorPage(writer, http.StatusServiceUnavailable, tunnelStartingMessage)
@@ -767,7 +771,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			routeID = matched.Rule.ID
 		}
 		setVisitorRoute(r.Context(), routeID, expectedKind)
-		r = r.WithContext(context.WithValue(lease.Context(), routeMatchContextKey{}, matched))
+		r = r.WithContext(context.WithValue(context.WithValue(lease.Context(), routeMatchContextKey{}, matched), tunnelOfflineContextKey{}, p.tunnelOffline(r.Host)))
 	}
 	if !ok || !normalizeRequestTarget(r, host) {
 		writeErrorPage(w, http.StatusNotFound, "")

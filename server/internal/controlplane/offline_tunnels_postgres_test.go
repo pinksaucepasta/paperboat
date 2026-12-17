@@ -76,6 +76,8 @@ func TestOfflineTunnelsListAStoppedMachinesTunnelAtOnce(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.runtime_carrier_attachments WHERE edge_node_id=$1`, f.nodeID+"-b")
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, f.nodeID+"-b")
 	})
+	// The new admission is the route's active carrier (runtime_carrier_one_active); the ended row lingers inactive.
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET active=false WHERE machine_id=$1`, f.hostOne)
 	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active,agent_capabilities,attached_at,ever_ready)
 SELECT route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,$2,edge_process_epoch,public_identity_key,route_revision,$3,$3,admission,now()+interval '10 minutes',false,NULL,true,agent_capabilities,now(),false FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1 AND edge_node_id=$4`,
 		f.hostOne, f.nodeID+"-b", fmt.Sprintf("session_00000000-0000-4000-8000-%012d", (f.now.UnixNano()+1)%1e12), f.nodeID)
