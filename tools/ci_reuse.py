@@ -12,11 +12,12 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
   tools/ci_reuse.py github --repo R --sha S [--dispatch --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate: record every group that is fully green on S
   tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml) records it green on S
-A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
+A group that only builds binaries from a module is keyed by the Go source its builds compile (PACKAGE_KEYS: `go list -deps`), not by the module;
+when the listing fails the group is keyed by module. A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
 that run those tests, not the ones that only build or read the module's other files.
 tools/test_ci_reuse.py checks the module table against go.mod, the paths the modules read and the jobs of .circleci/continue.yml.
 """
-import argparse, datetime, hashlib, json, re, subprocess, sys
+import argparse, atexit, collections, datetime, functools, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -44,9 +45,43 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
          "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
          "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
+
 OSES = ("macos-latest", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
             "windows-arm64": "windows-11-arm", "darwin-arm64": "blacksmith-6vcpu-macos-26"}
+
+# Groups that run no `go test` of a module and only build binaries from it (or read one file of it) are keyed by the Go source the jobs
+# compile, not by the module: a *.go file of a Go area that no build below compiles is no input of the group (like Go's build cache key and
+# Bazel's action key, the closure of `go list -deps`). Every other file of the area (scripts, embed files, go.mod, go.sum, fixtures, docs)
+# stays an input. A Build is one `go list -deps` for what a job builds (test=True: tests, with the root packages' test files) in a module
+# directory, for each target and tag set; the IgnoredGoFiles of a listed package count too, so a file another target compiles is in the key.
+Build = collections.namedtuple("Build", "dir packages targets tags test cgo", defaults=(("",), False, "0"))
+AMD64, LINUX = (("linux", "amd64"),), (("linux", "amd64"), ("linux", "arm64"))
+ALL_PB = tuple(tuple(target.split("-")) for target in PACKAGES)  # the release packages: linux, windows, darwin
+PB = Build("cli", ("./cmd/pb",), LINUX)
+E2E_TAGS = ("", "e2etest,pbe2efault")  # the seams the e2e's builds add
+WASM = (("js", "wasm"),)
+# group -> (builds, .go files read by path, areas keyed by package: None = every Go area the group reads and does not run the tests of)
+PACKAGE_KEYS = {
+    # server/internal/app/e2e_core_test.go:417, e2e_update_from_test.go:65 and e2e_update_p3_test.go:169,218 build cli's pb and tools,
+    # e2e_core_edge_test.go:57-59 the edge and relay binaries and relay's selfhost test binary; the test run itself is server/internal/app
+    "e2e": ((Build("cli", ("./cmd/pb", "./tools/tuf-repository", "./tools/release-plan"), LINUX, E2E_TAGS),
+             Build("edge", ("./cmd/paperboat-edge",), AMD64), Build("relay", ("./cmd/paperboat-relay",), AMD64),
+             Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
+    # tools/e2e/run.sh:51 builds pb, :54 the server's test binary
+    "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
+    # test_ssh_mac_rows.py:142 reads cli/cmd/pb/ssh_command.go; the other smoke tests read no Go file
+    "smoke": ((), ("cli/cmd/pb/ssh_command.go",), None),
+    # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
+    "package": ((Build("cli", ("./cmd/pb",), ALL_PB), Build("cli", ("./tools/mkwinres",), (("linux", "amd64"), ("windows", "amd64")))), (), None),
+    # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli
+    "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
+    # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
+    "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),), (), None),
+    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh:24)
+    "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
+                Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
+}
 
 
 def shards(name, count):
@@ -103,6 +138,90 @@ def expand(areas, rev="HEAD"):
     return {a for a in seen if "/" not in a}, sorted(p for p in seen if "/" in p and p.split("/")[0] not in seen)
 
 
+@functools.lru_cache(maxsize=None)
+def go_bin():
+    """The directory of exactly .go-version's Go (tools/go-ensure.sh), or None."""
+    try:
+        done = subprocess.run([str(Path(__file__).resolve().parent / "go-ensure.sh")], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+@functools.lru_cache(maxsize=None)
+def checkout(rev):
+    """The Go modules of `rev` unpacked in a scratch directory (go list reads files), for the life of this process."""
+    root = tempfile.mkdtemp(prefix="ci-reuse-")
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    present = git("ls-tree", "--name-only", rev).split()
+    names = [n for n in ("go.work", "go.work.sum", *GO) if n in present]
+    archive = subprocess.run(["git", "archive", rev, "--", *names], capture_output=True, timeout=300, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", root], input=archive, check=True, timeout=300)
+    return root
+
+
+def go_list(root, build, goos, goarch, tags):
+    """The .go files (paths relative to the repository) `go list -deps` of a Build compiles. Raises when the listing is not trustworthy."""
+    gobin = go_bin()
+    if gobin is None:
+        raise OSError("no go")
+    env = {**os.environ, "PATH": f"{gobin}:{os.environ['PATH']}", "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOPROXY": "off", "GOOS": goos, "GOARCH": goarch,
+           "CGO_ENABLED": build.cgo}
+    fields = "ImportPath,Dir,Standard,DepOnly,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Error"
+    args = ["go", "list", "-e", "-deps", f"-json={fields}", *(["-test"] if build.test else []), *(["-tags", tags] if tags else []), *build.packages]
+    out = subprocess.run(args, cwd=Path(root, build.dir), env=env, capture_output=True, text=True, timeout=300)
+    if out.returncode:
+        raise ValueError(f"go list {' '.join(build.packages)} in {build.dir}: {out.stderr.strip()[-300:]}")
+    files, decoder, text, at, roots = set(), json.JSONDecoder(), out.stdout, 0, 0
+    while True:
+        at = len(text) - len(text[at:].lstrip())
+        if at >= len(text):
+            break
+        package, at = decoder.raw_decode(text, at)
+        if package.get("Standard") or not package.get("Dir", "").startswith(root + os.sep):
+            continue  # the standard library and third-party modules are pinned by go.mod and go.sum
+        if package.get("Error"):  # a package of this repository that does not load: its imports are unknown
+            raise ValueError(f"{package['ImportPath']}: {package['Error'].get('Err')}")
+        names = package.get("GoFiles", []) + package.get("CgoFiles", []) + package.get("IgnoredGoFiles", [])
+        if build.test and not package.get("DepOnly"):
+            names += package.get("TestGoFiles", []) + package.get("XTestGoFiles", [])
+        roots += not package.get("DepOnly")
+        directory = os.path.relpath(package["Dir"], root)
+        files |= {f"{directory}/{n}" for n in names if build.test and not package.get("DepOnly") or not n.endswith("_test.go")}
+    if not roots:
+        raise ValueError(f"go list {' '.join(build.packages)} in {build.dir}: no package")
+    return files
+
+
+@functools.lru_cache(maxsize=None)
+def compiled(group, rev):
+    """The .go files the builds of `group` compile at `rev`, or None (fail closed: the group is then keyed by module)."""
+    builds, files, _ = PACKAGE_KEYS[group]
+    try:
+        root = checkout(rev) if builds else None
+        found = set(files)
+        for build in builds:
+            for goos, goarch in build.targets:
+                for tags in build.tags:
+                    found |= go_list(root, build, goos, goarch, tags)
+        return found
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"ci reuse: {group}: keyed by module, not by package: {error}", file=sys.stderr)
+        return None
+
+
+def package_lines(area, found, rev):
+    """The lines of an area for a group keyed by package: every file but the *.go files that no build compiles."""
+    lines = []
+    for entry in git("ls-tree", "-r", "-z", rev, "--", area).split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            if not name.endswith(".go") or name in found:
+                mode, _, sha = meta.split()
+                lines.append(f"{name} {mode} {sha}\n")
+    return lines
+
+
 def without_tests(area, keep, rev):
     """The lines of a Go area's files without its *_test.go files, except the ones under a path in `keep`."""
     lines = []
@@ -118,6 +237,8 @@ def without_tests(area, keep, rev):
 def key(group, rev="HEAD"):
     read, paths = expand(GROUPS[group][0], rev)
     tests = TESTS.get(group, ())
+    by_package = PACKAGE_KEYS.get(group)
+    found = compiled(group, git("rev-parse", "--verify", f"{rev}^{{commit}}").strip()) if by_package else None  # the sha: "HEAD" moves
     lines = []
     for entry in git("ls-tree", "-z", rev).split("\0"):
         if not entry:
@@ -125,7 +246,9 @@ def key(group, rev="HEAD"):
         meta, name = entry.split("\t", 1)
         if (name in TRACKERS and group not in TRACKER_READERS) or (name in AREAS and name not in read):
             continue
-        if name in GO and name not in tests:  # this group runs none of the module's tests
+        if found is not None and name in (by_package[2] or [a for a in GO if a not in tests]):  # binary-only: the Go source the builds compile
+            lines += package_lines(name, found, rev)
+        elif name in GO and name not in tests:  # this group runs none of the module's tests
             lines += without_tests(name, [p for p in tests if p.startswith(name + "/")], rev)
         else:
             lines.append(f"{name} {meta.split()[2]}\n")
