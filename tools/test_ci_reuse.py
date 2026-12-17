@@ -45,30 +45,62 @@ class Keys(unittest.TestCase):
 
     def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
         self.assertEqual(self.changed("cli/file.txt"),
-                         {"cli", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})
+                         {"cli", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package"})
 
     def test_a_shared_change_reruns_every_group_that_imports_it(self):
-        self.assertEqual(self.changed("shared/file.txt"), ALL - {"smoke", "admin"})  # admin reads no Go module
+        self.assertEqual(self.changed("shared/file.txt"), ALL - {"admin"})  # admin reads no Go module
 
     def test_a_relay_change_reaches_cli_edge_helper_and_through_them_the_rest(self):
-        self.assertEqual(self.changed("relay/file.txt"), ALL - {"smoke", "shared", "platform-shared", "admin"})
+        self.assertEqual(self.changed("relay/file.txt"), ALL - {"shared", "platform-shared", "admin"})
 
     def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
         self.assertEqual(self.changed("server/file.txt"), {"server", "policy", "e2e", "e2e-multi", "skip-audit"})
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "policy", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
+                         {"server", "cli", "console", "admin", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package"})
+
+    def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
+        """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
+        for module, extras in ci_reuse.EXTRA.items():
+            for extra in (e for e in extras if "/" in e):
+                with self.subTest(module=module, extra=extra):
+                    path = extra if "." in extra.rsplit("/", 1)[1] else extra + "/file.txt"
+                    commit(self.dir.name, {path: str(len(path)) + "x"})
+                    self.assertNotEqual(ci_reuse.key(module, "HEAD"), ci_reuse.key(module, self.base))
+                    sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_smoke_reads_cli_shared_and_the_checklist(self):
+        for path in ("cli/file.txt", "shared/file.txt", "CHECKLIST.md"):
+            with self.subTest(path=path):
+                self.assertIn("smoke", self.changed(path))
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_anything_outside_the_module_directories_reruns_everything(self):
         for path in ("tools/x.sh", "go.work", ".go-version", ".circleci/continue.yml"):
             with self.subTest(path=path):
                 self.assertEqual(self.changed(path), ALL)
 
-    def test_only_policy_reads_the_trackers_and_marketing(self):
-        for path in ("CHECKLIST.md", "WHITEBOARD.md", "marketing/file.txt", "mobile/file.txt"):
+    def test_only_policy_and_smoke_read_the_trackers_and_only_policy_marketing(self):
+        for path, readers in (("CHECKLIST.md", {"policy", "smoke"}), ("WHITEBOARD.md", {"policy", "smoke"}), ("marketing/file.txt", {"policy"}),
+                              ("mobile/file.txt", {"policy"})):
             with self.subTest(path=path):
-                self.assertEqual(self.changed(path), {"policy"})
+                self.assertEqual(self.changed(path), readers)
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_the_server_and_policy_keys_change_every_week_and_the_others_do_not(self):
+        import datetime
+        before = {g: ci_reuse.key(g, self.base) for g in ALL}
+        real = ci_reuse.datetime.date
+        class Later(real):
+            @classmethod
+            def today(cls):
+                return real.today() + datetime.timedelta(days=7)
+        ci_reuse.datetime.date = Later
+        try:
+            self.assertEqual({g for g in ALL if ci_reuse.key(g, self.base) != before[g]}, set(ci_reuse.WEEKLY))
+        finally:
+            ci_reuse.datetime.date = real
 
     def test_the_same_tree_gives_the_same_key_and_groups_differ(self):
         self.assertEqual(ci_reuse.key("cli", self.base), ci_reuse.key("cli", self.base))
@@ -94,16 +126,29 @@ class Table(unittest.TestCase):
                                     f"{module} reads {ref}: add it to EXTRA in tools/ci_reuse.py")
 
     def test_every_circleci_job_has_a_group(self):
-        try:
-            import yaml
-        except ImportError:
-            self.skipTest("PyYAML is not installed")
+        import yaml  # installed by the policy job (tools/ci-job.sh); a missing module must fail, not skip
         config = yaml.safe_load((ROOT / ".circleci/continue.yml").read_text())
         names = {job["ci"]["name"] for job in config["workflows"]["test"]["jobs"] if isinstance(job, dict) and "ci" in job}
         self.assertEqual(names - set(ci_reuse.JOB_GROUP), set(), "a job without a group never reuses a result: add it to GROUPS")
         self.assertEqual({j for g, (_, jobs) in ci_reuse.GROUPS.items() for j in jobs if g in ("shared", "cli", "relay", "edge", "helper", "server",
                                                                                               "console", "admin", "smoke", "policy", "e2e", "e2e-multi",
                                                                                               "skip-audit")} - names, set(), "a group names a job the workflow does not run")
+
+
+    def test_the_github_job_names_are_the_ones_the_groups_name(self):
+        import yaml
+        jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+        self.assertEqual(jobs["platform"]["name"], "${{ matrix.module }} on ${{ matrix.os }}")
+        self.assertEqual(jobs["package"]["name"], "package ${{ matrix.target }}")
+        self.assertEqual(jobs["s4u"]["name"], ci_reuse.GROUPS["s4u"][1][0])
+        self.assertEqual(jobs["macos-root"]["name"], ci_reuse.GROUPS["macos-root"][1][0])
+        self.assertEqual(ci_reuse.GROUPS["platform-cli"][1], [f"cli on {os}" for os in ci_reuse.OSES])
+        self.assertEqual(ci_reuse.GROUPS["package"][1], [f"package {t}" for t in ci_reuse.PACKAGES])
+
+    def test_a_narrowed_circleci_run_never_reports_a_full_job_name(self):
+        import yaml
+        narrow = yaml.safe_load((ROOT / ".circleci/continue.yml").read_text())["workflows"]["narrow"]["jobs"][0]["ci"]["name"]
+        self.assertTrue(narrow.startswith("narrow-"), narrow)
 
 
 class Plan(unittest.TestCase):

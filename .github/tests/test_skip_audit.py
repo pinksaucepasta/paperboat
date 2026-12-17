@@ -74,6 +74,10 @@ class SkipAuditTest(unittest.TestCase):
         result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])}, baseline=known)  # no cli events at all
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("STALE", result.stdout)
+        # A package that ran (even next to a halted shard of its module) with a baselined test that now passes is still stale.
+        result = self.run_audit({"main": events(*PERF[:2], "pass")}, baseline=known)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("BASELINE STALE %s %s" % PERF[:2], result.stdout)
 
     def test_an_allowlist_line_must_name_where_the_test_runs(self):
         rows = {"main": events("pkg", "TestOnlyOnWindows", "skip", "only on windows")}

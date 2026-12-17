@@ -213,7 +213,7 @@ workflows:
         equal: ["", << pipeline.parameters.module >>]
     jobs:
       - ci:
-          name: << pipeline.parameters.module >>
+          name: narrow-<< pipeline.parameters.module >> # never a full job's name: its status must not stand for the full job (tools/ci_reuse.py records green groups)
           job: << pipeline.parameters.module >>
           run: << pipeline.parameters.run >>
           count: << pipeline.parameters.count >>

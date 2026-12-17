@@ -13,7 +13,7 @@ that was green: the one place CircleCI jobs and GitHub jobs both read with `git 
   tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate: record every group that is fully green on S
 tools/test_ci_reuse.py checks the module table against go.mod, the paths the modules read and the jobs of .circleci/continue.yml.
 """
-import argparse, hashlib, json, re, subprocess, sys
+import argparse, datetime, hashlib, json, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,7 +21,11 @@ import ci_gate  # noqa: E402  (the CircleCI statuses of a commit)
 
 REF = "refs/ci-green"
 VERSION = "1"  # bump to drop every recorded result (a change of how a key is made)
-TRACKERS = ("CHECKLIST.md", "PLAN.md", "WHITEBOARD.md")  # no test reads the repository's own (tools/ci_changes.py skips them too)
+TRACKERS = ("CHECKLIST.md", "PLAN.md", "WHITEBOARD.md")  # only TRACKER_READERS read the repository's own (tools/ci_changes.py skips them too)
+TRACKER_READERS = ("policy", "smoke")  # smoke: test_browser_links.py asserts a CHECKLIST.md row
+# Groups with a check that reads data outside the repository (advisories, licenses, doc links): their key changes every ISO week, so a new
+# finding shows within a week even when no input changed.
+WEEKLY = ("server", "policy")
 GO = ("shared", "relay", "cli", "edge", "helper", "server")
 AREAS = GO + ("console", "admin", "marketing", "mobile", "brand", "status")  # the directories only some groups read
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
@@ -47,7 +51,7 @@ GROUPS = {
     "server": (("server",), ["server-lint", *shards("server", 4)]),
     "console": (("console",), ["console"]),
     "admin": (("admin",), ["admin"]),
-    "smoke": ((), ["smoke"]),
+    "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
     "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), shards("e2e", 5)),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
@@ -92,13 +96,14 @@ def key(group, rev="HEAD"):
         if not entry:
             continue
         meta, name = entry.split("\t", 1)
-        if (name in TRACKERS and group != "policy") or (name in AREAS and name not in read):
+        if (name in TRACKERS and group not in TRACKER_READERS) or (name in AREAS and name not in read):
             continue
         lines.append(f"{name} {meta.split()[2]}\n")
     for path in paths:  # one path of an area the group does not otherwise read
         entry = git("ls-tree", rev, "--", path).split()
         lines.append(f"{path} {entry[2] if entry else 'missing'}\n")
-    return hashlib.sha256(f"ci-reuse-{VERSION} {group}\n{''.join(lines)}".encode()).hexdigest()
+    week = datetime.date.today().strftime("%G-W%V") if group in WEEKLY else ""
+    return hashlib.sha256(f"ci-reuse-{VERSION} {group} {week}\n{''.join(lines)}".encode()).hexdigest()
 
 
 def donor(group, rev="HEAD", run=git):

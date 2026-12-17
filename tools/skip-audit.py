@@ -68,18 +68,13 @@ def audit(allowlist, files):
     return silent
 
 
-def module(package):
-    """github.com/<owner>/<repo>/<module>/... -> its first four path elements."""
-    return '/'.join(package.split('/')[:4])
-
-
-def modules_seen(files):
+def packages_seen(files):
     seen = set()
     for path in files:
         for line in open(path):
             match = re.search(r'"Package":\s*"([^"]+)"', line)
             if match:
-                seen.add(module(match.group(1)))
+                seen.add(match.group(1))
     return seen
 
 
@@ -89,9 +84,10 @@ def main():
     allowlist_path, baseline_path, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     silent, baseline = audit(load_allowlist(allowlist_path), files), load_baseline(baseline_path)
     new = [subject for key, subject in silent.items() if key not in baseline]
-    # A module whose group reused a green result (tools/ci_reuse.py) saved no events: its baseline lines were audited when it ran.
-    seen = modules_seen(files)
-    stale = sorted(key for key in baseline - set(silent) if module(key.split()[0]) in seen)
+    # A package with no events saved none because its job reused a green result (tools/ci_reuse.py) or halted with it: its baseline lines
+    # were audited when it ran. Only a package that ran this time can have a stale line.
+    seen = packages_seen(files)
+    stale = sorted(key for key in baseline - set(silent) if key.split()[0] in seen)
     for subject in new:
         print('SILENT SKIP ' + subject)
     for key in stale:

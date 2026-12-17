@@ -92,13 +92,16 @@ jobs:
           SHA: ${{ github.sha }}
           DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '--dispatch' || '' }}
           SHARED: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
-        run: python3 tools/ci_reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tools/ci_reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH | tee -a "$GITHUB_OUTPUT"
 
   # Build and test shared and cli on macOS, Windows and Windows ARM (Windows through tools/win-test.sh, without the race detector unless winrace is set; never on ARM, which Go's race detector does not support).
   platform:
     name: ${{ matrix.module }} on ${{ matrix.os }}
     needs: changes
-    # Also runs when `changes` failed: only a clear "skip" skips.
+    # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
     # macOS runs on Blacksmith: hosted macos-latest gave this repo a runner to one of two simultaneous
     # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
@@ -299,7 +302,8 @@ jobs:
             [ -z "$REUSED" ] || echo "reused green results of the same inputs (tools/ci_reuse.py): $REUSED"
             expect() { # NAME RESULT RAN
               if [ "$3" = true ]; then [ "$2" = success ] || { echo "$1: $2" >&2; exit 1; }
-              else [ "$2" = skipped ] || { echo "$1: reused, but its job is $2" >&2; exit 1; }; fi
+              elif [ "$3" = false ]; then [ "$2" = skipped ] || { echo "$1: reused, but its job is $2" >&2; exit 1; }
+              else echo "$1: no plan (changes outputs are empty)" >&2; exit 1; fi
             }
             expect "macOS or Windows" "$PLATFORM" "$RUN_PLATFORM"
             expect "Windows logged-out S4U" "$S4U" "$RUN_S4U"
