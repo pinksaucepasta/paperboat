@@ -160,7 +160,7 @@ func TestTrayPlistsEscapeWhatIsNotXML(t *testing.T) {
 
 func TestEnsureTraySealsTheBundleOnlyWhenSomethingChanged(t *testing.T) {
 	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
-	sign := "/usr/bin/codesign --force --sign - " + trayDarwinApp
+	sign := "/usr/bin/codesign --force --sign - " + filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update", "Paperboat.app")
 	if err := f.ensure(t); err != nil || len(f.commands) != 1 || f.commands[0] != sign {
 		t.Fatalf("first run: %v, commands %q, want exactly %q", err, f.commands, sign)
 	}
@@ -391,5 +391,35 @@ func TestRemoveTrayStopsEveryRunningCopyAndNothingElse(t *testing.T) {
 	}
 	if err := syscall.Kill(foreign.Process.Pid, 0); err != nil {
 		t.Fatalf("an unrelated process of the account was stopped: %v", err)
+	}
+}
+
+// paperboatd runs with umask 077: the bundle's folders and files must still be open to every account, or launchd
+// cannot start the app for the person at the screen (EX_CONFIG, found on a real Mac).
+func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
+	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	if err := f.ensure(t); err != nil {
+		t.Fatal(err)
+	}
+	contents := filepath.Join(trayDarwinApp, "Contents")
+	for _, dir := range []string{trayDarwinApp, contents, filepath.Join(contents, "MacOS"), filepath.Join(contents, "Resources")} {
+		if mode := modeOf(t, dir); mode != 0o755 {
+			t.Errorf("%s mode %v, want 0755", dir, mode)
+		}
+	}
+	if mode := modeOf(t, trayDarwinExecutable()); mode != 0o755 {
+		t.Errorf("executable mode %v, want 0755", mode)
+	}
+	if exists(filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update")) {
+		t.Error("the staging folder was left behind")
+	}
+	// A bundle left with closed folders (an earlier build) is placed again.
+	if err := os.Chmod(contents, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ensure(t); err != nil || len(f.commands) != 1 || modeOf(t, contents) != 0o755 {
+		t.Fatalf("closed leftover: %v, commands %q, mode %v", err, f.commands, modeOf(t, contents))
 	}
 }

@@ -408,3 +408,18 @@ func TestWriteTrayFileReportsWhetherItWroteAndCreatesParents(t *testing.T) {
 		t.Fatalf("write below a regular file = %v", err)
 	}
 }
+
+// Folders the placement creates are open to every account under paperboatd's umask (077).
+func TestTrayFoldersAreOpenToEveryAccountUnderARootUmask(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "etc", "xdg", "autostart")
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	if err := makeTrayDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	for path := dir; path != filepath.Dir(filepath.Dir(filepath.Dir(dir))); path = filepath.Dir(path) {
+		if mode := modeOf(t, path); mode != 0o755 {
+			t.Errorf("%s mode %v, want 0755", path, mode)
+		}
+	}
+}

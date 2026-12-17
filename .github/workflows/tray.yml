@@ -31,17 +31,20 @@ jobs:
         env:
           SERVER_URL: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
         run: |
-          version=dev-$(git rev-parse --short HEAD)
           b=github.com/pinksaucepasta/paperboat/cli/internal/buildinfo
-          flags="-X $b.Version=$version -X $b.Commit=$(git rev-parse HEAD) -X $b.ProtocolVersion=1 -X $b.DefaultServerURL=$SERVER_URL"
-          mkdir -p "$RUNNER_TEMP/builds"
-          for t in linux/amd64 darwin/arm64 windows/amd64; do
-            os=${t%/*} arch=${t#*/} tray="-s -w" exe=""
-            if [ "$os" = windows ]; then
-              go run ./tools/mkwinres -tray -arch "$arch" -out "cmd/pb-tray/winres_windows_$arch.syso"; tray="$tray -H=windowsgui"; exe=.exe
-            fi
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$tray" -o internal/traybin/pb-tray ./cmd/pb-tray
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -tags traybundle -ldflags "$flags" -o "$RUNNER_TEMP/builds/pb-$os-$arch$exe" ./cmd/pb
+          mkdir -p "$RUNNER_TEMP/builds/next"
+          # The same code twice under two versions: "next" is what an update installs over the first (the update flow).
+          for build in "dev-$(git rev-parse --short HEAD):" "dev-$(git rev-parse --short HEAD)-next:next/"; do
+            version=${build%%:*} dir=${build#*:}
+            flags="-X $b.Version=$version -X $b.Commit=$(git rev-parse HEAD) -X $b.ProtocolVersion=1 -X $b.DefaultServerURL=$SERVER_URL"
+            for t in linux/amd64 darwin/arm64 windows/amd64; do
+              os=${t%/*} arch=${t#*/} tray="-s -w -X $b.Version=$version" exe=""
+              if [ "$os" = windows ]; then
+                go run ./tools/mkwinres -tray -arch "$arch" -out "cmd/pb-tray/winres_windows_$arch.syso"; tray="$tray -H=windowsgui"; exe=.exe
+              fi
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$tray" -o internal/traybin/pb-tray ./cmd/pb-tray
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -tags traybundle -ldflags "$flags" -o "$RUNNER_TEMP/builds/${dir}pb-$os-$arch$exe" ./cmd/pb
+            done
           done
           ls -l "$RUNNER_TEMP/builds"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

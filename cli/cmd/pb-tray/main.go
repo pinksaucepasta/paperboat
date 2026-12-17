@@ -43,6 +43,7 @@ type app struct {
 	once    sync.Once
 	// restart is set when the feed reported a newly installed version: the app starts itself again on exit.
 	restart bool
+	done    chan struct{} // closed when supervise returned (its feed was waited for)
 }
 
 func main() {
@@ -63,18 +64,70 @@ func main() {
 		return // another copy runs for this account
 	}
 	defer func() { _ = release() }()
+	logToFile()
 	pb, err := pbPath()
 	if err != nil {
 		log.Fatalf("Paperboat menu: %v", err)
 	}
-	a := &app{pb: pb, login: *login, updated: *updated, exit: make(chan struct{})}
+	self, _ := os.Executable()
+	started, _ := os.Stat(self)
+	a := &app{pb: pb, login: *login, updated: *updated, exit: make(chan struct{}), done: make(chan struct{})}
 	a.ui = newBackend(a.click)
 	quitOnSignal(a.ui)
-	a.ui.run(func() { go a.supervise() })
+	a.ui.run(func() {
+		go func() {
+			defer close(a.done)
+			a.supervise()
+		}()
+	})
 	a.stop()
+	select { // the feed is waited for, so a restarted app never leaves it behind as a zombie
+	case <-a.done:
+	case <-time.After(5 * time.Second):
+	}
 	if a.restart {
+		waitReplaced(self, started)
 		_ = release()
 		relaunch()
+	}
+}
+
+// waitReplaced waits (at most two minutes) until the app at path is not the one this process started from:
+// paperboatd may report its new version before it has placed the new app.
+func waitReplaced(path string, started os.FileInfo) {
+	for deadline := time.Now().Add(2 * time.Minute); started != nil && time.Now().Before(deadline); time.Sleep(time.Second) {
+		if current, err := os.Stat(path); err == nil && !os.SameFile(current, started) {
+			time.Sleep(time.Second) // a moment for the placement to finish (the macOS bundle swap is two renames)
+			return
+		}
+	}
+}
+
+// appDir is this account's folder for the app's lock and log.
+func appDir() (string, error) {
+	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-single-instance-lock
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir = filepath.Join(dir, "Paperboat")
+	return dir, os.MkdirAll(dir, 0o700)
+}
+
+// logToFile sends the app's log (and its feed's errors) to menu.log in appDir, started afresh past 1 MiB: a login
+// item's stderr goes nowhere.
+func logToFile() {
+	dir, err := appDir()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(dir, "menu.log")
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if info, err := os.Stat(path); err == nil && info.Size() > 1<<20 {
+		flags |= os.O_TRUNC
+	}
+	if file, err := os.OpenFile(path, flags, 0o600); err == nil {
+		log.SetOutput(file)
 	}
 }
 
@@ -110,13 +163,8 @@ func runDemo(name string, open, notify bool) {
 // singleInstance holds a per-account lock for the app's lifetime: a second start (login item plus a click on the
 // app) exits at once.
 func singleInstance() (func() error, error) {
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-single-instance-lock
-	dir, err := os.UserCacheDir()
+	dir, err := appDir()
 	if err != nil {
-		return nil, err
-	}
-	dir = filepath.Join(dir, "Paperboat")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -203,7 +251,7 @@ func (a *app) runFeed() error {
 		return err
 	}
 	var stderr limitedBuffer
-	command.Stderr = &stderr
+	command.Stderr = io.MultiWriter(&stderr, log.Writer()) // the failure line, and the app's log
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", a.pb, err)
 	}
@@ -231,10 +279,13 @@ var errQuit = errors.New("quit")
 func (a *app) handle(message tray.Message) error {
 	switch {
 	case message.Quit:
+		a.stop()
 		a.ui.quit()
 		return errQuit
 	case message.Restart:
+		log.Printf("Paperboat menu: a new version is installed; starting it")
 		a.restart = true
+		a.stop()
 		a.ui.quit()
 		return errQuit
 	}

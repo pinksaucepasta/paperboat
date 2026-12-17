@@ -30,13 +30,31 @@ func writeTrayFile(path string, data []byte, mode os.FileMode) (bool, error) {
 			return false, nil
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	if err := makeTrayDir(filepath.Dir(path)); err != nil {
+		return false, err
 	}
 	if err := atomicfile.Write(path, data, ownedBy(mode)); err != nil {
 		return false, fmt.Errorf("writing %s: %w", path, err)
 	}
 	return true, nil
+}
+
+// makeTrayDir creates dir and its missing parents open to every account (0755) whatever paperboatd's umask (077):
+// desktop sessions read the autostart and launcher entries and run the app as their own account.
+func makeTrayDir(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := makeTrayDir(filepath.Dir(dir)); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return fmt.Errorf("opening %s to every account: %w", dir, err)
+	}
+	return nil
 }
 
 // removeTrayFile removes one placed file; an absent one is fine.

@@ -3,7 +3,10 @@
 package hostinstall
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -47,28 +50,11 @@ func EnsureTray(ctx context.Context, _ statedir.Install) error {
 	if len(payload) == 0 {
 		return nil
 	}
-	contents := filepath.Join(trayDarwinApp, "Contents")
-	changedBinary, err := writeTrayFile(trayDarwinExecutable(), payload, 0o755)
-	if err != nil {
-		return err
-	}
-	changedPlist, err := writeTrayFile(filepath.Join(contents, "Info.plist"), trayInfoPlist(buildinfo.Version), 0o644)
-	if err != nil {
-		return err
-	}
-	icon := filepath.Join(contents, "Resources", "Paperboat.icns")
-	changedIcon := false
-	if changedBinary || !exists(icon) {
-		if changedIcon, err = writeTrayFile(icon, tray.AppIconICNS(), 0o644); err != nil {
-			return err
-		}
-	}
+	plist := trayInfoPlist(buildinfo.Version)
 	var result error
-	if changedBinary || changedPlist || changedIcon {
-		// Seal the bundle (Info.plist and the icon) with this Mac's ad-hoc signature; notifications need a valid one.
-		signCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		result = trayRun(signCtx, "/usr/bin/codesign", "--force", "--sign", "-", trayDarwinApp)
-		cancel()
+	if !trayBundleCurrent(payload, plist) {
+		// A failed seal still places the app (it runs; macOS refuses it notifications): the error is reported.
+		result = placeTrayBundle(ctx, payload, plist)
 	}
 	agentExisted := exists(trayDarwinAgent)
 	if _, err := writeTrayFile(trayDarwinAgent, trayLaunchAgent(trayDarwinExecutable()), 0o644); err != nil {
@@ -79,6 +65,102 @@ func EnsureTray(ctx context.Context, _ statedir.Install) error {
 		_ = trayRun(ctx, "/bin/launchctl", "bootstrap", "gui/"+strconv.Itoa(uid), trayDarwinAgent)
 	}
 	return result
+}
+
+// trayStampName is the file in the bundle's Resources naming the payload it holds: codesign rewrites the executable,
+// so the placed binary never equals the payload byte for byte.
+const trayStampName = "pb-payload.sha256"
+
+func trayStamp(payload []byte) []byte {
+	sum := sha256.Sum256(payload)
+	return []byte(hex.EncodeToString(sum[:]) + "\n")
+}
+
+// trayBundleCurrent reports whether the placed bundle is this payload and Info.plist, readable by every account.
+func trayBundleCurrent(payload, plist []byte) bool {
+	contents := filepath.Join(trayDarwinApp, "Contents")
+	stamp, err := os.ReadFile(filepath.Join(contents, "Resources", trayStampName))
+	if err != nil || !bytes.Equal(stamp, trayStamp(payload)) {
+		return false
+	}
+	if current, err := os.ReadFile(filepath.Join(contents, "Info.plist")); err != nil || !bytes.Equal(current, plist) {
+		return false
+	}
+	if !exists(filepath.Join(contents, "Resources", "Paperboat.icns")) || !exists(filepath.Join(contents, "MacOS", "Paperboat")) {
+		return false
+	}
+	for _, dir := range []string{trayDarwinApp, contents, filepath.Join(contents, "MacOS"), filepath.Join(contents, "Resources")} {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o755 {
+			return false
+		}
+	}
+	return true
+}
+
+// placeTrayBundle builds the bundle beside /Applications/Paperboat.app, seals it with this Mac's ad-hoc signature
+// (notifications need a valid one) and swaps it in with two renames: a running app or a relaunch only ever sees a
+// whole, signed bundle. Modes are set explicitly: paperboatd's umask (077) would leave the folders to root alone.
+func placeTrayBundle(ctx context.Context, payload, plist []byte) error {
+	stage := filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update")
+	if err := os.MkdirAll(filepath.Dir(stage), 0o755); err != nil { // /Applications itself, on a Mac always there
+		return fmt.Errorf("creating %s: %w", filepath.Dir(stage), err)
+	}
+	if err := os.RemoveAll(stage); err != nil {
+		return fmt.Errorf("clearing %s: %w", stage, err)
+	}
+	defer os.RemoveAll(stage)
+	bundle := filepath.Join(stage, filepath.Base(trayDarwinApp))
+	contents := filepath.Join(bundle, "Contents")
+	for _, dir := range []string{stage, bundle, contents, filepath.Join(contents, "MacOS"), filepath.Join(contents, "Resources")} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return fmt.Errorf("creating %s: %w", dir, err)
+		}
+		if err := os.Chmod(dir, 0o755); err != nil {
+			return fmt.Errorf("opening %s to every account: %w", dir, err)
+		}
+	}
+	for _, file := range []struct {
+		path string
+		data []byte
+		mode os.FileMode
+	}{
+		{filepath.Join(contents, "MacOS", "Paperboat"), payload, 0o755},
+		{filepath.Join(contents, "Info.plist"), plist, 0o644},
+		{filepath.Join(contents, "Resources", "Paperboat.icns"), tray.AppIconICNS(), 0o644},
+		{filepath.Join(contents, "Resources", trayStampName), trayStamp(payload), 0o644},
+	} {
+		if err := os.WriteFile(file.path, file.data, file.mode); err != nil {
+			return fmt.Errorf("writing %s: %w", file.path, err)
+		}
+		if err := os.Chmod(file.path, file.mode); err != nil {
+			return fmt.Errorf("setting the mode of %s: %w", file.path, err)
+		}
+	}
+	signCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	var sealErr error
+	if err := trayRun(signCtx, "/usr/bin/codesign", "--force", "--sign", "-", bundle); err != nil {
+		sealErr = fmt.Errorf("signing the menu bar app: %w", err)
+	}
+	cancel()
+	old := filepath.Join(stage, "previous.app")
+	hadOld := false
+	if info, err := os.Lstat(trayDarwinApp); err == nil {
+		if !info.IsDir() {
+			return errors.Join(sealErr, fmt.Errorf("%s is not the Paperboat app; left in place", trayDarwinApp))
+		}
+		if err := os.Rename(trayDarwinApp, old); err != nil {
+			return errors.Join(sealErr, fmt.Errorf("moving the previous menu bar app aside: %w", err))
+		}
+		hadOld = true
+	}
+	if err := os.Rename(bundle, trayDarwinApp); err != nil {
+		result := fmt.Errorf("placing the menu bar app: %w", err)
+		if hadOld {
+			result = errors.Join(result, os.Rename(old, trayDarwinApp))
+		}
+		return errors.Join(sealErr, result)
+	}
+	return sealErr
 }
 
 // consoleUID is the account at the Mac's screen (owner of /dev/console), 0 when nobody is logged in.

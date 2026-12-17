@@ -205,13 +205,17 @@ func (f *trayFeed) watchLoop(ctx context.Context) {
 
 func (f *trayFeed) observeSnapshot(snapshot localapi.Snapshot) {
 	signedIn := snapshot.DaemonState != "awaiting_enrollment"
-	var lostSignIn bool
+	var lostSignIn, gainedSignIn bool
 	f.update(func(s *tray.State) {
 		lostSignIn = s.SignedIn && !signedIn && s.Snapshot.DaemonState != ""
+		gainedSignIn = !s.SignedIn && signedIn
 		s.Snapshot, s.SignedIn = snapshot, signedIn
 		s.Service = tray.ServiceReady
 		s.Machines = workspaceTrayMachines(snapshot.Machines, f.server.Aliases)
 	})
+	if gainedSignIn { // signed in (here or with pb login): read the account and machines now, not at the next round
+		f.askRefresh()
+	}
 	if lostSignIn {
 		f.notify("Paperboat signed out", "Sign in again from the Paperboat menu to use this computer with Paperboat.", tray.ActionSignIn)
 	}
@@ -349,7 +353,9 @@ func (f *trayFeed) readServer() {
 	}
 	server, err := f.deps.server(f)
 	if err != nil {
-		return // the menu keeps what it showed; the daemon's health line says when the server is unreachable
+		// The menu keeps what it showed; the daemon's health line says when the server is unreachable.
+		fmt.Fprintf(f.command.ErrOrStderr(), "Paperboat menu: reading the account from the server: %v\n", err)
+		return
 	}
 	f.mu.Lock()
 	previousInbox := f.inboxSeen
