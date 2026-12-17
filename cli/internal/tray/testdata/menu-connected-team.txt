@@ -1,0 +1,39 @@
+[icon connected] Paperboat: Connected
+Connected  (disabled)
+Disconnect  <disconnect>
+----
+ana@example.test  >
+    Account Settings in Console  <account>
+    ----
+    Sign Out  <sign-out>
+Workspace: Acme  >
+    [ ] Personal  <workspace:personal>
+    [x] Acme  <workspace:acme>
+----
+This Machine: apple  <copy-machine>
+Machines (2 online)  >
+    hermes  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_hermes>
+        Copy SSH Command  <copy-ssh:m_hermes>
+        Show in Console  <machine-page:m_hermes>
+    studio  >
+        macOS · Online · relayed (fra)  (disabled)
+        ----
+        Open Terminal  <terminal:m_studio>
+        Copy SSH Command  <copy-ssh:m_studio>
+        Show in Console  <machine-page:m_studio>
+    ----
+    Show in Console…  <machines>
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    [x] Update Automatically  <auto-update>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

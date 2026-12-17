@@ -101,6 +101,18 @@ func (c *Client) PendingTeamInboxRequests(ctx context.Context) ([]TeamInboxReque
 	return collectOffsetInventory[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", "requests", url.Values{"state": {"pending"}, "owner": {"mine"}})
 }
 
+// PendingInboxCount is the number of Team Inbox requests in this client's workspace waiting for account.
+func (c *Client) PendingInboxCount(ctx context.Context, account string) (int, error) {
+	requests, err := c.PendingTeamInboxRequests(ctx)
+	count := 0
+	for _, request := range requests {
+		if request.RecipientAccount == account && request.Status == "pending" {
+			count++
+		}
+	}
+	return count, err
+}
+
 func (c *Client) TeamInboxRequest(ctx context.Context, requestID string) (TeamInboxRequest, error) {
 	var out TeamInboxRequest
 	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/requests/"+url.PathEscape(requestID), nil, &out)

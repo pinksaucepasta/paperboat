@@ -65,8 +65,12 @@ func installWindows(ctx context.Context, executable string, source installsource
 	if err != nil {
 		return "", err
 	}
+	noMenuBar, chosen := menuBarChoice(ctx)
+	if !chosen {
+		noMenuBar = recordedNoMenuBar()
+	}
 	request := hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(server, "/"),
-		SourceLength: source.Length, SourceSHA256: source.SHA256}
+		SourceLength: source.Length, SourceSHA256: source.SHA256, NoMenuBar: noMenuBar}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
 	step.spin()
 	err = windowsInstallService(ctx, request)
@@ -146,6 +150,12 @@ func InheritedInstallServer() (server string, known bool) {
 }
 
 // recordedServer is the server install.json records, "" when there is none or it cannot be read.
+// recordedNoMenuBar is the install's earlier --no-menu-bar, kept by installs that do not choose (pb login, pb pair).
+func recordedNoMenuBar() bool {
+	install, err := windowsReadInstall()
+	return err == nil && install.NoMenuBar
+}
+
 func recordedServer() string {
 	install, err := windowsReadInstall()
 	if err != nil {

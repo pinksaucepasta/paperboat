@@ -1,0 +1,84 @@
+package daemoncmd
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+)
+
+// accountServer answers the team lookup: the workspaces, each one's machines and each one's Team Inbox requests (two
+// for account_1 in team-a, one in personal, one for someone else), counting the inbox reads.
+func accountServer(t *testing.T) (*httptest.Server, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	inboxReads := 0
+	machines := map[string][]api.UserMachine{"team-a": {{ID: "machine_team", Alias: "Team-Box", Permissions: []string{"terminal"}}}, "team-b": {}}
+	requests := map[string][]map[string]string{
+		"personal": {{"request_id": "r1", "recipient_account": "account_1", "status": "pending"}},
+		"team-a":   {{"request_id": "r2", "recipient_account": "account_1", "status": "pending"}, {"request_id": "r3", "recipient_account": "account_1", "status": "pending"}, {"request_id": "r4", "recipient_account": "account_2", "status": "pending"}},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		workspace := r.URL.Query().Get("workspace")
+		switch r.URL.Path {
+		case "/v1/workspaces":
+			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member"},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`))
+		case "/v1/machines":
+			body, _ := json.Marshal(map[string]any{"data": map[string]any{"items": machines[workspace], "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(machines[workspace]), "next_offset": nil}}})
+			_, _ = w.Write(body)
+		case "/v1/team-inbox/requests":
+			mu.Lock()
+			inboxReads++
+			mu.Unlock()
+			waiting := append([]map[string]string{}, requests[workspace]...) // [] for none, as the server sends
+			body, _ := json.Marshal(map[string]any{"data": map[string]any{"requests": waiting, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(waiting), "next_offset": nil}}})
+			_, _ = w.Write(body)
+		default:
+			t.Errorf("unexpected request %s", r.URL.RequestURI())
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, func() int { mu.Lock(); defer mu.Unlock(); return inboxReads }
+}
+
+// The menu bar app's account comes from the lookup the daemon already makes for team machines: every workspace by
+// name, its machines under their names there (personal: the account's own); the only added reads are each
+// workspace's waiting Team Inbox requests, and the lookup itself reads no Team Inbox.
+func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
+	server, inboxReads := accountServer(t)
+	scoped := func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	}
+	lookup := &teamSharedMachines{}
+	if account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", scoped); account != nil || err != nil || inboxReads() != 0 {
+		t.Fatalf("before any lookup answered: %+v %v (%d inbox reads)", account, err, inboxReads())
+	}
+	own := []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}
+	if _, err := lookup.join(context.Background(), own, scoped); err != nil {
+		t.Fatal(err)
+	}
+	if inboxReads() != 0 {
+		t.Fatalf("the team lookup read the Team Inbox %d times", inboxReads())
+	}
+	account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", scoped)
+	if err != nil || account == nil || account.Email != "dev@example.test" || account.ConsoleURL != "https://console.example.test" || len(account.Workspaces) != 3 {
+		t.Fatalf("account %+v: %v", account, err)
+	}
+	personal, teamA, teamB := account.Workspaces[0], account.Workspaces[1], account.Workspaces[2]
+	if personal.ID != "personal" || personal.Name != "Personal" || personal.Machines["machine_own"] != "laptop" || len(personal.Machines) != 1 || personal.Inbox != 1 {
+		t.Errorf("personal %+v", personal)
+	}
+	if teamA.ID != "team-a" || teamA.Name != "A" || teamA.Kind != "team" || teamA.Machines["machine_team"] != "Team-Box" || teamA.Inbox != 2 {
+		t.Errorf("team-a %+v (someone else's request is not this account's)", teamA)
+	}
+	if teamB.ID != "team-b" || len(teamB.Machines) != 0 || teamB.Inbox != 0 {
+		t.Errorf("team-b %+v", teamB)
+	}
+}

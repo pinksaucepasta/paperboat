@@ -120,6 +120,8 @@ type paperboatd struct {
 	notifyReady func() error
 	// refreshManuals installs the running release's manual pages at a root start (installManuals; a test seam).
 	refreshManuals func() error
+	// ensureTray places the menu bar app this pb carries at a root start (hostinstall.EnsureTray; a test seam).
+	ensureTray func(context.Context, statedir.Install) error
 	// recipeBind is recipeenv.Bind (a test seam).
 	recipeBind func(ctx context.Context, token, name string) error
 	// newWatchdog is systemd's watchdog settings for this process (test seam).
@@ -159,7 +161,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, recipeBind: recipeenv.Bind, serviceDisabled: hostinstall.ServiceDisabled,
+		notifyReady: machineguard.NotifyReady, newWatchdog: newWatchdogNotifier, refreshManuals: installManuals, ensureTray: hostinstall.EnsureTray, recipeBind: recipeenv.Bind, serviceDisabled: hostinstall.ServiceDisabled,
 		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution), gate: rootupdate.HostGate(record.SID),
 	}
 }
@@ -1089,6 +1091,8 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		start("update confirmation", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
+		// The menu bar app this pb carries, placed (or replaced after an update or rollback) on every start.
+		start("menu bar app", func(ctx context.Context) error { return d.ensureTray(ctx, record) })
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{
 				ControlURL: record.ControlURL,

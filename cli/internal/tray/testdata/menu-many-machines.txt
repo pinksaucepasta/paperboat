@@ -1,0 +1,117 @@
+[icon connected] Paperboat: Connected
+Connected  (disabled)
+Disconnect  <disconnect>
+----
+ana@example.test  >
+    Account Settings in Console  <account>
+    ----
+    Sign Out  <sign-out>
+Workspace: Personal  >
+    [x] Personal  <workspace:personal>
+    [ ] Acme  <workspace:acme>
+----
+This Machine: apple  <copy-machine>
+Machines (27 online)  >
+    build-01  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_01>
+        Copy SSH Command  <copy-ssh:m_01>
+        Show in Console  <machine-page:m_01>
+    build-02  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_02>
+        Copy SSH Command  <copy-ssh:m_02>
+        Show in Console  <machine-page:m_02>
+    build-04  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_04>
+        Copy SSH Command  <copy-ssh:m_04>
+        Show in Console  <machine-page:m_04>
+    build-05  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_05>
+        Copy SSH Command  <copy-ssh:m_05>
+        Show in Console  <machine-page:m_05>
+    build-07  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_07>
+        Copy SSH Command  <copy-ssh:m_07>
+        Show in Console  <machine-page:m_07>
+    build-08  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_08>
+        Copy SSH Command  <copy-ssh:m_08>
+        Show in Console  <machine-page:m_08>
+    build-10  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_10>
+        Copy SSH Command  <copy-ssh:m_10>
+        Show in Console  <machine-page:m_10>
+    build-11  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_11>
+        Copy SSH Command  <copy-ssh:m_11>
+        Show in Console  <machine-page:m_11>
+    build-13  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_13>
+        Copy SSH Command  <copy-ssh:m_13>
+        Show in Console  <machine-page:m_13>
+    build-14  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_14>
+        Copy SSH Command  <copy-ssh:m_14>
+        Show in Console  <machine-page:m_14>
+    build-16  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_16>
+        Copy SSH Command  <copy-ssh:m_16>
+        Show in Console  <machine-page:m_16>
+    build-17  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_17>
+        Copy SSH Command  <copy-ssh:m_17>
+        Show in Console  <machine-page:m_17>
+    build-19  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_19>
+        Copy SSH Command  <copy-ssh:m_19>
+        Show in Console  <machine-page:m_19>
+    build-20  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_20>
+        Copy SSH Command  <copy-ssh:m_20>
+        Show in Console  <machine-page:m_20>
+    build-22  >
+        Linux · Online · direct  (disabled)
+        ----
+        Open Terminal  <terminal:m_22>
+        Copy SSH Command  <copy-ssh:m_22>
+        Show in Console  <machine-page:m_22>
+    ----
+    Show All 40 in Console…  <machines>
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    [x] Update Automatically  <auto-update>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

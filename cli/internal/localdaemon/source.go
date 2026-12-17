@@ -47,6 +47,9 @@ type AuthenticatedMachineSource struct {
 	// ReportPeerApprovalSignerUnavailable observes the one non-fatal approval
 	// condition without making ordinary machine inventory unavailable.
 	ReportPeerApprovalSignerUnavailable func(PeerApprovalSignerUnavailableError)
+	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
+	// on a computer without the app.
+	Account func(context.Context) (*localapi.AccountStatus, error)
 }
 
 func (s *AuthenticatedMachineSource) SetManagedSSHReadiness(ready bool, code string) {

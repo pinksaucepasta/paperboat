@@ -12,7 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 // privateAccessPermission is the team machine capability that lets a member reach the machine's
@@ -37,6 +39,9 @@ type teamSharedMachines struct {
 	mu     sync.Mutex
 	last   map[string][]api.UserMachine // by team workspace
 	lastAt time.Time
+	// own and workspaces are the last good lookup's, for account.
+	own        []api.UserMachine
+	workspaces []clientapi.Workspace
 }
 
 // sharedMachinesMaxAge is how long the last good team answer stands in for failed lookups: past it a team's machines
@@ -51,17 +56,53 @@ const sharedMachinesMaxAge = 15 * time.Minute
 func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, scoped func(workspace string) (*api.Client, error)) ([]api.UserMachine, error) {
 	ctx, cancel := context.WithTimeout(ctx, sharedMachinesBudget)
 	defer cancel()
-	shared, err := listTeamSharedMachines(ctx, scoped)
+	lookup, err := listTeamSharedMachines(ctx, scoped)
 	c.mu.Lock()
+	c.own = own
 	switch {
 	case err == nil:
-		c.last, c.lastAt = shared, time.Now()
+		c.last, c.lastAt, c.workspaces = lookup.machines, time.Now(), lookup.workspaces
 	case time.Since(c.lastAt) > sharedMachinesMaxAge:
-		c.last = nil
+		c.last, c.workspaces = nil, nil
 	}
-	shared = c.last
+	shared := c.last
 	c.mu.Unlock()
 	return mergeSharedMachines(own, flatten(shared)), err
+}
+
+// account is what the menu bar app shows: every workspace of the last lookup with its machines under their names
+// there (personal: the account's own machines), and the Team Inbox requests waiting for accountID in each, read now
+// (each refresh; the lookup itself is reused while the machine list is unchanged). Nil before a lookup answered.
+func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, accountID string, scoped func(workspace string) (*api.Client, error)) (*localapi.AccountStatus, error) {
+	c.mu.Lock()
+	if c.workspaces == nil {
+		c.mu.Unlock()
+		return nil, nil
+	}
+	account := &localapi.AccountStatus{Email: email, ConsoleURL: consoleURL, Workspaces: make([]localapi.WorkspaceStatus, 0, len(c.workspaces))}
+	for _, workspace := range c.workspaces {
+		machines := c.own
+		if workspace.ID != personalWorkspace {
+			machines = c.last[workspace.ID]
+		}
+		names := make(map[string]string, len(machines))
+		for _, machine := range machines {
+			names[machine.ID] = machine.Alias
+		}
+		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names})
+	}
+	c.mu.Unlock()
+	for index := range account.Workspaces {
+		client, err := scoped(account.Workspaces[index].ID)
+		if err == nil {
+			account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
+		}
+		var unavailable *api.WorkspaceAccessError
+		if err != nil && !errors.As(err, &unavailable) { // a team left since the lookup has no Inbox
+			return nil, fmt.Errorf("count Team Inbox requests of %q: %w", account.Workspaces[index].ID, err)
+		}
+	}
+	return account, nil
 }
 
 // names says which machine each local name means: only the selected workspace's machines carry names, as on the
@@ -116,14 +157,20 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 	return machines
 }
 
-func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error)) (map[string][]api.UserMachine, error) {
+// teamLookup is one answer of listTeamSharedMachines.
+type teamLookup struct {
+	machines   map[string][]api.UserMachine // by team workspace
+	workspaces []clientapi.Workspace
+}
+
+func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error)) (teamLookup, error) {
 	root, err := scoped("")
 	if err != nil {
-		return nil, fmt.Errorf("list Paperboat workspaces: %w", err)
+		return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
 	}
 	page, err := root.ListWorkspaces(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list Paperboat workspaces: %w", err)
+		return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
 	}
 	var teams []string
 	for _, workspace := range page.Items {
@@ -131,6 +178,7 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 			teams = append(teams, workspace.ID)
 		}
 	}
+	lookup := teamLookup{machines: make(map[string][]api.UserMachine, len(teams)), workspaces: page.Items}
 	results := make([][]api.UserMachine, len(teams))
 	failures := make([]error, len(teams))
 	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
@@ -160,13 +208,12 @@ func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (
 	}
 	wait.Wait()
 	if err := errors.Join(failures...); err != nil {
-		return nil, err
+		return teamLookup{}, err
 	}
-	shared := make(map[string][]api.UserMachine, len(teams))
 	for index, team := range teams {
-		shared[team] = results[index]
+		lookup.machines[team] = results[index]
 	}
-	return shared, nil
+	return lookup, nil
 }
 
 // sshMachines is the machines teams shared with this account together with managed SSH, from the last

@@ -377,7 +377,7 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	if _, err := i.store.Update(now, func(current *localapi.Snapshot) (localapi.Snapshot, error) {
 		desired := localapi.Snapshot{DaemonState: "ready", DaemonVersion: buildinfo.Version}
 		if current != nil {
-			desired.Machines, desired.SSHDomain = current.Machines, current.SSHDomain
+			desired.Machines, desired.SSHDomain, desired.Account = current.Machines, current.SSHDomain, current.Account
 		}
 		if sourceErr == nil {
 			desired.Machines = preserveLocalObservations(mapMachines(machines), current)
@@ -453,6 +453,7 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	}
 	if sourceErr == nil {
 		i.saveCachedMachines(answered)
+		i.publishAccount(stage)
 	}
 	if inventoryAuthenticationRequired(sourceErr) || inventoryAuthenticationRequired(reconcileErr) {
 		i.forgetCachedMachines()
@@ -804,7 +805,7 @@ func (e LocalAccessPendingError) Error() string {
 // signedOutSnapshot is the state of a computer the server no longer accepts: no machines, and the way back in.
 func signedOutSnapshot(desired *localapi.Snapshot) {
 	desired.DaemonState = "awaiting_enrollment"
-	desired.Machines = nil
+	desired.Machines, desired.Account = nil, nil
 	desired.Health = []localapi.HealthItem{{Code: "authentication_required", Severity: "info", Title: "Paperboat is signed out on this computer (not added yet, or removed from the account)", Recovery: "Run `pb login` to sign in and add this computer", ETag: "authentication_required"}}
 }
 
@@ -902,4 +903,32 @@ func localAccessOnlyFailure(err error) bool {
 		return true
 	}
 	return false
+}
+
+// publishAccount reads the account for the menu bar app after the machines are published, so a slow Team Inbox read
+// delays nothing else, and puts it in the snapshot cleaned to what the snapshot accepts (menu-only data never makes
+// the snapshot invalid). A failed read keeps the last account (the menu shows what it showed) and fails nothing.
+func (i *Inventory) publishAccount(stage func(func(context.Context))) {
+	source, ok := i.source.(AccountInventorySource)
+	if !ok {
+		return
+	}
+	var account *localapi.AccountStatus
+	var err error
+	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx) })
+	if err != nil {
+		return
+	}
+	if account != nil {
+		clean := account.Sanitized()
+		account = &clean
+	}
+	_, _ = i.store.Update(i.clock().UTC(), func(current *localapi.Snapshot) (localapi.Snapshot, error) {
+		if current == nil || current.DaemonState == "awaiting_enrollment" || reflect.DeepEqual(current.Account, account) {
+			return localapi.Snapshot{}, localapi.ErrSnapshotUnavailable // nothing to change
+		}
+		next := *current
+		next.Account = account
+		return next, nil
+	})
 }
