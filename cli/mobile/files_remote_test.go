@@ -811,3 +811,21 @@ func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 		t.Fatalf("Inbox after start = %v", left)
 	}
 }
+
+// A step whose context already ended must not start: untilDone would return at once while the step went on in the
+// background, reading credentials under the shared lock after the caller (and a test's TempDir) was gone
+// (TestTransferStartedAcrossASwitchIsCancelledNotRun's lock directory outlived the test).
+func TestUntilDoneDoesNotStartAStepWhoseContextEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := make(chan struct{}, 1)
+	_, err := untilDone(ctx, func() (int, error) { started <- struct{}{}; return 1, nil }, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v; want the context's", err)
+	}
+	select {
+	case <-started:
+		t.Fatal("the step ran after its context had ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
