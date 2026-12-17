@@ -15,7 +15,7 @@ import (
 
 var (
 	edgeRoles  = []string{"edge"}
-	relayRoles = []string{"relay", "peer_relay"}
+	relayRoles = []string{"relay"}
 )
 
 // loadNode is a ready managed node the load rule decides on: its region and load (nil: unknown).

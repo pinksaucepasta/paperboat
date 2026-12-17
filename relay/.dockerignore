@@ -10,7 +10,5 @@
 !nodelifecycle/**
 !operator/
 !operator/**
-!peerrelay/
-!peerrelay/**
 **/*_test.go
 

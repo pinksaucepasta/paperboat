@@ -11850,7 +11850,7 @@ export interface components {
             configuration: string;
             /** @description Signed regional-candidates JWT. */
             candidate_set: string;
-            /** @description Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Eligible grants may include the node's peer-relay WireGuard/discovery/service-address descriptor. Credentials must not be logged. */
+            /** @description Signed short-lived relay admission JWTs bound to the endpoint certificate, WireGuard/discovery keys, selected node generation/process epoch, and authorized peer scopes. Credentials must not be logged. */
             relay_grants: string[];
         };
         PeerNetworkRegistrationResponse: {
@@ -11883,12 +11883,6 @@ export interface components {
             subjects_required?: boolean;
             /** @description Mint trust document: the issuer signing keys plus withdrawn_key_ids. The relay replaces its trusted grant keys with it. */
             jwks?: Record<string, never>;
-            peer_relay?: {
-                wireguard_public_key: string;
-                disco_public_key: string;
-                /** Format: ipv6 */
-                virtual_address: string;
-            };
         };
         NativeRelayStart: {
             node_id: string;

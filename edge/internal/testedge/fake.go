@@ -1,11 +1,10 @@
-// Package testedge is a test double of the control plane's edge-facing API: Fake keeps assignments
+// Package testedge is a test double of the control plane's edge-facing API: Fake keeps nodes, routes
 // and usage reports in memory and Handler serves them over HTTP behind a bearer
 // credential. It is used only by tests.
 package testedge
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -13,28 +12,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 )
 
 var (
-	ErrUnknownAssignment = errors.New("unknown fake assignment")
 	ErrOperationConflict = errors.New("fake control operation conflict")
-	ErrAckLost           = errors.New("fake control acknowledgment lost")
 	ErrInvalid           = errors.New("fake control request invalid")
 )
 
 type Fake struct {
 	mu            sync.Mutex
-	assignments   map[string]admission.Current
 	operations    map[string]fakeOperation
 	maximum       map[usage.Key]uint64
 	nodes         map[string]control.NodeObservation
 	registrations map[string]control.NodeRegistration
 	routes        map[string]control.RouteAssignment
-	usageKeys     map[string]ed25519.PublicKey
-	loseNextAck   bool
 }
 
 type fakeOperation struct {
@@ -43,40 +36,12 @@ type fakeOperation struct {
 }
 
 func New() *Fake {
-	return &Fake{assignments: map[string]admission.Current{}, operations: map[string]fakeOperation{}, maximum: map[usage.Key]uint64{}, nodes: map[string]control.NodeObservation{}, registrations: map[string]control.NodeRegistration{}, routes: map[string]control.RouteAssignment{}, usageKeys: map[string]ed25519.PublicKey{}}
-}
-
-func (f *Fake) SetAssignment(environment, machine, connector string, current admission.Current) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.assignments[environment+"\x00"+machine+"\x00"+connector] = current
-}
-
-func (f *Fake) Current(_ context.Context, environment, machine, connector string) (admission.Current, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	current, ok := f.assignments[environment+"\x00"+machine+"\x00"+connector]
-	if !ok {
-		return admission.Current{}, ErrUnknownAssignment
-	}
-	return current, nil
+	return &Fake{operations: map[string]fakeOperation{}, maximum: map[usage.Key]uint64{}, nodes: map[string]control.NodeObservation{}, registrations: map[string]control.NodeRegistration{}, routes: map[string]control.RouteAssignment{}}
 }
 
 func (f *Fake) ReportUsage(_ context.Context, report control.UsageReport) (control.UsageResult, error) {
 	if report.OperationID == "" || report.Key.Node == "" || report.Key.Epoch == "" || report.Key.Environment == "" || report.Key.Route == "" || report.Key.Revision == 0 || (report.Key.Direction != "ingress" && report.Key.Direction != "egress") || report.Interval[0].IsZero() || report.Interval[1].Before(report.Interval[0]) {
 		return control.UsageResult{}, ErrInvalid
-	}
-	if len(report.Payload) > 0 {
-		f.mu.Lock()
-		keys := make(map[string]ed25519.PublicKey, len(f.usageKeys))
-		for keyID, public := range f.usageKeys {
-			keys[keyID] = append(ed25519.PublicKey(nil), public...)
-		}
-		f.mu.Unlock()
-		document, err := usage.VerifySignedReportWithKeys(keys, report.Payload)
-		if err != nil || document.OperationID != report.OperationID || document.Key != report.Key || document.Bytes != report.Bytes || !document.Start.Equal(report.Interval[0]) || !document.End.Equal(report.Interval[1]) {
-			return control.UsageResult{}, ErrInvalid
-		}
 	}
 	canonical, _ := json.Marshal(report)
 	hash := sha256.Sum256(canonical)
@@ -85,10 +50,6 @@ func (f *Fake) ReportUsage(_ context.Context, report control.UsageReport) (contr
 	if previous, ok := f.operations[report.OperationID]; ok {
 		if previous.hash != hash {
 			return control.UsageResult{}, ErrOperationConflict
-		}
-		if f.loseNextAck {
-			f.loseNextAck = false
-			return control.UsageResult{}, ErrAckLost
 		}
 		return control.UsageResult{Disposition: "accounted", Delta: previous.delta}, nil
 	}
@@ -99,20 +60,8 @@ func (f *Fake) ReportUsage(_ context.Context, report control.UsageReport) (contr
 		f.maximum[report.Key] = report.Bytes
 	}
 	f.operations[report.OperationID] = fakeOperation{hash: hash, delta: delta}
-	if f.loseNextAck {
-		f.loseNextAck = false
-		return control.UsageResult{}, ErrAckLost
-	}
 	return control.UsageResult{Disposition: "accounted", Delta: delta}, nil
 }
-
-func (f *Fake) SetUsageKey(keyID string, public ed25519.PublicKey) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.usageKeys[keyID] = append(ed25519.PublicKey(nil), public...)
-}
-
-func (f *Fake) LoseNextAcknowledgment() { f.mu.Lock(); defer f.mu.Unlock(); f.loseNextAck = true }
 
 func (f *Fake) RegisterNode(_ context.Context, registration control.NodeRegistration) error {
 	if err := registration.Validate(); err != nil {

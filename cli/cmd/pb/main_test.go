@@ -102,7 +102,7 @@ func TestPingCommandAndOutputContract(t *testing.T) {
 	if command.Use != "ping <machine>" || command.Flags().Lookup("count") == nil || command.Flags().Lookup("timeout") == nil || command.Flags().Lookup("json") == nil {
 		t.Fatalf("unexpected ping command contract: %q", command.Use)
 	}
-	for _, path := range []string{"direct", "peer_relay", "regional_relay", "unknown"} {
+	for _, path := range []string{"direct", "regional_relay", "unknown"} {
 		if got := pingPath(path); got != path {
 			t.Fatalf("pingPath(%q)=%q", path, got)
 		}
@@ -383,8 +383,7 @@ func TestDoctorNativeReachabilityUsesObservedPath(t *testing.T) {
 		status string
 	}{
 		{"direct", doctorpkg.StatusPass},
-		{"peer_relay", doctorpkg.StatusPass}, // a relayed connection works: nothing to fix
-		{"regional_relay", doctorpkg.StatusPass},
+		{"regional_relay", doctorpkg.StatusPass}, // a relayed connection works: nothing to fix
 		{"unknown", doctorpkg.StatusPass},
 	} {
 		check := doctorPeerCheck(tunnel.NativeProbe{Path: sample.path, RTT: 8 * time.Millisecond})

@@ -167,7 +167,7 @@ func (b Binding) ValidLocal() bool {
 func (b Binding) Valid() bool {
 	addr, err := netip.ParseAddr(b.VirtualAddress)
 	return b.ValidLocal() && b.KeyGeneration > 0 && b.KeyGeneration <= MaxSafeInteger && ValidWireGuardKey(b.WireGuardPublicKey) && ValidKey(b.DiscoPublicKey) &&
-		err == nil && addr.String() == b.VirtualAddress && peerRelayPrefix.Contains(addr)
+		err == nil && addr.String() == b.VirtualAddress && peerNetworkPrefix.Contains(addr)
 }
 
 // ValidWireGuardKey reports whether s is a ValidKey that X25519 accepts (no low-order point, whose shared secret

@@ -24,7 +24,7 @@ func TestInspectorOnlyRelayAuthority(t *testing.T) {
 	if _, err := f.verifier.Verify(f.token(a), state, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !allowed(a, b, time.Now()) {
+	if !allowedAdmitted(a, b) {
 		t.Fatal("cross-account inspector grant denied")
 	}
 	// (inspector, terminal) is no scope of the shared list: it authorizes nothing (dropped like a newer
@@ -33,7 +33,7 @@ func TestInspectorOnlyRelayAuthority(t *testing.T) {
 	if got, err := f.verifier.Verify(f.token(a), state, time.Now()); err != nil || len(got.Memberships) != 0 {
 		t.Fatalf("inspector resource kept a terminal capability: %+v, %v", got.Memberships, err)
 	}
-	if allowed(a, b, time.Now()) {
+	if allowedAdmitted(a, b) {
 		t.Fatal("different capability matched inspector peer")
 	}
 }

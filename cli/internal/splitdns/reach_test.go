@@ -66,7 +66,7 @@ func machinePage(t *testing.T, proxy *Proxy, query string) string {
 }
 
 func TestMachinePageShowsThePathItReached(t *testing.T) {
-	for path, want := range map[string]string{"direct": "Connected directly.", "regional_relay": "Connected through a relay.", "peer_relay": "Connected through a relay.", "unknown": "Connected."} {
+	for path, want := range map[string]string{"direct": "Connected directly.", "regional_relay": "Connected through a relay.", "unknown": "Connected."} {
 		proxy, _ := reachProxy(t, okDial(path))
 		body := machinePage(t, proxy, "")
 		if !strings.Contains(body, want) || strings.Contains(body, "Retry") || !strings.Contains(body, "Port 3000") {

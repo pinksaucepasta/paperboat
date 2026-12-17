@@ -35,14 +35,3 @@ func (s *Server) Serving() bool {
 	defer s.mu.Unlock()
 	return s.listener != nil
 }
-
-// MatchesControlService gates readiness on the registry's exact public service
-// identity; a DERP-only process cannot advertise a missing peer-relay service.
-func (s *Server) MatchesControlService(identity *ServiceDescriptor) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if identity == nil {
-		return s.service == nil
-	}
-	return s.service != nil && s.service.identity == *identity
-}

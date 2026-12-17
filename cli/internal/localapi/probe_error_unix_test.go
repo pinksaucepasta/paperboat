@@ -101,7 +101,7 @@ func TestProbeReportsNativeConnectionPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"direct", "peer_relay", "regional_relay", "unknown"} {
+	for _, path := range []string{"direct", "regional_relay", "unknown"} {
 		input := httptest.NewRequest(http.MethodPost, "/v1/peer-probes", bytes.NewReader(body))
 		input.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()

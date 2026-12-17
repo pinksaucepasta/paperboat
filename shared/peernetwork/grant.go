@@ -86,8 +86,6 @@ func (g RelayGrant) Check(now time.Time) error {
 		return invalid("grant key encoding")
 	case !ValidKey(g.WireGuardPublicKey) || g.DiscoPublicKey != "" && !ValidKey(g.DiscoPublicKey):
 		return invalid("grant endpoint keys")
-	case g.PeerRelay != nil && (!g.PeerRelay.Valid() || g.DiscoPublicKey == "" || g.PeerRelay.WireGuardPublicKey == g.WireGuardPublicKey):
-		return invalid("grant peer relay")
 	}
 	if len(g.Memberships) == 0 {
 		return nil
@@ -111,11 +109,5 @@ func ValidKey(s string) bool {
 	return err == nil && len(b) == 32 && base64.RawURLEncoding.EncodeToString(b) == s && !bytes.Equal(b, make([]byte, 32))
 }
 
-// peerRelayPrefix holds every peer relay service's virtual address.
-var peerRelayPrefix = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
-
-// Valid reports whether d names valid keys and a canonical virtual address of the peer relay prefix.
-func (d RelayDescriptor) Valid() bool {
-	address, err := netip.ParseAddr(d.VirtualAddress)
-	return ValidKey(d.WireGuardPublicKey) && ValidKey(d.DiscoPublicKey) && err == nil && address.String() == d.VirtualAddress && peerRelayPrefix.Contains(address)
-}
+// peerNetworkPrefix holds every virtual address of the peer network.
+var peerNetworkPrefix = netip.MustParsePrefix("fd7a:115c:a1e0::/48")

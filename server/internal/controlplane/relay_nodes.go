@@ -3,7 +3,6 @@ package controlplane
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
@@ -83,12 +82,11 @@ type relayAccountSpeed struct {
 }
 
 type relayNodeLeaseDocument struct {
-	NodeID       string                `json:"node_id"`
-	Generation   int64                 `json:"node_generation"`
-	ProcessEpoch string                `json:"process_epoch"`
-	ExpiresAt    int64                 `json:"expires_at"`
-	Revocations  []relayRevocation     `json:"revocations"`
-	PeerRelay    *relayServiceIdentity `json:"peer_relay,omitempty"`
+	NodeID       string            `json:"node_id"`
+	Generation   int64             `json:"node_generation"`
+	ProcessEpoch string            `json:"process_epoch"`
+	ExpiresAt    int64             `json:"expires_at"`
+	Revocations  []relayRevocation `json:"revocations"`
 	// MeshPeers are the other managed relay nodes this one may link to (pin = their serving certificate's SPKI pin); none for
 	// a customer-owned relay, which never meshes with Paperboat's.
 	MeshPeers []nodemesh.Peer `json:"mesh_peers,omitempty"`
@@ -118,27 +116,6 @@ type relayNodeLeaseDocument struct {
 type relayPoolHandover struct {
 	AccountID string `json:"account_id"`
 	CloseAt   int64  `json:"close_at"`
-}
-type relayServiceIdentity struct {
-	WireGuardPublicKey string `json:"wireguard_public_key"`
-	DiscoPublicKey     string `json:"disco_public_key"`
-	VirtualAddress     string `json:"virtual_address"`
-}
-
-func relayServiceForNode(ctx context.Context, tx *sql.Tx, node string) (*relayServiceIdentity, error) {
-	var enabled bool
-	var wg, disco []byte
-	var address sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT roles @> ARRAY['peer_relay']::text[],peer_relay_wireguard_public_key,peer_relay_disco_public_key,host(peer_relay_virtual_address) FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&enabled, &wg, &disco, &address); err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	if len(wg) != 32 || len(disco) != 32 || !address.Valid {
-		return nil, invalidUsage("relay_nodes.go:67")
-	}
-	return &relayServiceIdentity{base64.RawURLEncoding.EncodeToString(wg), base64.RawURLEncoding.EncodeToString(disco), address.String}, nil
 }
 
 func relayIdentifier(s string) bool { return len(s) > 0 && len(s) <= 256 }
@@ -238,10 +215,6 @@ func (s *EdgeService) StartRelayNode(ctx context.Context, in relayNodeStart) (re
 	}
 	if relayOperatorDrained(state, drainDeadline) {
 		out.Draining, out.DrainDeadline = true, relayDrainDeadline(drainDeadline, s.clock())
-	}
-	out.PeerRelay, err = relayServiceForNode(ctx, tx, in.NodeID)
-	if err != nil {
-		return relayNodeLeaseDocument{}, err
 	}
 	if out.MeshPeers, err = relayMeshPeers(ctx, tx, in.NodeID, s.clock().UTC()); err != nil {
 		return relayNodeLeaseDocument{}, err
@@ -466,10 +439,6 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 		if err != nil {
 			return relayNodeLeaseDocument{}, set, required, err
 		}
-	}
-	out.PeerRelay, err = relayServiceForNode(ctx, tx, in.NodeID)
-	if err != nil {
-		return relayNodeLeaseDocument{}, set, required, err
 	}
 	if out.MeshPeers, err = relayMeshPeers(ctx, tx, in.NodeID, now); err != nil {
 		return relayNodeLeaseDocument{}, set, required, err

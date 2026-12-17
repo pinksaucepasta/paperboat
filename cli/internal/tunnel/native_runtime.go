@@ -959,7 +959,7 @@ func (r *cliNativeRuntime) Close() error {
 }
 
 // NativeTransport is what the daemon's native runtime knows about its paths (F21-06): the path to each
-// machine with an active native connection (direct, peer_relay or regional_relay, by machine ID) and the
+// machine with an active native connection (direct or regional_relay, by machine ID) and the
 // regional relay selection with the reason and probe failures of its last change. Zero when no native
 // runtime runs.
 type NativeTransport struct {
@@ -976,14 +976,12 @@ type NativeTransport struct {
 }
 
 // PathTo is the carrier this runtime uses to reach machineID now, as pb status and the app name it: "direct",
-// "relay" (a peer relay, or a regional relay over UDP) or "wss" (a regional relay over its HTTPS 443 WebSocket);
+// "relay" (a regional relay over UDP) or "wss" (a regional relay over its HTTPS 443 WebSocket);
 // "" while no path to it is active. Everything inside stays the end-to-end peer TLS session.
 func (n NativeTransport) PathTo(machineID string) string {
 	switch n.Paths[machineID] {
 	case "direct":
 		return "direct"
-	case "peer_relay":
-		return "relay"
 	case "regional_relay":
 		if n.Relay.LocalTransport == "derp_wss" {
 			return "wss"

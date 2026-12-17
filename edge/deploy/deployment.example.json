@@ -17,8 +17,6 @@
   "preview_base_domain": "preview.example.test",
   "tunnel_base_domain": "tunnels.example.test",
   "runtime_base_domain": "runtime.example.test",
-  "trusted_proxy_cidrs": [],
-  "public_routes": [],
   "control_interval": 5000000000,
   "control_timeout": 5000000000,
   "max_body_bytes": 104857600,

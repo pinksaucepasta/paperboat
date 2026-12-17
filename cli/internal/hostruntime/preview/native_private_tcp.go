@@ -183,7 +183,7 @@ type nativePrivateTCPConnection struct {
 	closeErr error
 }
 
-// Path is how the machine is reached (direct, peer_relay, regional_relay), "unknown" when the session cannot say.
+// Path is how the machine is reached (direct, regional_relay), "unknown" when the session cannot say.
 func (c *nativePrivateTCPConnection) Path() string {
 	if p, ok := c.session.(interface{ Path() string }); ok {
 		return p.Path()

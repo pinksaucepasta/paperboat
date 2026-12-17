@@ -52,8 +52,6 @@ type Deployment struct {
 	// Managed durable tunnel endpoints use TunnelBaseDomain and never this
 	// legacy runtime namespace.
 	RuntimeBaseDomain string        `json:"runtime_base_domain"`
-	TrustedProxyCIDRs []string      `json:"trusted_proxy_cidrs"`
-	PublicRoutes      []PublicRoute `json:"public_routes,omitempty"`
 	ControlInterval   time.Duration `json:"control_interval"`
 	ControlTimeout    time.Duration `json:"control_timeout"`
 	MaxBodyBytes      int64         `json:"max_body_bytes"`
@@ -81,13 +79,6 @@ type Deployment struct {
 	ForwardPeerStaleAfter    time.Duration `json:"forward_peer_stale_after,omitempty"`
 	ForwardSeedInterval      time.Duration `json:"forward_seed_interval,omitempty"`
 	ForwardMaxStreamsPerPeer int           `json:"forward_max_streams_per_peer,omitempty"`
-}
-
-type PublicRoute struct {
-	Host        string `json:"host"`
-	PathPrefix  string `json:"path_prefix,omitempty"`
-	StripPrefix bool   `json:"strip_prefix,omitempty"`
-	Upstream    string `json:"upstream"`
 }
 
 func LoadDeployment(path string) (Deployment, error) {
@@ -181,31 +172,6 @@ func (d Deployment) validate() error {
 	if err := edgeports.CheckRouteDomains(d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
 		return err
 	}
-	for _, cidr := range d.TrustedProxyCIDRs {
-		if _, _, err := net.ParseCIDR(cidr); err != nil {
-			return errors.New("trusted proxy CIDR is invalid")
-		}
-	}
-	seenPublicHosts := make(map[string]struct{}, len(d.PublicRoutes))
-	for _, route := range d.PublicRoutes {
-		if route.Host != strings.ToLower(route.Host) || !routeBaseDomainPattern.MatchString(route.Host) || net.ParseIP(route.Host) != nil || overlapsManagedDomain(route.Host, []string{d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain}) {
-			return errors.New("public route host is invalid or overlaps managed routes")
-		}
-		key := route.Host + "\x00" + route.PathPrefix
-		if _, exists := seenPublicHosts[key]; exists {
-			return errors.New("public route is duplicated")
-		}
-		seenPublicHosts[key] = struct{}{}
-		if err := privateRouteEndpoint(route.Upstream); err != nil {
-			return errors.New("public route upstream must use a private address or service name")
-		}
-		if route.PathPrefix != "" && (!strings.HasPrefix(route.PathPrefix, "/") || strings.Contains(route.PathPrefix, "..") || strings.ContainsAny(route.PathPrefix, "?#")) {
-			return errors.New("public route path prefix is invalid")
-		}
-		if route.StripPrefix && route.PathPrefix == "" {
-			return errors.New("public route cannot strip an empty prefix")
-		}
-	}
 	if d.PreviewCarrierInterval < 0 || d.PreviewCarrierInterval > d.ControlInterval && d.PreviewCarrierInterval != 0 || d.PreviewCarrierInterval != 0 && d.PreviewCarrierInterval < 50*time.Millisecond {
 		return errors.New("preview carrier interval is invalid")
 	}
@@ -222,15 +188,6 @@ func (d Deployment) validate() error {
 		return errors.New("deployment bounds are invalid")
 	}
 	return nil
-}
-
-func overlapsManagedDomain(host string, domains []string) bool {
-	for _, domain := range domains {
-		if host == domain || strings.HasSuffix(host, "."+domain) || strings.HasSuffix(domain, "."+host) {
-			return true
-		}
-	}
-	return false
 }
 
 func privateLoopbackEndpoint(endpoint string) error {
@@ -251,34 +208,11 @@ func endpointPort(address string) int {
 	return value
 }
 
-func privateEndpoint(address string) error {
-	host, port, err := net.SplitHostPort(address)
-	ip := net.ParseIP(host)
-	if err != nil || ip == nil || (!ip.IsLoopback() && !ip.IsPrivate()) || port == "" || port == "0" {
-		return errors.New("private endpoint must use a fixed loopback or private address")
-	}
-	return nil
-}
-
 func carrierEndpoint(address string) error {
 	host, port, err := net.SplitHostPort(address)
 	value, portErr := strconv.Atoi(port)
 	if err != nil || net.ParseIP(host) == nil || portErr != nil || value < 1 || value > 65535 {
 		return errors.New("carrier listener must use an explicit IP and fixed nonzero port")
-	}
-	return nil
-}
-
-func privateRouteEndpoint(address string) error {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil || port == "" || port == "0" {
-		return errors.New("private route endpoint is invalid")
-	}
-	if net.ParseIP(host) != nil {
-		return privateEndpoint(address)
-	}
-	if !regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`).MatchString(host) {
-		return errors.New("private route service name is invalid")
 	}
 	return nil
 }

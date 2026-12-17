@@ -1,7 +1,6 @@
 package derpquic
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"testing"
@@ -209,31 +208,6 @@ func TestARenewalDoesNotMakeAMemberActive(t *testing.T) {
 	}
 }
 
-// The connections of one route share a disco key and count as one endpoint; two routes with one key refuse the pair.
-func TestPairMatchingTreatsARoutesConnectionsAsOne(t *testing.T) {
-	s := bareServer()
-	ka, kb, kc := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public()
-	disco := func(k key.NodePublic, d string, n int) []*peerConn {
-		ps := conns(s, k, n)
-		for _, p := range ps {
-			p.grant.DiscoPublicKey = d
-		}
-		return ps
-	}
-	a := disco(ka, "da", 1)[0]
-	b := disco(kb, "db", 2)
-	if first, second, ok := s.pairConnsLocked(a, "da", "db"); !ok || first != a || second != b[1] {
-		t.Fatalf("pair %p %p %v, want a and b's active connection", first, second, ok)
-	}
-	if _, second, ok := s.pairConnsLocked(b[0], "da", "db"); !ok || second != b[0] {
-		t.Fatalf("pair from b's older connection: %p %v, want the source itself", second, ok)
-	}
-	disco(kc, "db", 1)
-	if _, _, ok := s.pairConnsLocked(a, "da", "db"); ok {
-		t.Fatal("two routes with one disco key were paired")
-	}
-}
-
 // A revocation ends every connection of the endpoint, not only the active one.
 func TestRevokeEndsEveryConnectionOfTheKey(t *testing.T) {
 	f := newFixture(t)
@@ -298,44 +272,6 @@ func TestMeshAnswersWithTheFreshestGrantOfTheKey(t *testing.T) {
 	p[1].tokens, p[1].tokenGeneration, p[1].grant.ExpiresAt = []string{"t1"}, 3, 50
 	if got := s.freshestGrantLocked(k); got != p[1] {
 		t.Fatal("not the connection of the highest generation")
-	}
-}
-
-// An admitted control-service exchange is activity like a routed packet: a worker that only pairs through the relay's
-// service becomes the key's active connection and counts as a sender for the cap.
-func TestAControlReplyMakesTheConnectionActive(t *testing.T) {
-	f := newFixture(t)
-	s, address, _ := f.start("127.0.0.1:0")
-	identity := ServiceDescriptor{WireGuardPublicKey: KeyString(key.NewNode().Public()), DiscoPublicKey: DiscoKeyString(key.NewDisco().Public()), VirtualAddress: "fd7a:115c:a1e0::123"}
-	service, _ := ParseKey(identity.WireGuardPublicKey)
-	da, db := key.NewDisco().Public(), key.NewDisco().Public()
-	s.mu.Lock()
-	s.service = &localService{identity, service, func(ctx context.Context, r ControlRequest) ([]byte, error) {
-		if _, err := r.AuthorizePair(da, db); err != nil {
-			return nil, err
-		}
-		return []byte("paired"), nil
-	}}
-	s.mu.Unlock()
-	ka, kb := key.NewNode().Public(), key.NewNode().Public()
-	ca, cb := certificate(t), certificate(t)
-	ga, gb := f.grant(ka, ca, "a"), f.grant(kb, cb, "b")
-	pairScopes(&ga, &gb)
-	ga.DiscoPublicKey, gb.DiscoPublicKey = DiscoKeyString(da), DiscoKeyString(db)
-	ga.PeerRelay, gb.PeerRelay = &identity, &identity
-	connect(t, f.client(address, ca, ga))
-	old := f.client(address, cb, gb)
-	connect(t, old)
-	gb.Generation = 2
-	connect(t, f.client(address, cb, gb))
-	if err := old.SendControl(service, []byte("pair")); err != nil {
-		t.Fatal(err)
-	}
-	receive(t, old, service, []byte("paired"))
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if d := s.dups[kb]; d == nil || s.peers[kb] != d.members[0] || !d.members[0].sent {
-		t.Fatal("the connection that exchanged control with the relay's service is not the active sender")
 	}
 }
 

@@ -148,11 +148,51 @@ func reportingRequirement(stateDir string) []string {
 }
 
 func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, name string) error {
+	args, warnings, err := l.runArgs(ctx, capability, image, name)
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(os.Stderr, warning)
+	}
+	spec, err := l.runtimeSpec(ctx, capability, image)
+	if err != nil {
+		return err
+	}
+	if _, err := docker(ctx, withLabel(args, specLabel+"="+spec)...); err != nil {
+		return errors.New("start runtime container failed; installation state retained")
+	}
+	return nil
+}
+
+// runtimeSpec is the digest (specLabel) of what capability's container starts with: its docker run arguments, the
+// name aside (a handover starts it as <name>-next), and the runtime arguments it reads from its state directory at
+// start (runtime.args and the edge's deployment.json, which pbh serve re-exports from the claim). A running container is adopted only when it carries
+// the same digest, as the server's containers are (serverRuntime.spec): on 12-17 pbh update re-exported the relay's
+// -tunnel-listen but kept the relay running without it, since only its image was compared.
+func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (string, error) {
+	args, _, err := l.runArgs(ctx, capability, image, "")
+	if err != nil {
+		return "", err
+	}
+	for _, file := range []string{"runtime.args", "deployment.json"} { // what pbh serve exports from the claim
+		b, err := os.ReadFile(filepath.Join(l.StateDir, capability, file))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("read the generated " + file + " failed")
+		}
+		args = append(args, file, string(b))
+	}
+	return argsSpec(args), nil
+}
+
+// runArgs is the docker run command of capability's container named name, and the warnings to show when it starts.
+func (l *Launcher) runArgs(ctx context.Context, capability, image, name string) ([]string, []string, error) {
+	var warnings []string
 	owner := installationOwner(l.StateDir)
 	args := []string{"run", "-d", "--name", name, "--label", ownerLabel + "=" + owner, "--network", "host", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "NET_BIND_SERVICE", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--mount", bindMount(l.StateDir, false)}
 	sentry, warning := sentryEnvironment(l.StateDir, l.Release, capabilityNodeID(l.StateDir, capability))
 	if warning != nil {
-		fmt.Fprintln(os.Stderr, "pbh: error reporting is off for the", capability, "container:", warning)
+		warnings = append(warnings, fmt.Sprint("pbh: error reporting is off for the ", capability, " container: ", warning))
 	}
 	if capability == "tunnel" { // the edge binds one listener per raw TCP tunnel fleet-wide: it needs the file limit
 		args = append(args, "--ulimit", "nofile=1048576:1048576")
@@ -163,7 +203,7 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 	args = append(args, ContainerLogging(journaldAvailable(ctx), capability).dockerArgs()...)
 	required := reportingRequirement(l.StateDir)
 	if len(required) != 0 && len(sentry) == 0 {
-		fmt.Fprintln(os.Stderr, "pbh: ERROR: this managed node requires error reporting, but pbh passes the", capability, "container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); unless its image embeds one, it reports not ready:", reporting.UnconfiguredReason)
+		warnings = append(warnings, fmt.Sprint("pbh: ERROR: this managed node requires error reporting, but pbh passes the ", capability, " container no DSN (", filepath.Join(l.StateDir, SentryDSNFile), "); unless its image embeds one, it reports not ready: ", reporting.UnconfiguredReason))
 	}
 	args = append(args, required...)
 	seen := map[string]bool{}
@@ -173,26 +213,23 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 		}
 		seen[path] = true
 		if !filepath.IsAbs(path) {
-			return errors.New("runtime trust file must have an absolute path")
+			return nil, nil, errors.New("runtime trust file must have an absolute path")
 		}
 		relative, err := filepath.Rel(l.StateDir, path)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 			continue
 		}
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-			return errors.New("runtime trust file must be a bounded regular file")
+			return nil, nil, errors.New("runtime trust file must be a bounded regular file")
 		}
 		args = append(args, "--mount", bindMount(path, true))
 	}
 	args = append(args, image, "run", "--state-dir", filepath.Join(l.StateDir, capability))
-	if _, err := docker(ctx, args...); err != nil {
-		return errors.New("start runtime container failed; installation state retained")
-	}
-	return nil
+	return args, warnings, nil
 }
 
 // RemoveRenamedRuntime removes the former capability-named container after the

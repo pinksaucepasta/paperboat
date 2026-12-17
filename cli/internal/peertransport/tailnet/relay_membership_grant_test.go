@@ -182,7 +182,7 @@ func TestPeerRelayDiscoComesFromTheConfigurationUnderAMembershipGrant(t *testing
 	if err != nil {
 		t.Fatalf("a peer of a membership grant has no peer-relay disco key: %v", err)
 	}
-	if want, _ := derpquic.ParseDiscoKey(cfg.Peers[0].Identity.DiscoPublicKey); disco != want {
+	if want, _ := parseDiscoKey(cfg.Peers[0].Identity.DiscoPublicKey); disco != want {
 		t.Fatalf("peer-relay disco key %v, want the configured %v", disco, want)
 	}
 }

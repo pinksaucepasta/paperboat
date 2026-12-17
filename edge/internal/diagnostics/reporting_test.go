@@ -23,7 +23,7 @@ func TestReadinessAndMetricFollowTheReportingMode(t *testing.T) {
 		{"self-host with DSN", true, false, http.StatusOK, "paperboat_reporting_enabled 1\n"},
 	} {
 		handler, err := NewHandler(Sources{
-			Node: func() node.Snapshot { return node.Snapshot{Live: true, Ready: true} }, Manager: func() node.ManagerSnapshot { return node.ManagerSnapshot{} },
+			Node:     func() node.Snapshot { return node.Snapshot{Live: true, Ready: true} },
 			Sessions: func() int { return 0 }, SessionRoutes: func() int { return 0 }, ActiveStreams: func() uint32 { return 0 }, RouteCount: func() int { return 0 },
 			Usage:      func() usage.QueueStats { return usage.QueueStats{MaxReports: 1, MaxBytes: 1} },
 			ControlErr: func() error { return nil }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil },

@@ -9,6 +9,19 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/testedge"
 )
 
+func readyManager(t *testing.T) *Manager {
+	t.Helper()
+	state := New("edge_test_01")
+	if !state.MarkReady() {
+		t.Fatal("ready transition failed")
+	}
+	manager, err := NewManager(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
 func TestRegisterAndHeartbeatReportsDrainObservation(t *testing.T) {
 	manager := readyManager(t)
 	fake := testedge.New()

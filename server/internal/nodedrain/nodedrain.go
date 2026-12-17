@@ -45,7 +45,7 @@ func Begin(ctx context.Context, tx *db.Tx, node string, move bool) error {
 	}
 	var state string
 	var isRelay bool
-	err := tx.QueryRow(ctx, `SELECT state,roles && ARRAY['relay','peer_relay']::text[] FROM paperboat.control_tunnel_nodes WHERE id=$1 FOR UPDATE`, node).Scan(&state, &isRelay)
+	err := tx.QueryRow(ctx, `SELECT state,roles @> ARRAY['relay']::text[] FROM paperboat.control_tunnel_nodes WHERE id=$1 FOR UPDATE`, node).Scan(&state, &isRelay)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

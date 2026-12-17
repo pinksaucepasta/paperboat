@@ -27,11 +27,6 @@ import (
 type Kind string
 type Result string
 
-type SafeError struct {
-	Code     string `json:"code"`
-	Recovery string `json:"recovery,omitempty"`
-}
-
 // MetricDescriptors returns every metric the edge exposes: the process gauges
 // and counters below plus the typed telemetry catalog.
 func MetricDescriptors() []schema.Metric {
@@ -69,7 +64,6 @@ func (d Diagnostics) Ready() bool {
 
 type Sources struct {
 	Node           func() node.Snapshot
-	Manager        func() node.ManagerSnapshot
 	Sessions       func() int
 	SessionRoutes  func() int
 	ActiveStreams  func() uint32
@@ -117,7 +111,7 @@ type Snapshot struct {
 }
 
 func NewHandler(s Sources) (http.Handler, error) {
-	if s.Node == nil || s.Manager == nil || s.Sessions == nil || s.SessionRoutes == nil || s.ActiveStreams == nil || s.RouteCount == nil || s.Usage == nil || s.ControlErr == nil || s.RouteErr == nil || s.UsageErr == nil || s.CarrierRunning == nil || s.Traffic == nil {
+	if s.Node == nil || s.Sessions == nil || s.SessionRoutes == nil || s.ActiveStreams == nil || s.RouteCount == nil || s.Usage == nil || s.ControlErr == nil || s.RouteErr == nil || s.UsageErr == nil || s.CarrierRunning == nil || s.Traffic == nil {
 		return nil, fmt.Errorf("diagnostics sources are incomplete")
 	}
 	mux := http.NewServeMux()
