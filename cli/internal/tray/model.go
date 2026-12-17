@@ -1,0 +1,458 @@
+// Package tray is the Paperboat menu bar / system tray app's shared part: the menu for each state (Build), its icons
+// and the JSON-lines protocol between the app (cmd/pb-tray, which draws the OS's own menu) and the feed (pb
+// __tray-feed, which reads the state and runs the actions). Nothing here touches a window system, so every state is
+// tested as text.
+package tray
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+)
+
+// Service is how far the local Paperboat service answers.
+type Service int
+
+const (
+	ServiceMissing  Service = iota // paperboatd does not answer: not installed, or stopped by the OS
+	ServiceOff                     // paperboatd answers, the host runtime is turned off (pb service stop / Disconnect)
+	ServiceStarting                // turned on, the host runtime is not ready yet
+	ServiceReady                   // the host runtime answers its local API
+)
+
+// Workspace is one entry of `pb switch --json`.
+type Workspace struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Active bool   `json:"active"`
+}
+
+// Update is the part of paperboatd's update state (adminapi OpUpdateState, rootupdate.Status) the menu shows.
+type Update struct {
+	Version   string `json:"version"`
+	Available string `json:"available,omitempty"`
+	Pending   *struct {
+		Version string `json:"version"`
+	} `json:"pending,omitempty"`
+	Last *struct {
+		Result string `json:"result"`
+		To     string `json:"to,omitempty"`
+	} `json:"last,omitempty"`
+	Automatic bool `json:"automatic"`
+	Supported bool `json:"supported"`
+}
+
+// State is everything the menu is built from. The feed fills it; Build reads it.
+type State struct {
+	Service   Service
+	Snapshot  localapi.Snapshot // the daemon's live snapshot (zero when not ready)
+	SignedIn  bool
+	Account   string      // signed-in email (or name)
+	Workspace []Workspace // Personal and each team, one Active
+	Machines  []localapi.MachineStatus
+	// MachinesKnown is false until the active workspace's machines were read once.
+	MachinesKnown bool
+	ThisMachine   string // this computer's machine name
+	Update        *Update
+	Updating      bool // an Update now call runs
+	Inbox         int  // incoming files waiting in the active workspace
+	// TrustPending: the machine guard serves browser HTTPS but its certificate was not approved (pb trust).
+	TrustPending bool
+	// Controls is false for a local account that is not the installation's login user: paperboatd lets it read
+	// status only, so the menu hides Connect, Update and the update setting.
+	Controls bool
+	// Owner is the installation's login user, named while Controls is false.
+	Owner       string
+	OpenAtLogin bool
+	Version     string // this app's version
+	Now         time.Time
+}
+
+// Item is one menu row. ID names the action the feed runs; an empty ID is a label. Separator rows have no title.
+type Item struct {
+	ID        string `json:"id,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Tooltip   string `json:"tooltip,omitempty"`
+	Key       string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
+	Disabled  bool   `json:"disabled,omitempty"`
+	Checkbox  bool   `json:"checkbox,omitempty"`
+	Checked   bool   `json:"checked,omitempty"`
+	Separator bool   `json:"separator,omitempty"`
+	Children  []Item `json:"children,omitempty"`
+}
+
+// Menu is the whole tray: its icon, tooltip and rows.
+type Menu struct {
+	Icon    Icon   `json:"icon"`
+	Tooltip string `json:"tooltip"`
+	Items   []Item `json:"items"`
+}
+
+// MaxMachines is how many machines the submenu lists before "Show all in Console…": a native menu stays usable
+// with hundreds of machines that way, and the Console has search and paging for the rest.
+const MaxMachines = 15
+
+// Action IDs. Per-item IDs carry their target after a colon (ActionWorkspace + ":" + workspace id).
+const (
+	ActionConnect     = "connect"
+	ActionDisconnect  = "disconnect"
+	ActionSignIn      = "sign-in"
+	ActionSignOut     = "sign-out"
+	ActionAccount     = "account"
+	ActionWorkspace   = "workspace"
+	ActionCopyMachine = "copy-machine"
+	ActionTerminal    = "terminal"
+	ActionCopySSH     = "copy-ssh"
+	ActionMachinePage = "machine-page"
+	ActionMachines    = "machines"
+	ActionInbox       = "inbox"
+	ActionUpdate      = "update"
+	ActionTrust       = "trust"
+	ActionOpenAtLogin = "open-at-login"
+	ActionAutoUpdate  = "auto-update"
+	ActionReport      = "report"
+	ActionConsole     = "console"
+	ActionQuit        = "quit"
+)
+
+func sep() Item { return Item{Separator: true} }
+
+// Build turns a state into the menu. It is a pure function: same state, same menu.
+func Build(s State) Menu {
+	status, icon := headline(s)
+	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status}
+	add := func(items ...Item) { m.Items = append(m.Items, items...) }
+	add(Item{Title: status, Disabled: true})
+	for _, line := range healthLines(s) {
+		add(Item{Title: line, Disabled: true})
+	}
+
+	switch {
+	case s.Service == ServiceMissing:
+		add(sep())
+	case !s.Controls:
+		add(Item{Title: "Set up for " + s.Owner + " on this computer", Disabled: true}, sep())
+	case !s.SignedIn && s.Service == ServiceReady:
+		add(Item{ID: ActionSignIn, Title: "Sign In…"}, sep())
+	default:
+		if s.Controls {
+			if s.Service == ServiceOff {
+				add(Item{ID: ActionConnect, Title: "Connect"})
+			} else {
+				add(Item{ID: ActionDisconnect, Title: "Disconnect"})
+			}
+		}
+		add(sep())
+		if s.SignedIn {
+			add(accountItems(s)...)
+			add(sep())
+		}
+		add(machineItems(s)...)
+		if s.Inbox > 0 {
+			add(Item{ID: ActionInbox, Title: fmt.Sprintf("Inbox: %d waiting", s.Inbox)})
+		}
+		add(sep())
+	}
+
+	if items := maintenanceItems(s); len(items) > 0 {
+		add(items...)
+		add(sep())
+	}
+	add(settingsItem(s), Item{ID: ActionConsole, Title: "Open Console"}, sep(), Item{ID: ActionQuit, Title: "Quit Paperboat", Key: "q"})
+	return m
+}
+
+// headline is the first row and the icon. Order: what blocks use first, then what needs attention, then updates.
+func headline(s State) (string, Icon) {
+	switch {
+	case s.Service == ServiceMissing:
+		return "Paperboat isn't running", IconOff
+	case s.Service == ServiceOff:
+		return "Disconnected", IconOff
+	case s.Service == ServiceStarting:
+		return "Connecting…", IconConnecting
+	case !s.Controls:
+		return "Connected", IconConnected
+	case !s.SignedIn:
+		return "Signed out", IconAttention
+	}
+	status, icon := "Connected", IconConnected
+	if s.Snapshot.OfflineOnly() {
+		status, icon = "Reconnecting…", IconConnecting
+	}
+	switch {
+	case hasError(s.Snapshot) || rolledBack(s.Update):
+		icon = IconAttention
+	case s.Updating || pendingUpdate(s.Update) != "" || availableUpdate(s) != "":
+		icon = IconUpdate
+	case s.Inbox > 0 && icon == IconConnected:
+		icon = IconInbox
+	}
+	return status, icon
+}
+
+func hasError(snapshot localapi.Snapshot) bool {
+	if snapshot.OfflineOnly() {
+		return false
+	}
+	for _, item := range snapshot.Health {
+		if item.Severity == "error" || item.Severity == "critical" {
+			return true
+		}
+	}
+	return false
+}
+
+// healthLines are the daemon's own health titles (at most three, the rest counted), shown under the headline.
+func healthLines(s State) []string {
+	if s.Service != ServiceReady || !s.SignedIn || s.Snapshot.OfflineOnly() {
+		return nil
+	}
+	var lines []string
+	for _, item := range s.Snapshot.Health {
+		if strings.TrimSpace(item.Title) != "" {
+			lines = append(lines, item.Title)
+		}
+	}
+	if len(lines) > 3 {
+		lines = append(lines[:2], fmt.Sprintf("%d more issues: see Open Console", len(lines)-2))
+	}
+	return lines
+}
+
+func accountItems(s State) []Item {
+	account := s.Account
+	if account == "" {
+		account = "Account"
+	}
+	items := []Item{{Title: account, Children: []Item{{ID: ActionAccount, Title: "Account Settings in Console"}, sep(), {ID: ActionSignOut, Title: "Sign Out"}}}}
+	if len(s.Workspace) > 0 {
+		var children []Item
+		active := ""
+		for _, w := range s.Workspace {
+			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: w.Name, Checkbox: true, Checked: w.Active})
+			if w.Active {
+				active = w.Name
+			}
+		}
+		title := "Workspace"
+		if active != "" {
+			title += ": " + active
+		}
+		items = append(items, Item{Title: title, Children: children})
+	}
+	return items
+}
+
+func machineItems(s State) []Item {
+	var items []Item
+	if s.ThisMachine != "" {
+		items = append(items, Item{ID: ActionCopyMachine, Title: "This Machine: " + s.ThisMachine, Tooltip: "Copy the machine name"})
+	}
+	if !s.SignedIn {
+		return items
+	}
+	machines := append([]localapi.MachineStatus(nil), s.Machines...)
+	sort.SliceStable(machines, func(i, j int) bool {
+		oi, oj := online(machines[i]), online(machines[j])
+		if oi != oj {
+			return oi
+		}
+		return strings.ToLower(machines[i].Alias) < strings.ToLower(machines[j].Alias)
+	})
+	var children []Item
+	switch {
+	case !s.MachinesKnown:
+		children = []Item{{Title: "Loading…", Disabled: true}}
+	case len(machines) == 0:
+		children = []Item{{Title: "No machines in this workspace", Disabled: true}}
+	}
+	for i, machine := range machines {
+		if i == MaxMachines {
+			break
+		}
+		children = append(children, Item{Title: machine.Alias, Children: []Item{
+			{Title: machineState(machine, s.Now), Disabled: true},
+			sep(),
+			{ID: ActionTerminal + ":" + machine.ID, Title: "Open Terminal"},
+			{ID: ActionCopySSH + ":" + machine.ID, Title: "Copy SSH Command"},
+			{ID: ActionMachinePage + ":" + machine.ID, Title: "Show in Console"},
+		}})
+	}
+	title := "Machines"
+	if s.MachinesKnown {
+		title = fmt.Sprintf("Machines (%d online)", countOnline(machines))
+	}
+	if len(machines) > MaxMachines {
+		children = append(children, sep(), Item{ID: ActionMachines, Title: fmt.Sprintf("Show All %d in Console…", len(machines))})
+	} else if len(machines) > 0 {
+		children = append(children, sep(), Item{ID: ActionMachines, Title: "Show in Console…"})
+	}
+	return append(items, Item{Title: title, Children: children})
+}
+
+func online(m localapi.MachineStatus) bool {
+	return m.RuntimeState == "ready" || m.RuntimeState == "degraded"
+}
+
+func countOnline(machines []localapi.MachineStatus) int {
+	n := 0
+	for _, m := range machines {
+		if online(m) {
+			n++
+		}
+	}
+	return n
+}
+
+// machineState is the machine's one-line status: platform, state and the path this computer uses to it.
+func machineState(m localapi.MachineStatus, now time.Time) string {
+	parts := []string{}
+	if p := platformName(m.Platform); p != "" {
+		parts = append(parts, p)
+	}
+	switch {
+	case online(m):
+		state := "Online"
+		if m.RuntimeState == "degraded" {
+			state = "Online, degraded"
+		}
+		switch m.SelectedPath {
+		case "direct":
+			state += " · direct"
+		case "relay":
+			state += " · relayed"
+			if m.RelayRegion != "" {
+				state += " (" + m.RelayRegion + ")"
+			}
+		}
+		parts = append(parts, state)
+	case m.RuntimeState == "failed":
+		parts = append(parts, "Not working")
+	default:
+		state := "Offline"
+		if m.LastObservedAt != nil && !now.IsZero() {
+			state += " " + ago(now.Sub(*m.LastObservedAt))
+		}
+		parts = append(parts, state)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func platformName(p string) string {
+	switch {
+	case strings.HasPrefix(p, "linux"):
+		return "Linux"
+	case strings.HasPrefix(p, "darwin"):
+		return "macOS"
+	case strings.HasPrefix(p, "windows"):
+		return "Windows"
+	}
+	return ""
+}
+
+// ago is a coarse age ("5 min", "3 h", "2 days"), coarse so the menu changes rarely.
+func ago(d time.Duration) string {
+	switch {
+	case d < 2*time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("for %d min", int(d/time.Minute))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("for %d h", int(d/time.Hour))
+	}
+	return fmt.Sprintf("for %d days", int(d/(24*time.Hour)))
+}
+
+func pendingUpdate(u *Update) string {
+	if u == nil || u.Pending == nil {
+		return ""
+	}
+	return u.Pending.Version
+}
+
+func rolledBack(u *Update) bool {
+	return u != nil && u.Last != nil && u.Last.Result == "rolled_back" && u.Pending == nil
+}
+
+// availableUpdate is the newer signed version paperboatd saw, when this account may install it.
+func availableUpdate(s State) string {
+	if s.Update == nil || !s.Update.Supported || s.Update.Available == "" || s.Update.Available == s.Update.Version {
+		return ""
+	}
+	return s.Update.Available
+}
+
+func maintenanceItems(s State) []Item {
+	var items []Item
+	switch {
+	case s.Updating || pendingUpdate(s.Update) != "":
+		version := pendingUpdate(s.Update)
+		if version == "" {
+			version = availableUpdate(s)
+		}
+		items = append(items, Item{Title: strings.TrimSpace("Updating to " + version + "…"), Disabled: true})
+	case availableUpdate(s) != "" && s.Controls:
+		items = append(items, Item{ID: ActionUpdate, Title: "Update to " + availableUpdate(s)})
+	case availableUpdate(s) != "":
+		items = append(items, Item{Title: "Update " + availableUpdate(s) + " is available", Disabled: true})
+	}
+	if rolledBack(s.Update) {
+		items = append(items, Item{Title: "Update to " + s.Update.Last.To + " failed and was undone", Disabled: true})
+	}
+	if s.Service == ServiceReady && s.TrustPending {
+		items = append(items, Item{ID: ActionTrust, Title: "Set Up Browser HTTPS…", Tooltip: "Trust this computer's certificate so previews open over HTTPS"})
+	}
+	return items
+}
+
+func settingsItem(s State) Item {
+	children := []Item{{ID: ActionOpenAtLogin, Title: "Open at Login", Checkbox: true, Checked: s.OpenAtLogin}}
+	if s.Controls && s.Update != nil && s.Update.Supported {
+		children = append(children, Item{ID: ActionAutoUpdate, Title: "Update Automatically", Checkbox: true, Checked: s.Update.Automatic})
+	}
+	children = append(children, sep(), Item{ID: ActionReport, Title: "Report a Problem…"}, sep(),
+		Item{Title: "Paperboat " + s.Version, Disabled: true})
+	return Item{Title: "Settings", Children: children}
+}
+
+// Text renders a menu as indented text, the form the golden tests compare.
+func (m Menu) Text() string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "[icon %s] %s\n", m.Icon, m.Tooltip)
+	writeItems(&out, m.Items, 0)
+	return out.String()
+}
+
+func writeItems(out *strings.Builder, items []Item, depth int) {
+	for _, item := range items {
+		indent := strings.Repeat("    ", depth)
+		if item.Separator {
+			fmt.Fprintf(out, "%s----\n", indent)
+			continue
+		}
+		mark := ""
+		if item.Checkbox {
+			mark = "[ ] "
+			if item.Checked {
+				mark = "[x] "
+			}
+		}
+		suffix := ""
+		if item.Disabled {
+			suffix = "  (disabled)"
+		}
+		if item.ID != "" {
+			suffix += "  <" + item.ID + ">"
+		}
+		if len(item.Children) > 0 {
+			suffix += "  >"
+		}
+		fmt.Fprintf(out, "%s%s%s%s\n", indent, mark, item.Title, suffix)
+		writeItems(out, item.Children, depth+1)
+	}
+}

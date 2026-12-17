@@ -57,6 +57,10 @@ type ServiceRequest struct {
 	// ServerSelected: ControlURL is the caller's --server. Otherwise it is only the caller's configured server, and a
 	// reinstall keeps the server the machine was installed with (pb pair records it nowhere else).
 	ServerSelected bool `json:"server_selected,omitempty"`
+	// NoMenuBar is pb install's --no-menu-bar. MenuBarSelected: pb install chose (with or without the flag); other
+	// installs (pb login, pb pair) keep the recorded choice.
+	NoMenuBar       bool `json:"no_menu_bar,omitempty"`
+	MenuBarSelected bool `json:"menu_bar_selected,omitempty"`
 }
 
 // maxRecordedPath bounds the PATH an install records.
@@ -345,6 +349,8 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	if !baseExisted {
 		changes = append(changes, installChange{"the state directory", removeStateKeepingLog})
+		// The started service places the menu bar app (EnsureTray); a first install that fails takes it away again.
+		changes = append(changes, installChange{"the menu bar app", removeTray})
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so); the pending mark is there before any file changes.
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
@@ -396,7 +402,8 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	progress("Recording the login user " + account.Name)
-	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC()}
+	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC(),
+		NoMenuBar: request.NoMenuBar}
 	if recordErr == nil {
 		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it. Another account's PATH is not
 		// the login user's: theirs stays.
@@ -406,6 +413,9 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
 		if !request.ServerSelected && previous.ControlURL != "" {
 			record.ControlURL = previous.ControlURL
+		}
+		if !request.MenuBarSelected {
+			record.NoMenuBar = previous.NoMenuBar
 		}
 	}
 	undo, err = replaceFile(statedir.InstallFile(), func(target string) error {

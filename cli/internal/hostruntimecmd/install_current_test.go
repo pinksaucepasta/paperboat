@@ -46,3 +46,35 @@ func TestAlreadyCurrent(t *testing.T) {
 		t.Fatalf("check asked %d times, want 2", asked)
 	}
 }
+
+// pb install with a menu bar choice the computer does not match (the app placed but turned off, or missing but on)
+// installs again, so the record changes and paperboatd places or removes the app. Where no app can show, the choice
+// changes nothing.
+func TestAlreadyCurrentCountsTheMenuBarChoice(t *testing.T) {
+	serviceAnswers(t, "", nil)
+	possible, placed := true, true
+	oldPossible, oldPlaced := trayPossible, trayPlaced
+	t.Cleanup(func() { trayPossible, trayPlaced = oldPossible, oldPlaced })
+	trayPossible, trayPlaced = func() bool { return possible }, func() bool { return placed }
+	ctx := WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return true })
+	for _, test := range []struct {
+		possible, placed, chosen, off, current bool
+	}{
+		{true, true, false, false, true},  // pb login, pb pair: no choice
+		{true, false, false, false, true}, // no choice keeps whatever is there
+		{true, true, true, false, true},   // on and placed
+		{true, false, true, true, true},   // off and absent
+		{true, true, true, true, false},   // turned off: remove
+		{true, false, true, false, false}, // turned back on: place
+		{false, false, true, false, true}, // headless: nothing to place
+	} {
+		possible, placed = test.possible, test.placed
+		run := ctx
+		if test.chosen {
+			run = WithMenuBarChoice(ctx, test.off)
+		}
+		if got := alreadyCurrent(run, installsource.Source{}, ""); got != test.current {
+			t.Errorf("%+v: current %v", test, got)
+		}
+	}
+}

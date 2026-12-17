@@ -1,0 +1,12 @@
+[icon off] Paperboat: Paperboat isn't running
+Paperboat isn't running  (disabled)
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

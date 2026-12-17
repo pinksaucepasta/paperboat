@@ -44,10 +44,13 @@ func platformInstallCommand() *cobra.Command {
 				return err
 			}
 			var current bool
-			installed, err := installDependenciesOf(ctx).installExecutable(withCurrentCheck(ctx, &current), executable, source, selectedInstallServer(c))
+			noMenuBar, _ := c.Flags().GetBool("no-menu-bar")
+			ctx = hostruntimecmd.WithMenuBarChoice(withCurrentCheck(ctx, &current), noMenuBar)
+			installed, err := installDependenciesOf(ctx).installExecutable(ctx, executable, source, selectedInstallServer(c))
 			if err != nil {
 				return err
 			}
+			startMenuApp(noMenuBar)
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
 			warnings := installedTrustWarnings(c.Context())
 			if len(warnings) > 0 {
@@ -84,6 +87,7 @@ func platformInstallCommand() *cobra.Command {
 			return err
 		}}
 	command.Flags().Bool("json", false, "print installation result as JSON")
+	command.Flags().Bool("no-menu-bar", false, "leave out the menu bar app (on by default where a desktop exists); pb install without it adds the app back")
 	return command
 }
 

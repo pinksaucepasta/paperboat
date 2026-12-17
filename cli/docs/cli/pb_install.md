@@ -24,8 +24,9 @@ pb install [flags]
 ### Options
 
 ```
-  -h, --help   help for install
-      --json   print installation result as JSON
+  -h, --help          help for install
+      --json          print installation result as JSON
+      --no-menu-bar   leave out the menu bar app (on by default where a desktop exists); pb install without it adds the app back
 ```
 
 ### Options inherited from parent commands
