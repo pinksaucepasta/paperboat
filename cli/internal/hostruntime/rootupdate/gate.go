@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // gatePath is the host child's work-socket route to the worker's update gate (localapi.UpdateGatePath).
@@ -35,6 +36,20 @@ type GateFunc func(context.Context, hostdproto.UpdateGateRequest) (hostdproto.Up
 
 // ErrGateRefused means the gate answered and refused (a transfer that did not finish, a failed health probe).
 var ErrGateRefused = errors.New("the Paperboat host refused the update")
+
+// ErrGateNotReady means the host child's worker cannot answer the gate yet (a host-child handover is under way:
+// hostdproto.ErrUpdateGateNotReady). DrainForSwap asks each gate operation again for up to gateReadyLimit.
+var ErrGateNotReady = errors.New("the Paperboat host is still starting")
+
+// gateReadyLimit bounds the wait for a starting host child's gate: the retired generation serves on for at most
+// hostdTakeoverLimit (2 minutes) before the new one owns the runtime listener alone. Variables for tests.
+// WaitingForHandover is the one line DrainForSwap's caller shows while it waits for a host-child handover.
+const WaitingForHandover = "Waiting for the Paperboat host to finish restarting (it is handing over to its new process) before the update; this takes up to 2 minutes."
+
+var (
+	gateReadyLimit = 2 * time.Minute
+	gateReadyPoll  = 500 * time.Millisecond
+)
 
 // HostGate asks the host child over the work socket (statedir.WorkSocket / WorkPipe; owner as for HostBusy).
 func HostGate(owner string) GateFunc {
@@ -64,6 +79,14 @@ func HostGate(owner string) GateFunc {
 			_ = json.Unmarshal(answer, &refusal)
 			return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %s", ErrGateRefused, refusal.Message)
 		}
+		if response.StatusCode == http.StatusServiceUnavailable {
+			var unavailable struct {
+				Code, Message string
+			}
+			if json.Unmarshal(answer, &unavailable) == nil && unavailable.Code == localapi.UpdateGateNotReadyCode {
+				return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %s", ErrGateNotReady, unavailable.Message)
+			}
+		}
 		if response.StatusCode != http.StatusOK {
 			return hostdproto.UpdateGateResponse{}, fmt.Errorf("the update gate answered %d", response.StatusCode)
 		}
@@ -78,7 +101,9 @@ func HostGate(owner string) GateFunc {
 // transfers again. A gate that does not answer means no host child runs: nothing to drain. A refusal is an error;
 // abort reopens admission when the swap does not happen. from == to (a reinstall or repair of the same version)
 // restarts the host child all the same, so it is drained too.
-func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (abort func(), err error) {
+// waiting, when set, gets one line the first time the gate is not ready (a host-child handover): pb install prints it,
+// the updater logs it, so a wait of up to gateReadyLimit is never silent.
+func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string, waiting func(string)) (abort func(), err error) {
 	abort = func() {}
 	if gate == nil || from == "" {
 		return abort, nil
@@ -88,16 +113,38 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (
 	if _, err := rand.Read(random); err != nil {
 		return abort, err
 	}
+	toldWaiting := false
 	callFrom := func(base context.Context, request hostdproto.UpdateGateRequest, limit time.Duration) (hostdproto.UpdateGateResponse, error) {
 		request.TransactionID, request.Version, request.ManifestSHA256 = "update-"+hex.EncodeToString(random), to, digest
-		callCtx, cancel := context.WithTimeout(base, limit+5*time.Second)
-		defer cancel()
-		return gate(callCtx, request)
+		// A handover under way (the other generation's worker took the call on the shared runtime listener, or ours has
+		// not bound its gate) is asked again, for every operation: it is neither "no host" nor a refusal, and the
+		// worker refuses such a call before it changes any state.
+		deadline := time.Now().Add(gateReadyLimit)
+		for {
+			callCtx, cancel := context.WithTimeout(base, limit+5*time.Second)
+			response, err := gate(callCtx, request)
+			cancel()
+			if !errors.Is(err, ErrGateNotReady) || !time.Now().Before(deadline) {
+				return response, err
+			}
+			if !toldWaiting && waiting != nil {
+				toldWaiting = true
+				waiting(WaitingForHandover)
+			}
+			select {
+			case <-base.Done():
+				return response, err
+			case <-time.After(gateReadyPoll):
+			}
+		}
 	}
 	call := func(request hostdproto.UpdateGateRequest, limit time.Duration) (hostdproto.UpdateGateResponse, error) {
 		return callFrom(ctx, request, limit)
 	}
 	target, err := call(hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateTarget}, readyCallTimeout)
+	if errors.Is(err, ErrGateNotReady) {
+		return abort, fmt.Errorf("the Paperboat host did not finish starting within %s; try again in a minute: %w", gateReadyLimit, err)
+	}
 	if errors.Is(err, ErrGateRefused) {
 		return abort, fmt.Errorf("the Paperboat host refused to start the update: %w", err)
 	}
@@ -128,7 +175,7 @@ func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string) (
 
 // DrainForRestart is DrainForSwap for an operation that restarts the host child on the running build (pb doctor
 // --repair): the build is its own target, named by the running executable's digest.
-func DrainForRestart(ctx context.Context, gate GateFunc) (abort func(), err error) {
+func DrainForRestart(ctx context.Context, gate GateFunc, waiting func(string)) (abort func(), err error) {
 	if gate == nil {
 		return func() {}, nil
 	}
@@ -145,5 +192,5 @@ func DrainForRestart(ctx context.Context, gate GateFunc) (abort func(), err erro
 	if _, err := io.Copy(hash, file); err != nil {
 		return func() {}, err
 	}
-	return DrainForSwap(ctx, gate, buildinfo.Version, buildinfo.Version, hex.EncodeToString(hash.Sum(nil)))
+	return DrainForSwap(ctx, gate, buildinfo.Version, buildinfo.Version, hex.EncodeToString(hash.Sum(nil)), waiting)
 }

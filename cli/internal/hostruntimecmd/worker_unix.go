@@ -52,14 +52,7 @@ type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess
 func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) error {
 	return runHostdWith(ctx, output, config,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
-			owner, err := newProductionOwner(ctx, version, environ)
-			if err != nil {
-				return nil, err
-			}
-			if config.Owner != nil {
-				config.Owner(owner)
-			}
-			return owner, nil
+			return newProductionOwner(ctx, version, environ)
 		},
 		func(ctx context.Context, request workerStartRequest) (workerProcess, error) {
 			return (nativeWorkerStarter{}).Start(ctx, request)
@@ -155,6 +148,11 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 		if err := owner.StartBridge(ctx); err != nil {
 			return err
 		}
+	}
+	// The work socket gets the owner only once its capability is bound: published earlier (it was, at creation), its
+	// update gate calls reached the worker with no capability, which the worker refuses.
+	if work, ok := host.(HostChildWork); ok && config.Owner != nil {
+		config.Owner(work)
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel

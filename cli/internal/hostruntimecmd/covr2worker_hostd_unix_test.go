@@ -26,7 +26,9 @@ func covR2WorkerHostdConfig(t *testing.T) HostChildHostd {
 	}
 }
 
-func TestCovR2WorkerRunHostChildHostdStoresOwnerBeforeRuntimeRefusal(t *testing.T) {
+// The work socket gets the owner only once its lifecycle capability is bound: a hostd that fails before (here at the
+// runtime listener) never publishes it, so no gate call reaches a worker without the capability.
+func TestCovR2WorkerRunHostChildHostdDoesNotStoreOwnerBeforeItsCapability(t *testing.T) {
 	t.Setenv(hostruntime.GoodbyeFileEnv, "")
 	owner := &hostruntime.ProcessOwner{}
 	previous := newProductionOwner
@@ -39,13 +41,9 @@ func TestCovR2WorkerRunHostChildHostdStoresOwnerBeforeRuntimeRefusal(t *testing.
 	}
 	t.Cleanup(func() { newProductionOwner = previous })
 
-	var stored HostChildWork
 	ownerCalls := 0
 	config := covR2WorkerHostdConfig(t)
-	config.Owner = func(work HostChildWork) {
-		ownerCalls++
-		stored = work
-	}
+	config.Owner = func(HostChildWork) { ownerCalls++ }
 	var output bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -59,11 +57,8 @@ func TestCovR2WorkerRunHostChildHostdStoresOwnerBeforeRuntimeRefusal(t *testing.
 	if factoryCalls != 1 || environNil {
 		t.Fatalf("production owner factory calls = %d environNil = %v, want one call with an environment", factoryCalls, environNil)
 	}
-	if ownerCalls != 1 {
-		t.Fatalf("config.Owner calls = %d, want 1 (the Busy hooks read the stored owner)", ownerCalls)
-	}
-	if stored == nil || stored != HostChildWork(owner) {
-		t.Fatalf("stored owner = %v, want the exact production owner the factory returned", stored)
+	if ownerCalls != 0 {
+		t.Fatalf("config.Owner calls = %d before the capability was bound, want 0", ownerCalls)
 	}
 	if output.Len() != 0 {
 		t.Fatalf("output = %q, want no readiness claim", output.String())

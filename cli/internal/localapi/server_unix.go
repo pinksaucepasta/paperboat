@@ -23,6 +23,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -1000,6 +1001,10 @@ func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request,
 // UpdateGatePath is the work-socket route paperboatd's updater and installer drain file transfers through.
 const UpdateGatePath = "/v1/local/update-gate"
 
+// UpdateGateNotReadyCode is the 503 code of a gate whose worker is not ready yet (hostdproto.ErrUpdateGateNotReady);
+// a plain 503 "unavailable" means no worker runs at all.
+const UpdateGateNotReadyCode = "update_gate_not_ready"
+
 // maxUpdateGateRequest bounds one gate request body (the gate's own frame is far smaller).
 const maxUpdateGateRequest = 8 << 10
 
@@ -1026,6 +1031,10 @@ func (s *Server) updateGate(writer http.ResponseWriter, request *http.Request, r
 	answer, err := s.config.UpdateGate(request.Context(), body)
 	if errors.Is(err, os.ErrNotExist) { // no worker runs yet: nothing it serves can be drained
 		writeError(writer, http.StatusServiceUnavailable, requestID, "unavailable", "the host has no worker running")
+		return
+	}
+	if errors.Is(err, hostdproto.ErrUpdateGateNotReady) { // a handover is under way: the caller waits for it
+		writeError(writer, http.StatusServiceUnavailable, requestID, UpdateGateNotReadyCode, err.Error())
 		return
 	}
 	if err != nil {

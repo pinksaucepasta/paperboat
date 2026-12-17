@@ -160,6 +160,11 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 		return hostdproto.UpdateGateResponse{}, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound {
+		// Another generation's worker took the connection on the shared runtime listener (it checks its own
+		// capability), or ours has not bound its gate yet (feature_gate.go): ask again after the handover.
+		return hostdproto.UpdateGateResponse{}, hostdproto.ErrUpdateGateNotReady
+	}
 	if res.StatusCode != 200 {
 		return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 	}
