@@ -1518,8 +1518,9 @@ class FreePlanUnixPath(unittest.TestCase):
             diagnostics_dir.mkdir(parents=True)
             (diagnostics_dir / 'e.ndjson').write_text(diagnostics)
             out = io.StringIO()
+            made = subprocess.CompletedProcess([], 0, json.dumps({'data': {'secret': 'tok'}}), '')  # pb api-token create
             with patch('winhost.device', return_value=None), patch.dict(sys.modules, {'cli_credential': fake}), \
-                    patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
+                    patch('winhost.pb_text', return_value=made), patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
                     patch.object(free_plan, 'HOME', pathlib.Path(home)), patch('time.sleep'), \
                     patch('sys.argv', ['free_plan.py', 't']), contextlib.redirect_stdout(out):
                 free_plan.main()
