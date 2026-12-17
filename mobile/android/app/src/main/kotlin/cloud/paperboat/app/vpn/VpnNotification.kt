@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.MainActivity
 import cloud.paperboat.app.R
+import cloud.paperboat.app.notify.Notices
 
 /**
  * The ongoing notification of the VPN service, which Android requires of a foreground service: says the VPN is on, for
@@ -15,14 +16,12 @@ import cloud.paperboat.app.R
  * (android/src/main/java/com/tailscale/ipn/App.kt:719-767).
  */
 object VpnNotification {
-    const val CHANNEL = "vpn"
-
     fun build(context: Context): Notification {
         val title = if (VpnStatus.phase == "starting") R.string.vpn_starting_title else R.string.vpn_on_title
         val workspace = VpnStatus.workspace
         // The title already says the VPN is on, so "Connected" is not repeated; only a state that needs saying is.
         val status = if (VpnStatus.phase == "on" && VpnStatus.online) "" else status(context)
-        return NotificationCompat.Builder(context, CHANNEL)
+        return NotificationCompat.Builder(context, Notices.VPN)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(title))
             .setContentText(

@@ -127,4 +127,39 @@ abstract class Core {
   /// Files shared into the app from another app; the core clears them.
   Future<List<LocalFile>> sharePending();
   Future<AppInfo> appInfo();
+
+  /// Copies a received file out of the app to the folder chosen for saved
+  /// files (Downloads/Paperboat until one is chosen), where the Files app
+  /// sees it and it outlives the app. Error `not_found` when the file left the
+  /// Inbox, `file` when Android could not write it (the message says why).
+  Future<SavedFile> inboxSave(String id);
+
+  /// The chosen folder's name, or null when files go to Downloads/Paperboat.
+  Future<String?> saveFolder();
+
+  /// Opens Android's folder picker; returns the folder in use afterwards
+  /// (unchanged when the user cancels). Error `unavailable`: no picker.
+  Future<String?> chooseSaveFolder();
+
+  /// Back to Downloads/Paperboat.
+  Future<void> resetSaveFolder();
+
+  /// Protects the screen while [key]'s view shows something private, until
+  /// called again with [ScreenProtection.off]; keys are independent.
+  Future<void> protectScreen(String key, ScreenProtection level);
+}
+
+/// A file [Core.inboxSave] wrote: the name it got (Android numbers a taken
+/// name) and the folder it is in.
+typedef SavedFile = ({String fileName, String folder});
+
+enum ScreenProtection {
+  off,
+
+  /// Out of screenshots, screen recordings and recents (a sign-in code).
+  secure,
+
+  /// Out of the recents list; screenshots stay the user's choice (Android
+  /// 13+; earlier versions have only [secure]). For the terminal.
+  recents,
 }

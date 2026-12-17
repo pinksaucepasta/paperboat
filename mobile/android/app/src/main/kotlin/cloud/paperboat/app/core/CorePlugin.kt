@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.vpn.PaperboatVpnService
 import cloud.paperboat.core.mobile.Core
@@ -40,10 +41,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
     private var pendingPick: MethodChannel.Result? = null
     private var pendingVpn: MethodChannel.Result? = null
-    private var afterNotificationAsk: (() -> Unit)? = null
+    private var pendingFolder: MethodChannel.Result? = null
+    private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
+    private val screen = ScreenGuard(activity)
+    private val deviceSave = DeviceSave(activity.applicationContext)
 
     init {
+        Notices.listen(activity.applicationContext)
         methods.setMethodCallHandler(this)
         EventChannel(engine.dartExecutor.binaryMessenger, "paperboat/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
@@ -68,6 +73,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
         when (call.method) {
             "files.pick" -> pick(result)
+            "files.chooseSaveFolder" -> chooseFolder(result)
+            "inbox.save", "ca.save" -> withStorage { pool.execute { run(call.method, args, result) } }
+            "screen.protect" -> {
+                val key = args["key"] as? String
+                if (key.isNullOrEmpty() || !screen.set(key, args["level"] as? String ?: "")) {
+                    result.error("invalid_request", "Paperboat asked to protect a screen in a way this app does not know.", null)
+                } else result.success(null)
+            }
             "vpn.start" -> startVpn(result)
             // No public intent goes deeper on Android 11+ (KeyChain.createInstallIntent refuses CA certs); HTTP Toolkit opens the same screen.
             "settings.openSecurity" -> ui(result) {
@@ -121,6 +134,9 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
+                "inbox.save" -> deviceSave.save(inboxFile(args["id"] as String))
+                "files.saveFolder" -> mapOf("name" to deviceSave.folderName())
+                "files.resetSaveFolder" -> deviceSave.reset().let { mapOf("name" to null) }
                 "vpn.stop" -> { stopVpnService(); parse(core().call("vpn.state", "{}")) }
                 "ca.save" -> saveCertificate()
                 "ca.info" -> (parse(core().call(method, "{}")) as Map<*, *>).let { info ->
@@ -235,12 +251,47 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         }
     }
 
-    private fun inboxIntent(id: String, action: String) {
+    /** The received file [id] names (inbox.list): only a file directly in the Inbox, never a staging file or receipt. */
+    private fun inboxFile(id: String): File {
         val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
         val name = File(id).name
-        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE) // staging files and receipts, never shared
-        val file = File(path, name)
-        if (!file.isFile) throw IllegalStateException(ERROR_INBOX_GONE)
+        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE)
+        return File(path, name).takeIf { it.isFile } ?: throw IllegalStateException(ERROR_INBOX_GONE)
+    }
+
+    /** Lets the user pick the folder received files are saved to (`inbox.save`); cancelling keeps the one there was. */
+    private fun chooseFolder(result: MethodChannel.Result) {
+        pendingFolder?.success(mapOf("name" to deviceSave.folderName()))
+        pendingFolder = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        try {
+            activity.startActivityForResult(intent, REQUEST_FOLDER)
+        } catch (e: android.content.ActivityNotFoundException) { // Android TV has no folder picker
+            pendingFolder = null
+            result.error("unavailable", "This device has no folder picker. Saved files go to ${DeviceSave.DOWNLOADS_LABEL}.", null)
+        }
+    }
+
+    /** Android 8 and 9 need the storage permission to write to Downloads; later versions use MediaStore without it. */
+    private fun withStorage(then: () -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ask(Manifest.permission.WRITE_EXTERNAL_STORAGE, REQUEST_STORAGE, then)
+        } else then()
+    }
+
+    /** Asks for [permission] once for everything waiting on it; each waiter carries on whatever the answer. */
+    private fun ask(permission: String, requestCode: Int, then: () -> Unit) {
+        val waiting = afterPermission.getOrPut(requestCode) { mutableListOf() }
+        waiting += then
+        if (waiting.size == 1) activity.requestPermissions(arrayOf(permission), requestCode)
+    }
+
+    private fun inboxIntent(id: String, action: String) {
+        val file = inboxFile(id)
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
         // The sending machine chose the name and so the type: only kinds a viewer renders without running anything
@@ -264,18 +315,16 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            afterNotificationAsk = { consentAndStart(result) }
-            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            ask(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFICATIONS) { consentAndStart(result) }
             return
         }
         consentAndStart(result)
     }
 
-    /** The answer to the notification question, whatever it was: carry on turning the VPN on. */
+    /** The answer to a permission question, whatever it was: carry on (turning the VPN on, saving a file). */
     fun onPermissionResult(requestCode: Int): Boolean {
-        if (requestCode != REQUEST_NOTIFICATIONS) return false
-        afterNotificationAsk?.invoke()
-        afterNotificationAsk = null
+        val waiting = afterPermission.remove(requestCode) ?: return false
+        waiting.forEach { it() }
         return true
     }
 
@@ -304,6 +353,21 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     pending.success(mapOf("state" to "starting"))
                 } else {
                     pending.error("vpn_denied", "Android did not allow the VPN. Turn it on again and tap OK.", null)
+                }
+            }
+            REQUEST_FOLDER -> {
+                val pending = pendingFolder ?: return true
+                pendingFolder = null
+                val tree = data?.data
+                pool.execute {
+                    try {
+                        if (resultCode == Activity.RESULT_OK && tree != null) deviceSave.choose(tree)
+                        val name = deviceSave.folderName()
+                        activity.runOnUiThread { pending.success(mapOf("name" to name)) }
+                    } catch (e: Exception) {
+                        val (code, message) = coreError("files.chooseSaveFolder", e)
+                        activity.runOnUiThread { pending.error(code, message, null) }
+                    }
                 }
             }
             REQUEST_PICK -> {
@@ -377,6 +441,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private fun coreError(method: String, e: Exception): Pair<String, String> {
         val text = e.message ?: ""
         runCatching { JSONObject(text) }.getOrNull()?.let { return it.optString("code", "internal") to it.optString("message", GENERIC) }
+        if (e is SaveError) return "file" to text
         return when (text) {
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
@@ -396,6 +461,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
+        const val REQUEST_STORAGE = 4104
+        const val REQUEST_FOLDER = 4105
         const val GENERIC = "Something went wrong in Paperboat. Try again."
         const val ERROR_NOT_STARTED = "core not started"
         const val ERROR_FILE_OPEN = "file open"

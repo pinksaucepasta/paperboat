@@ -547,4 +547,40 @@ class FakeCore implements Core {
     serverUrl: 'https://server.example.test',
     deviceName: 'Pixel 9',
   );
+
+  /// The folder saved files go to; null is Downloads/Paperboat.
+  String? folder;
+
+  @override
+  Future<SavedFile> inboxSave(String id) async {
+    calls.add('inbox.save $id');
+    return (fileName: id, folder: folder ?? 'Downloads/Paperboat');
+  }
+
+  @override
+  Future<String?> saveFolder() async => folder;
+
+  @override
+  Future<String?> chooseSaveFolder() async {
+    calls.add('files.chooseSaveFolder');
+    return folder = 'Paperboat files';
+  }
+
+  @override
+  Future<void> resetSaveFolder() async {
+    calls.add('files.resetSaveFolder');
+    folder = null;
+  }
+
+  /// Each screen's protection by key, as `screen.protect` leaves it.
+  final protection = <String, ScreenProtection>{};
+
+  @override
+  Future<void> protectScreen(String key, ScreenProtection level) async {
+    if (level == ScreenProtection.off) {
+      protection.remove(key);
+    } else {
+      protection[key] = level;
+    }
+  }
 }

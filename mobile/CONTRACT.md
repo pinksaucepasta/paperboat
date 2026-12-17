@@ -77,10 +77,24 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `browser.open` | `{url}` | `null` (ACTION_VIEW). https anywhere; plain http only to a machine: a name under `localDomain` or a 100.127.x.y address |
 | `share.pending` | `{}` | `{files: [LocalFile]}` files shared into the app from another app, then cleared |
 | `app.info` | `{}` | `{version, build, serverUrl, deviceName}` |
+| `inbox.save` | `{id}` | `{fileName, folder}`: copies a received file out of the app to the folder chosen for saved files, else `Downloads/Paperboat` (MediaStore; Android 8-9 first ask for storage), where the Files app sees it and it outlives the app. `fileName` is the name it got (a taken name gets a number). Errors `not_found` (no longer in the Inbox), `file` (the message says why: no room, the chosen folder is gone) |
+| `files.saveFolder` | `{}` | `{name: String?}`: the chosen folder's name, null for `Downloads/Paperboat` |
+| `files.chooseSaveFolder` | `{}` | `{name: String?}`: Android's folder picker (access kept across restarts); cancelling keeps the folder there was. Error `unavailable` (no picker, Android TV) |
+| `files.resetSaveFolder` | `{}` | `{name: null}`: back to `Downloads/Paperboat` |
+| `screen.protect` | `{key: String, level: "secure"\|"recents"\|"off"}` | `null`: while any key is `secure` the screen is out of screenshots, recordings and recents (FLAG_SECURE: the sign-in code); `recents` hides only the recents thumbnail on Android 13+ (the terminal), FLAG_SECURE before. Keys are independent; `off` drops one. Error `invalid_request` for another level |
 
 While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title "Paperboat VPN is on", text "<account email> · Connected|Reconnecting", tap opens the app, action "Disconnect") and
 `PaperboatTileService` is a Quick Settings tile. Both read `VpnStatus`, fed by the `vpn` and `network` events (reconnecting = the device's own network is
 down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
+
+Notification channels (Kotlin only, from the events above): `vpn` (the ongoing VPN notification), `transfers`
+(one progress notification while any `transfer` is preparing/sending/waiting; a dataSync foreground service holds
+the process meanwhile, so transfers survive the app going to the background), `files` (each `done` or `failed`
+transfer while the app is not on screen: "Received/Sent <name>", "Could not send/receive <name>" + message),
+`account` (a `session` event with `signedIn: false` while the VPN is on or the app is in the background, and an
+always-on VPN start while signed out), `health` (the VPN could not start). Under always-on lockdown the account and
+health notices also say the phone has no internet until the VPN is on and offer Android's VPN settings. A `session`
+event with `signedIn: false` also stops a running VPN.
 
 ### Types (all Maps, snake-free camelCase keys)
 

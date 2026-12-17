@@ -1,6 +1,5 @@
 package cloud.paperboat.app.vpn
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -9,9 +8,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.content.ContextCompat
-import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.NetworkWatcher
+import cloud.paperboat.app.notify.Notices
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -21,14 +20,22 @@ import java.util.concurrent.Executors
  * core's peer sockets and DNS forwarding never loop through it (the effect of protect(), as in
  * ~/ref/tailscale-android/libtailscale/backend.go:256-269, for every socket at once). Lifecycle follows
  * ~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/IPNService.kt:48-131: foreground first, stop on revoke.
+ * A start that cannot finish (signed out, Android refused) says why in a notice (Notices), never only by vanishing.
  */
 class PaperboatVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var foreground = false // a late event must not post the notification again once it is removed
-    private val listener: (String) -> Unit = { if (VpnStatus.onEvent(it) && foreground) refresh() }
+    private val listener: (String) -> Unit = { line ->
+        if (VpnStatus.onEvent(line) && foreground) {
+            if (VpnStatus.phase == "off" || VpnStatus.phase == "error") worker.execute { stoppedByCore() } else refresh()
+        }
+        // The server revoked this device: nothing the VPN serves answers any more (the account notice says why).
+        if (foreground && revoked(line)) worker.execute { if (foreground) shutDown() }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        Notices.listen(this)
         CoreHolder.addListener(listener)
     }
 
@@ -39,6 +46,7 @@ class PaperboatVpnService : VpnService() {
         }
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
         VpnStatus.phase = "starting"
+        VpnStatus.lockdown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isLockdownEnabled }.getOrDefault(false)
         goForeground()
         worker.execute { bringUp() }
         return START_STICKY
@@ -48,7 +56,7 @@ class PaperboatVpnService : VpnService() {
         emit("starting", null)
         val core = CoreHolder.openSaved(this)
         if (core == null) {
-            fail("Open Paperboat and sign in before turning on the VPN.")
+            fail("Open Paperboat and sign in to turn on the VPN.", signedOut = true)
             return
         }
         NetworkWatcher.start(this) // reconnecting is shown from the phone's network, also when the UI never started
@@ -78,7 +86,11 @@ class PaperboatVpnService : VpnService() {
         try {
             core.startVPN(tun.detachFd().toLong()) // Go owns the fd now and closes it on stop
         } catch (e: Exception) {
-            fail(runCatching { JSONObject(e.message ?: "").getString("message") }.getOrDefault("Paperboat could not start the VPN. Turn it off and on again."))
+            val error = runCatching { JSONObject(e.message ?: "") }.getOrNull()
+            fail(
+                error?.optString("message")?.ifEmpty { null } ?: "Paperboat could not start the VPN. Turn it off and on again.",
+                signedOut = error?.optString("code") == "signed_out",
+            )
         }
     }
 
@@ -93,6 +105,7 @@ class PaperboatVpnService : VpnService() {
 
     override fun onRevoke() {
         // Another VPN took over, or the user turned it off in Settings.
+        VpnStatus.lockdown = false
         worker.execute {
             shutDown()
             emit("off", "Another VPN is on, or the VPN was turned off in Android settings.")
@@ -106,9 +119,20 @@ class PaperboatVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun fail(message: String) {
+    /**
+     * The core turned the VPN off by itself (a workspace switch it could not finish, sign-out): the service and its
+     * notification go too. A start in progress (whose StopVPN also says "off") has finished by now on this worker.
+     */
+    private fun stoppedByCore() {
+        if (!foreground) return
+        val state = runCatching { JSONObject(CoreHolder.current()!!.call("vpn.state", "{}")).optString("state") }.getOrNull()
+        if (state != "on") shutDown()
+    }
+
+    private fun fail(message: String, signedOut: Boolean = false) {
         foreground = false
         emit("error", message)
+        if (signedOut) Notices.signedOut(this, message) else Notices.vpnFailed(this, message)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -120,10 +144,7 @@ class PaperboatVpnService : VpnService() {
     }
 
     private fun goForeground() {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(NotificationChannel(VpnNotification.CHANNEL, getString(R.string.vpn_channel), NotificationManager.IMPORTANCE_LOW))
-        }
+        Notices.channels(this)
         foreground = true
         val notification = VpnNotification.build(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -152,5 +173,10 @@ class PaperboatVpnService : VpnService() {
         fun stop(context: Context) {
             context.startService(stopIntent(context))
         }
+
+        /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */
+        fun revoked(line: String): Boolean = runCatching {
+            JSONObject(line).let { it.optString("type") == "session" && !it.optBoolean("signedIn", true) }
+        }.getOrDefault(false)
     }
 }
