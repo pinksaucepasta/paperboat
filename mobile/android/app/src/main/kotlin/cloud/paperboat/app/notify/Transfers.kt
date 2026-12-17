@@ -10,35 +10,35 @@ import cloud.paperboat.app.vpn.VpnNotification
 import org.json.JSONObject
 
 /**
- * Files on their way, from the core's `transfer` events (CONTRACT.md §1 Events): while any is moving, [TransferService]
- * keeps the process in the foreground with one progress notification, so a send or download survives the app going
- * to the background (LocalSend's dataSync foreground service); each result the screen is not showing becomes a
- * notification of its own, as tailscale-android's files channel. Main thread only (CoreHolder delivers events there).
+ * Files on their way (CONTRACT.md §1 Events). The core's `transfers` event (what is moving now, over every send,
+ * download and background receive) alone drives [TransferService], which keeps the process in the foreground with one
+ * progress notification, so a transfer survives the app going to the background (LocalSend's dataSync foreground
+ * service). Each `transfer` that ends while the screen is not showing becomes a notification of its own, as
+ * tailscale-android's files channel. Main thread only (CoreHolder delivers events there).
  */
 object Transfers {
-    private class Item(val name: String, val incoming: Boolean, val sent: Long, val size: Long)
-
-    private val active = LinkedHashMap<String, Item>()
+    /** The last `transfers` event. */
+    private var now = JSONObject()
     private var shownAt = 0L
 
-    val busy get() = active.isNotEmpty()
+    val busy get() = now.optInt("active") > 0
 
+    /** `transfers`: start, update or end the foreground and its progress notification. */
+    fun onProgress(context: Context, event: JSONObject) {
+        val changed = event.optInt("active") != now.optInt("active")
+        now = event
+        if (!busy) return finish(context)
+        TransferService.start(context)
+        show(context, force = changed)
+    }
+
+    /** `transfer`: a file that arrived, was sent, or failed while the app was away. */
     fun onEvent(context: Context, event: JSONObject) {
         val id = event.optString("transferId").ifEmpty { return }
+        val state = event.optString("state")
+        if (state != "done" && state != "failed" || Notices.appVisible) return
         val name = event.optString("name").ifEmpty { context.getString(R.string.transfer_a_file) }
-        val incoming = event.optBoolean("incoming")
-        when (val state = event.optString("state")) {
-            "preparing", "sending", "waiting" -> {
-                val first = active.put(id, Item(name, incoming, event.optLong("sent"), event.optLong("size"))) == null
-                TransferService.start(context)
-                show(context, force = first)
-            }
-            "done", "failed", "cancelled" -> {
-                active.remove(id)
-                if (state != "cancelled" && !Notices.appVisible) result(context, id, name, incoming, state == "done", event.optString("message"))
-                if (busy) show(context, force = true) else finish(context)
-            }
-        }
+        result(context, id, name, event.optBoolean("incoming"), state == "done", event.optString("message"))
     }
 
     /** The progress notification, at most once a second (Android drops faster updates) unless the set changed. */
@@ -54,18 +54,21 @@ object Transfers {
         context.getSystemService(NotificationManager::class.java).cancel(TransferService.NOTIFICATION_ID)
     }
 
-    /** "Sending report.pdf" or "Moving 3 files", with the bytes of all of them as one bar. */
+    /** "Sending report.pdf", "Receiving 3 files" or "Moving 3 files", with the bytes of all of them as one bar. */
     fun progress(context: Context): Notification {
-        val items = active.values
-        val one = items.singleOrNull()
+        val active = now.optInt("active")
+        val incoming = now.optInt("incoming")
+        val name = now.optString("name")
         val title = when {
-            items.isEmpty() -> context.getString(R.string.transfers_channel)
-            one == null -> context.getString(R.string.transfer_many, items.size)
-            one.incoming -> context.getString(R.string.transfer_receiving, one.name)
-            else -> context.getString(R.string.transfer_sending, one.name)
+            active <= 0 -> context.getString(R.string.transfers_channel)
+            active == 1 && name.isNotEmpty() ->
+                context.getString(if (incoming == 1) R.string.transfer_receiving else R.string.transfer_sending, name)
+            incoming == 0 -> context.getString(R.string.transfer_sending_many, active)
+            incoming == active -> context.getString(R.string.transfer_receiving_many, active)
+            else -> context.getString(R.string.transfer_many, active)
         }
-        val size = items.sumOf { it.size.coerceAtLeast(0L) }
-        val sent = items.sumOf { it.sent.coerceIn(0L, it.size.coerceAtLeast(0L)) }
+        val size = now.optLong("size").coerceAtLeast(0L)
+        val sent = now.optLong("sent").coerceIn(0L, size)
         val percent = if (size > 0) (sent * 100 / size).toInt() else 0
         return NotificationCompat.Builder(context, Notices.TRANSFERS)
             .setSmallIcon(R.drawable.ic_notification)
@@ -105,7 +108,7 @@ object Transfers {
 
     /** Tests: forget every transfer. */
     internal fun reset() {
-        active.clear()
+        now = JSONObject()
         shownAt = 0
         TransferService.reset()
     }

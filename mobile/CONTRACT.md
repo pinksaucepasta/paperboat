@@ -88,8 +88,9 @@ While the VPN is on, `PaperboatVpnService` shows an ongoing notification (title 
 down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`; no new Dart or core surface.
 
 Notification channels (Kotlin only, from the events above): `vpn` (the ongoing VPN notification), `transfers`
-(one progress notification while any `transfer` is preparing/sending/waiting; a dataSync foreground service holds
-the process meanwhile, so transfers survive the app going to the background), `files` (each `done` or `failed`
+(one progress notification from the `transfers` event alone (lane B's core): a dataSync foreground service holds
+the process while `active` > 0, so transfers survive the app going to the background; "Sending/Receiving <name>"
+when one moves, "Sending/Receiving/Moving <n> files" otherwise, the bar from `sent`/`size`), `files` (each `done` or `failed`
 transfer while the app is not on screen: "Received/Sent <name>", "Could not send/receive <name>" + message),
 `account` (a `session` event with `signedIn: false` while the VPN is on or the app is in the background, and an
 always-on VPN start while signed out), `health` (the VPN could not start). Under always-on lockdown the account and

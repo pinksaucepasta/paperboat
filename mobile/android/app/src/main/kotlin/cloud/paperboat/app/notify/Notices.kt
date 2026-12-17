@@ -47,6 +47,7 @@ object Notices {
 
     internal fun onEvent(app: Context, event: JSONObject) {
         when (event.optString("type")) {
+            "transfers" -> Transfers.onProgress(app, event)
             "transfer" -> Transfers.onEvent(app, event)
             // The screen goes to sign-in by itself; with the VPN on or the app in the background, only this tells why.
             "session" -> if (!event.optBoolean("signedIn", true)) {

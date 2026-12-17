@@ -34,6 +34,8 @@
     <string name="transfer_sending">Sending %1$s</string>
     <string name="transfer_receiving">Receiving %1$s</string>
     <string name="transfer_many">Moving %1$d files</string>
+    <string name="transfer_sending_many">Sending %1$d files</string>
+    <string name="transfer_receiving_many">Receiving %1$d files</string>
     <string name="transfer_percent">%1$d%%</string>
     <string name="transfer_sent">Sent %1$s</string>
     <string name="transfer_received">Received %1$s</string>
