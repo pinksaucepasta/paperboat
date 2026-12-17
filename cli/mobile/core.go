@@ -125,6 +125,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
+	c.startDiagnostics()
 	return c, nil
 }
 
@@ -197,6 +198,8 @@ func (c *Core) methods() map[string]handler {
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
 		"ca.info":                c.caInfo,
+		"report.send":            c.reportSend, // diagnostics.go
+		"about.info":             c.aboutInfo,
 	}
 }
 
