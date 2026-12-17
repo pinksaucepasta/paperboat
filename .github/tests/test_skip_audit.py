@@ -68,6 +68,17 @@ class SkipAuditTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, "a baselined test that runs now must leave the baseline")
         self.assertIn("BASELINE STALE %s %s" % PERF[:2], result.stdout)
 
+    def test_a_baseline_line_of_a_module_that_did_not_run_is_not_stale(self):
+        # A module whose job group reused a green result (tools/ci_reuse.py) saves no events.
+        known = "%s %s\n%s %s\n" % (PERF[:2] + ROOT_TEST[:2])
+        result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])}, baseline=known)  # no cli events at all
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("STALE", result.stdout)
+        # A package that ran (even next to a halted shard of its module) with a baselined test that now passes is still stale.
+        result = self.run_audit({"main": events(*PERF[:2], "pass")}, baseline=known)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("BASELINE STALE %s %s" % PERF[:2], result.stdout)
+
     def test_an_allowlist_line_must_name_where_the_test_runs(self):
         rows = {"main": events("pkg", "TestOnlyOnWindows", "skip", "only on windows")}
         self.assertEqual(self.run_audit(rows, "only on windows\tcross-platform.yml\n").returncode, 0)

@@ -270,6 +270,8 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
   check python3 -m unittest discover -s tools -p test_ci_changes.py
+  check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
+  check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
@@ -335,6 +337,8 @@ skew_job() { # tools/device-smoke/skew_check.sh runs the same two stages on a ho
 skip_audit() { # No silent skips: a Go test that skipped in every step and ran in none fails, unless tools/skip-allowlist.txt names where it runs.
   # A narrowed run skips most tests by design, so only full runs are audited (a narrowed one has RUN set).
   [ -z "$RUN" ] || { echo "skip audit: a narrowed run is not audited"; return 0; }
+  # A module whose group reused a green result (tools/ci_reuse.py) saved no events: it was audited when it ran, with these inputs.
+  compgen -G 'gotest-events/*/*.jsonl' >/dev/null || { echo "skip audit: every Go module reused its green result, nothing to audit"; return 0; }
   check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
