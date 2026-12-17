@@ -329,8 +329,7 @@ class ChannelCore implements Core {
   Future<void> openSecuritySettings() => _call('settings.openSecurity');
 
   @override
-  Future<void> openBrowser(String url, {bool inApp = false}) =>
-      _call('browser.open', {'url': url, 'inApp': inApp});
+  Future<void> openBrowser(String url) => _call('browser.open', {'url': url});
 
   @override
   Future<List<LocalFile>> sharePending() async =>
@@ -354,9 +353,6 @@ class ChannelCore implements Core {
   @override
   Future<void> openSystemSettings(SystemSettingsPage page) =>
       _call('settings.open', {'page': page.name});
-
-  @override
-  Future<void> bringToFront() => _call('app.focus');
 
   @override
   Future<String?> saveFolder() async =>

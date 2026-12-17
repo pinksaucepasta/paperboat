@@ -11,7 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 
 /**
  * What the Permissions page reads from Android and the Android settings pages it opens (CONTRACT.md `permissions.status`,
- * `settings.open`), and `app.focus`. Prior art for the same rows: Pangolin MainActivity.kt:995-1045, ConnectBot
+ * and `settings.open`). Prior art for the same rows: Pangolin MainActivity.kt:995-1045, ConnectBot
  * SettingsScreen.kt:378-387, Tailscale PermissionsView.kt.
  */
 object SystemSettings {
@@ -35,21 +35,5 @@ object SystemSettings {
         } catch (_: ActivityNotFoundException) {
             activity.startActivity(Intent(Settings.ACTION_SETTINGS))
         }
-    }
-
-    /**
-     * Brings the app back once the sign-in page was approved in the browser, as Tailscale does when its login finishes
-     * (tailscale-android MainActivity.kt login(): relaunch the activity with NEW_TASK|CLEAR_TOP, ACTION_MAIN,
-     * CATEGORY_LAUNCHER). Android 10+ lets an app start an activity from the background only when it has an activity in
-     * the foreground task: the sign-in page must therefore be a Custom Tab (CONTRACT.md `browser.open` `inApp`), not
-     * another app's task. MainActivity is singleTop, so the running instance receives it in onNewIntent.
-     */
-    fun focus(activity: Activity) {
-        activity.startActivity(
-            Intent(activity, activity.javaClass)
-                .setAction(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        )
     }
 }

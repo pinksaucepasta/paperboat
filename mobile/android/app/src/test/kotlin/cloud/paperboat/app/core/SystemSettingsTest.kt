@@ -23,17 +23,6 @@ class SystemSettingsTest {
     private fun started(): Intent = shadowOf(activity).nextStartedActivity
 
     @Test
-    fun focusRelaunchesTheRunningActivityAtTheFrontLikeTailscaleAfterLogin() {
-        SystemSettings.focus(activity)
-        val intent = started()
-        assertEquals(ProbeActivity::class.java.name, intent.component?.className)
-        assertEquals(Intent.ACTION_MAIN, intent.action)
-        assertTrue(intent.hasCategory(Intent.CATEGORY_LAUNCHER))
-        val both = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        assertEquals(both, intent.flags and both)
-    }
-
-    @Test
     fun eachPageOpensItsAndroidSettingsScreenForThisApp() {
         val expected = mapOf(
             "app" to Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

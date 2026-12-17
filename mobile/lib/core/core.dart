@@ -136,9 +136,7 @@ abstract class Core {
   Future<String> caSave();
   Future<void> openSecuritySettings();
 
-  /// Opens [url]. [inApp] shows it in a Custom Tab inside the app's own task (the sign-in page: the app can then bring
-  /// itself back when it is approved, as Tailscale's login does), not in the browser's task.
-  Future<void> openBrowser(String url, {bool inApp = false});
+  Future<void> openBrowser(String url);
 
   /// Files shared into the app from another app; the core clears them.
   Future<List<LocalFile>> sharePending();
@@ -156,9 +154,6 @@ abstract class Core {
 
   /// Opens one of Android's own settings pages for this app (`settings.open`).
   Future<void> openSystemSettings(SystemSettingsPage page);
-
-  /// Brings the app back in front of the browser after the sign-in page was approved (`app.focus`).
-  Future<void> bringToFront();
 
   /// The folder `inbox.save` copies received files to: its name, or null for
   /// Downloads/Paperboat.

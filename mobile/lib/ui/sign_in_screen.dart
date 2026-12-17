@@ -56,8 +56,6 @@ class _SignInScreenState extends State<SignInScreen> {
       unawaited(_open(start));
       final account = await models.core.signInWait();
       if (!mounted) return;
-      // The browser is in front: bring the app back, as the references do when sign-in finishes.
-      unawaited(models.core.bringToFront().catchError((Object _) {}));
       models.enter(account);
     } catch (e) {
       if (!mounted || attempt != _attempt) return;
@@ -72,10 +70,7 @@ class _SignInScreenState extends State<SignInScreen> {
   Future<void> _open(SignInStart start) async {
     _models.haptics.selection();
     try {
-      await _models.core.openBrowser(
-        start.verificationUriComplete,
-        inApp: true,
-      );
+      await _models.core.openBrowser(start.verificationUriComplete);
     } catch (_) {
       // The address stays on screen to type elsewhere.
     }
