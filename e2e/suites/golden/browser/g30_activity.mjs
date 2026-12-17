@@ -53,7 +53,7 @@ await drive(async (h) => {
       await see(page, main(page).getByText("Sign-ins, machines, terminals and changes to the workspace show up here."), "the empty state's explanation")
       return { empty: true, rows: 0 }
     }
-    check(shown.every((row) => /signed in/.test(row.text)), `a brand-new account shows other events than its sign-in: ${shown.map((row) => row.text).join(" | ").slice(0, 300)}`)
+    check(shown.every((row) => /signed in/i.test(row.text)), `a brand-new account shows other events than its sign-in: ${shown.map((row) => row.text).join(" | ").slice(0, 300)}`)
     return { empty: false, rows: shown.length }
   }
 
@@ -62,7 +62,7 @@ await drive(async (h) => {
   let shown = []
   await until(async () => {
     shown = await rows(page)
-    if (shown.some((row) => added.test(row.text)) && shown.some((row) => /signed in/.test(row.text))) return true
+    if (shown.some((row) => added.test(row.text)) && shown.some((row) => /signed in/i.test(row.text))) return true
     await page.reload({ waitUntil: "domcontentloaded" })
     await settled(page, "/logs reloaded")
     return false
@@ -71,7 +71,7 @@ await drive(async (h) => {
   check(times.every((time) => !Number.isNaN(time)), "a row has no readable time")
   for (let i = 1; i < times.length; i++) check(times[i - 1] >= times[i] - 1000, `rows are not newest first: row ${i} is newer than the row above it (${shown[i - 1].at} before ${shown[i].at})`)
   const machineRow = shown.findIndex((row) => added.test(row.text))
-  const signInRow = shown.length - 1 - [...shown].reverse().findIndex((row) => /signed in/.test(row.text))
+  const signInRow = shown.length - 1 - [...shown].reverse().findIndex((row) => /signed in/i.test(row.text))
   check(machineRow < signInRow, `the machine addition (row ${machineRow}) is not above the first sign-in (row ${signInRow})`)
   const { items: stored, retention } = await events(h, page)
   equal(shown.length, Math.min(stored.length, shown.length), "the page shows no more rows than there are events")

@@ -101,3 +101,36 @@ func TestCovR2ConfigForcePathScopeAndDirection(t *testing.T) {
 		}
 	})
 }
+
+// G-22 linux: right after a restart the machine has reported no remote revision yet; force must say so locally
+// instead of posting an empty expected_remote_revision the server refuses as "force_confirmation_required".
+func TestConfigForceBeforeTheMachineReportsARevisionIsRefusedLocally(t *testing.T) {
+	root := t.TempDir()
+	_ = testRuntimeRoot(t, filepath.Join(root, "state"))
+	recorder := &covR2ConfigRecorder{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/config-sync/status":
+			writeAPIData(t, w, api.ConfigSyncStatus{Environments: []api.ConfigSyncEnvironmentState{{
+				MachineID: "machine1", EnvironmentID: "machine1", Alias: "machine", AssignmentVersion: 5,
+			}}})
+		case "POST /v1/config-sync/environments/machine1/force":
+			recorder.addForce(api.ConfigForceRequest{})
+			http.Error(w, "must not be called", http.StatusBadRequest)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	configPath := filepath.Join(root, "config.json")
+	writeTestProfile(t, root, configPath, server.URL)
+
+	_, combined, err := covR2ConfigExecute(t, "--config", configPath, "config", "force", "pull", "machine", "--yes", "--json")
+	if err == nil || !strings.Contains(combined, "has not reported its repository's revision yet") {
+		t.Fatalf("force without a remote revision: err=%v output:\n%s", err, combined)
+	}
+	if forces := recorder.forceSnapshot(); len(forces) != 0 {
+		t.Fatalf("force requests = %v, want none", forces)
+	}
+}
