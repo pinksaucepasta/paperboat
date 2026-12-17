@@ -137,8 +137,8 @@ func TestEdgeServesAgainAfterResume(t *testing.T) {
 	if drain.count() != 2 {
 		t.Fatalf("goaways = %d, want one per drain order (before and after the Resume)", drain.count())
 	}
-	if snapshot := manager.Snapshot(); snapshot.Draining {
-		t.Fatalf("node after the orders = %+v: a drain order must not end this process's readiness", snapshot)
+	if observation := manager.Observation("edge", "process", time.Now()); observation.Draining || !observation.Ready {
+		t.Fatalf("node after the orders = %+v: a drain order must not end this process's readiness", observation)
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()

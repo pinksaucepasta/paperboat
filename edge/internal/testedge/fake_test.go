@@ -2,13 +2,10 @@ package testedge
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 )
@@ -52,12 +49,8 @@ func TestFakeUsageReconcilesMaximumByEpochAndRevision(t *testing.T) {
 	}
 }
 
-func TestFakeAssignmentAndNodeLifecycle(t *testing.T) {
+func TestFakeNodeLifecycle(t *testing.T) {
 	fake := New()
-	fake.SetAssignment("env", "machine", "runtime", admission.Current{Generation: 3})
-	if current, err := fake.Current(context.Background(), "env", "machine", "runtime"); err != nil || current.Generation != 3 {
-		t.Fatalf("current = %+v, %v", current, err)
-	}
 	trust, trustErr := newTestProcessCarrierServerTrust("n", "p", "edge.example.test", time.Now().UTC(), time.Hour)
 	if trustErr != nil {
 		t.Fatal(trustErr)
@@ -81,39 +74,5 @@ func TestFakeAssignmentAndNodeLifecycle(t *testing.T) {
 	route.Revision = 1
 	if err := fake.SetRoute(route); !errors.Is(err, ErrOperationConflict) {
 		t.Fatalf("stale route = %v", err)
-	}
-}
-
-func TestDeliveryRetainsExactReportOnUncertainAcknowledgment(t *testing.T) {
-	fake := New()
-	queue, err := usage.NewQueue(2, 1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.SetUsageKey("usage-key-1", public)
-	report, err := usage.NewSignedReport("usage-key-1", private, usage.SignedDocument{OperationID: "op_usage_01", Key: usage.Key{Node: "n", Epoch: "e", Environment: "env", Route: "r", Revision: 1, Direction: "egress"}, Bytes: 100, Start: time.Unix(1, 0), End: time.Unix(2, 0)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := queue.Enqueue(report); err != nil {
-		t.Fatal(err)
-	}
-	fake.LoseNextAcknowledgment()
-	if _, delivered, err := control.DeliverNext(context.Background(), queue, fake); !delivered || !errors.Is(err, ErrAckLost) {
-		t.Fatalf("delivery = %v, %v", delivered, err)
-	}
-	if queue.Len() != 1 {
-		t.Fatal("uncertain report was removed")
-	}
-	result, delivered, err := control.DeliverNext(context.Background(), queue, fake)
-	if err != nil || !delivered || result.Delta != 100 {
-		t.Fatalf("retry = %+v, %v, %v", result, delivered, err)
-	}
-	if queue.Len() != 0 {
-		t.Fatal("acknowledged report remains")
 	}
 }

@@ -23,7 +23,6 @@ func TestPrivateHandlerReportsBoundedDiagnosticsAndMetrics(t *testing.T) {
 	if !state.MarkReady() {
 		t.Fatal("mark ready")
 	}
-	manager, _ := node.NewManager(state)
 	queue, _ := usage.NewQueue(4, 4096)
 	now := time.Unix(200, 0).UTC()
 	if err := queue.Enqueue(usage.Report{OperationID: "op", Interval: [2]time.Time{now.Add(-10 * time.Second), now}, Payload: []byte("signed-private-payload")}); err != nil {
@@ -31,7 +30,7 @@ func TestPrivateHandlerReportsBoundedDiagnosticsAndMetrics(t *testing.T) {
 	}
 	controlErr := errors.New("Authorization: Bearer secret")
 	sessionRoutes := 2
-	handler, err := NewHandler(Sources{Node: state.Snapshot, Manager: manager.Snapshot, Sessions: func() int { return 1 }, SessionRoutes: func() int { return sessionRoutes }, ActiveStreams: func() uint32 { return 3 }, RouteCount: func() int { return 2 }, Usage: queue.Stats, ControlErr: func() error { return controlErr }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot, Now: func() time.Time { return now }})
+	handler, err := NewHandler(Sources{Node: state.Snapshot, Sessions: func() int { return 1 }, SessionRoutes: func() int { return sessionRoutes }, ActiveStreams: func() uint32 { return 3 }, RouteCount: func() int { return 2 }, Usage: queue.Stats, ControlErr: func() error { return controlErr }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +92,6 @@ func TestPrivateHandlerProjectsTypedHealthEventsMetricsAndDrops(t *testing.T) {
 	if !state.MarkReady() {
 		t.Fatal("mark ready")
 	}
-	manager, _ := node.NewManager(state)
 	queue, _ := usage.NewQueue(4, 4096)
 	now := time.Unix(300, 0).UTC()
 	healthTracker, err := edgetelemetry.NewHealthTracker(func() time.Time { return now })
@@ -114,7 +112,7 @@ func TestPrivateHandlerProjectsTypedHealthEventsMetricsAndDrops(t *testing.T) {
 	if err := typedMetrics.AddCounter(edgetelemetry.MetricRouteRequests, sharedmetrics.Labels{"route_kind": "tunnel_https_wss", "outcome": "success"}, 2); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(Sources{Node: state.Snapshot, Manager: manager.Snapshot, Sessions: func() int { return 0 }, SessionRoutes: func() int { return 0 }, ActiveStreams: func() uint32 { return 0 }, RouteCount: func() int { return 0 }, Usage: queue.Stats, ControlErr: func() error { return nil }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot, Health: healthTracker.Snapshot, Lifecycle: events.Snapshot, TypedMetrics: typedMetrics.Snapshot, TelemetryDrops: func() uint64 { return 3 }, Now: func() time.Time { return now }})
+	handler, err := NewHandler(Sources{Node: state.Snapshot, Sessions: func() int { return 0 }, SessionRoutes: func() int { return 0 }, ActiveStreams: func() uint32 { return 0 }, RouteCount: func() int { return 0 }, Usage: queue.Stats, ControlErr: func() error { return nil }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot, Health: healthTracker.Snapshot, Lifecycle: events.Snapshot, TypedMetrics: typedMetrics.Snapshot, TelemetryDrops: func() uint64 { return 3 }, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,9 +159,8 @@ func TestReadyzSevenSessionsEightRoutesIsReady(t *testing.T) {
 	if !state.MarkReady() {
 		t.Fatal("mark ready")
 	}
-	manager, _ := node.NewManager(state)
 	queue, _ := usage.NewQueue(4, 4096)
-	handler, err := NewHandler(Sources{Node: state.Snapshot, Manager: manager.Snapshot, Sessions: func() int { return 7 }, SessionRoutes: func() int { return 8 }, ActiveStreams: func() uint32 { return 0 }, RouteCount: func() int { return 8 }, Usage: queue.Stats, ControlErr: func() error { return nil }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot})
+	handler, err := NewHandler(Sources{Node: state.Snapshot, Sessions: func() int { return 7 }, SessionRoutes: func() int { return 8 }, ActiveStreams: func() uint32 { return 0 }, RouteCount: func() int { return 8 }, Usage: queue.Stats, ControlErr: func() error { return nil }, RouteErr: func() error { return nil }, UsageErr: func() error { return nil }, CarrierRunning: func() bool { return true }, Traffic: usage.NewCounters().Snapshot})
 	if err != nil {
 		t.Fatal(err)
 	}
