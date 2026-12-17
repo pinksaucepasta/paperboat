@@ -35,6 +35,7 @@ type tunnelRelay struct {
 	outer    chan string                           // the outer socket's peer, as the edge saw it
 	relaySaw chan string                           // the request's RemoteAddr, as the relay's WSS handler saw it
 	tunnels  atomic.Int64                          // outer tunnels the client opened
+	refused  atomic.Int64                          // CONNECTs to anything but the tunnel host's 443
 }
 
 func (f *fixture) tunnelRelay(server *Server) *tunnelRelay {
@@ -88,6 +89,7 @@ func (f *fixture) tunnelRelay(server *Server) *tunnelRelay {
 
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect || r.Host != tunnelHost+":443" {
+			tr.refused.Add(1)
 			http.Error(w, "CONNECT to the tunnel host only", http.StatusForbidden)
 			return
 		}
@@ -202,6 +204,29 @@ func TestCarrierTunnelAfterQUICAndDirectWSS(t *testing.T) {
 		t.Fatal(err)
 	}
 	receive(t, a, kb, payload)
+}
+
+// Behind a proxy the relay's own port (7274 on a node whose edge owns 443) is never asked for: a company proxy refuses or
+// inspects a CONNECT to it (golden G-59 windows #3 2026-12-17: CONNECT *:7274 in the proxy's log). The WebSocket goes
+// through the carrier tunnel on 443 at once, as Tailscale's DERP client CONNECTs only to :443.
+func TestProxiedRelayOnItsOwnPortTakesTheTunnelOnly(t *testing.T) {
+	f := newFixture(t)
+	server, _, _ := f.start("127.0.0.1:0")
+	tr := f.tunnelRelay(server)
+	cert := certificate(t)
+	g := f.grant(key.NewNode().Public(), cert, "proxied")
+	direct, directAttempts := refusingDirect(t)
+	wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, Proxy: tr.proxy,
+		TLS: pinnedRelayTLS(t, f, cert, false), Credential: func(context.Context) (string, error) { return f.token(g), nil }, Tunnel: tr.dial})
+	defer wss.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), waitBound)
+	defer cancel()
+	if err := wss.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tr.refused.Load() != 0 || directAttempts.Load() != 0 || tr.tunnels.Load() != 1 {
+		t.Fatalf("proxied CONNECTs to the relay's port %d, direct attempts %d, tunnels %d", tr.refused.Load(), directAttempts.Load(), tr.tunnels.Load())
+	}
 }
 
 // The tunnel carries no trust: a relay identity that does not match the signed pin is refused inside it.
