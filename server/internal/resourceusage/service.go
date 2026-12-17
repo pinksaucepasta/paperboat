@@ -222,10 +222,9 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := aggregateUsage(ctx, tx, args, &out); err != nil {
 			return err
 		}
-		// Page the window's resources by their keys alone (4 narrow columns), then sum bytes and paths for the page's resources
-		// only. Never carry names and byte sums for every resource of the window through a sort or a hash that spills, and never
-		// re-read the events per resource: a workspace with 46,000 resources took 2.6 s (78,000 wide rows spilled to disk and
-		// read three times) to answer a page of 200.
+		// Read the window once, page its resources by key, then sum bytes and paths for the page's resources only. Never sort or
+		// rank every path of the window, and never re-read the events per resource: a workspace with 46,000 resources took
+		// 2.3 s (78,000 wide path rows grouped, ranked and sorted) to answer a page of 200.
 		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
 		rows, err := tx.Query(ctx, detailQuery, detailArgs...)
 		if err != nil {
@@ -273,15 +272,18 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 }
 
 // detailQuery pages the window's resources and their paths: args are the 12 filters of predicate, then limit, offset, path limit and
-// path offset. Its plan must stay free of disk spills (TestUsageDetailQueryNeverSpillsPostgres).
-const detailQuery = `WITH keys AS (
-          SELECT resource_kind,resource_id,resource_route_id,machine_id FROM (` + usageSource + `) e WHERE ` + predicate + `
-          GROUP BY resource_kind,resource_id,resource_route_id,machine_id
+// path offset. The window is read once (src); every later step works on that result, and bytes, names and paths are summed
+// for the page's resources only (TestUsageDetailQueryReadsTheWindowOncePostgres).
+const detailQuery = `WITH src AS MATERIALIZED (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,resource_name,machine_name,node_name,upload_bytes,download_bytes
+          FROM (` + usageSource + `) e WHERE ` + predicate + `
+        ), keys AS (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id FROM src GROUP BY resource_kind,resource_id,resource_route_id,machine_id
         ), page AS (
           SELECT * FROM keys ORDER BY resource_kind,resource_id,resource_route_id,machine_id LIMIT $13 OFFSET $14
         ), paths AS (
           SELECT e.resource_kind,e.resource_id,e.resource_route_id,e.machine_id,e.mode,e.hosting,e.node_id,max(e.resource_name) resource_name,max(e.machine_name) machine_name,max(e.node_name) node_name,sum(e.upload_bytes) upload,sum(e.download_bytes) download
-          FROM (` + usageSource + `) e JOIN page USING (resource_kind,resource_id,resource_route_id,machine_id) WHERE ` + predicate + `
+          FROM src e JOIN page USING (resource_kind,resource_id,resource_route_id,machine_id)
           GROUP BY e.resource_kind,e.resource_id,e.resource_route_id,e.machine_id,e.mode,e.hosting,e.node_id
         ), selected AS (
           SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload)::bigint upload,sum(download)::bigint download,count(*) total
