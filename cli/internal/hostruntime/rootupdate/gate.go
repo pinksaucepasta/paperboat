@@ -59,10 +59,10 @@ func HostGate(owner string) GateFunc {
 		answer, _ := io.ReadAll(io.LimitReader(response.Body, 8<<10))
 		if response.StatusCode == http.StatusConflict {
 			var refusal struct {
-				Error struct{ Message string } `json:"error"`
+				Message string `json:"message"` // localapi writeError's body
 			}
 			_ = json.Unmarshal(answer, &refusal)
-			return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %s", ErrGateRefused, refusal.Error.Message)
+			return hostdproto.UpdateGateResponse{}, fmt.Errorf("%w: %s", ErrGateRefused, refusal.Message)
 		}
 		if response.StatusCode != http.StatusOK {
 			return hostdproto.UpdateGateResponse{}, fmt.Errorf("the update gate answered %d", response.StatusCode)
