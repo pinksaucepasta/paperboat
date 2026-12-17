@@ -130,13 +130,14 @@ class TerminalHub extends ChangeNotifier {
 
   /// Asks the core to try now. The tab shows reconnecting, without the reason of an earlier state, until the core
   /// reports the attempt; when the core cannot try (the terminal is gone), the tab shows what it did before and the
-  /// error goes to the caller.
+  /// error goes to the caller. A session that ended has nothing to reconnect to.
   Future<void> reconnect(String handle) async {
     TerminalTab? tab;
     for (final t in _tabs) {
       if (t.handle == handle) tab = t;
     }
     if (tab == null) return _core.terminalReconnect(handle);
+    if (tab.phase == TerminalPhase.ended) return;
     final (phase, message) = (tab.phase, tab.message);
     tab.phase = TerminalPhase.reconnecting;
     tab.message = null;

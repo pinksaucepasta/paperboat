@@ -76,10 +76,13 @@ type Core struct {
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
 	privateDNS string
-	// network is the handle of the device's default network last reported (Android Network.getNetworkHandle), 0
-	// before the first: another handle is another network, so the peer engines rebind (NetworkChanged).
-	network int64
-	failing map[string]failureStreak // area -> the failure already reported for its current streak
+	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
+	// 0 for none) and its interface: when either moves, terminals reconnect (NetworkChanged). lastNetwork is the last
+	// non-zero handle: another one is another network, so the peer engines rebind even behind the same interface.
+	network          int64
+	networkInterface string
+	lastNetwork      int64
+	failing          map[string]failureStreak // area -> the failure already reported for its current streak
 	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
 	// starts again): receiving runs in the background, so nothing else would show it.
 	receiveFailure string

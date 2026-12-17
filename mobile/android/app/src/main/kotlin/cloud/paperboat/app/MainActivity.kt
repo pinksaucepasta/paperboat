@@ -34,8 +34,8 @@ class MainActivity : FlutterActivity() {
         if (savedInstanceState == null) shared(intent)
     }
 
-    // Back in the foreground the phone may be on another network than the last report said; the core is told again
-    // before the terminals reconnect, so the offline line and the peer paths follow the network the phone is on now.
+    // Back in the foreground the phone may be on another network than the last report said: read it again, so the
+    // offline line, the peer paths and the terminals follow the network the phone is on now (unchanged: nothing).
     override fun onResume() {
         super.onResume()
         NetworkWatcher.refresh()

@@ -183,9 +183,11 @@ func (v *vpnStack) stop() {
 
 // NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, its
 // Private DNS hostname ("" when off or automatic), its interface name and its handle (0 when there is no network).
-// The peer engines are told first, so their sockets and paths move to the new network (direct and relay) instead of
-// staying bound to the old one until the app restarts; then the terminals reconnect at once instead of waiting for
-// their old path to time out. Tailscale-android does the same (libtailscale/net.go:248-263, backend.go:301-313).
+// The peer engines are told every time, so their sockets and paths (direct and relay) follow the device instead of
+// staying bound to the old network until the app restarts. When the default network itself moved, the terminals
+// reconnect once the engines have read the new state, instead of waiting for their old path to time out; a change
+// of DNS or capabilities alone leaves live streams alone. Tailscale-android does the same
+// (libtailscale/net.go:248-263, backend.go:301-313).
 func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, network int64) {
 	var servers []string
 	for _, field := range strings.Split(dnsServers, ",") {
@@ -202,9 +204,11 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
 	on := c.vpn != nil
-	replaced := network != 0 && c.network != 0 && network != c.network
+	moved := network != c.network || defaultInterface != c.networkInterface
+	replaced := network != 0 && c.lastNetwork != 0 && network != c.lastNetwork
+	c.network, c.networkInterface = network, defaultInterface
 	if network != 0 {
-		c.network = network
+		c.lastNetwork = network
 	}
 	s := c.session
 	c.mu.Unlock()
@@ -212,10 +216,14 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		c.emit("vpn", c.vpnState())
 	}
 	networkmonitor.SetDefaultInterface(defaultInterface)
-	if s != nil {
-		s.tunnel.LinkChanged(replaced)
-	}
-	c.TerminalReconnectAll()
+	go func() {
+		if s != nil {
+			s.tunnel.LinkChanged(replaced) // returns once the engines have read the new state (at most ~2 s)
+		}
+		if moved {
+			c.TerminalReconnectAll()
+		}
+	}()
 }
 
 func (c *Core) upstreamDNS() []string {

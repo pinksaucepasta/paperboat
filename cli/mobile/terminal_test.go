@@ -91,3 +91,46 @@ func TestFailedTerminalTriesAgainOnReconnect(t *testing.T) {
 		t.Fatal("Reconnect on a failed terminal did not ask the server again")
 	}
 }
+
+// Android reports every capability change (signal, bandwidth, validation) and the app reads the network again on each
+// return to the foreground. Only a move to another network may drop live terminals; otherwise every one of them
+// would reattach for nothing and show "The connection dropped.".
+func TestOnlyAMoveToAnotherNetworkReconnectsTerminals(t *testing.T) {
+	c, err := New(t.TempDir(), "https://api.example.test", "Test device", &eventPlatform{events: make(chan map[string]any, 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	term := &terminal{kick: make(chan struct{}, 1)}
+	term.ctx, term.cancel = context.WithCancel(t.Context()) // Close stops every terminal
+	c.mu.Lock()
+	c.terminals["t_live"] = term
+	c.mu.Unlock()
+	kicked := func() bool {
+		select {
+		case <-term.kick:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}
+	steps := []struct {
+		what, dns, iface string
+		network          int64
+		reconnect        bool
+	}{
+		{"the first network", "192.0.2.1", "wlan0", 100, true},
+		{"the same network again (back in the foreground)", "192.0.2.1", "wlan0", 100, false},
+		{"new DNS servers on the same network", "192.0.2.2", "wlan0", 100, false},
+		{"Wi-Fi to mobile data", "192.0.2.2", "rmnet0", 200, true},
+		{"another Wi-Fi", "192.0.2.3", "wlan0", 300, true},
+		{"no network", "192.0.2.3", "", 0, true},
+		{"the network back", "192.0.2.3", "wlan0", 300, true},
+	}
+	for _, step := range steps {
+		c.NetworkChanged(step.dns, "", step.iface, step.network)
+		if got := kicked(); got != step.reconnect {
+			t.Fatalf("%s: terminals reconnected = %v, want %v", step.what, got, step.reconnect)
+		}
+	}
+}

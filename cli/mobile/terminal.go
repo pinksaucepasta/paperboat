@@ -367,7 +367,7 @@ func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 	buf := make([]byte, terminalReadSize)
 	done := make(chan struct{})
 	// A stream this side closed ends with (0, nil), the same as a shell that exited 0 (helper_websocket.go readLoop),
-	// so only a stream that ended by itself can report the session's end.
+	// so after such a close only another exit code can report the session's end.
 	var closedHere atomic.Bool
 	go func() {
 		// A kick while attached means the network changed under a live stream: drop it so the loop resumes at once
@@ -398,7 +398,7 @@ func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 	t.mu.Unlock()
 	code, waitErr := conn.Wait()
 	_ = conn.Close()
-	if t.ctx.Err() != nil || closedHere.Load() || errors.Is(waitErr, tunnel.ErrTransportLost) {
+	if t.ctx.Err() != nil || closedHere.Load() && code == 0 || errors.Is(waitErr, tunnel.ErrTransportLost) {
 		return false, 0
 	}
 	return waitErr == nil, code

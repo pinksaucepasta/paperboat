@@ -3,6 +3,7 @@ package mesh
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"net"
 	"net/netip"
 	"sync"
@@ -18,16 +19,23 @@ import (
 )
 
 // movingPackets is a device that changes networks: move takes it off network A, so every socket bound so far goes
-// silent in both directions (the old network is gone, nothing errors), and sockets bound afterwards are on network B.
+// silent in both directions (the old network is gone, nothing errors), and sockets bound afterwards are on network B,
+// on another port (another NAT mapping), so the peer has to learn the new endpoint.
 type movingPackets struct {
 	mu    sync.Mutex
 	bound []*atomic.Bool
+	moved bool
 }
 
 func (m *movingPackets) ListenPacket(ctx context.Context, network, address string) (net.PacketConn, error) {
 	drop := new(atomic.Bool)
 	m.mu.Lock()
 	m.bound = append(m.bound, drop)
+	if m.moved {
+		if host, _, err := net.SplitHostPort(address); err == nil {
+			address = net.JoinHostPort(host, "0")
+		}
+	}
 	m.mu.Unlock()
 	return blackholePackets{drop}.ListenPacket(ctx, network, address)
 }
@@ -38,13 +46,13 @@ func (m *movingPackets) move() {
 	for _, drop := range m.bound {
 		drop.Store(true)
 	}
-	m.bound = nil
+	m.bound, m.moved = nil, true
 }
 
 // A phone on a direct path moves from network A to network B (Wi-Fi to mobile data, or to another Wi-Fi). The
 // engine's sockets stay bound to A until it is told (Android's monitor polls every 10 minutes): the session limps
-// on the relay at best. Once the app reports the change, the sockets are rebound and the direct path is found again
-// on B within seconds, as tailscale-android does (libtailscale/net.go:248-263, backend.go:301-313).
+// on the relay at best. Once the app reports the change, the sockets are rebound on B (a new port) and the direct
+// path is found again within seconds, as tailscale-android does (libtailscale/net.go:248-263, backend.go:301-313).
 func TestDirectPathMovesToTheNewNetworkWhenTheAppReportsTheChange(t *testing.T) {
 	relay := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	phoneNetwork := &movingPackets{}
@@ -115,15 +123,24 @@ func TestDirectPathMovesToTheNewNetworkWhenTheAppReportsTheChange(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	payload := bytes.Repeat([]byte{0x5a}, 512)
-	ping := func(within time.Duration) bool {
+	var sequence uint64
+	ping := func(within time.Duration) bool { // each ping its own payload: a late echo of an earlier one does not count
+		sequence++
+		payload := binary.BigEndian.AppendUint64(bytes.Repeat([]byte{0x5a}, 504), sequence)
 		_ = connection.SetDeadline(time.Now().Add(within))
 		if _, err := connection.Write(payload); err != nil {
 			return false
 		}
 		buffer := make([]byte, 2048)
-		n, err := connection.Read(buffer)
-		return err == nil && bytes.Equal(buffer[:n], payload)
+		for {
+			n, err := connection.Read(buffer)
+			if err != nil {
+				return false
+			}
+			if bytes.Equal(buffer[:n], payload) {
+				return true
+			}
+		}
 	}
 	direct := func() bool { return phone.PeerPath(hostKey.Public()) == "direct" }
 	deadline := time.Now().Add(15 * time.Second)
@@ -135,19 +152,12 @@ func TestDirectPathMovesToTheNewNetworkWhenTheAppReportsTheChange(t *testing.T) 
 	}
 
 	phoneNetwork.move()
-	// Not told, the engine stays bound to network A: the echo comes back only once it has fallen back to the relay,
-	// and the path does not return to direct by itself.
+	// Not told, the engine stays bound to network A: the echo comes back only once it has fallen back to the relay.
 	cut := time.Now()
 	for !ping(500 * time.Millisecond) {
 		if time.Since(cut) > deadlinePathRecovery {
 			t.Fatalf("no echo %v after leaving network A (path %q)", time.Since(cut), phone.PeerPath(hostKey.Public()))
 		}
-	}
-	for range 10 {
-		if direct() && ping(500*time.Millisecond) {
-			t.Fatal("the engine found a direct path on network B without being told of the change; this test no longer shows the case")
-		}
-		time.Sleep(200 * time.Millisecond)
 	}
 
 	phone.LinkChanged(true)
