@@ -301,6 +301,23 @@ class RotatedHostKey(unittest.TestCase):
             g13_ssh.set_host_key(t, device, 'private', 'public')
         self.assertEqual(forget.call_args_list, [mock.call(device), mock.call(device)])
 
+    def test_a_box_the_jump_host_refused_a_channel_for_is_made_again(self):
+        # golden G-35 windows #1 2026-12-17: boxpool.sh's plain ssh met the busy jump host's refusal (ssh.REFUSED)
+        refused = mock.Mock(returncode=255, stdout='', stderr='channel 0: open failed: administratively prohibited: '
+                            'open failed\nstdio forwarding failed\n')
+        made, other = mock.Mock(returncode=0, stdout='', stderr=''), mock.Mock(returncode=1, stdout='', stderr='full')
+        host = mock.Mock(alias='linuxpool-1')
+        for answers, works in (([refused, made], True), ([other, made], False), ([refused] * 6, False)):
+            with mock.patch.object(packed, 'boxpool', side_effect=answers) as box, \
+                    mock.patch.object(packed, 'drop_box', return_value='') as drop, \
+                    mock.patch.object(packed.time, 'sleep'), mock.patch.object(packed.pool, 'golden_host'):
+                if works:
+                    self.assertIsInstance(packed.machine(P.LINUX, 'm', host, 'box', print), LinuxDevice)
+                    self.assertEqual((box.call_count, drop.call_count), (2, 1))
+                else:
+                    self.assertRaises(V.SetupError, packed.machine, P.LINUX, 'm', host, 'box', print)
+                    self.assertEqual(box.call_count, drop.call_count)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -171,8 +171,12 @@ func InstallBrowserDomain(ctx context.Context, executable, owner, domain string)
 		return nil, err
 	}
 	defer lifecycle.Close()
-	return applyBrowserDomain(ctx, Config{StateDir: DefaultStateDir}, owner, domain)
+	return applyBrowserDomain(ctx, browserDomainConfig(), owner, domain)
 }
+
+// browserDomainConfig is an explicit domain change's (pb config local-access domain set|reset): like pb trust it may
+// ask at the Mac's screen for the new root; without it macOS trust stayed pending and the change failed (G-16).
+func browserDomainConfig() Config { return Config{StateDir: DefaultStateDir, promptTrust: true} }
 
 func applyBrowserDomain(ctx context.Context, cfg Config, owner, domain string) ([][]byte, error) {
 	return applyBrowserDomainTrust(ctx, cfg, owner, domain, installLocalTrust, removeLocalTrust)
@@ -215,7 +219,10 @@ func applyBrowserDomainTrust(ctx context.Context, cfg Config, owner, domain stri
 		}
 		return nil
 	}
-	if err := installTrust(ctx, cfg, root); err != nil {
+	trustCtx, cancelTrust := context.WithTimeout(ctx, guardTrustTimeout) // an unanswered dialog ends pending (exit 82)
+	err = installTrust(trustCtx, cfg, root)
+	cancelTrust()
+	if err != nil {
 		return nil, errors.Join(err, cleanupNew())
 	}
 	if err := ctx.Err(); err != nil {

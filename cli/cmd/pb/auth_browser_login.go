@@ -114,6 +114,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	defer endPrepare(false)
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(state *config.BrowserLoginState, save func() error) error {
 		switchedNotice := ""
+		approvedHere := "" // the account this process's own poll got the approval for, as AccountID below
 		if resume != nil {
 			*state = *resume
 			if err := save(); err != nil {
@@ -248,9 +249,13 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						state.ExpectedAccountID = ""
 					}
 					if joined := t.Enrollment; joined != nil {
-						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt}
+						// AccountID only here, where this process's own poll got the approval: it is never stored, so a
+						// login resumed from the saved state (which another process of this user could have written)
+						// pairs without it and the Windows pairing asks as before.
+						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt, AccountID: me.ID}
 					}
 					state.Profile = &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID, AccessExpiresAt: expires}
+					approvedHere = me.ID
 					if err = save(); err != nil {
 						return fmt.Errorf("retain approved session; retry `pb login`: %w", err)
 					}
@@ -316,7 +321,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				// the server's 410 for this account's own record re-adds (a token-paired, revoked machine signs in fine),
 				// or an adopted account on a computer added to the previous one: its record is not the new account's.
 				adopted := e == nil && old.Account.ID != "" && old.Account.ID != state.Profile.Account.ID
-				if readd := readdRemovedComputer(c, cfg, issuer, state, adopted); readd != nil {
+				if readd := readdRemovedComputer(c, cfg, issuer, state, adopted, approvedHere); readd != nil {
 					return readd
 				}
 			}
@@ -337,7 +342,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		pinServiceOwner(c.Context, c.ErrWriter, store, issuer, account)
 		joinedWorkspace, joinedAdmission := "", ""
 		if state.Enrollment != nil {
-			if err = deps.pairLoginDevice(c, issuer, state.Enrollment, ""); err != nil {
+			if err = deps.pairLoginDevice(c, issuer, state.Enrollment); err != nil {
 				return browserLoginFailure{message: "Signed in, but this computer could not be added: " + err.Error() + ". Run pb login again to retry.", cause: err}
 			}
 			joinedWorkspace, joinedAdmission = state.Enrollment.WorkspaceID, state.Enrollment.Admission

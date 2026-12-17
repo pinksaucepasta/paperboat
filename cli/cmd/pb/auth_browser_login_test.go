@@ -776,11 +776,11 @@ func loginDeviceContext(t *testing.T, srv *httptest.Server, configure func(*auth
 func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
 	srv := loginDeviceServer(t, f)
-	var pairedToken, pairedServer string
+	var pairedToken, pairedServer, pairedAccount string
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(_ *command.Context, server string, e *config.LoginEnrollment, _ string) error {
-			pairedToken, pairedServer = e.BootstrapToken, server
+		d.pairLoginDevice = func(_ *command.Context, server string, e *config.LoginEnrollment) error {
+			pairedToken, pairedServer, pairedAccount = e.BootstrapToken, server, e.AccountID
 			return nil
 		}
 	})
@@ -792,8 +792,9 @@ func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	if f.authorize["enroll"] != true || f.authorize["workspace"] != "myteam" || f.authorize["enrolled_machine_id"] != nil {
 		t.Fatalf("authorize body=%v", f.authorize)
 	}
-	if pairedToken != "one-shot-token" || pairedServer != srv.URL {
-		t.Fatalf("paired with token=%q server=%q", pairedToken, pairedServer)
+	// The account this process's own poll approved goes to the pairing (Windows then does not ask for it again).
+	if pairedToken != "one-shot-token" || pairedServer != srv.URL || pairedAccount != "usr_browser" {
+		t.Fatalf("paired with token=%q server=%q account=%q", pairedToken, pairedServer, pairedAccount)
 	}
 	if !strings.Contains(out, "Code: ABCD-EFGH") || !strings.Contains(out, "to myteam.") {
 		t.Fatalf("output=%s", out)
@@ -806,7 +807,7 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "machine_abc", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error {
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error {
 			t.Fatal("an enrolled machine paired again")
 			return nil
 		}
@@ -834,7 +835,7 @@ func TestBrowserLoginReportsComputerWaitingForTeamAdmin(t *testing.T) {
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)
 	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam")
@@ -862,7 +863,7 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 			}
 			return "", nil
 		}
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error {
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error {
 			steps = append(steps, "pair")
 			return nil
 		}
@@ -890,7 +891,7 @@ func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testin
 	srv := loginDeviceServer(t, f)
 	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
 		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment, string) error { return nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error { return nil }
 	})
 	path, _ := browserLoginFixture(t, srv.URL)
 	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam")
@@ -909,5 +910,33 @@ func TestBrowserLoginShowsAStepBeforeTheLinkAndEndsTheLinkWithANewline(t *testin
 		if strings.Contains(line, "://") && strings.TrimSpace(line) != strings.Fields(line)[0] {
 			t.Fatalf("the link shares its line with other text: %q", line)
 		}
+	}
+}
+
+// A login resumed from the saved state (after a failed pairing) pairs without the approved account: the state on disk
+// could have been written by another process of this user, so the Windows pairing asks again (golden 2026-12-17 review).
+func TestBrowserLoginResumedFromSavedStatePairsWithoutTheAccount(t *testing.T) {
+	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "myteam"}}
+	srv := loginDeviceServer(t, f)
+	var accounts []string
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment) error {
+			accounts = append(accounts, e.AccountID)
+			if len(accounts) == 1 {
+				return errors.New("pairing failed")
+			}
+			return nil
+		}
+	})
+	path, _ := browserLoginFixture(t, srv.URL)
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam"); err == nil {
+		t.Fatalf("the first login's pairing failure must fail the login: %s", out)
+	}
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser", "--workspace", "myteam"); err != nil {
+		t.Fatalf("resumed login: %v\n%s", err, out)
+	}
+	if len(accounts) != 2 || accounts[0] != "usr_browser" || accounts[1] != "" {
+		t.Fatalf("paired with accounts %q; want the approved account first, none after the resume", accounts)
 	}
 }

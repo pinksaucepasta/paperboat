@@ -239,12 +239,18 @@ func runHostChild(command *cobra.Command) error {
 	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
 	var enrollOnce sync.Mutex
 	enrollDone := false
+	var enrollErr error // the first part's failure, which ends this child: the second part never enrolls again
 	enrolled := func(ctx context.Context) error {
 		enrollOnce.Lock()
+		if enrollErr != nil {
+			enrollOnce.Unlock()
+			return enrollErr
+		}
 		if !enrollDone {
 			if err := enrollWithOffer(ctx, offered, configuredMachineID, func(ctx context.Context, offer hostEnrollment) error {
 				return enrollHostChild(ctx, command, layout.runtime, offer)
 			}); err != nil {
+				enrollErr = err
 				enrollOnce.Unlock()
 				return err
 			}
@@ -335,7 +341,17 @@ func runHostChild(command *cobra.Command) error {
 			return err
 		}})
 	}
-	return runHostComponents(ctx, hostChildStopLimit, components)
+	return hostChildExit(runHostComponents(ctx, hostChildStopLimit, components))
+}
+
+// hostChildExit is the host child's result: a final refusal of paperboatd's enrollment credential is its exit status
+// (paperboatd then never offers that credential again), not the joined errors of the parts it stopped.
+func hostChildExit(err error) error {
+	var refused exitCodeError
+	if errors.As(err, &refused) && refused.code == hostruntimecmd.EnrollmentRefusedExitCode {
+		return refused
+	}
+	return err
 }
 
 // afterPreviousHostChild runs the work socket's daemon. After paperboatd restarted, the previous host child stops its

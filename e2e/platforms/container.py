@@ -510,6 +510,12 @@ class ContainerDevice(PosixDevice):
                 'runtime': 'find /var/lib/paperboat/user/logs /var/lib/paperboat/user/runtime "$HOME/.local/state/paperboat-container" /run/paperboat-machineguard -type f -size -2000k 2>/dev/null | head -60 | '
                            'while read -r f; do case "$f" in *.log|*.ndjson|*.txt) echo "== $f"; tail -c 100000 "$f";; '
                            '*) echo "-- $f";; esac; done; true',
+                # "invalid machine identity store" after an accepted enrollment (golden G-15/G-21 windows, 2026-12-17):
+                # the identity's key id beside the one the registration names, with owner, mode and times; no seed
+                'identity': 'for f in /var/lib/paperboat/user/runtime/machine-identity.json '
+                            '/var/lib/paperboat/user/runtime/machine-registration.json; do '
+                            'stat -c "%n %U:%G %a %s bytes mtime %y ctime %z" "$f" 2>&1; '
+                            'grep -o \'"\\(key_id\\|public_key_id\\|created_at\\|machine_id\\)": *"[^"]*"\' "$f" 2>/dev/null; done; true',
                 'doctor': f'{self.pb_path} doctor --json 2>&1; true',
                 'status': f'{self.pb_path} status 2>&1; {self.pb_path} service status --json 2>&1; true',
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '

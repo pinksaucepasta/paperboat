@@ -1,7 +1,8 @@
 """G-16 pure logic: the Windows ROOT-store judges across a domain change and the macOS lo0/pf readers."""
+import types
 import unittest
 
-from e2e.core import meta
+from e2e.core import meta, platforms as P
 from e2e.suites.golden import g16_preview as g16
 
 PAPER = 'CN=Paperboat Local Root CA, O=Paperboat Local Development CA, C=US'
@@ -104,3 +105,38 @@ class MacRetire(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MacTrustRight(unittest.TestCase):
+    """G-16 macos #2/#3 (golden 2026-12-17): a new local access domain's root asks for approval at the Mac's screen,
+    which nobody answers in a run; the cell grants the admin trust right for itself and restores it as found."""
+
+    class Device:
+        platform, workdir = P.MACOS, '/tmp/w'
+
+        def __init__(self):
+            self.commands, self.files = [], set()
+
+        def path(self, *parts):
+            return '/'.join(parts)
+
+        def exists(self, path):
+            return path in self.files
+
+        def sh(self, command, timeout=None):
+            self.commands.append(command)
+            if 'authorizationdb read' in command:
+                self.files.add(command.split('> ')[-1].strip("'"))
+            return types.SimpleNamespace(ok=lambda: None)
+
+    def test_the_right_is_allowed_for_the_cell_and_restored(self):
+        cleanups = []
+        t = types.SimpleNamespace(cleanup=lambda fn, what: cleanups.append(fn))
+        device = self.Device()
+        g16.allow_trust_without_dialog(t, device)
+        read, allow = device.commands[0], device.commands[1]
+        self.assertIn('authorizationdb read com.apple.trust-settings.admin', read)
+        self.assertIn('authorizationdb write com.apple.trust-settings.admin allow', allow)
+        self.assertEqual(len(cleanups), 1, 'the restore is registered before the right is weakened')
+        cleanups[0]()
+        self.assertIn('authorizationdb write com.apple.trust-settings.admin <', device.commands[2])

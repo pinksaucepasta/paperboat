@@ -21,8 +21,12 @@ func TestOwnerConfirmationHonoursYesOnlyFromAnElevatedParent(t *testing.T) {
 	if _, err := confirm(OwnerConfirmation{Yes: true, Account: "user_2", YesAllowed: true}); err == nil {
 		t.Fatal("elevated parent, --yes for another account was accepted")
 	}
-	if _, err := confirm(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil {
-		t.Fatal("standard parent, --yes without a console was accepted")
+	// The refusal must not tell someone who passed --yes --account to pass them (golden 2026-12-17 review).
+	if _, err := confirm(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || !strings.Contains(err.Error(), "counts only from an elevated terminal") {
+		t.Fatalf("standard parent, --yes without a console: %v", err)
+	}
+	if _, err := confirm(OwnerConfirmation{}); err == nil || !strings.Contains(err.Error(), "pass --yes --account user_1") {
+		t.Fatalf("no console and no --yes must name exactly what to pass: %v", err)
 	}
 	out, err := confirm(OwnerConfirmation{Yes: true, Account: "user_1", Terminal: true, In: strings.NewReader("n\n")})
 	if err == nil || !strings.Contains(out, "--yes is ignored") ||

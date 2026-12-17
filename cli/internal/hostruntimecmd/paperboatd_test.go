@@ -38,6 +38,7 @@ type fakeHost struct {
 	stops       int
 	retires     int
 	stopErr     error // Stop's answer (the child still exits)
+	code        int   // ExitCode's answer; 0 means 1 (a crash). Set before exit().
 	mu          sync.Mutex
 }
 
@@ -52,8 +53,13 @@ func (h *fakeHost) AnswerSessions(err error) error {
 	return nil
 }
 func (h *fakeHost) Done() <-chan struct{} { return h.done }
-func (h *fakeHost) ExitCode() int         { return 1 }
-func (h *fakeHost) exit()                 { h.once.Do(func() { close(h.done) }) }
+func (h *fakeHost) ExitCode() int {
+	if h.code != 0 {
+		return h.code
+	}
+	return 1
+}
+func (h *fakeHost) exit() { h.once.Do(func() { close(h.done) }) }
 func (h *fakeHost) Retire() error {
 	h.mu.Lock()
 	h.retires++
@@ -969,5 +975,44 @@ func TestPaperboatdUpdaterRestartRetiresTheHostChild(t *testing.T) {
 func TestPaperboatdStopFitsTheServiceManagerLimit(t *testing.T) {
 	if own := hostStopLimit + 10*time.Second; own+5*time.Second > service.PaperboatdStopLimit {
 		t.Fatalf("paperboatd stops in up to %s, but the service ends after %s", own, service.PaperboatdStopLimit)
+	}
+}
+
+// G-08 (golden 2026-12-17): a container given a spent PAPERBOAT_ENROLLMENT_CREDENTIAL restarted its host child with
+// the same token forever (1 s .. 30 s), so pb daemon --foreground neither served nor exited. A final refusal
+// (EnrollmentRefusedExitCode) ends a container's supervision with a failure; elsewhere the credential is dropped
+// and the next host child starts without it.
+func TestPaperboatdStopsOfferingARefusedEnrollment(t *testing.T) {
+	for _, container := range []bool{true, false} {
+		platform := &fakePlatform{}
+		d := testPaperboatd(t, platform)
+		d.container = container
+		d.enrollment = []byte(`{"enrollment_credential":"pbe_spent"}`)
+		var stopped atomic.Bool
+		d.stopRun = func() { stopped.Store(true) }
+		var dropped atomic.Int32 // Windows deletes root\enrollment.json here, or every service start offers it again
+		d.enrollmentConfirmed = func() { dropped.Add(1) }
+		stop := supervise(t, d)
+		waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+		_, hosts, _ := platform.snapshot()
+		hosts[0].code = EnrollmentRefusedExitCode
+		hosts[0].exit()
+		if container {
+			waitFor(t, "the container's paperboatd to stop", stopped.Load)
+			stop()
+			if _, hosts, _ = platform.snapshot(); len(hosts) != 1 || d.exitCode.Load() != paperboatdExitConfig {
+				t.Fatalf("container: %d host children, exit code %d; want 1 and %d", len(hosts), d.exitCode.Load(), paperboatdExitConfig)
+			}
+			continue
+		}
+		waitFor(t, "the next host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
+		stop()
+		platform.mu.Lock()
+		enrollments := platform.enrollments
+		platform.mu.Unlock()
+		if stopped.Load() || enrollments[1] != nil || dropped.Load() != 1 {
+			t.Fatalf("service: stopped %v, second offer %q, kept credential dropped %d times; want running, no credential, once",
+				stopped.Load(), enrollments[1], dropped.Load())
+		}
 	}
 }

@@ -15,9 +15,9 @@ def short_host_name(hostname):
 
 
 # the daemon is a system job with no login keychain, so on macOS the sign-in is an owner-only file (cli ProfileStoreFor)
-SIGN_IN_MODES = ('for b in "$HOME/Library/Application Support/paperboat" "$HOME/.config/paperboat"; do '
-                 'd="$b/credentials/secrets"; ls "$d"/*.secret >/dev/null 2>&1 || continue; '
-                 'stat -f %Lp "$d" "$d"/*.secret | sort -u; exit 0; done; exit 4')
+# in the login user's part of the machine state (statedir.ConfigDir: <Base>/user/config/credentials)
+SIGN_IN_MODES = ('d="/Library/Application Support/Paperboat/user/config/credentials/secrets"; '
+                 'ls "$d"/*.secret >/dev/null 2>&1 || exit 4; stat -f %Lp "$d" "$d"/*.secret | sort -u')
 
 # --- crafted /etc/pf.conf cases: darwinValidatePolicy refusals, darwinInstallHook, darwinEnsureRdrHook ---
 # The guard reads the live kernel ruleset through /sbin/pfctl (protection_darwin.go), so each case writes a

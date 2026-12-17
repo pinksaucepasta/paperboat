@@ -71,12 +71,15 @@ func workspaceLabel(id string) string {
 	return id
 }
 
+// loginOwnerArguments are the Windows owner-confirmation flags for the account this login signed in as (a test seam).
+var loginOwnerArguments = hostruntimecmd.LoginOwnerArguments
+
 // bootstrapExecute runs the pairing bootstrap for pairLoginEnrollment; a var so tests can fake it.
 var bootstrapExecute = hostruntimecmd.Execute
 
 // pairLoginEnrollment adds this device to the account with the enrollment its approved login
 // carried: the same pairing `pb pair` runs with a dashboard token.
-func pairLoginEnrollment(c *command.Context, server string, enrollment *config.LoginEnrollment, name string) error {
+func pairLoginEnrollment(c *command.Context, server string, enrollment *config.LoginEnrollment) error {
 	if !serverclock.Now().Before(enrollment.ExpiresAt) {
 		return errors.New("the approval to add this computer expired; run `pb login` again")
 	}
@@ -90,9 +93,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 		return fmt.Errorf("prepare pairing: %w", err)
 	}
 	arguments := []string{"bootstrap", "--server", server, "--enrollment-token-file", tokenFile}
-	if name != "" {
-		arguments = append(arguments, "--name", name)
-	}
+	arguments = append(arguments, loginOwnerArguments(enrollment.AccountID)...)
 	// Progress and administrator prompts reach the terminal; JSON callers get only the final result.
 	var failure boundedTailBuffer
 	var out io.Writer = c.Writer
@@ -113,7 +114,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 	if err := finishMachineReplacement(c, machineID); err != nil {
 		return err
 	}
-	for _, warning := range append(installedTrustWarnings(c.Context), managedSSHInstallWarnings()...) {
+	for _, warning := range append(installedTrustWarnings(c.Context, c.ErrWriter, true), managedSSHInstallWarnings()...) {
 		if _, err = fmt.Fprintln(c.ErrWriter, warning); err != nil {
 			return err
 		}
@@ -299,8 +300,9 @@ func (e *machineRemovedError) Error() string { return "this computer was removed
 // its machine record (the signed-in account's own record; the server answers 410 user_machine_removed only then). It
 // then asks for a new enrollment in the account's workspace, so login adds the computer again as a new machine, as
 // `tailscale up` re-registers a node deleted in the admin panel. nil means not that case; a server refusal (plan
-// limit, policy) is returned to the user.
-func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool) error {
+// limit, policy) is returned to the user. approvedBy is the account this process itself got the approval for ("" for
+// a sign-in resumed from its saved state): only it may confirm the pairing's owner (LoginEnrollment.AccountID).
+func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool, approvedBy string) error {
 	deps := authDependenciesOf(c.Context)
 	machineID, err := deps.localMachineID(cfg)
 	if err != nil || machineID == "" {
@@ -333,7 +335,7 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 	}
 	resume := *state
 	resume.PreviousSessionID = "" // the wipe removes that session; completing the sign-in must not expect it
-	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt}
+	resume.Enrollment = &config.LoginEnrollment{BootstrapToken: enrollment.BootstrapToken, WorkspaceID: workspace, ExpiresAt: enrollment.ExpiresAt, AccountID: approvedBy}
 	return &machineRemovedError{account: account, resume: resume}
 }
 

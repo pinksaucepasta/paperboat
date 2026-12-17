@@ -22,7 +22,7 @@ type authDependencies struct {
 	loginWait                func(ctx context.Context, delay time.Duration) error
 	httpClient               func() *http.Client
 	localMachineID           func(*config.Config) (string, error)
-	pairLoginDevice          func(c *command.Context, server string, enrollment *config.LoginEnrollment, name string) error
+	pairLoginDevice          func(c *command.Context, server string, enrollment *config.LoginEnrollment) error
 	daemonAwaitingEnrollment func(context.Context) bool
 	recipeConfigNeedsService bool
 	recipeConfigService      func(ctx context.Context, machineID string, install bool) error

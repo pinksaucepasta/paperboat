@@ -72,3 +72,21 @@ class Registration(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SignInLocation(unittest.TestCase):
+    """G-05 macos (golden 2026-12-17): the check looked in $HOME after the sign-in moved into the machine state."""
+
+    def test_the_mode_check_reads_where_pb_keeps_the_sign_in(self):
+        import pathlib
+        import re
+        cli = pathlib.Path(__file__).resolve().parents[2] / 'cli'
+        base = re.search(r'func platformBase\(\) string \{ return "([^"]+)" \}',
+                         (cli / 'internal/hostruntime/statedir/paths_darwin.go').read_text())[1]
+        statedir = (cli / 'internal/hostruntime/statedir/statedir.go').read_text()
+        self.assertRegex(statedir, r'func UserDir\(\) string\s+\{ return filepath\.Join\(Base\(\), "user"\) \}')
+        self.assertRegex(statedir, r'func ConfigDir\(\) string\s+\{ return filepath\.Join\(UserDir\(\), "config"\) \}')
+        self.assertIn('filepath.Join(statedir.ConfigDir(), "credentials")',
+                      (cli / 'internal/config/auth.go').read_text())
+        self.assertIn(f'd="{base}/user/config/credentials/secrets"', g05.SIGN_IN_MODES)
+        self.assertNotIn('$HOME', g05.SIGN_IN_MODES)

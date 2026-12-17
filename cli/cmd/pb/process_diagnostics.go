@@ -55,15 +55,19 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		if _, root, _ := rootDiagnosticsDirectory(ctx); !root {
 			directory = foregroundDiagnosticsDirectory(command, args)
 		}
-		if directory == "" {
-			directory, storageErr = processDiagnosticsDirectory(ctx, command)
-		}
-		if storageErr != nil && notInstalled() {
-			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn about.
-			storageErr, recorder = nil, diagnostics.NewMemoryRecorder()
-		} else if storageErr == nil {
-			reporter.PersistFloodState(filepath.Join(directory, "sentry-flood.json"))
-			recorder, storageErr = diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: directory, OwnerUID: os.Geteuid()})
+		if directory == "" && notInstalled() {
+			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn
+			// about. Checked before creating, not after a failure: any user may create C:\ProgramData\Paperboat, and
+			// the installer then refuses a folder another account owns (golden G-06, 2026-12-17).
+			recorder = diagnostics.NewMemoryRecorder()
+		} else {
+			if directory == "" {
+				directory, storageErr = processDiagnosticsDirectory(ctx, command)
+			}
+			if storageErr == nil {
+				reporter.PersistFloodState(filepath.Join(directory, "sentry-flood.json"))
+				recorder, storageErr = diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: directory, OwnerUID: os.Geteuid()})
+			}
 		}
 	}
 	if storageErr != nil {

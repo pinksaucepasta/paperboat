@@ -218,6 +218,24 @@ def _win_roots(machine):
     return parse_win_roots(machine.sh(WIN_ROOTS_SCRIPT, timeout=120).ok().stdout)
 
 
+def allow_trust_without_dialog(t, machine):
+    """macOS: each domain's new root asks for approval in a dialog at the Mac's screen, which nobody here can answer.
+    Stand in for the person there as G-27 does: the admin trust right is allow for this cell, restored as found."""
+    saved = machine.path(machine.workdir, 'g16-trust-settings.admin.plist')
+    machine.sh(f'sudo -n security authorizationdb read com.apple.trust-settings.admin > {shlex.quote(saved)}',
+               timeout=60).ok()
+
+    def restore_right():
+        if machine.exists(saved):
+            machine.sh(f'sudo -n security authorizationdb write com.apple.trust-settings.admin < {shlex.quote(saved)}',
+                       timeout=60).ok()
+            machine.sh(f'rm -f {shlex.quote(saved)}', timeout=60).ok()
+    # registered before the right is weakened, so it is restored on every exit path (after the domain restore,
+    # which cleanup runs first as it is registered later)
+    t.cleanup(restore_right, 'restore the trust-settings.admin rule as found')
+    machine.sh('sudo -n security authorizationdb write com.apple.trust-settings.admin allow', timeout=60).ok()
+
+
 def local_access_domain_change(t, machine, port, body):
     """`pb config local-access domain set` to a test domain, trusted HTTPS under it, then `domain reset`.
 
@@ -225,6 +243,8 @@ def local_access_domain_change(t, machine, port, body):
     is the default); each step is independent so a failure still reaches the reset and the cleanup."""
     as_found = _show_domain(t, machine)
     t.check(as_found, 'pb config local-access show names no domain before the change')
+    if machine.platform == P.MACOS:
+        allow_trust_without_dialog(t, machine)
     t.note('local_access_domain_as_found', as_found)
 
     def restore():

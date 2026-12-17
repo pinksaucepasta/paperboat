@@ -48,6 +48,9 @@ func (c OwnerConfirmation) Confirm(id, email string) error {
 		}
 		return nil
 	}
+	if !c.Terminal && c.Yes {
+		return fmt.Errorf("%s --yes counts only from an elevated terminal (Run as administrator); nothing was changed", c.Command)
+	}
 	if !c.Terminal {
 		return fmt.Errorf("%s asks an administrator to confirm the account managed SSH trusts; outside a terminal pass --yes --account %s", c.Command, id)
 	}

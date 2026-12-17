@@ -63,6 +63,7 @@ type Escalator struct {
 	Args        []string // the command's own arguments, without the program name
 	Rerun       func(ctx context.Context, executable string, args []string) (int, error)
 	Stderr      io.Writer
+	recipe      bool // the refused request is a recipe bind (Do sets it)
 }
 
 // rerunTimeout bounds an elevated re-run, prompt included; the re-run bounds its own work.
@@ -106,6 +107,7 @@ func (e Escalator) Do(ctx context.Context, request adminapi.Request) (adminapi.R
 	}
 	var roleErr *adminapi.RoleError
 	if errors.As(err, &roleErr) {
+		e.recipe = request.Op == adminapi.OpRecipeBind
 		return response, e.escalate(ctx, roleErr)
 	}
 	if errors.Is(err, adminapi.ErrUnavailable) {
@@ -143,6 +145,10 @@ func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
 func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) error {
 	// A UAC re-run gets its own console, so its JSON would never reach this caller: print the command instead.
 	interactive := e.Interactive != nil && e.Interactive() && !(runtime.GOOS == "windows" && slices.Contains(e.Args, "--json"))
+	// A recipe pairing never prompts (pb install's recipe preflight takes root or passwordless sudo), so with no
+	// terminal it re-runs through that sudo, as pb pair did before paperboatd held the binding (07f8a171b6).
+	unattended := !interactive && e.recipe && recipeSudoWithoutPassword(ctx)
+	interactive = interactive || unattended
 	switch Decide(roleErr, interactive) {
 	case ActionOtherAccount:
 		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
@@ -151,7 +157,7 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator, and Paperboat could not find its own program to re-run it.", Cause: errors.Join(roleErr, err)}
 		}
-		if e.Stderr != nil {
+		if e.Stderr != nil && !unattended {
 			fmt.Fprintln(e.Stderr, "This needs an administrator; asking for permission.")
 		}
 		// Not the admin call's deadline: a person may take a while at the sudo or UAC prompt. A cancel (Ctrl-C, the
@@ -163,12 +169,18 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 				cancel()
 			}
 		})()
-		code, err := e.Rerun(rerunCtx, executable, e.Args)
+		rerun := e.Rerun
+		if e.recipe {
+			rerun = func(ctx context.Context, executable string, args []string) (int, error) {
+				return rerunRecipe(ctx, executable, args, unattended)
+			}
+		}
+		code, err := rerun(rerunCtx, executable, e.Args)
 		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
 			return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
 		}
 		if err != nil {
-			return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: errors.Join(roleErr, err)}
+			return &Refusal{Message: "This needs an administrator. Run: " + e.command(executable), Cause: errors.Join(roleErr, err)}
 		}
 		return RerunExit{Code: code}
 	default:
@@ -181,8 +193,25 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 				return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
 			}
 		}
-		return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: roleErr}
+		return &Refusal{Message: "This needs an administrator. Run: " + e.command(executable), Cause: roleErr}
 	}
+}
+
+// command is the elevated command to print; a recipe bind's keeps PB_RECIPE through sudo's environment reset.
+func (e Escalator) command(executable string) string {
+	if e.recipe && runtime.GOOS != "windows" {
+		return strings.Join(append(append([]string{"sudo"}, recipeSudoFlags()...), "--", shellCommand(executable, e.Args)), " ")
+	}
+	return Command(runtime.GOOS, executable, e.Args)
+}
+
+// recipeSudoFlags carry PB_RECIPE into a recipe bind's sudo re-run, which has no token without it (a token given as
+// the argument needs nothing). Only the recipe bind: every other re-run keeps sudo's environment reset.
+func recipeSudoFlags() []string {
+	if strings.TrimSpace(os.Getenv("PB_RECIPE")) != "" {
+		return []string{"--preserve-env=PB_RECIPE"}
+	}
+	return nil
 }
 
 // lookPath finds sudo for the re-run and for the printed command; a variable so tests never depend on the host's sudo.
