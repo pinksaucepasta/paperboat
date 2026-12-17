@@ -1,0 +1,94 @@
+package tray
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+)
+
+// DemoNames lists DemoStates in a stable order: the golden menu tests and the screenshot runs (pb-tray -demo) cover
+// exactly these.
+var DemoNames = []string{
+	"connected", "connected-team", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
+	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "connecting", "disconnected",
+	"signed-out", "not-running", "other-account",
+}
+
+// demoNow is the clock of every demo state, so "offline for 3 h" is the same in each run.
+var demoNow = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+func demoMachine(id, alias, platform, state, path string, observedAgo time.Duration) localapi.MachineStatus {
+	observed := demoNow.Add(-observedAgo)
+	return localapi.MachineStatus{ID: id, Alias: alias, Platform: platform, RuntimeState: state, SelectedPath: path, RelayRegion: "fra", LastObservedAt: &observed, SSHUser: "ana"}
+}
+
+// DemoStates are the menu's states with realistic content, for tests and screenshots.
+func DemoStates() map[string]State {
+	machines := []localapi.MachineStatus{
+		demoMachine("m_hermes", "hermes", "linux/amd64", "ready", "direct", 0),
+		demoMachine("m_studio", "studio", "darwin/arm64", "ready", "relay", 0),
+		demoMachine("m_win", "win-box", "windows/amd64", "offline", "", 3*time.Hour),
+		demoMachine("m_pi", "pi", "linux/arm64", "degraded", "direct", 0),
+	}
+	workspaces := []Workspace{{ID: "personal", Name: "Personal", Kind: "personal", Active: true}, {ID: "acme", Name: "Acme", Kind: "team"}}
+	connected := State{
+		Service: ServiceReady, SignedIn: true, Account: "ana@example.test", Workspace: workspaces,
+		Machines: machines, MachinesKnown: true, ThisMachine: "apple", Controls: true, OpenAtLogin: true,
+		Update:  &Update{Version: "2026.12.17.0", Automatic: true, Supported: true},
+		Version: "2026.12.17.0", Now: demoNow,
+		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test"},
+	}
+	with := func(change func(*State)) State {
+		s := connected
+		s.Workspace = append([]Workspace(nil), workspaces...)
+		update := *connected.Update
+		s.Update = &update
+		change(&s)
+		return s
+	}
+	var many []localapi.MachineStatus
+	for i := 1; i <= 40; i++ {
+		state := "ready"
+		if i%3 == 0 {
+			state = "offline"
+		}
+		many = append(many, demoMachine(fmt.Sprintf("m_%02d", i), fmt.Sprintf("build-%02d", i), "linux/amd64", state, "direct", 26*time.Hour))
+	}
+	return map[string]State{
+		"connected": connected,
+		"connected-team": with(func(s *State) {
+			s.Workspace[0].Active, s.Workspace[1].Active = false, true
+			s.Machines = machines[:2]
+		}),
+		"many-machines":    with(func(s *State) { s.Machines = many }),
+		"loading-machines": with(func(s *State) { s.Machines, s.MachinesKnown = nil, false }),
+		"empty-workspace":  with(func(s *State) { s.Machines = nil }),
+		"inbox":            with(func(s *State) { s.Inbox = 2 }),
+		"update-available": with(func(s *State) { s.Update.Available = "2026.12.18.0" }),
+		"updating": with(func(s *State) {
+			s.Update.Available, s.Updating = "2026.12.18.0", true
+		}),
+		"update-rolled-back": with(func(s *State) {
+			s.Update.Last = &struct {
+				Result string `json:"result"`
+				To     string `json:"to,omitempty"`
+			}{Result: "rolled_back", To: "2026.12.18.0"}
+		}),
+		"trust-pending": with(func(s *State) { s.TrustPending = true }),
+		"health-error": with(func(s *State) {
+			s.Snapshot.Health = []localapi.HealthItem{{Code: "relay_unreachable", Severity: "error", Title: "No relay is reachable from this computer"}}
+		}),
+		"reconnecting": with(func(s *State) {
+			s.Snapshot.Health = []localapi.HealthItem{{Code: "control_plane_unavailable", Severity: "warning", Title: "Can't reach the Paperboat server"}}
+		}),
+		"connecting":   with(func(s *State) { s.Service = ServiceStarting }),
+		"disconnected": with(func(s *State) { s.Service = ServiceOff }),
+		"signed-out": with(func(s *State) {
+			s.SignedIn, s.Account, s.Workspace, s.Machines, s.MachinesKnown = false, "", nil, nil, false
+			s.Snapshot.DaemonState = "awaiting_enrollment"
+		}),
+		"not-running":   {Service: ServiceMissing, Version: "2026.12.17.0", OpenAtLogin: true, Controls: true, Now: demoNow},
+		"other-account": {Service: ServiceReady, Controls: false, Owner: "ana", Version: "2026.12.17.0", OpenAtLogin: true, Now: demoNow},
+	}
+}

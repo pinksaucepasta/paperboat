@@ -10,6 +10,7 @@ fmt
 github.com/pinksaucepasta/paperboat/cli/cmd/browserterminal-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/environmentvault-wasm
 github.com/pinksaucepasta/paperboat/cli/cmd/pb
+github.com/pinksaucepasta/paperboat/cli/cmd/pb-tray
 github.com/pinksaucepasta/paperboat/cli/docs
 github.com/pinksaucepasta/paperboat/cli/internal/adminclient
 github.com/pinksaucepasta/paperboat/cli/internal/anonymize
@@ -170,6 +171,8 @@ github.com/pinksaucepasta/paperboat/cli/internal/systemenv
 github.com/pinksaucepasta/paperboat/cli/internal/telemetry
 github.com/pinksaucepasta/paperboat/cli/internal/testcert
 github.com/pinksaucepasta/paperboat/cli/internal/transfername
+github.com/pinksaucepasta/paperboat/cli/internal/tray
+github.com/pinksaucepasta/paperboat/cli/internal/traybin
 github.com/pinksaucepasta/paperboat/cli/internal/tunnel
 github.com/pinksaucepasta/paperboat/cli/internal/userpaths
 github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation

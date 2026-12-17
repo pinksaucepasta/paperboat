@@ -17,7 +17,12 @@ if ($env:SENTRY_DSN -cnotmatch '\Ahttps://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/
 $ldflags = "-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryDSN=$env:SENTRY_DSN -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryRelease=paperboat:$Version -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Distribution=official -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$Version -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$env:GITHUB_SHA -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$ServerUrl -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$ServerUrl"
 & go run ./tools/mkwinres -arch $Arch -out "cmd/pb/windows_manifest_windows_$Arch.syso" -version $Version
 if ($LASTEXITCODE -ne 0) { throw 'Windows resource generation failed.' }
-& go build -buildvcs=false -trimpath -ldflags $ldflags -o $output ./cmd/pb
+# The menu bar app rides inside pb.exe (internal/traybin, -tags traybundle): a GUI program, built first.
+& go run ./tools/mkwinres -tray -arch $Arch -out "cmd/pb-tray/winres_windows_$Arch.syso" -version $Version
+if ($LASTEXITCODE -ne 0) { throw 'Menu bar app resource generation failed.' }
+& go build -buildvcs=false -trimpath -ldflags "-s -w -H=windowsgui" -o internal/traybin/pb-tray ./cmd/pb-tray
+if ($LASTEXITCODE -ne 0) { throw 'Menu bar app build failed.' }
+& go build -buildvcs=false -trimpath -tags traybundle -ldflags $ldflags -o $output ./cmd/pb
 if ($LASTEXITCODE -ne 0) { throw 'Unified Windows candidate build failed.' }
 $info = (Get-Item $output).VersionInfo
 if ($info.FileDescription -ne 'Paperboat' -or $info.ProductName -ne 'Paperboat' -or $info.OriginalFilename -ne 'pb.exe') { throw "pb.exe version info is not Paperboat: $($info.FileDescription) / $($info.ProductName) / $($info.OriginalFilename)" }

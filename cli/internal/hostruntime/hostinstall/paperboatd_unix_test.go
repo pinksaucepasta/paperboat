@@ -262,6 +262,25 @@ func TestReinstallKeepsThePairedServerUnlessOneIsSelected(t *testing.T) {
 	}
 }
 
+// pb install records its menu bar choice (--no-menu-bar or not); an install that does not choose (pb login, pb pair)
+// keeps the recorded one.
+func TestInstallRecordsTheMenuBarChoiceAndOtherInstallsKeepIt(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://control.example", Source: installsource.Source{Version: "1"},
+		NoMenuBar: true, MenuBarSelected: true}
+	for _, step := range []struct {
+		noMenuBar, selected, want bool
+	}{{true, true, true}, {false, false, true}, {false, true, false}, {true, false, false}} {
+		request.NoMenuBar, request.MenuBarSelected = step.noMenuBar, step.selected
+		if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+			t.Fatal(err)
+		}
+		if record, err := h.readInstall(); err != nil || record.NoMenuBar != step.want {
+			t.Fatalf("after %+v: %+v %v", step, record, err)
+		}
+	}
+}
+
 // An install record that cannot be read stops a reinstall before anything changes: treated as a fresh install, the
 // machine silently took the caller's (often the default) server and the caller as its login user. The refusal names
 // the file and the command that clears it, as uninstall's does.

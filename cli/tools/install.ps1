@@ -15,6 +15,7 @@ Environment (all optional):
   PB_NAME     machine name
   PB_VERSION  install this release (like 2026.11.18.1) instead of the latest
   PB_REPO     owner/repo that publishes the releases
+  PB_NO_MENU_BAR=1  leave out the menu bar app (installed where a desktop exists)
 
 Errors stop the script with "pb installer: <what failed>; <what to do>". House style: see install.sh.
 pb.exe is not Authenticode-signed: trust comes from the release signature. Invoke-WebRequest saves no
@@ -148,7 +149,9 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
 }
 
 function Invoke-PaperboatInstall([string]$FilePath) {
-  $raw = & $FilePath 'install' '--json'
+  $installArgs = @('install', '--json')
+  if ($env:PB_NO_MENU_BAR -eq '1') { $installArgs += '--no-menu-bar' }
+  $raw = & $FilePath @installArgs
   if ($LASTEXITCODE -ne 0) {
     # pb's own --json error says why (a refusal, a missing administrator); the exit code alone does not.
     $code = $LASTEXITCODE

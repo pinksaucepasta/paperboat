@@ -3,14 +3,30 @@ package hostruntimecmd
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
 type currentCheckKey struct{}
+
+type menuBarKey struct{}
+
+// WithMenuBarChoice is pb install's choice of the menu bar app: off with --no-menu-bar, else on. An install without a
+// choice (pb login, pb pair) keeps the one recorded.
+func WithMenuBarChoice(ctx context.Context, off bool) context.Context {
+	return context.WithValue(ctx, menuBarKey{}, off)
+}
+
+// menuBarChoice is (off, chosen) from WithMenuBarChoice.
+func menuBarChoice(ctx context.Context) (off, chosen bool) {
+	off, chosen = ctx.Value(menuBarKey{}).(bool)
+	return off, chosen
+}
 
 // WithCurrentCheck gives an install the caller's check that source is already the active, healthy build: the install
 // then changes nothing and restarts nothing (update-matrix 12-05). Tailscale skips the version it already runs the same
@@ -26,8 +42,21 @@ func alreadyCurrent(ctx context.Context, source installsource.Source, selected s
 	if check == nil || (selected != "" && !sameServer(selected, serviceServer(ctx))) {
 		return false
 	}
+	// A changed menu bar choice is a change: the install records it and paperboatd places or removes the app.
+	if off, chosen := menuBarChoice(ctx); chosen && (off && trayPlaced() || !off && trayPossible() && !trayPlaced()) {
+		return false
+	}
 	return check(ctx, source)
 }
+
+// trayPossible and trayPlaced: the menu bar app can show here, and is in place; tests replace them.
+var (
+	trayPossible = hostinstall.TrayPossible
+	trayPlaced   = func() bool {
+		_, err := os.Stat(hostinstall.TrayExecutable())
+		return err == nil
+	}
+)
 
 // adminCall is adminapi.Call; tests replace it.
 var adminCall = adminapi.Call

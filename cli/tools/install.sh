@@ -109,6 +109,7 @@ setup=false
 pair=false
 join=true
 no_setup=false
+install_flags=
 token=${PB_TOKEN:-}
 token_file=
 machine_name=${PB_NAME:-}
@@ -143,6 +144,7 @@ Usage: install.sh [options]
   --ssh-port PORT               Existing SSH port used by managed SSH
   --recovery-output FILE        Save the recovery key during setup
   --no-setup                    Install only; do not add this computer to your account
+  --no-menu-bar                 Leave out the menu bar app (installed where a desktop exists)
   -h, --help                    Show this help
 EOF
 }
@@ -163,6 +165,7 @@ while [ "$#" -gt 0 ]; do
     --setup) setup=true; shift ;;
     --pair) pair=true; shift ;;
     --no-setup) setup=false; pair=false; join=false; no_setup=true; shift ;;
+    --no-menu-bar) install_flags=--no-menu-bar; shift ;;
     -h|--help) usage; exit 0 ;;
     *) say "pb installer: unknown option: $1"; usage >&2; exit 2 ;;
   esac
@@ -426,7 +429,8 @@ else
   echo "Installing the pb command..." >&2
   # pb install escalates its own privileged steps (sudo, or root already) and installs /usr/local/bin/pb; in user mode
   # (no systemd, no system install, not root) it needs no administrator and installs ~/.local/bin/pb.
-  "$installer_pb" install --json > "$install_result" || {
+  # shellcheck disable=SC2086 # install_flags is empty or one word
+  "$installer_pb" install --json $install_flags > "$install_result" || {
     status=$?
     reason=$(pb_error_field "$install_result" message)
     reference=$(pb_error_field "$install_result" support_reference)

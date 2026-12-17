@@ -73,12 +73,24 @@ fi
 
 ldflags="-s -w -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryDSN=$SENTRY_DSN -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultSentryRelease=paperboat:$version -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Distribution=official -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=${GITHUB_SHA:-unknown} -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=$server_url -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=$release_url"
 # Windows dialogs read the program name from the version resource: write it with this release's version.
+tray_ldflags="-s -w"
 if [ "$platform" = windows ]; then
   go run ./tools/mkwinres -arch "$architecture" -out "cmd/pb/windows_manifest_windows_${architecture}.syso" -version "$version"
+  go run ./tools/mkwinres -tray -arch "$architecture" -out "cmd/pb-tray/winres_windows_${architecture}.syso" -version "$version"
+  tray_ldflags="$tray_ldflags -H=windowsgui" # a GUI program: no console window at sign-in
 fi
+# The menu bar app rides inside pb (internal/traybin, -tags traybundle), so the one signed pb asset and its update
+# carry it: built first, for the same platform.
 CGO_ENABLED=0 GOOS="$platform" GOARCH="$architecture" go build \
   -buildvcs=false \
   -trimpath \
+  -ldflags "$tray_ldflags" \
+  -o internal/traybin/pb-tray \
+  ./cmd/pb-tray
+CGO_ENABLED=0 GOOS="$platform" GOARCH="$architecture" go build \
+  -buildvcs=false \
+  -trimpath \
+  -tags traybundle \
   -ldflags "$ldflags" \
   -o "$output" \
   ./cmd/pb

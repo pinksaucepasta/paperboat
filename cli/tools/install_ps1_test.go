@@ -386,3 +386,15 @@ func TestInstallPowerShellShowsPbInstallsOwnRefusal(t *testing.T) {
 		t.Fatalf("installer with a refusing pb install: %v\n%s", err, out)
 	}
 }
+
+// PB_NO_MENU_BAR=1 reaches pb install as --no-menu-bar.
+func TestInstallPowerShellPassesNoMenuBar(t *testing.T) {
+	r := windowsRelease(t)
+	calls, out, err := runWindowsInstaller(t, r, false, "PB_NO_MENU_BAR=1")
+	if err != nil {
+		t.Fatalf("installer failed: %v\n%s", err, out)
+	}
+	if joined := strings.Join(calls, "\n"); !strings.Contains(joined, "pb install --json --no-menu-bar") {
+		t.Fatalf("pb install did not get --no-menu-bar: %q", calls)
+	}
+}

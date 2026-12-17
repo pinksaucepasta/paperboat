@@ -528,6 +528,7 @@ recovery instructions before retrying an operation that may have created resourc
 	sshKnownHostsCommand.Flags().String("host", "", "")
 	sshKnownHostsCommand.Flags().String("port", "", "")
 	root.AddCommand(sshKnownHostsCommand)
+	root.AddCommand(trayFeedCommand())
 
 	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())

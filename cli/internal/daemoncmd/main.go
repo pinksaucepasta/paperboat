@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
@@ -442,6 +443,35 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			}()
 		}
 		teamShared := &teamSharedMachines{}
+		// The menu bar app shows the account from this daemon's snapshot: the workspaces and machines of the team
+		// lookup below, the signed-in profile, the cached console address and each workspace's waiting Team Inbox
+		// requests (the only added reads, each refresh, and only on a computer with the app).
+		source.Account = func(ctx context.Context) (*localapi.AccountStatus, error) {
+			if !menuBarAppInstalled() {
+				return nil, nil
+			}
+			profile, err := store.Load(cfg.ServerURL)
+			if err != nil {
+				return nil, err
+			}
+			credential, err := authSource.WithContext(ctx).Credential()
+			if err != nil {
+				return nil, err
+			}
+			scoped := func(workspace string) (*api.Client, error) {
+				client := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
+				return client, client.SetWorkspace(workspace)
+			}
+			console := ""
+			if coordinatorConfig.ConsoleURL != nil {
+				console = strings.TrimRight(coordinatorConfig.ConsoleURL(ctx), "/")
+			}
+			email := profile.Account.Email
+			if email == "" {
+				email = profile.Account.DisplayName
+			}
+			return teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+		}
 		var workspaceProblem string // logged once per change
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
 			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
@@ -608,4 +638,10 @@ func enrolledConfig(load func() (*config.Config, error), machineID func() (strin
 		return nil, "", err
 	}
 	return cfg, id, nil
+}
+
+// menuBarAppInstalled: paperboatd placed the menu bar app on this computer (hostinstall.EnsureTray).
+func menuBarAppInstalled() bool {
+	_, err := os.Stat(hostinstall.TrayExecutable())
+	return err == nil
 }

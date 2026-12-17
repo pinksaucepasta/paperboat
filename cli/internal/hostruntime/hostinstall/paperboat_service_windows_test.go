@@ -171,6 +171,9 @@ func TestInstallRecordNamesTheElevatingUser(t *testing.T) {
 	if record.LoginUser != `DESKTOP\ana` || record.SID != testSID || record.UID != -1 || record.GID != -1 || record.Home != `C:\Users\ana` || record.ControlURL != "https://control.example" || !record.Installed.Equal(now) {
 		t.Fatalf("record = %+v", record)
 	}
+	if record.NoMenuBar || !installRecord(InstallRequest{NoMenuBar: true}, now).NoMenuBar {
+		t.Fatal("the record does not carry the menu bar choice")
+	}
 }
 
 func TestInstallRequestValidation(t *testing.T) {

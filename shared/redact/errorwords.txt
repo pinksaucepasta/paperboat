@@ -561,6 +561,7 @@ bandwidth_throttled
 bandwidthgate
 banned
 banner
+bar
 bare
 base
 base64url
@@ -780,6 +781,7 @@ bundle
 bundle-max-bytes
 bundle_created
 bundle_hash
+bus
 business
 busy
 but
@@ -1138,6 +1140,7 @@ clienthello
 clients
 clientupdate
 cliout
+clipboard
 clock
 clock_sanity
 clock_skew
@@ -1707,6 +1710,7 @@ desired_mode
 desired_state
 desired_state_persisted
 desired_version
+desktop
 destination
 destination_busy
 destination_cannot_store
@@ -2776,6 +2780,7 @@ has_more
 hash
 hashes
 hashing
+hasn
 hasn't
 hat
 have
@@ -2963,6 +2968,7 @@ hyphen
 hyphens
 i
 i/o
+icon
 id
 idempotency
 idempotency-key
@@ -3354,6 +3360,7 @@ ipv4
 ipv6
 is
 is_default
+isn
 isn't
 isolated
 issuance
@@ -3689,6 +3696,10 @@ lower
 lower_latency
 lowercase
 lstat
+m_hermes
+m_pi
+m_studio
+m_win
 mac
 machine
 machine-authenticated
@@ -4004,6 +4015,7 @@ membership_generation
 memberships
 memory
 memory_bytes
+menu
 meow_acked
 meow_admitted
 meow_fanout
@@ -4096,6 +4108,7 @@ mode
 mode_change
 mode_forbids_publication
 module
+moment
 money
 money_not_configured
 money_unavailable
@@ -4452,6 +4465,7 @@ only
 opaque
 opaque_native_connection
 open
+open_at_login
 open_ssh
 open_streams
 openat
@@ -5079,6 +5093,7 @@ ping
 pinned
 pipe
 pipeauth
+pkexec
 place
 placed
 placeholder
@@ -5615,6 +5630,7 @@ quicdial
 quicend
 quicgate
 quick
+quit
 quota
 quote
 quoting
@@ -5932,6 +5948,7 @@ relay_service
 relay_service_lifecycle
 relay_session
 relay_targets
+relay_unreachable
 relay_wss
 relaylimits
 relayload
@@ -7296,6 +7313,7 @@ target_update
 target_version
 targets
 task
+tasks
 tax_id
 tc
 tcp
@@ -7668,6 +7686,8 @@ transport_lost
 transport_status
 transport_unavailable
 traverse
+tray
+traybin
 tree
 triage
 trip
@@ -8170,6 +8190,7 @@ watchdog
 watchdog_failure
 watcher
 way
+web
 webhook
 websocket
 websocket_ticket
@@ -8224,6 +8245,7 @@ withdrawn
 withdrawn_key_ids
 within
 without
+wl-copy
 won't
 word
 work
@@ -8364,7 +8386,9 @@ wsarecv
 wsasend
 wss
 x509
+xclip
 xn
+xsel
 xx
 yaml
 year

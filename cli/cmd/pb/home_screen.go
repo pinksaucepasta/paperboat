@@ -162,14 +162,7 @@ func pendingInboxCount(ctx context.Context, client *api.Client) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	requests, err := client.PendingTeamInboxRequests(ctx)
-	count := 0
-	for _, request := range requests {
-		if request.RecipientAccount == me.ID && request.Status == "pending" {
-			count++
-		}
-	}
-	return count, err
+	return client.PendingInboxCount(ctx, me.ID)
 }
 
 // withInboxCount hides Team Inbox when nothing waits and shows the count when something

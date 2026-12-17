@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -406,6 +407,82 @@ type Snapshot struct {
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
+	// Account is the signed-in account as the daemon read it with its machine list, for the menu bar app: it shows
+	// this and asks the server nothing itself (as Tailscale's systray reads only LocalAPI). Absent on a computer
+	// without the app, while signed out, and before the first read.
+	Account *AccountStatus `json:"account,omitempty"`
+}
+
+// AccountStatus is the account's address, its console and every workspace it belongs to.
+type AccountStatus struct {
+	Email      string            `json:"email,omitempty"`
+	ConsoleURL string            `json:"console_url,omitempty"`
+	Workspaces []WorkspaceStatus `json:"workspaces"`
+}
+
+// WorkspaceStatus is one workspace (personal or a team) as `pb switch` names it, its machines under their names
+// there (id: name) and the Team Inbox requests waiting for this account in it.
+type WorkspaceStatus struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Kind     string            `json:"kind"`
+	Machines map[string]string `json:"machines"`
+	Inbox    int               `json:"inbox"`
+}
+
+// maxWorkspaces bounds an account's workspaces in a snapshot.
+const maxWorkspaces = 64
+
+func (a AccountStatus) validate() bool {
+	if a.Email != "" && !safeText(a.Email) || a.ConsoleURL != "" && !validConsoleURL(a.ConsoleURL) || len(a.Workspaces) > maxWorkspaces {
+		return false
+	}
+	for _, workspace := range a.Workspaces {
+		if !safeValue(workspace.ID) || !safeText(workspace.Name) || !safeValue(workspace.Kind) || len(workspace.Machines) > maxMachines || workspace.Inbox < 0 {
+			return false
+		}
+		for id, name := range workspace.Machines {
+			if !safeValue(id) || !safeText(name) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Sanitized is a copy the snapshot accepts: at most maxWorkspaces workspaces and none of the entries validate refuses
+// (a name the menu cannot show is left out), so menu-only data never makes the whole snapshot invalid.
+func (a AccountStatus) Sanitized() AccountStatus {
+	out := AccountStatus{Email: a.Email, ConsoleURL: a.ConsoleURL, Workspaces: []WorkspaceStatus{}}
+	if out.Email != "" && !safeText(out.Email) {
+		out.Email = ""
+	}
+	if out.ConsoleURL != "" && !validConsoleURL(out.ConsoleURL) {
+		out.ConsoleURL = ""
+	}
+	for _, workspace := range a.Workspaces {
+		if len(out.Workspaces) == maxWorkspaces {
+			break
+		}
+		if !safeValue(workspace.ID) || !safeText(workspace.Name) || !safeValue(workspace.Kind) || workspace.Inbox < 0 {
+			continue
+		}
+		machines := make(map[string]string, min(len(workspace.Machines), maxMachines))
+		for id, name := range workspace.Machines {
+			if len(machines) < maxMachines && safeValue(id) && safeText(name) {
+				machines[id] = name
+			}
+		}
+		workspace.Machines = machines
+		out.Workspaces = append(out.Workspaces, workspace)
+	}
+	return out
+}
+
+// validConsoleURL: an absolute http(s) address the menu may open.
+func validConsoleURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && safeText(value) && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
 }
 
 // HomeRelay names the home relay by its node id (the label, a region, can be shared by several relays).
@@ -457,6 +534,9 @@ func (s Snapshot) Validate() error {
 		}
 	}
 	if s.HomeRelay != nil && (!safeValue(s.HomeRelay.NodeID) || s.HomeRelay.Region != "" && !safeValue(s.HomeRelay.Region)) {
+		return ErrInvalidResponse
+	}
+	if s.Account != nil && !s.Account.validate() {
 		return ErrInvalidResponse
 	}
 	seen := make(map[string]bool, len(s.Machines))

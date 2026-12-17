@@ -12,6 +12,7 @@ import (
 const fixturePB = `#!/bin/sh
 set -eu
 printf '%s\n' "$1" >> "$CALLS"
+printf '%s\n' "$*" >> "$CALLS.args"
 case "$1" in
 reset)
   printf '{"schema_version":"1","ok":false,"error":{"message":"private fixture detail"}}\n'
@@ -317,6 +318,28 @@ func TestInstallerShowsTheReleaseLookupAndChecksumsAsSteps(t *testing.T) {
 	for _, want := range []string{"Finding the latest Paperboat release...\n  ok (", "Downloading the signed checksums of release " + fakeVersion + "...\n  ok ("} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("installer output lacks step %q:\n%s", want, out)
+		}
+	}
+}
+
+// --no-menu-bar reaches pb install, which records it; without it pb install gets no such flag (the app is on).
+func TestInstallerPassesNoMenuBarToPbInstall(t *testing.T) {
+	skipOnWindows(t)
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--no-setup"}, "install --json\n"},
+		{[]string{"--no-setup", "--no-menu-bar"}, "install --json --no-menu-bar\n"},
+	} {
+		r := macRelease(t)
+		calls := filepath.Join(r.root, "calls")
+		if out, err := r.run(t, test.args, "SCENARIO=ok", "CALLS="+calls, "CANONICAL="+filepath.Join(r.root, "installed")); err != nil {
+			t.Fatalf("%q: %v %s", test.args, err, out)
+		}
+		got, err := os.ReadFile(calls + ".args")
+		if err != nil || !strings.HasPrefix(string(got), test.want) {
+			t.Fatalf("%q: pb calls = %q, want first %q (%v)", test.args, got, test.want, err)
 		}
 	}
 }

@@ -160,6 +160,8 @@ type Install struct {
 	Path       string    `json:"path,omitempty"` // Unix: the login user's PATH at pb install; the children's PATH starts with it
 	Version    string    `json:"version"`
 	Installed  time.Time `json:"installed_at"`
+	// NoMenuBar: pb install --no-menu-bar; paperboatd then keeps the menu bar app off this computer (EnsureTray).
+	NoMenuBar bool `json:"no_menu_bar,omitempty"`
 }
 
 var ErrNotInstalled = errors.New("paperboat is not installed on this computer")

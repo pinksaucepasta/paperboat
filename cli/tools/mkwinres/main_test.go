@@ -103,3 +103,24 @@ func TestBuiltWindowsExecutableNamesPaperboat(t *testing.T) {
 		}
 	}
 }
+
+// The menu bar app's object names Paperboat.exe and carries the app icon and per-monitor DPI awareness.
+func TestTrayObjectNamesTheAppWithIconAndDPIAwareness(t *testing.T) {
+	var b bytes.Buffer
+	if err := writeFor(&b, "2026.12.17.1", winres.ArchAMD64, trayExecutable); err != nil {
+		t.Fatal(err)
+	}
+	// winres writes <dpiAwareness>permonitorv2,system</dpiAwareness>.
+	for _, want := range []string{"Paperboat.exe", "permonitorv2"} {
+		if !bytes.Contains(b.Bytes(), utf16le(want)) && !bytes.Contains(b.Bytes(), []byte(want)) {
+			t.Errorf("tray resource object lacks %q", want)
+		}
+	}
+	rs, err := resources("2026.12.17.1", trayExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs.Get(winres.RT_GROUP_ICON, winres.ID(1), winres.LCIDNeutral) == nil {
+		t.Error("tray resources have no app icon")
+	}
+}

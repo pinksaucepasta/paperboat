@@ -115,6 +115,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		}
 		result = errors.Join(result, h.forgetUnit(ctx))
 	}
+	result = errors.Join(result, removeTray(ctx))
 	result = errors.Join(result, removeFixedTree(ctx, statedir.RunDir()))
 	result = errors.Join(result, removeFixedTree(ctx, statedir.Base()))
 	if info, err := os.Lstat(h.binary); err == nil {
