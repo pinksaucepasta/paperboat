@@ -16,6 +16,10 @@ from e2e.platforms.windows import WindowsDevice
 
 HOST_DRIVERS = {P.LINUX: LinuxDevice, P.MACOS: MacDevice, P.WINDOWS: WindowsDevice}
 ONLINE_TIMEOUT = 150     # a freshly paired machine shows Online (heartbeat; offline-after is 90 s)
+# (cell tag, host) -> epoch until which the host's first lease check proved the cell's need. A host reserved minutes
+# before its use (the cell's shared setup ran in between) owes only what is left of that, not a fresh need: a 1952 s
+# circlepool host reserved for 1800 s was refused 286 s later at 1666 s (golden GROUP-pair windows #3, 2026-12-17).
+PROMISED = {}
 
 
 def make(platform, label, host, log):
@@ -68,6 +72,12 @@ def acquire(t, role, platform, among=None, unused=False):
     need = durations.lease_need(t.test, t.platform)  # every runner of the cell, the browser's too
     lease_ends = {}  # name -> epoch its lease ends; None for a static host
 
+    def check_lease(host, name):
+        promised = PROMISED.get((t.tag, name))
+        left = pool.require_lease(host, name, need if promised is None else max(0, int(promised - time.time())), t.log)
+        PROMISED.setdefault((t.tag, name), time.time() + durations.capped_for(name, need))
+        lease_ends[name] = None if left is None else time.time() + left
+
     def prepare(name, role=role, platform=platform, clean=True):
         label = f'{role}-{name}' if platform not in P.CONTAINERS else f'{role}-{platform}-{name}'
         host = pool.golden_host(name)  # refused names run nothing at all
@@ -84,8 +94,7 @@ def acquire(t, role, platform, among=None, unused=False):
         device.keep_logs = functools.partial(removal_logs.save, t)
         if platform not in P.CONTAINERS:
             netblock.sweep(host, name, t.log)  # a block an earlier cell left: lifted and verified, or not this host
-        left = pool.require_lease(host, name, need, t.log)
-        lease_ends[name] = None if left is None else time.time() + left
+        check_lease(host, name)
         if platform in P.CONTAINERS:
             check = host.run(f'{device.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
@@ -131,8 +140,7 @@ def acquire(t, role, platform, among=None, unused=False):
         host = pool.golden_host(name)
         if not host.probe():
             raise V.SetupError('does not answer over ssh')
-        left = pool.require_lease(host, name, need, t.log)
-        lease_ends[name] = None if left is None else time.time() + left
+        check_lease(host, name)
         label = f'{role}-{name}-{secrets.token_hex(2)}'
         device = packed.machine(platform, label, host, hostbudget.packing(), lambda result: t.command(label, result))
         device.keep_logs = functools.partial(removal_logs.save, t)
