@@ -474,7 +474,12 @@ func (e *userError) text() string {
 func (e *userError) Unwrap() error { return e.cause }
 
 // DiagnosticSupportReference is the server's reference this failure was given, if any (supportref.Carrier).
-func (e *userError) DiagnosticSupportReference() string { return e.reference }
+func (e *userError) DiagnosticSupportReference() string {
+	if e == nil {
+		return ""
+	}
+	return e.reference
+}
 
 func failure(code, message string, cause error) error {
 	return &userError{code: code, message: message, cause: cause}
