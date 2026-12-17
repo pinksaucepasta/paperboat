@@ -73,7 +73,7 @@ const nodeHeader = "X-Paperboat-Node"
 var nodeIdentity atomic.Pointer[[2]string] // {name, id}, set once at start
 
 // SetNode sets the node name the error pages and their headers show (config.NodeName: <region>-<label>, for example
-// europe-helsinki-1) and the node id the log lines carry beside it (an internal id, never shown to a visitor).
+// europe-helsinki-1) and the node id the log lines and the public edgeNodeHeader carry beside it.
 func SetNode(name, id string) { nodeIdentity.Store(&[2]string{name, id}) }
 
 func currentNode() string {
