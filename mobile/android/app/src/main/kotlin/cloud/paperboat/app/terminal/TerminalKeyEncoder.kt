@@ -22,7 +22,15 @@ internal object TerminalKeyEncoder {
     "end" -> KeyEvent.KEYCODE_MOVE_END
     "pageUp" -> KeyEvent.KEYCODE_PAGE_UP
     "pageDown" -> KeyEvent.KEYCODE_PAGE_DOWN
-    else -> null
+    "insert" -> KeyEvent.KEYCODE_INSERT
+    "delete" -> KeyEvent.KEYCODE_FORWARD_DEL
+    else -> functionKey(name)
+  }
+
+  // "f1".."f12"
+  private fun functionKey(name: String): Int? {
+    val number = if (name.length in 2..3 && name[0] == 'f') name.substring(1).toIntOrNull() else null
+    return number?.takeIf { it in 1..12 }?.let { KeyEvent.KEYCODE_F1 + it - 1 }
   }
 
   /** xterm modifier parameter: 1 + shift 1 + alt 2 + ctrl 4 + meta 8. */

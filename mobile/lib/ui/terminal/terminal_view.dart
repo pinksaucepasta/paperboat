@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
+import 'terminal_prefs.dart';
 
 /// View-local calls on the native terminal (CONTRACT.md "Native terminal view").
 abstract class TerminalSurfaceController {
@@ -23,6 +24,12 @@ abstract class TerminalSurfaceController {
 
   /// Text typed on the extra-keys row; the latch applies to it like to the keyboard's.
   Future<void> sendText(String text);
+
+  /// The web links on the screen and in its scrollback, newest first, each once.
+  Future<List<String>> links();
+
+  /// Hands a web link to the system; throws when no app can open it.
+  Future<void> openLink(String url);
 }
 
 class TerminalViewRequest {
@@ -30,6 +37,9 @@ class TerminalViewRequest {
     required this.handle,
     required this.fontSize,
     required this.dark,
+    required this.label,
+    required this.bell,
+    required this.volumeKeys,
     required this.onCreated,
     required this.onFontSize,
     required this.onModifiers,
@@ -38,6 +48,13 @@ class TerminalViewRequest {
   final String handle;
   final double fontSize;
   final bool dark;
+
+  /// What the bell notification calls this terminal: the machine's name.
+  final String label;
+  final BellPrefs bell;
+
+  /// The volume keys make the text larger and smaller.
+  final bool volumeKeys;
   final void Function(TerminalSurfaceController controller) onCreated;
 
   /// The person pinched to a new text size.
@@ -69,6 +86,9 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
   _ChannelController? _controller;
   late double _fontSize = widget.request.fontSize;
   late bool _dark = widget.request.dark;
+  late BellPrefs _bell = widget.request.bell;
+  late String _label = widget.request.label;
+  late bool _volumeKeys = widget.request.volumeKeys;
 
   @override
   void didUpdateWidget(_AndroidTerminal old) {
@@ -81,6 +101,17 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
     if (r.dark != _dark) {
       _dark = r.dark;
       _controller?.setDark(_dark);
+    }
+    if (r.bell != _bell || r.label != _label) {
+      final turnedOn = r.bell.notify && !_bell.notify;
+      _bell = r.bell;
+      _label = r.label;
+      _controller?.setBell(_bell, _label);
+      if (turnedOn) _controller?.requestNotifications();
+    }
+    if (r.volumeKeys != _volumeKeys) {
+      _volumeKeys = r.volumeKeys;
+      _controller?.setVolumeKeys(_volumeKeys);
     }
   }
 
@@ -99,6 +130,8 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       return null;
     });
     _controller = _ChannelController(channel);
+    // Android asks once, and only a person who turned the notification on is asked.
+    if (_bell.notify) _controller!.requestNotifications();
     widget.request.onCreated(_controller!);
   }
 
@@ -111,6 +144,8 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
         'handle': r.handle,
         'fontSize': r.fontSize,
         'dark': r.dark,
+        'bell': r.bell.toChannel(r.label),
+        'volumeKeys': r.volumeKeys,
       },
       creationParamsCodec: const StandardMessageCodec(),
       onPlatformViewCreated: _created,
@@ -152,6 +187,26 @@ class _ChannelController implements TerminalSurfaceController {
   @override
   Future<void> sendText(String text) =>
       _channel.invokeMethod<void>('sendText', {'text': text});
+
+  @override
+  Future<List<String>> links() async {
+    final reply = await _channel.invokeMapMethod<String, Object?>('links');
+    final links = reply?['links'];
+    return links is List ? links.whereType<String>().toList() : const [];
+  }
+
+  @override
+  Future<void> openLink(String url) =>
+      _channel.invokeMethod<void>('openLink', {'url': url});
+
+  Future<void> setBell(BellPrefs bell, String label) =>
+      _channel.invokeMethod<void>('setBell', bell.toChannel(label));
+
+  Future<void> setVolumeKeys(bool on) =>
+      _channel.invokeMethod<void>('setVolumeKeys', {'on': on});
+
+  Future<void> requestNotifications() =>
+      _channel.invokeMethod<void>('requestNotifications');
 
   @override
   Future<void> setModifiers({required bool ctrl, required bool alt}) =>

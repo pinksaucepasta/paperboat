@@ -1,6 +1,11 @@
 package cloud.paperboat.app.terminal
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.View
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -13,7 +18,9 @@ import io.flutter.plugin.platform.PlatformViewFactory
  * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, dark})`.
  * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setDark {dark},
  * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt} (the row's sticky latch),
- * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown) and sendText {text}.
+ * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown, insert, delete, f1..f12) and sendText {text},
+ * setBell {sound, vibrate, notify, volume, label}, setVolumeKeys {on} (the volume keys resize the text),
+ * links -> {links: [url]} (web links on the screen and in its scrollback), openLink {url} and requestNotifications.
  * The view reports back on the same channel as the method `event`: pinch zoom as
  * {type: "fontSize", size}, and a key using up the latch as {type: "modifiers", ctrl, alt}.
  */
@@ -30,6 +37,7 @@ internal class TerminalPlatformView(
     val handle = requireNotNull(params["handle"] as? String) { "terminal view needs a handle" }
     val fontSize = (params["fontSize"] as? Number)?.toFloat() ?: DEFAULT_FONT_SP
     val dark = params["dark"] as? Boolean ?: true
+    TerminalAlerts.attach(context)
     terminalView = TerminalView(
       context,
       TerminalRegistry.model(handle),
@@ -38,7 +46,19 @@ internal class TerminalPlatformView(
       { size -> channel.invokeMethod("event", mapOf("type" to "fontSize", "size" to size.toDouble())) },
       { ctrl, alt -> channel.invokeMethod("event", mapOf("type" to "modifiers", "ctrl" to ctrl, "alt" to alt)) }
     )
+    (params["bell"] as? Map<*, *>)?.let(::applyBell)
+    terminalView.setVolumeKeysResize(params["volumeKeys"] as? Boolean ?: false)
     channel.setMethodCallHandler(this)
+  }
+
+  private fun applyBell(args: Map<*, *>) {
+    val config = BellConfig(
+      sound = args["sound"] as? Boolean ?: false,
+      vibrate = args["vibrate"] as? Boolean ?: false,
+      notify = args["notify"] as? Boolean ?: false,
+      volume = (args["volume"] as? Number)?.toFloat()?.coerceIn(0f, 1f) ?: BellConfig().volume,
+    )
+    terminalView.setBell(config, args["label"] as? String ?: "")
   }
 
   override fun getView(): View = terminalView
@@ -67,11 +87,40 @@ internal class TerminalPlatformView(
         val text = call.argument<String>("text")
         if (text == null) badArguments(call, result) else terminalView.sendText(text).also { result.success(null) }
       }
+      "setBell" -> {
+        val args = call.arguments as? Map<*, *>
+        if (args == null) badArguments(call, result) else applyBell(args).also { result.success(null) }
+      }
+      "setVolumeKeys" -> {
+        val on = call.argument<Boolean>("on")
+        if (on == null) badArguments(call, result) else terminalView.setVolumeKeysResize(on).also { result.success(null) }
+      }
+      "links" -> result.success(mapOf("links" to terminalView.links()))
+      "openLink" -> {
+        val url = call.argument<String>("url")
+        if (url == null || !terminalView.openLink(url)) {
+          result.error("cannot_open", "No app on this phone can open that link.", null)
+        } else {
+          result.success(null)
+        }
+      }
+      "requestNotifications" -> requestNotifications().also { result.success(null) }
       "focus" -> terminalView.focusInput().also { result.success(null) }
       "copy" -> result.success(mapOf("copied" to terminalView.copy()))
       "paste" -> terminalView.paste().also { result.success(null) }
       "selectAll" -> terminalView.selectAll().also { result.success(null) }
       else -> result.notImplemented()
+    }
+  }
+
+  /** Android 13+ asks before a bell notification can show; the answer is read when a bell rings, so none is kept. */
+  private fun requestNotifications() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    var owner = terminalView.context
+    while (owner is ContextWrapper && owner !is Activity) owner = owner.baseContext
+    val activity = owner as? Activity ?: return
+    if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+      activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
     }
   }
 
@@ -90,6 +139,7 @@ internal class TerminalPlatformView(
 
   private companion object {
     const val DEFAULT_FONT_SP = 14f
+    const val REQUEST_NOTIFICATIONS = 4721
   }
 }
 

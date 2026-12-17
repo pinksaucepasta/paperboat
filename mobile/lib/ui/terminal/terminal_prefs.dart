@@ -1,0 +1,148 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../state/settings.dart';
+import 'extra_key_defs.dart';
+
+/// What the terminal does when a program rings its bell (BEL): ConnectBot's bell, bellVibrate, bellNotification
+/// and bellVolume.
+@immutable
+class BellPrefs {
+  const BellPrefs({
+    this.sound = false,
+    this.vibrate = true,
+    this.notify = false,
+    this.volume = defaultVolume,
+  });
+
+  static const defaultVolume = 0.25;
+
+  final bool sound;
+  final bool vibrate;
+
+  /// A notification when the terminal is not on screen.
+  final bool notify;
+
+  /// 0 to 1, for the sound.
+  final double volume;
+
+  BellPrefs copyWith({
+    bool? sound,
+    bool? vibrate,
+    bool? notify,
+    double? volume,
+  }) => BellPrefs(
+    sound: sound ?? this.sound,
+    vibrate: vibrate ?? this.vibrate,
+    notify: notify ?? this.notify,
+    volume: volume ?? this.volume,
+  );
+
+  /// The native view's form; [label] names the terminal in its notification.
+  Map<String, Object> toChannel(String label) => {
+    'sound': sound,
+    'vibrate': vibrate,
+    'notify': notify,
+    'volume': volume,
+    'label': label,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is BellPrefs &&
+      other.sound == sound &&
+      other.vibrate == vibrate &&
+      other.notify == notify &&
+      other.volume == volume;
+
+  @override
+  int get hashCode => Object.hash(sound, vibrate, notify, volume);
+}
+
+/// The terminal's own preferences: the bell, the volume keys and the extra-keys row. Saved as they change.
+class TerminalPrefs extends ChangeNotifier {
+  TerminalPrefs(this._store);
+
+  static Future<TerminalPrefs> load(SettingsStore store) async {
+    final p = TerminalPrefs(store);
+    final volume = double.tryParse(await store.read(_bellVolumeKey) ?? '');
+    p._bell = BellPrefs(
+      sound: await store.read(_bellSoundKey) == 'on',
+      vibrate: await store.read(_bellVibrateKey) != 'off',
+      notify: await store.read(_bellNotifyKey) == 'on',
+      volume: (volume ?? BellPrefs.defaultVolume).clamp(0.0, 1.0),
+    );
+    p._volumeKeys = await store.read(_volumeKeysKey) != 'off';
+    p._extraKeys = _parseKeys(await store.read(_extraKeysKey));
+    return p;
+  }
+
+  static const _bellSoundKey = 'terminal.bellSound';
+  static const _bellVibrateKey = 'terminal.bellVibrate';
+  static const _bellNotifyKey = 'terminal.bellNotify';
+  static const _bellVolumeKey = 'terminal.bellVolume';
+  static const _volumeKeysKey = 'terminal.volumeKeys';
+  static const _extraKeysKey = 'terminal.extraKeys';
+
+  final SettingsStore _store;
+  BellPrefs _bell = const BellPrefs();
+  bool _volumeKeys = true;
+  List<ExtraKeyDef> _extraKeys = defaultExtraKeys;
+
+  BellPrefs get bell => _bell;
+
+  /// True when the volume keys make the text larger and smaller (ConnectBot's volumefont, on by default).
+  bool get volumeKeys => _volumeKeys;
+  List<ExtraKeyDef> get extraKeys => _extraKeys;
+  bool get extraKeysAreDefault => identical(_extraKeys, defaultExtraKeys);
+
+  void setBell(BellPrefs bell) {
+    if (bell == _bell) return;
+    _bell = bell;
+    notifyListeners();
+    _save(_bellSoundKey, bell.sound ? 'on' : 'off');
+    _save(_bellVibrateKey, bell.vibrate ? 'on' : 'off');
+    _save(_bellNotifyKey, bell.notify ? 'on' : 'off');
+    _save(_bellVolumeKey, '${bell.volume}');
+  }
+
+  void setVolumeKeys(bool on) {
+    if (on == _volumeKeys) return;
+    _volumeKeys = on;
+    notifyListeners();
+    _save(_volumeKeysKey, on ? 'on' : 'off');
+  }
+
+  /// Replaces the row. The row never holds more than [ExtraKeyDef.maxKeys] keys.
+  void setExtraKeys(List<ExtraKeyDef> keys) {
+    _extraKeys = List.unmodifiable(keys.take(ExtraKeyDef.maxKeys));
+    notifyListeners();
+    _save(_extraKeysKey, jsonEncode([for (final k in _extraKeys) k.toJson()]));
+  }
+
+  void resetExtraKeys() {
+    _extraKeys = defaultExtraKeys;
+    notifyListeners();
+    _save(_extraKeysKey, '');
+  }
+
+  void _save(String key, String value) =>
+      _store.write(key, value).catchError((Object _) {});
+
+  /// The saved row; the default when nothing is saved or it cannot be read. Entries the catalog no longer
+  /// knows are dropped.
+  static List<ExtraKeyDef> _parseKeys(String? saved) {
+    if (saved == null || saved.isEmpty) return defaultExtraKeys;
+    try {
+      final list = jsonDecode(saved);
+      if (list is! List) return defaultExtraKeys;
+      return List.unmodifiable([
+        for (final entry in list.take(ExtraKeyDef.maxKeys))
+          ?ExtraKeyDef.fromJson(entry),
+      ]);
+    } on FormatException {
+      return defaultExtraKeys;
+    }
+  }
+}

@@ -12,6 +12,9 @@ class FakeTerminalController implements TerminalSurfaceController {
   final calls = <String>[];
   late TerminalViewRequest request;
 
+  /// What the view finds on the screen: the web links.
+  List<String> linkList = [];
+
   @override
   Future<bool> copy() async {
     calls.add('copy');
@@ -38,6 +41,15 @@ class FakeTerminalController implements TerminalSurfaceController {
 
   @override
   Future<void> sendText(String text) async => calls.add('text $text');
+
+  @override
+  Future<List<String>> links() async {
+    calls.add('links');
+    return linkList;
+  }
+
+  @override
+  Future<void> openLink(String url) async => calls.add('open $url');
 
   @override
   Future<void> setModifiers({required bool ctrl, required bool alt}) async =>

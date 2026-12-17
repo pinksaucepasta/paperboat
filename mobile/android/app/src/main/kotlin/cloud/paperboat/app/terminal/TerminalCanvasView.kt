@@ -17,6 +17,8 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
 import kotlin.math.ceil
 import kotlin.math.max
@@ -66,6 +68,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     const val FLAG_UNDERLINE = 1 shl 7
     const val FLAG_SELECTED = 1 shl 8
 
+    private const val SPEAK_DELAY_MS = 400L
+
     const val MIN_FONT_SP = 8f
     const val MAX_FONT_SP = 32f
 
@@ -95,7 +99,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       val rows = scrollRemainder.toInt()
       if (rows != 0) {
         scrollRemainder -= rows
-        onScrollRows?.invoke(rows)
+        scrollBy(rows)
       }
       postOnAnimation(this)
     }
@@ -110,6 +114,16 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       postDelayed(this, 500)
     }
   }
+
+  // What a screen reader has been told: the last frame's lines, and the new lines waiting for a pause in the output.
+  private var spokenLines: List<String>? = null
+  private var spokenSize = 0
+  private val pendingSpeech = StringBuilder()
+  private val speak = Runnable {
+    if (pendingSpeech.isNotEmpty()) announceForAccessibility(pendingSpeech.toString())
+    pendingSpeech.setLength(0)
+  }
+  private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
 
   var onScrollRows: ((Int) -> Unit)? = null
   var onRequestKeyboard: (() -> Unit)? = null
@@ -186,18 +200,66 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     isClickable = true
     isFocusable = true
     isFocusableInTouchMode = true
-    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    // The screen is readable text for TalkBack (ConnectBot: util/PreferenceConstants.kt:44 terminal accessibility).
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     paint.typeface = typefaces.regular
     updateCellMetrics()
   }
 
   fun setFrame(value: TerminalFrame) {
     frame = value
+    if (accessibility?.isEnabled == true) speakChanges(value) else spokenLines = null
     cursorOn = true
     updateSelectionEndpoints()
     removeCallbacks(cursorBlink)
     if (value.cursorBlinking && value.cursorVisible) postDelayed(cursorBlink, 500)
     invalidate()
+  }
+
+  // Announce what output added, not what scrolling or a resize moved: those only change which lines are in view.
+  private fun speakChanges(value: TerminalFrame) {
+    val lines = value.lines()
+    val before = spokenLines
+    val size = value.cols * value.rows
+    spokenLines = lines
+    val moved = before == null || size != spokenSize || scrolledByPerson
+    spokenSize = size
+    scrolledByPerson = false
+    if (moved) return
+    val added = TerminalAnnouncer.added(before!!, lines, value.cursorY)
+    if (added.isEmpty()) return
+    if (pendingSpeech.isNotEmpty()) pendingSpeech.append('\n')
+    pendingSpeech.append(added)
+    if (pendingSpeech.length > TerminalAnnouncer.MAX_CHARS) pendingSpeech.delete(0, pendingSpeech.length - TerminalAnnouncer.MAX_CHARS)
+    removeCallbacks(speak)
+    postDelayed(speak, SPEAK_DELAY_MS)
+  }
+
+  private var scrolledByPerson = false
+
+  private fun scrollBy(rows: Int) {
+    scrolledByPerson = true
+    onScrollRows?.invoke(rows)
+  }
+
+  override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+    super.onInitializeAccessibilityNodeInfo(info)
+    val lines = frame?.lines().orEmpty()
+    info.contentDescription = "Terminal"
+    info.text = lines.joinToString("\n").trimEnd()
+    info.isScrollable = true
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+    info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+  }
+
+  override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+    // A page, less one row so the line at the edge stays in view.
+    val page = max((frame?.rows ?: 2) - 1, 1)
+    return when (action) {
+      AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> true.also { scrollBy(page) }
+      AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> true.also { scrollBy(-page) }
+      else -> super.performAccessibilityAction(action, arguments)
+    }
   }
 
   fun resetSelectionState() {
@@ -302,6 +364,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   override fun onDetachedFromWindow() {
     removeCallbacks(cursorBlink)
     removeCallbacks(flingRunnable)
+    removeCallbacks(speak)
     actionMode?.finish()
     super.onDetachedFromWindow()
   }
@@ -649,7 +712,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       val rows = scrollRemainder.toInt()
       if (rows != 0) {
         scrollRemainder -= rows
-        onScrollRows?.invoke(rows)
+        scrollBy(rows)
       }
       return true
     }

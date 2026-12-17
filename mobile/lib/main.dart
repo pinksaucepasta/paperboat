@@ -7,6 +7,7 @@ import 'core/channel_core.dart';
 import 'core/reporting.dart';
 import 'state/app_models.dart';
 import 'state/settings.dart';
+import 'ui/terminal/terminal_prefs.dart';
 
 /// The control plane address, set by the build (`--dart-define=PAPERBOAT_SERVER_URL=...`).
 const _serverUrl = String.fromEnvironment('PAPERBOAT_SERVER_URL');
@@ -22,13 +23,16 @@ Future<void> main() async {
     appRunner: () async {
       WidgetsFlutterBinding.ensureInitialized();
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      final settings = await Settings.load(PrefsSettingsStore());
+      final store = PrefsSettingsStore();
+      final settings = await Settings.load(store);
+      final terminalPrefs = await TerminalPrefs.load(store);
       runApp(
         PaperboatApp(
           models: AppModels(
             core: ChannelCore(reportingDsn: _reportingDsn, release: _release),
             settings: settings,
             serverUrl: _serverUrl,
+            terminalPrefs: terminalPrefs,
           ),
         ),
       );

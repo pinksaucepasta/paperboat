@@ -11,10 +11,12 @@ import '../../widgets/copy.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
+import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
+import 'terminal_settings_screen.dart';
 import 'terminal_view.dart';
 
-enum _Action { selectAll, larger, smaller, close, end }
+enum _Action { selectAll, links, larger, smaller, settings, close, end }
 
 /// A machine's terminals: tabs, the native terminal, a state overlay and the extra-keys row.
 /// Sessions stay open in [TerminalHub] when this screen closes.
@@ -125,6 +127,18 @@ class _TerminalScreenState extends State<TerminalScreen> {
     showMessage(context, 'Copied');
   }
 
+  Future<void> _showLinks() async {
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      final links = await controller.links();
+      if (!mounted) return;
+      await showTerminalLinks(context, links, controller.openLink);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
     final machineId = widget.machineId;
@@ -161,6 +175,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
     switch (action) {
       case _Action.selectAll:
         _controller?.selectAll();
+      case _Action.links:
+        _showLinks();
+      case _Action.settings:
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const TerminalSettingsScreen(),
+          ),
+        );
       case _Action.larger:
         settings.setFontSize(settings.fontSize + 1);
       case _Action.smaller:
@@ -181,6 +203,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         models.settings,
         models.session,
         models.machines,
+        models.terminalPrefs,
       ]),
       builder: (context, _) {
         final machine = models.machines.byId(widget.machineId);
@@ -215,8 +238,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
       onSelected: (a) => _menu(a, tab, models.settings),
       itemBuilder: (context) => const [
         PopupMenuItem(value: _Action.selectAll, child: Text('Select all')),
+        PopupMenuItem(value: _Action.links, child: Text('Links on screen')),
         PopupMenuItem(value: _Action.larger, child: Text('Larger text')),
         PopupMenuItem(value: _Action.smaller, child: Text('Smaller text')),
+        PopupMenuItem(
+          value: _Action.settings,
+          child: Text('Terminal settings'),
+        ),
         PopupMenuItem(value: _Action.close, child: Text('Close terminal')),
         PopupMenuItem(value: _Action.end, child: Text('End session')),
       ],
@@ -264,6 +292,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
                           handle: tab.handle,
                           fontSize: models.settings.fontSize,
                           dark: dark,
+                          label:
+                              models.machines.byId(widget.machineId)?.alias ??
+                              '',
+                          bell: models.terminalPrefs.bell,
+                          volumeKeys: models.terminalPrefs.volumeKeys,
                           onCreated: (c) => _controller = c,
                           onFontSize: models.settings.setFontSize,
                           onModifiers: (ctrl, alt) {
@@ -290,6 +323,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         SafeArea(
           top: false,
           child: ExtraKeys(
+            keys: models.terminalPrefs.extraKeys,
             ctrl: _ctrl,
             alt: _alt,
             onKey: (key) => _viewCall(() => _controller?.sendKey(key)),

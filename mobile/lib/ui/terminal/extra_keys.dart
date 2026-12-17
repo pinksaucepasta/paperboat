@@ -4,40 +4,15 @@ import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/motion.dart';
 import '../../theme/space.dart';
+import 'extra_key_defs.dart';
 
-/// A key of the row. [key] is a name the native view encodes like the same hardware key
-/// (esc, tab, up, down, left, right, home, end, pageUp, pageDown); [text] is typed as text.
-class _Key {
-  const _Key(this.label, this.semantics, {this.key, this.text});
-  final String label;
-  final String semantics;
-  final String? key;
-  final String? text;
-}
-
-const _keys = [
-  _Key('Esc', 'Escape', key: 'esc'),
-  _Key('Tab', 'Tab', key: 'tab'),
-  // Ctrl and Alt sit here, between Tab and the arrows.
-  _Key('←', 'Left arrow', key: 'left'),
-  _Key('↑', 'Up arrow', key: 'up'),
-  _Key('↓', 'Down arrow', key: 'down'),
-  _Key('→', 'Right arrow', key: 'right'),
-  _Key('|', 'Pipe', text: '|'),
-  _Key('~', 'Tilde', text: '~'),
-  _Key('/', 'Slash', text: '/'),
-  _Key('Home', 'Home', key: 'home'),
-  _Key('End', 'End', key: 'end'),
-  _Key('PgUp', 'Page up', key: 'pageUp'),
-  _Key('PgDn', 'Page down', key: 'pageDown'),
-];
-
-/// Esc, Tab, Ctrl, Alt, arrows and the symbols a phone keyboard hides. Ctrl and Alt latch
-/// for the next key typed on the row or on Android's keyboard; the native view owns the
-/// latch and says when a key used it up, so [ctrl] and [alt] only show it.
+/// The person's keys (Esc, Tab, Ctrl, Alt, arrows and the symbols a phone keyboard hides by default), then Paste
+/// and the keyboard button. Ctrl and Alt latch for the next key typed on the row or on Android's keyboard; the
+/// native view owns the latch and says when a key used it up, so [ctrl] and [alt] only show it.
 class ExtraKeys extends StatelessWidget {
   const ExtraKeys({
     super.key,
+    required this.keys,
     required this.ctrl,
     required this.alt,
     required this.onKey,
@@ -47,6 +22,7 @@ class ExtraKeys extends StatelessWidget {
     required this.onKeyboard,
   });
 
+  final List<ExtraKeyDef> keys;
   final bool ctrl;
   final bool alt;
   final void Function(String key) onKey;
@@ -55,10 +31,10 @@ class ExtraKeys extends StatelessWidget {
   final VoidCallback onPaste;
   final VoidCallback onKeyboard;
 
-  void _press(BuildContext context, _Key k) {
+  void _press(BuildContext context, ExtraKeyDef k) {
     AppScope.of(context).haptics.selection();
     final key = k.key;
-    key != null ? onKey(key) : onText(k.text!);
+    key != null ? onKey(key) : onText(k.typed);
   }
 
   void _latch(BuildContext context, {required bool toggleCtrl}) {
@@ -91,22 +67,7 @@ class ExtraKeys extends StatelessWidget {
                 horizontal: Space.x2,
                 vertical: 3,
               ),
-              children: [
-                for (final k in _keys.take(2)) _chip(context, k),
-                _KeyChip(
-                  label: 'Ctrl',
-                  semantics: 'Control',
-                  active: ctrl,
-                  onTap: () => _latch(context, toggleCtrl: true),
-                ),
-                _KeyChip(
-                  label: 'Alt',
-                  semantics: 'Alt',
-                  active: alt,
-                  onTap: () => _latch(context, toggleCtrl: false),
-                ),
-                for (final k in _keys.skip(2)) _chip(context, k),
-              ],
+              children: [for (final k in keys) _chip(context, k)],
             ),
           ),
           IconButton(
@@ -124,11 +85,24 @@ class ExtraKeys extends StatelessWidget {
     );
   }
 
-  Widget _chip(BuildContext context, _Key k) => _KeyChip(
-    label: k.label,
-    semantics: k.semantics,
-    onTap: () => _press(context, k),
-  );
+  Widget _chip(BuildContext context, ExtraKeyDef k) {
+    final modifier = k.modifier;
+    if (modifier == null) {
+      return _KeyChip(
+        label: k.label,
+        semantics: k.semantics,
+        onTap: () => _press(context, k),
+      );
+    }
+    final isCtrl = modifier == ExtraKeyModifier.ctrl;
+    return _KeyChip(
+      label: k.label,
+      semantics: k.semantics,
+      active: isCtrl ? ctrl : alt,
+      toggle: true,
+      onTap: () => _latch(context, toggleCtrl: isCtrl),
+    );
+  }
 }
 
 class _KeyChip extends StatefulWidget {
@@ -137,12 +111,16 @@ class _KeyChip extends StatefulWidget {
     required this.semantics,
     required this.onTap,
     this.active = false,
+    this.toggle = false,
   });
 
   final String label;
   final String semantics;
   final VoidCallback onTap;
   final bool active;
+
+  /// A latch (Ctrl, Alt): a screen reader says whether it is on.
+  final bool toggle;
 
   @override
   State<_KeyChip> createState() => _KeyChipState();
@@ -157,7 +135,7 @@ class _KeyChipState extends State<_KeyChip> {
     final active = widget.active;
     return Semantics(
       button: true,
-      toggled: widget.label == 'Ctrl' || widget.label == 'Alt' ? active : null,
+      toggled: widget.toggle ? active : null,
       label: widget.semantics,
       excludeSemantics: true,
       onTap: widget.onTap,

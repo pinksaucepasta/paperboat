@@ -6,6 +6,7 @@ import '../core/core.dart';
 import '../core/events.dart';
 import '../core/models.dart';
 import '../theme/motion.dart';
+import '../ui/terminal/terminal_prefs.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
 import 'errors.dart';
@@ -24,7 +25,9 @@ class AppModels {
     required this.settings,
     required this.serverUrl,
     this.terminalView = androidTerminalView,
-  }) : haptics = Haptics(settings) {
+    TerminalPrefs? terminalPrefs,
+  }) : haptics = Haptics(settings),
+       terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics);
     machines = MachinesModel(core, () => workspace.current?.id);
@@ -38,6 +41,9 @@ class AppModels {
   final Settings settings;
   final String serverUrl;
   final TerminalViewBuilder terminalView;
+
+  /// The terminal's bell, volume keys and extra-keys row.
+  final TerminalPrefs terminalPrefs;
   final Haptics haptics;
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
