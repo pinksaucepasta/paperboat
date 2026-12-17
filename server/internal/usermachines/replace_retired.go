@@ -232,3 +232,18 @@ func (s *Service) finishFreshReplacementTx(ctx context.Context, tx *db.Tx, userI
 	}
 	return s.auditReplacedTx(ctx, tx, userID, dbsqlc.UserMachine{ID: retiredID, Alias: replacement.Alias}, replacement.ID)
 }
+
+// heldByReplacedRecord reports whether alias is the name of the record this pairing replaces: the reset computer
+// coming back under its own typed name (pb reset, then pb pair --name). That is no conflict: the new machine gets a
+// numbered name and the cutover (ReplaceMachine) gives it the exact one, as before 64e96e6cf1 refused every typed
+// name that is taken.
+func heldByReplacedRecord(ctx context.Context, tx *db.Tx, userID, alias, replaces string) (bool, error) {
+	replaces, alias = strings.TrimSpace(replaces), strings.TrimSpace(alias)
+	if replaces == "" || alias == "" {
+		return false, nil
+	}
+	var held bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL
+		AND deleted_at IS NULL AND lower(alias)=lower($3))`, replaces, userID, alias).Scan(&held)
+	return held, err
+}

@@ -1883,6 +1883,36 @@ func TestFreshEnrollmentTakesTheNameOnceTheRetiredRecordIsRemoved(t *testing.T) 
 	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: explicitStart.BootstrapToken, Verifier: "verifier-explicit-" + suffix, Alias: "studio", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("explicit taken name pairing error = %v, want ErrMachineNameConflict", err)
 	}
+	// pb reset, then pb pair --name with the computer's own name (G-52): the record it replaces holds the name, so the
+	// new machine is numbered until the cutover gives it the exact name.
+	resetStart, err := service.StartEnrollment(ctx, userID, "idem-reset-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: resetStart.BootstrapToken, Verifier: "verifier-reset-" + suffix, Alias: "desk", AliasExplicit: true, ReplacesMachineID: "mch_retired_1_" + suffix, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); err != nil {
+		t.Fatalf("re-pair after reset under its own typed name: %v", err)
+	}
+	resetStatus, err := service.Enrollment(ctx, userID, resetStart.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := aliasOf(resetStatus.UserMachineID); got != "desk-1" {
+		t.Fatalf("reset computer before the cutover alias=%q, want desk-1", got)
+	}
+	if err := service.ReplaceMachine(ctx, userID, "mch_retired_1_"+suffix, resetStatus.UserMachineID); err != nil {
+		t.Fatal(err)
+	}
+	if got := aliasOf(resetStatus.UserMachineID); got != "desk" {
+		t.Fatalf("reset computer after the cutover alias=%q, want desk", got)
+	}
+	// A typed name held by a record the pairing does not replace stays a conflict.
+	otherStart, err := service.StartEnrollment(ctx, userID, "idem-other-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: otherStart.BootstrapToken, Verifier: "verifier-other-" + suffix, Alias: "desk", AliasExplicit: true, ReplacesMachineID: "mch_retired_0_" + suffix, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); !errors.Is(err, ErrMachineNameConflict) {
+		t.Fatalf("typed name of another record error = %v, want ErrMachineNameConflict", err)
+	}
 	fresh := enroll("studio", integrationPublicIdentityKey)
 	if got := aliasOf(fresh); got != "studio-1" {
 		t.Fatalf("fresh machine beside a retired record alias=%q, want studio-1", got)
