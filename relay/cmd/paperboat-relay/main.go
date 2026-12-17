@@ -86,7 +86,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	nodeState := fs.String("node-state", "", "durable node startup state file")
 	servicePath := fs.String("peer-relay-service", "", "registered public service descriptor JSON file")
 	serviceKeyPath := fs.String("peer-relay-disco-key", "", "private service discovery key file (rawurl base64)")
-	serviceAddresses := fs.String("peer-relay-addresses", "", fmt.Sprintf("comma-separated advertised UDP relay IP:port addresses (mesh port %d by convention)", edgeports.RelayMesh))
+	serviceAddresses := fs.String("peer-relay-addresses", "", "comma-separated advertised UDP peer-relay IP:port addresses")
 	healthAddress := fs.String("health-address", "", fmt.Sprintf("private loopback health listener (/readyz, /metrics); a node whose deployment requires reporting uses 127.0.0.1:%d", edgeports.RelayHealth))
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
