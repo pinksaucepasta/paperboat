@@ -593,6 +593,42 @@ class FakeCore implements Core {
   @override
   Future<List<LocalFile>> sharePending() async => const [];
 
+  /// The About page's discovery answer and what Report a problem does.
+  Future<AboutInfo> Function() onAboutInfo = () async => const AboutInfo(
+    commit: '4f9c2a1b7d',
+    privacyUrl: 'https://site.example.test/legal/privacy/',
+  );
+  Future<String> Function() onSendReport = () async =>
+      'support_01234567-89ab-4def-8123-456789abcdef';
+  SystemPermissions systemPermissions = const SystemPermissions(
+    notifications: true,
+    batteryUnrestricted: false,
+  );
+  Object? permissionsError;
+
+  @override
+  Future<AboutInfo> aboutInfo() {
+    calls.add('about.info');
+    return onAboutInfo();
+  }
+
+  @override
+  Future<String> sendReport() {
+    calls.add('report.send');
+    return onSendReport();
+  }
+
+  @override
+  Future<SystemPermissions> permissions() async {
+    calls.add('permissions.status');
+    if (permissionsError != null) throw permissionsError!;
+    return systemPermissions;
+  }
+
+  @override
+  Future<void> openSystemSettings(SystemSettingsPage page) async =>
+      calls.add('settings.open ${page.name}');
+
   @override
   Future<AppInfo> appInfo() async => const AppInfo(
     version: '0.1.0',

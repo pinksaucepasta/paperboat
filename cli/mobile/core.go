@@ -148,6 +148,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
+	c.startDiagnostics()
 	return c, nil
 }
 
@@ -224,6 +225,8 @@ func (c *Core) methods() map[string]handler {
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
 		"ca.info":                c.caInfo,
+		"report.send":            c.reportSend, // diagnostics.go
+		"about.info":             c.aboutInfo,
 	}
 }
 
@@ -245,6 +248,7 @@ func (c *Core) state(arguments) (any, error) {
 
 // Close stops every terminal, transfer and the VPN. Kotlin calls it when the process ends.
 func (c *Core) Close() {
+	c.stopDiagnostics()
 	c.StopVPN()
 	c.mu.Lock()
 	s := c.session

@@ -343,6 +343,22 @@ class ChannelCore implements Core {
   Future<AppInfo> appInfo() async => AppInfo.fromJson(await _call('app.info'));
 
   @override
+  Future<AboutInfo> aboutInfo() async =>
+      AboutInfo.fromJson(await _call('about.info'));
+
+  @override
+  Future<String> sendReport() async =>
+      asText((await _call('report.send'))['reference']) ?? '';
+
+  @override
+  Future<SystemPermissions> permissions() async =>
+      SystemPermissions.fromJson(await _call('permissions.status'));
+
+  @override
+  Future<void> openSystemSettings(SystemSettingsPage page) =>
+      _call('settings.open', {'page': page.name});
+
+  @override
   Future<String?> saveFolder() async =>
       asText((await _call('files.saveFolder'))['name']);
 

@@ -183,6 +183,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     if (info["created"] == true) info + ("installed" to caInstalled()) else info
                 }
                 "app.info" -> appInfo()
+                "permissions.status" -> SystemSettings.permissions(activity)
+                "settings.open" -> SystemSettings.open(activity, args["page"] as? String ?: "").let { null }
                 else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
             }
             // Signed in: ask for notifications now, so an always-on VPN that cannot start is not silent (Android 13+).

@@ -507,6 +507,47 @@ class AppInfo {
   final String deviceName;
 }
 
+/// What the About page shows besides [AppInfo]: the core's source revision and the privacy policy address from the
+/// server's discovery answer. [privacyError] is why the address could not be loaded (it is then offered again).
+@immutable
+class AboutInfo {
+  const AboutInfo({this.commit = '', this.privacyUrl = '', this.privacyError});
+
+  factory AboutInfo.fromJson(Json j) => AboutInfo(
+    commit: asText(j['commit']) ?? '',
+    privacyUrl: asText(j['privacyUrl']) ?? '',
+    privacyError: asText(j['privacyError']),
+  );
+
+  final String commit;
+  final String privacyUrl;
+  final String? privacyError;
+}
+
+/// What Android says about the permissions Paperboat depends on; null when Android cannot tell.
+@immutable
+class SystemPermissions {
+  const SystemPermissions({this.notifications, this.batteryUnrestricted});
+
+  factory SystemPermissions.fromJson(Json j) => SystemPermissions(
+    notifications: j['notifications'] is bool
+        ? j['notifications'] as bool
+        : null,
+    batteryUnrestricted: j['batteryUnrestricted'] is bool
+        ? j['batteryUnrestricted'] as bool
+        : null,
+  );
+
+  /// Notifications are allowed for the app (the VPN's status and file arrivals show).
+  final bool? notifications;
+
+  /// The app is exempt from battery optimisation, so Android does not stop its connection in the background.
+  final bool? batteryUnrestricted;
+}
+
+/// The Android settings pages the app can open (`settings.open`).
+enum SystemSettingsPage { app, notifications, battery, vpn }
+
 /// The console's role names (console/lib/teams.ts `roleLabels`).
 const roleLabels = {
   'owner': 'Owner',
