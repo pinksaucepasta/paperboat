@@ -307,10 +307,12 @@ func TestFilesErrorsMapByTheServersCodeFirst(t *testing.T) {
 		{"409 machine_update_required", "", "machine_update_required"},
 		{"404 user_machine_not_found", "", "not_found"},
 		{"403 insufficient_scope", "", "forbidden"},
-		{"401 unauthenticated", "", "signed_out"},
 		{"500 internal_error", "", "server"},
 		{"", "409 capability_disabled", "machine_unavailable"},
 		{"", "503 inbox_unavailable", "machine_unavailable"},
+		// Last: a 401 makes the core renew the sign-in to confirm a revocation (confirmSignedOut), and the renewal,
+		// which cannot reach this test's server, holds every later call back until its retry.
+		{"401 unauthenticated", "", "signed_out"},
 	} {
 		m.refusal.Store(tc.server)
 		machine.Store(tc.machine)
@@ -772,7 +774,14 @@ func TestInboxDownloadStallsOnATrickle(t *testing.T) {
 // Starting the core removes the staging files a killed app left, and nothing a download still writes or the user owns.
 func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 	dir := t.TempDir()
-	inbox := filepath.Join(dir, "Inbox")
+	const slot = "0123456789abcdef0123456789abcdef"
+	if err := os.MkdirAll(slotDir(dir, slot), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := chooseSlot(dir, slot); err != nil {
+		t.Fatal(err)
+	}
+	inbox := filepath.Join(dir, "Inbox", slot)
 	if err := os.MkdirAll(inbox, 0o700); err != nil {
 		t.Fatal(err)
 	}

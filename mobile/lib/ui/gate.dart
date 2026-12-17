@@ -22,11 +22,19 @@ class Gate extends StatelessWidget {
         final (String key, Widget screen) = switch (models.session.phase) {
           SessionPhase.starting => ('starting', const _Starting()),
           SessionPhase.failed => ('failed', const _StartFailed()),
-          SessionPhase.signedOut => ('sign-in', const SignInScreen()),
-          SessionPhase.signedIn => ('home', const HomeShell()),
+          SessionPhase.signedOut => (
+            'sign-in ${models.session.starts}',
+            const SignInScreen(),
+          ),
+          SessionPhase.signedIn => (
+            'home ${models.session.starts}',
+            const HomeShell(),
+          ),
         };
-        // Signed out (or revoked) while Settings, Files, a machine or a terminal is open: back to the start.
-        if (models.session.phase != SessionPhase.signedIn) {
+        // Signed out (or revoked), or started over in another account, while Settings, Files, a machine or a terminal
+        // is open: back to the start.
+        final startedOver = models.session.takeStartOver();
+        if (models.session.phase != SessionPhase.signedIn || startedOver) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) {
               Navigator.of(context).popUntil((route) => route.isFirst);

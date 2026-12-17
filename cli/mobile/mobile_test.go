@@ -484,7 +484,7 @@ func (r *recordingConn) Close() error                { return nil }
 func (r *recordingConn) Resize(uint16, uint16) error { return nil }
 func (r *recordingConn) Wait() (int, error)          { return 0, nil }
 
-func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
+func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	c := testCore(t)
 	checked := ""
 	original := checkServer
@@ -509,7 +509,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	if reopened.issuer != "https://pb.example.test:8443" || !reopened.customServer {
 		t.Fatalf("reopened on %q (custom %v)", reopened.issuer, reopened.customServer)
 	}
-	if _, err := reopened.signOut(nil); err != nil {
+	if _, err := reopened.Call("server.set", `{"url":""}`); err != nil {
 		t.Fatal(err)
 	}
 	again, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
@@ -518,7 +518,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	}
 	defer again.Close()
 	if again.issuer != "https://api.example.test" || again.customServer {
-		t.Fatalf("after sign-out the device is on %q, want the build's server", again.issuer)
+		t.Fatalf("after choosing the build's server again the device is on %q", again.issuer)
 	}
 }
 

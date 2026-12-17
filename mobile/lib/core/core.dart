@@ -19,7 +19,20 @@ abstract class Core {
   /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.
   Future<Account> signInWait();
   Future<void> signInCancel();
-  Future<void> signOut();
+
+  /// Signs this account out and removes it from the device. Afterwards the core is in the account used last, or
+  /// signed out; read it again with [init]. Returns why the server could not be told, or null.
+  Future<String?> signOut();
+
+  /// Every account signed in on this device, most recently used first.
+  Future<List<SavedAccount>> accounts();
+
+  /// Makes the saved account [id] current without signing in again; '' starts signing in one more. Returns the core's
+  /// state in that account.
+  Future<CoreState> switchAccount(String id);
+
+  /// Turns the core's error reports on or off (the app's Settings switch).
+  Future<void> setErrorReports(bool on);
 
   Future<MachineList> machines();
 
