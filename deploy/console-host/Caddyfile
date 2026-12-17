@@ -4,29 +4,60 @@
 #   Cloudflare reuses an idle origin connection for up to 900 s (its Proxy Idle Timeout), so Caddy keeps it longer.
 #   The console and admin apps (Next.js) close an idle connection after 5 s (Keep-Alive: timeout=5), so Caddy drops
 #   its own after 4 s. With Caddy's defaults (300 s and 120 s) both hops raced: a console POST could get a 502.
+# What no log line may hold (deploy/README.md "Console host"), one list for both loggers below: session cookies and
+# Authorization headers; the OAuth code/state, CLI device code, edge access transaction_id and GitHub link id in the URI, also
+# when nested in return_to (sign-in's way back to the page) or in a device request / native link API path; and every header that
+# repeats the page URL (Referer: the callback pages set no Referrer-Policy; Next-Url, Next-Router-State-Tree and
+# Next-Router-Segment-Prefetch on client navigations; X-Nextjs-Rewritten-Query) or a redirect URL (Location carries the WorkOS
+# state=, X-Action-Redirect). Proxy-Authorization is deleted here rather than left to Caddy's default redaction, which
+# log_credentials would turn off. Caddy 2.11 takes one filter per field, so the URI's query keys and path segments are one
+# multi_regexp (deploy/test_console_caddy.sh runs a request through both loggers).
+# Keys match case-sensitively, as the apps read them; a percent-encoded name (%63ode=), only hand-made, is not matched.
+(redact) {
+	request>headers>Cookie delete
+	request>headers>Authorization delete
+	request>headers>Proxy-Authorization delete
+	request>headers>Referer delete
+	request>headers>Next-Url delete
+	request>headers>Next-Router-State-Tree delete
+	request>headers>Next-Router-Segment-Prefetch delete
+	resp_headers>Set-Cookie delete
+	resp_headers>Location delete
+	resp_headers>X-Action-Redirect delete
+	resp_headers>X-Nextjs-Rewritten-Query delete
+	request>uri multi_regexp {
+		regexp ([?&](?:code|state|return_to|transaction_id|link))=[^&]* $1=REDACTED
+		regexp ^/api/v1/auth/device/requests/[^/?]+ /api/v1/auth/device/requests/REDACTED
+		regexp ^/api/v1/github/native-links/[^/?]+ /api/v1/github/native-links/REDACTED
+	}
+}
 {
 	servers {
 		timeouts {
 			idle 16m
 		}
 	}
+	# Caddy's own log (stderr): an error proxying to an app (a 502, a reset) is logged with the request's URI and headers.
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				import redact
+			}
+		}
+	}
 }
 # Origin access log, one JSON line per request on stdout (docker json-file keeps at most 4 x 50 MB, compose.yaml). `duration` is the
 # whole request at the origin and `upstream_latency` the wait for the app's first byte, so a slow page shows which hop held it
-# (this log, the app, or Cloudflare before the origin). Credentials never reach it: cookies and the OAuth code/state are cut.
+# (this log, the app, or Cloudflare before the origin). It keeps client IPs (remote_ip, Cf-Connecting-Ip, X-Forwarded-For).
 (access_log) {
 	log {
 		output stdout
 		format filter {
 			wrap json
 			fields {
-				request>headers>Cookie delete
-				request>headers>Authorization delete
-				resp_headers>Set-Cookie delete
-				request>uri query {
-					replace code REDACTED
-					replace state REDACTED
-				}
+				import redact
 			}
 		}
 	}

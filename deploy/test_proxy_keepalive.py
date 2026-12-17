@@ -67,17 +67,40 @@ class ProxyKeepAlive(unittest.TestCase):
         self.assertIsNotNone(idle, "Caddy's 5 min server idle is shorter than Cloudflare's reuse")
         self.assertGreater(seconds(idle.group(1)), CLOUDFLARE_ORIGIN_IDLE)
 
-    def test_console_host_access_log_has_timing_and_no_credentials(self):
+    def test_console_host_logs_have_timing_and_no_credentials(self):
         # A stalled page must show at the origin how long the request took (2026-12-17: console sign-in stalled 5-10 min with no
-        # origin log), and the log must not hold session cookies or the OAuth code/state.
+        # origin log), and no log line may hold session cookies, the OAuth code/state, the CLI device code or a one-time id. They
+        # also travel nested in return_to, in API paths, in Referer (callback pages set no Referrer-Policy), in Next's router
+        # headers and in redirect headers, and Caddy's default log carries the request with every reverse_proxy error.
+        # deploy/test_console_caddy.sh proves the same on the adapted config and on real log lines.
         caddy = (HERE / "console-host/Caddyfile").read_text()
-        snippet = re.search(r"\(access_log\) \{(.*?)\n\}\n", caddy, re.S).group(1)
+        redact = re.search(r"^\(redact\) \{(.*?)^\}$", caddy, re.S | re.M).group(1)
+        deleted = set(re.findall(r"^\t(\S+) delete$", redact, re.M))
+        self.assertEqual(deleted, {
+            "request>headers>Cookie", "request>headers>Authorization", "request>headers>Proxy-Authorization",
+            "request>headers>Referer", "request>headers>Next-Url", "request>headers>Next-Router-State-Tree",
+            "request>headers>Next-Router-Segment-Prefetch", "resp_headers>Set-Cookie", "resp_headers>Location",
+            "resp_headers>X-Action-Redirect", "resp_headers>X-Nextjs-Rewritten-Query"})
+        uri = re.findall(r"^\t\tregexp (\S+) (\S+)$", redact, re.M)
+        self.assertIn(("([?&](?:code|state|return_to|transaction_id|link))=[^&]*", "$1=REDACTED"), uri)
+        for path in ("/api/v1/auth/device/requests/", "/api/v1/github/native-links/"):
+            self.assertIn(("^%s[^/?]+" % path, path + "REDACTED"), uri)
+        self.assertNotRegex(caddy, r"(?m)^[^#\n]*\blog_credentials", "it would stop the default redaction of credentials")
+        # Both loggers filter through the one list: Caddy's default log (global options) and the access log snippet.
+        default = re.search(r"^\tlog default \{(.*?)^\t\}$", caddy, re.S | re.M)
+        self.assertIsNotNone(default, "Caddy's default log is not filtered")
+        snippet = re.search(r"^\(access_log\) \{(.*?)^\}$", caddy, re.S | re.M).group(1)
+        for name, block in (("default", default.group(1)), ("access", snippet)):
+            self.assertRegex(block, r"format filter \{\s*wrap json\s*fields \{\s*import redact\s*\}\s*\}", name)
+            self.assertNotRegex(block, r"\blevel\b", name)
+        self.assertIn("output stderr", default.group(1))
         self.assertIn("output stdout", snippet)
         self.assertIn("upstream_latency {http.reverse_proxy.upstream.latency}", snippet)
-        for secret in ("request>headers>Cookie delete", "request>headers>Authorization delete", "resp_headers>Set-Cookie delete",
-                       "replace code REDACTED", "replace state REDACTED"):
-            self.assertIn(secret, snippet)
-        self.assertEqual(len(re.findall(r"^\timport access_log$", caddy, re.M)), 2, "console and admin both log")
+        # Both sites log only through the filtered snippet: one import each and no log of their own.
+        sites = re.findall(r"^\{\$(PAPERBOAT_\w+_HOST)\} \{(.*?)^\}$", caddy, re.S | re.M)
+        self.assertEqual([name for name, _ in sites], ["PAPERBOAT_CONSOLE_HOST", "PAPERBOAT_ADMIN_HOST"])
+        for name, body in sites:
+            self.assertEqual(re.findall(r"^\t(import access_log|log\b.*)$", body, re.M), ["import access_log"], name)
         compose = (HERE / "console-host/compose.yaml").read_text()
         self.assertIn('max-size: "50m", max-file: "4"', compose, "stdout is the container log: its size is capped")
 
