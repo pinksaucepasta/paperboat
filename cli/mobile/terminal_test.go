@@ -237,6 +237,51 @@ func TestInputNeverWaitsOnTheLinkAndALateLinkStaysDropped(t *testing.T) {
 	if linked {
 		t.Fatal("a link made before the latest drop took the terminal back")
 	}
+	shown := false
+	term.whileLinked(func() { shown = true }) // a stall of the dropped link clearing
+	if shown {
+		t.Fatal("a stall cleared after a drop showed the terminal attached")
+	}
+}
+
+// A network move while the supervisor was dialing (after an earlier move) was lost: Redial had no link to close, and
+// the link that dial made, maybe on the network just left, was kept. It is redialed once that dial is done.
+func TestAMoveDuringARedialRedialsAgain(t *testing.T) {
+	term := &terminal{core: testCore(t), handle: "t_move", machineName: "mac", kick: make(chan struct{}, 1),
+		wrote: make(chan struct{}, 1)}
+	term.ctx, term.cancel = context.WithCancel(t.Context())
+	defer term.cancel()
+	gate := make(chan struct{})
+	var dials atomic.Int32
+	conn := term.supervisedBy(newStreamConn(), func(ctx context.Context) (tunnel.Conn, bool, error) {
+		if dials.Add(1) == 1 {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return nil, false, ctx.Err()
+			}
+		}
+		return newStreamConn(), true, nil
+	})
+	go term.pump(conn)
+	until := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	term.reconnectNow() // the first move: the live link is redialed
+	until("the first move did not redial", func() bool { return dials.Load() == 1 })
+	term.reconnectNow() // the second, while that dial is still out
+	until("the second move was not kept", func() bool {
+		term.redialMu.Lock()
+		defer term.redialMu.Unlock()
+		return term.redialAgain
+	})
+	close(gate)
+	until("the link dialed during the second move was kept", func() bool { return dials.Load() == 2 })
 }
 
 // Android reports every capability change (signal, bandwidth, validation) and the app reads the network again on each

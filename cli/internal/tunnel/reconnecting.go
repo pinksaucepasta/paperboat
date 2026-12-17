@@ -332,11 +332,20 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 			_ = next.conn.Close()
 			next = nil
 		}
+		redialed := false
+		if next != nil {
+			// Checked once the link is unavailable: a Redial after this finds no link, and its caller redoes it.
+			c.setUnavailable(conn)
+			if redialed = c.redialRequested(conn); redialed {
+				// The stalled link was redialed (a network move) as the probe came in: it may be on the old network.
+				c.recordOldLink(connection, "supervise", "probe_discarded", nil)
+				_ = next.conn.Close()
+				next = nil
+			}
+		}
 		if next != nil {
 			c.recordOldLink(connection, "supervise", "probe_adopted", nil)
-			c.redialRequested(conn)
 			c.linkStalled.Store(false)
-			c.setUnavailable(conn)
 			c.reason.Store("no reply from the machine")
 			conn = next.conn
 			attachedAt = time.Now()
@@ -344,7 +353,7 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 			c.notify(ReconnectRecovered)
 			continue
 		}
-		requested := c.redialRequested(conn) && c.reconnect != nil && c.maxRetries > 0
+		requested := (redialed || c.redialRequested(conn)) && c.reconnect != nil && c.maxRetries > 0
 		if requested {
 			err = ErrTransportLost
 		}

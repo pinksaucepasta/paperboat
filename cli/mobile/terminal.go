@@ -368,24 +368,32 @@ func refused(err error) bool {
 // silent is a lost link, not the session's end. Its states are the terminal's. After a refusal, or with its budget
 // spent, it ends with the transport lost and run starts over.
 func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingConn {
+	return t.supervisedBy(raw, func(ctx context.Context) (tunnel.Conn, bool, error) {
+		next, resumed, err := t.attach(ctx, s, false)
+		if err == nil || !refused(err) {
+			return next, resumed, err
+		}
+		var u *userError
+		if errors.As(err, &u) && u.code != "signed_out" {
+			// Like desktop pb (cmd/pb/terminal_sharing_command.go reconnectResolveError): a 403 or 404 ends the
+			// terminal even while its link is silent, instead of after the transport gives up on it.
+			return nil, false, tunnel.Revoked(err)
+		}
+		return nil, false, tunnel.StopReconnect(err)
+	})
+}
+
+// supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
+func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) (tunnel.Conn, bool, error)) *tunnel.ReconnectingConn {
 	var supervisor atomic.Pointer[tunnel.ReconnectingConn]
 	var resumed atomic.Bool
 	t.redialMu.Lock()
 	t.redialing, t.redialAgain = false, false
 	t.redialMu.Unlock()
 	reconnect := func(ctx context.Context) (tunnel.Conn, error) {
-		next, wasResumed, err := t.attach(ctx, s, false)
+		next, wasResumed, err := reattach(ctx)
 		if err != nil {
-			if !refused(err) {
-				return nil, err
-			}
-			var u *userError
-			if errors.As(err, &u) && u.code != "signed_out" {
-				// Like desktop pb (cmd/pb/terminal_sharing_command.go reconnectResolveError): a 403 or 404 ends the
-				// terminal even while its link is silent, instead of after the transport gives up on it.
-				return nil, tunnel.Revoked(err)
-			}
-			return nil, tunnel.StopReconnect(err)
+			return nil, err
 		}
 		resumed.Store(wasResumed)
 		return next, nil
