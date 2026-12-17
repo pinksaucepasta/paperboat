@@ -4,7 +4,8 @@
 # .github/workflows/test.yml (macOS and Windows) green on the same commit.
 # This file is the setup config (CircleCI dynamic configuration): one small job that continues into continue.yml, telling it to skip the
 # code tests when tools/ci_changes.py finds only skippable paths since the previous pipeline of the branch (kept in the cache; a new
-# branch starts from main's). A narrow run (parameter `module`) always continues unchanged.
+# branch starts from main's), and hands it the result-reuse keys of every job group (tools/ci_reuse.py plan). A narrow run (parameter `module`)
+# always continues unchanged.
 version: 2.1
 setup: true
 
@@ -53,9 +54,12 @@ jobs:
           environment:
             MODULE: << pipeline.parameters.module >>
           command: |
-            skip=false
+            skip=false keys=
             [ -n "$MODULE" ] || skip=$(python3 tools/ci_changes.py circle ~/.ci-last-head) || skip=false
-            printf '{"skip_code": %s}' "$skip" | tee /tmp/continue.json
+            # The keys of the job groups (tools/ci_reuse.py), made once here and handed to every job: the jobs only look the key up. A narrowed
+            # run and a skip pipeline reuse nothing; keys that cannot be made leave the parameter empty and every job runs.
+            [ -n "$MODULE" ] || [ "$skip" = true ] || keys=$(python3 tools/ci_reuse.py plan --sha "$(git rev-parse HEAD)") || keys=
+            printf '{"skip_code": %s, "reuse_keys": "%s"}' "$skip" "$keys" | tee /tmp/continue.json
             git rev-parse HEAD > ~/.ci-last-head
       - continuation/continue:
           configuration_path: .circleci/continue.yml

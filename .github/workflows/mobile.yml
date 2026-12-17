@@ -23,14 +23,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.reuse.outputs.run }}
+      keys: ${{ steps.reuse.outputs.keys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Only a clear hit skips; a dispatched run, a lookup that fails and a job that fails all leave `run` != false, so the jobs run.
       - id: reuse
         env:
           EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
         run: |
+          # The key is made here, once (a go list of what the jobs build), and handed to `record`.
+          keys=$(python3 tools/ci_reuse.py plan --sha "$SHA" mobile) || keys=
+          export REUSE_KEYS=$keys
           if [ "$EVENT" = push ] && python3 tools/ci_reuse.py hit "Android APK"; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
+          echo "keys=$keys" >> "$GITHUB_OUTPUT"
 
   flutter:
     name: Flutter analyze and test
@@ -306,4 +312,5 @@ jobs:
       - continue-on-error: true
         env:
           SHA: ${{ github.sha }}
+          REUSE_KEYS: ${{ needs.changes.outputs.keys }}
         run: python3 tools/ci_reuse.py mark mobile --sha "$SHA"

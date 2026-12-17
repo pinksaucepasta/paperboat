@@ -76,6 +76,7 @@ jobs:
       run_macos_root: ${{ steps.reuse.outputs.run_macos_root }}
       run_package: ${{ steps.reuse.outputs.run_package }}
       reused: ${{ steps.reuse.outputs.reused }}
+      keys: ${{ steps.reuse.outputs.keys }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -330,6 +331,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
+          REUSE_KEYS: ${{ needs.changes.outputs.keys }} # the keys the jobs looked up, made once by `changes`; none = nothing is recorded
         run: python3 tools/ci_reuse.py record --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID"
       # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
       # sends it. Never fails the gate: it only reports.

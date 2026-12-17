@@ -84,14 +84,14 @@ class Keys(unittest.TestCase):
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_a_workflow_that_ran_a_group_itself_records_it_once(self):
-        pushed = []
+        pushed, mark_key = [], ci_reuse.key("mobile")
 
         def run(*args):
             pushed.append(args) if args[0] == "push" else None
             return f"{'a' * 40}\t{pushed[0][2].split(':')[1]}\n" if pushed and args[0] == "ls-remote" else ""
-        self.assertTrue(ci_reuse.mark("mobile", "HEAD", run))
-        self.assertEqual(pushed[0][2], f"HEAD:refs/ci-green/mobile/{ci_reuse.key('mobile')}")
-        self.assertFalse(ci_reuse.mark("mobile", "HEAD", run))
+        self.assertTrue(ci_reuse.mark("mobile", "HEAD", mark_key, run))
+        self.assertEqual(pushed[0][2], f"HEAD:refs/ci-green/mobile/{mark_key}")
+        self.assertFalse(ci_reuse.mark("mobile", "HEAD", mark_key, run))
         self.assertEqual(len(pushed), 1)
 
     def test_a_shared_change_reruns_every_group_that_imports_it(self):
@@ -322,24 +322,89 @@ class Table(unittest.TestCase):
         self.assertTrue("ci_reuse.py mark mobile" in text, "the record job marks the group")
 
 
+KEYS = {group: f"{n:064x}" for n, group in enumerate(ci_reuse.GROUPS)}
+
+
 class Plan(unittest.TestCase):
     def test_every_group_with_a_donor_is_reused(self):
-        plan = ci_reuse.github_plan("HEAD", find=lambda group, rev: "a" * 40)
+        plan = ci_reuse.github_plan(KEYS, find=lambda group, key: "a" * 40)
         self.assertEqual(json.loads(plan["platform"]), {"include": []})
         self.assertEqual((plan["run_platform"], plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false",) * 4)
         self.assertEqual(plan["reused"], "platform-shared,platform-cli,s4u,macos-root,package")
 
     def test_a_cli_only_donor_gap_runs_the_cli_cells_and_nothing_else(self):
-        plan = ci_reuse.github_plan("HEAD", find=lambda group, rev: None if group in ("platform-cli", "package") else "a" * 40)
+        plan = ci_reuse.github_plan(KEYS, find=lambda group, key: None if group in ("platform-cli", "package") else "a" * 40)
         self.assertEqual({(c["os"], c["module"]) for c in json.loads(plan["platform"])["include"]}, {(os, "cli") for os in ci_reuse.OSES})
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"]), ("false", "false", "true"))
         self.assertEqual(len(json.loads(plan["package"])["include"]), len(ci_reuse.PACKAGES))
 
     def test_a_dispatched_run_reuses_nothing_and_a_package_shard_leaves_shared_out(self):
         never = lambda *args: self.fail("a dispatched run looks nothing up")
-        plan = ci_reuse.github_plan("HEAD", dispatch=True, shared=False, find=never)
+        plan = ci_reuse.github_plan({}, dispatch=True, shared=False, find=never)
         self.assertEqual({c["module"] for c in json.loads(plan["platform"])["include"]}, {"cli"})
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"], plan["reused"]), ("false", "false", "false", ""))
+
+
+class Handover(unittest.TestCase):
+    """The keys are made once and handed to the jobs: a job only looks its key up."""
+
+    def test_keys_survive_the_handover_and_a_malformed_entry_is_dropped(self):
+        self.assertEqual(ci_reuse.decode(ci_reuse.encode(KEYS)), KEYS)
+        text = f"cli={KEYS['cli']},nope={KEYS['relay']},relay=short,edge,e2e={KEYS['e2e'].upper()}"
+        self.assertEqual(ci_reuse.decode(text), {"cli": KEYS["cli"]})
+        self.assertEqual((ci_reuse.decode(""), ci_reuse.decode(None)), ({}, {}))
+
+    def hit(self, job, keys, ls_remote):
+        calls = []
+
+        def git(*args):
+            calls.append(args)
+            return ls_remote(*args)
+        real, env = ci_reuse.git, os.environ.get("REUSE_KEYS")
+        ci_reuse.git = git
+        os.environ["REUSE_KEYS"] = keys
+        try:
+            return ci_reuse.main(["hit", job]), calls
+        finally:
+            ci_reuse.git = real
+            os.environ.pop("REUSE_KEYS") if env is None else os.environ.__setitem__("REUSE_KEYS", env)
+
+    def test_a_job_looks_its_key_up_without_computing_one(self):
+        def fail(*args, **kwargs):
+            raise AssertionError("a job must not compute keys (no go list)")
+        real = ci_reuse.key, ci_reuse.compiled, ci_reuse.go_bin
+        ci_reuse.key = ci_reuse.compiled = ci_reuse.go_bin = fail
+        try:
+            ref = f"refs/ci-green/relay/{KEYS['relay']}"
+            code, calls = self.hit("relay", ci_reuse.encode(KEYS), lambda *args: f"{'a' * 40}\t{ref}\n")
+            self.assertEqual((code, calls), (0, [("ls-remote", "origin", ref)]))
+            self.assertEqual(self.hit("relay", ci_reuse.encode(KEYS), lambda *args: "")[0], 1)  # no green ref: run
+        finally:
+            ci_reuse.key, ci_reuse.compiled, ci_reuse.go_bin = real
+
+    def test_a_job_without_a_plan_runs_and_asks_git_nothing(self):
+        for keys in ("", "garbage", f"cli={KEYS['cli']}"):  # nothing, unreadable, or no key for this job's group
+            code, calls = self.hit("relay", keys, lambda *args: self.fail("no lookup without a key"))
+            self.assertEqual((code, calls), (1, []), keys)
+
+    def test_plan_prints_every_group_once_and_the_workflows_hand_it_over(self):
+        import yaml
+        printed = ci_reuse.encode(ci_reuse.plan_keys("HEAD", ["policy", "smoke"]))
+        self.assertEqual(set(ci_reuse.decode(printed)), {"policy", "smoke"})
+        config, continued = (yaml.safe_load((ROOT / f".circleci/{n}.yml").read_text()) for n in ("config", "continue"))
+        self.assertIn("reuse_keys", continued["parameters"])
+        self.assertEqual(continued["parameters"]["reuse_keys"]["default"], "", "no keys: every job runs")
+        setup = (ROOT / ".circleci/config.yml").read_text()
+        self.assertTrue("ci_reuse.py plan" in setup and '"reuse_keys"' in setup and "|| keys=" in setup, "setup makes the keys once and fails open")
+        step = next(s["run"] for s in continued["jobs"]["ci"]["steps"] if isinstance(s, dict) and s.get("run", {}).get("name", "").startswith("reuse"))
+        self.assertEqual(step["environment"]["REUSE_KEYS"], "<< pipeline.parameters.reuse_keys >>")
+        github = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+        self.assertEqual(github["changes"]["outputs"]["keys"], "${{ steps.reuse.outputs.keys }}")
+        record = next(s for s in github["ci"]["steps"] if "ci_reuse.py record" in s.get("run", ""))
+        self.assertEqual(record["env"]["REUSE_KEYS"], "${{ needs.changes.outputs.keys }}")
+        mobile = yaml.safe_load((ROOT / ".github/workflows/mobile.yml").read_text())["jobs"]
+        self.assertEqual(mobile["changes"]["outputs"]["keys"], "${{ steps.reuse.outputs.keys }}")
+        self.assertEqual(mobile["record"]["steps"][-1]["env"]["REUSE_KEYS"], "${{ needs.changes.outputs.keys }}")
 
 
 class Record(unittest.TestCase):
@@ -351,15 +416,18 @@ class Record(unittest.TestCase):
         def fetch(path):
             return json.dumps(circle if path.endswith("/status?per_page=100") else {"check_runs": []} if "check-runs" in path else jobs)
 
-        pushed = []
+        pushed, run_refs = [], []
 
         def run(*args):
             if args[0] == "ls-remote":
                 return ""
             pushed.append(args[2].split(":")[1].split("/")[2])
+            run_refs.append(args[2])
             return ""
-        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", fetch, run), ["relay", "s4u"])
+        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", KEYS, fetch, run), ["relay", "s4u"])
+        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", {}, fetch, run), [], "no keys, nothing recorded")
         self.assertEqual(pushed, ["relay", "s4u"])
+        self.assertEqual(run_refs, [f"HEAD:refs/ci-green/relay/{KEYS['relay']}", f"HEAD:refs/ci-green/s4u/{KEYS['s4u']}"])
 
 
 if __name__ == "__main__":

@@ -8,10 +8,13 @@ group, so a change there reruns everything; a change inside a module directory r
 dependencies, EXTRA below) and no other. Green groups are recorded as the git ref refs/ci-green/<group>/<key> pointing at the commit
 that was green: the one place CircleCI jobs and GitHub jobs both read with `git ls-remote`, independent of branches and history.
 
-  tools/ci_reuse.py hit JOB                          # CircleCI job: exit 0 = its group has a green donor (the job halts), 1 = run it
+  tools/ci_reuse.py plan --sha S [GROUP...]          # the keys of every group (or the named ones) as `group=key,...`: computed once per commit
+  tools/ci_reuse.py hit JOB                          # CircleCI job (keys in $REUSE_KEYS): exit 0 = its group has a green donor (halt), 1 = run it
   tools/ci_reuse.py github --repo R --sha S [--dispatch --shared true|false]   # test.yml: which GitHub job groups run (key=value lines)
-  tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate: record every group that is fully green on S
-  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml) records it green on S
+  tools/ci_reuse.py record --repo R --sha S --run-id ID   # after the CI gate (keys in $REUSE_KEYS): record every group that is fully green on S
+  tools/ci_reuse.py mark GROUP --sha S               # a workflow that ran a whole group itself (mobile.yml, key in $REUSE_KEYS) records it green on S
+The keys (a go list per build, so Go) are computed once per commit by the job that plans the run (CircleCI `setup`, `changes` of test.yml and
+mobile.yml) and handed to the jobs; a job without them (missing or malformed) runs, and a record without them records nothing.
 A group that only builds binaries from a module is keyed by the Go source its builds compile (PACKAGE_KEYS: `go list -deps`), not by the module;
 when the listing fails the group is keyed by module. A group's key leaves out the `*_test.go` files of the modules it does not run tests of (TESTS below): a test-only change reruns the groups
 that run those tests, not the ones that only build or read the module's other files.
@@ -259,21 +262,36 @@ def key(group, rev="HEAD"):
     return hashlib.sha256(f"ci-reuse-{VERSION} {group} {week}\n{''.join(lines)}".encode()).hexdigest()
 
 
-def donor(group, rev="HEAD", run=git):
+def plan_keys(rev, groups=None):
+    """{group: key} at `rev`, for all groups or the named ones."""
+    return {group: key(group, rev) for group in (groups or GROUPS)}
+
+
+def encode(keys):
+    return ",".join(f"{group}={value}" for group, value in keys.items())
+
+
+def decode(text):
+    """The keys of `group=key,...`; an entry that is not a known group and a sha256 is dropped (that group then runs)."""
+    pairs = (item.split("=", 1) for item in (text or "").split(",") if "=" in item)
+    return {group: value for group, value in pairs if group in GROUPS and re.fullmatch(r"[0-9a-f]{64}", value)}
+
+
+def donor(group, key, run=None):
     """The commit that was green with this group's inputs, or None (also when the remote cannot be read: then the group runs)."""
-    ref = f"{REF}/{group}/{key(group, rev)}"
+    ref = f"{REF}/{group}/{key}"
     try:
-        out = run("ls-remote", "origin", ref).split()
+        out = (run or git)("ls-remote", "origin", ref).split()
     except (OSError, subprocess.SubprocessError):
         return None
     return out[0] if out and out[1] == ref else None
 
 
-def github_plan(rev, dispatch=False, shared=True, find=donor):
+def github_plan(keys, dispatch=False, shared=True, find=donor):
     """The outputs of test.yml's `changes` job: which GitHub job groups run (matrix JSON and flags) and which were reused.
     A dispatched run (a narrowed one, by hand) reuses nothing and has no package jobs; shared=false is a cli package shard."""
-    def run(group):
-        return dispatch or not find(group, rev)
+    def run(group):  # a group without a key (the plan could not make it) runs
+        return dispatch or group not in keys or not find(group, keys[group])
     wanted = {"platform-shared": shared, "platform-cli": True, "s4u": shared, "macos-root": shared, "package": not dispatch}
     runs = {g for g, want in wanted.items() if want and run(g)}
     reused = [g for g in wanted if wanted[g] and g not in runs]
@@ -282,7 +300,7 @@ def github_plan(rev, dispatch=False, shared=True, find=donor):
     return {"platform": json.dumps({"include": [{"os": os, "module": m} for m in modules for os in OSES]}),
             "package": json.dumps({"include": packages}), "run_platform": str(bool(modules)).lower(),
             "run_s4u": str("s4u" in runs).lower(), "run_macos_root": str("macos-root" in runs).lower(),
-            "run_package": str(bool(packages)).lower(), "reused": ",".join(reused)}
+            "run_package": str(bool(packages)).lower(), "reused": ",".join(reused), "keys": encode(keys)}
 
 
 def green_groups(states):
@@ -290,27 +308,28 @@ def green_groups(states):
     return [g for g, (_, jobs) in GROUPS.items() if all(states.get(j) == "success" for j in jobs)]
 
 
-def record(repo, sha, run_id, fetch=ci_gate.gh, run=git):
+def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
+    """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
     states = {name.removeprefix(ci_gate.PREFIX + ": "): v for name, v in ci_gate.circle_jobs(repo, sha, fetch).items()}
     for page in ci_gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")):
         states.update({j["name"]: j.get("conclusion") for j in page.get("jobs", [])})
     recorded = []
     for group in green_groups(states):
-        if donor(group, sha, run):
+        if group not in keys or donor(group, keys[group], run):
             continue
         try:  # one group's failed push does not keep the others from being recorded
-            run("push", "origin", f"{sha}:{REF}/{group}/{key(group, sha)}")
+            run("push", "origin", f"{sha}:{REF}/{group}/{keys[group]}")
             recorded.append(group)
         except subprocess.SubprocessError as error:
             print(f"ci reuse: could not record {group}: {error}", file=sys.stderr)
     return recorded
 
 
-def mark(group, sha, run=git):
+def mark(group, sha, key, run=git):
     """Record `group` as green on `sha`, for a workflow that ran every job of the group itself (the CI job of test.yml sees only its own)."""
-    if donor(group, sha, run):
+    if donor(group, key, run):
         return False
-    run("push", "origin", f"{sha}:{REF}/{group}/{key(group, sha)}")
+    run("push", "origin", f"{sha}:{REF}/{group}/{key}")
     return True
 
 
@@ -325,30 +344,38 @@ def main(argv=None):
     modes.choices["github"].add_argument("--dispatch", action="store_true")
     modes.choices["github"].add_argument("--shared", default="true")
     modes.choices["record"].add_argument("--run-id", required=True)
-    sub = modes.add_parser("mark")
-    sub.add_argument("group", choices=sorted(GROUPS))
-    sub.add_argument("--sha", required=True)
+    for name in ("plan", "mark"):
+        modes.add_parser(name).add_argument("--sha", required=True)
+    modes.choices["plan"].add_argument("groups", nargs="*", choices=sorted(GROUPS))
+    modes.choices["mark"].add_argument("group", choices=sorted(GROUPS))
     args = parser.parse_args(argv)
+    keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run
     try:
+        if args.mode == "plan":
+            print(encode(plan_keys(args.sha, args.groups)))
+            return 0
         if args.mode == "hit":
             group = JOB_GROUP.get(args.job)
-            found = donor(group) if group else None
+            found = donor(group, keys[group]) if group in keys else None
             print(f"ci reuse: {args.job}: " + (f"group {group} was green at {found} with these inputs" if found else "no green result for these inputs, running"),
                   file=sys.stderr)
             return 0 if found else 1
         if args.mode == "github":
-            plan = github_plan(args.sha, args.dispatch, args.shared == "true")
+            keys = {} if args.dispatch else plan_keys(args.sha)  # a dispatched run reuses nothing
+            plan = github_plan(keys, args.dispatch, args.shared == "true")
             print("\n".join(f"{k}={v}" for k, v in plan.items()))
             print(f"ci reuse: reused groups: {plan['reused'] or 'none'}", file=sys.stderr)
             return 0
         if args.mode == "mark":
-            print(f"ci reuse: {args.group} " + ("recorded" if mark(args.group, args.sha) else "already recorded"), file=sys.stderr)
+            if args.group not in keys:
+                raise ValueError(f"no key for {args.group} in REUSE_KEYS")
+            print(f"ci reuse: {args.group} " + ("recorded" if mark(args.group, args.sha, keys[args.group]) else "already recorded"), file=sys.stderr)
             return 0
-        print(f"ci reuse: recorded {record(args.repo, args.sha, args.run_id) or 'nothing new'}", file=sys.stderr)
+        print(f"ci reuse: recorded {record(args.repo, args.sha, args.run_id, keys) or 'nothing new'}", file=sys.stderr)
     except (OSError, ValueError, subprocess.SubprocessError) as error:  # a plan that cannot be made runs everything; a record that fails records nothing
         print(f"ci reuse: {error}", file=sys.stderr)
         if args.mode == "github":
-            print("\n".join(f"{k}={v}" for k, v in github_plan(args.sha, args.dispatch, args.shared == "true", find=lambda *_: None).items()))
+            print("\n".join(f"{k}={v}" for k, v in github_plan({}, args.dispatch, args.shared == "true").items()))
         return 0 if args.mode == "github" else 1
     return 0
 
