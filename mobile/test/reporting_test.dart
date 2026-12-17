@@ -105,10 +105,13 @@ void main() {
         PlatformException(code: 'network', message: 'Check the connection.'),
       );
       errorText(PlatformException(code: 'x', message: sentence, details: ''));
+      errorText(
+        PlatformException(code: 'x', message: sentence, details: 'not-a-ref'),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await Sentry.close();
       expect(text, sentence);
-      expect(sent, hasLength(1), reason: 'no reference sent, no event');
+      expect(sent, hasLength(1), reason: 'no core reference, no event');
       expect(sent.single.tags![referenceTag], ref);
     },
   );

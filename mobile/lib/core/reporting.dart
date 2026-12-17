@@ -50,12 +50,17 @@ class ReportFilter {
 /// The tag every event about a failure the user saw carries: the support reference shown in the sentence.
 const referenceTag = 'support_reference';
 
+final _supportReference = RegExp(
+  r'^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+);
+
 /// Reports [error] (type and stack only: [ReportFilter] removes its text) under the reference the core sent with it
 /// (PlatformException.details), so this event, the core's report and the server's record are found by the one
 /// reference the user read. A failure the user caused has none and sends no event.
 void reportShown(PlatformException error) {
   final reference = error.details;
-  if (reference is! String || reference.isEmpty) return;
+  // Only the core's reference (shared/supportref's shape): another plugin's string details are no reference.
+  if (reference is! String || !_supportReference.hasMatch(reference)) return;
   Sentry.captureException(
     error,
     withScope: (scope) => scope.setTag(referenceTag, reference),
