@@ -21,6 +21,9 @@ func stagePlatformUninstallHelper(context.Context) *platformUninstallHelper {
 
 func (*platformUninstallHelper) discardUnlessLaunched() {}
 
+// platformUninstallPreflight is Windows only: there the cleanup helper must be able to outlive this process.
+func platformUninstallPreflight() error { return nil }
+
 // productEUID is os.Geteuid; tests replace it.
 var productEUID = os.Geteuid
 

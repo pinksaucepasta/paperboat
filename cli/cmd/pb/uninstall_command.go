@@ -48,6 +48,9 @@ func uninstallCommand() *cobra.Command {
 			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
 				return err
 			}
+			if err := platformUninstallPreflight(); err != nil {
+				return err
+			}
 			adminclient.AssumeYes() // the elevated re-run must not ask again
 			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
 			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.

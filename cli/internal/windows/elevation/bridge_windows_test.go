@@ -789,3 +789,28 @@ func TestQuoteArgumentRoundTripsThroughCommandLineToArgv(t *testing.T) {
 		t.Fatalf("parsed %q, want %q", got, args)
 	}
 }
+
+// Only an elevated process in a job that forbids breakaway is refused up front; a non-elevated one goes through UAC.
+func TestDetachedLaunchRefusedOnlyWhereTheBreakawayLaunchWouldBeDenied(t *testing.T) {
+	previous := []any{isCurrentProcessElevatedForRun, inJobForRun, jobAllowsBreakawayForRun}
+	t.Cleanup(func() {
+		isCurrentProcessElevatedForRun = previous[0].(func() bool)
+		inJobForRun = previous[1].(func() bool)
+		jobAllowsBreakawayForRun = previous[2].(func() bool)
+	})
+	for _, c := range []struct {
+		elevated, inJob, breakaway, refused bool
+	}{
+		{true, true, false, true},
+		{true, true, true, false},
+		{true, false, false, false},
+		{false, true, false, false},
+	} {
+		isCurrentProcessElevatedForRun = func() bool { return c.elevated }
+		inJobForRun = func() bool { return c.inJob }
+		jobAllowsBreakawayForRun = func() bool { return c.breakaway }
+		if err := DetachedLaunchRefused(); errors.Is(err, ErrElevationRestrictedJob) != c.refused {
+			t.Errorf("elevated=%v inJob=%v breakaway=%v: %v", c.elevated, c.inJob, c.breakaway, err)
+		}
+	}
+}

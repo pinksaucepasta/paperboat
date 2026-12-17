@@ -45,6 +45,8 @@ var (
 	waitForProcess                 = waitForProcessExit
 	terminateProcess               = windows.TerminateProcess
 	closeProcessHandle             = windows.CloseHandle
+	inJobForRun                    = currentProcessInJob
+	jobAllowsBreakawayForRun       = currentJobAllowsBreakaway
 )
 
 type shellExecuteInfo struct {
@@ -1583,6 +1585,28 @@ func launchDeniedError(err error, inJob func() bool) error {
 		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationRestrictedJob, err), err)
 	}
 	return err
+}
+
+// DetachedLaunchRefused is ErrElevationRestrictedJob when LaunchDetached would be refused, so a caller can stop before
+// it changes anything: an elevated process starts the helper with CREATE_BREAKAWAY_FROM_JOB, which a job without
+// BREAKAWAY_OK (Task Scheduler, some CI and IDE terminals) denies. A non-elevated launch goes through UAC, outside the job.
+func DetachedLaunchRefused() error {
+	if !isCurrentProcessElevatedForRun() || !inJobForRun() || jobAllowsBreakawayForRun() {
+		return nil
+	}
+	return ErrElevationRestrictedJob
+}
+
+// currentJobAllowsBreakaway reads the limits of this process's job; one it cannot read counts as allowing breakaway,
+// and the launch itself then reports any refusal.
+func currentJobAllowsBreakaway() bool {
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+		return true
+	}
+	breakaway := uint32(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK | windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)
+	return info.BasicLimitInformation.LimitFlags&breakaway != 0
 }
 
 func currentProcessInJob() bool {
