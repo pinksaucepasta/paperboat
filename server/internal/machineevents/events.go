@@ -37,9 +37,12 @@ const (
 	// TopicRecipe moves when what a recipe machine applies changed: a new revision, a rotated key, or a
 	// vault the recipe reads (GET /v1/recipe-machine).
 	TopicRecipe = "recipe"
+	// TopicTeamInbox moves when a Team Inbox request arrives for the machine's account or changes state (trigger
+	// 579): the daemon reads its Inbox counts again for the menu bar app.
+	TopicTeamInbox = "team_inbox"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
