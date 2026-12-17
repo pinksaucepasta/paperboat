@@ -200,7 +200,11 @@ class PlannedLeases(unittest.TestCase):
         ask), so a cell either waited for a long GitHub host or took a circlepool one that ended under it."""
         for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
             with self.subTest(cell=f'{cell.name} {cell.platform}'):
-                self.assertLess(group.group_lease(cell.tests, cell.platform), 3600 - 600)
+                lease = group.group_lease(cell.tests, cell.platform)
+                self.assertLess(lease, 3600 - 600)
+                # it covers the cell (fixture, every row's steps, cleanup) with room, not each row's own one-row-cell ask:
+                # that counts a sign-up, installs and cleanup per row, which the group pays once
+                self.assertGreaterEqual(lease, sum(plan.cell_parts(list(cell.tests), cell.platform)) + group.GROUP_MARGIN)
 
 
 
