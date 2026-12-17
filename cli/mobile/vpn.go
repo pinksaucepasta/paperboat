@@ -216,6 +216,11 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 		c.emit("vpn", c.vpnState())
 	}
 	networkmonitor.SetDefaultInterface(defaultInterface)
+	if moved {
+		// Kept-alive connections to the server are on the old network: the next call (a reattach's resolve) would
+		// wait out its timeout on one. NetBird drops them on a network change too (client/netevents, sweep).
+		c.http.CloseIdleConnections()
+	}
 	go func() {
 		if s != nil {
 			s.tunnel.LinkChanged(replaced) // returns once the engines have read the new state (at most ~2 s)

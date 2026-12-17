@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
-	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
@@ -463,10 +462,10 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
 		term.mu.Lock()
-		term.conn, term.pending, term.pendingAt = nil, []byte("ls\r"), time.Now().Add(-tc.age)
+		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
 		conn := &recordingConn{}
-		term.adopt(resolver.ConnectInfo{}, conn, tc.resumed)
+		term.link(conn, tc.resumed)
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}

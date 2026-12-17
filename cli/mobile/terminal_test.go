@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
 // streamConn is a live terminal stream. It ends by itself when the shell exits (exit), and otherwise only when this
@@ -30,35 +31,84 @@ func (c *streamConn) Close() error                { c.exit(); return nil }
 func (c *streamConn) Resize(uint16, uint16) error { return nil }
 func (c *streamConn) Wait() (int, error)          { <-c.ended; return 0, nil }
 
-// A network change drops the live stream so the terminal reattaches at once. That drop is this side's close, which
-// the stream reports like a shell that exited 0; the user saw "The session ended (exit 0)" with the shell still
-// running, and the terminal never reattached. A shell that really exits still ends the terminal.
+// A network change makes the supervisor redial the live stream so the terminal reattaches at once. That redial closes
+// the old link from this side, which the stream reports like a shell that exited 0; the user saw "The session ended
+// (exit 0)" with the shell still running, and the terminal never reattached. A shell that really exits still ends it.
 func TestTerminalDroppedForANetworkChangeReattachesInsteadOfEnding(t *testing.T) {
-	pump := func(conn *streamConn, kick bool) bool {
-		term := &terminal{kick: make(chan struct{}, 1)}
-		term.ctx, term.cancel = context.WithCancel(t.Context())
-		defer term.cancel()
-		ended := make(chan bool, 1)
-		go func() { e, _ := term.pump(conn); ended <- e }()
-		if kick {
-			term.reconnectNow() // what NetworkChanged and the app's return to the foreground do
-		} else {
-			conn.exit()
+	term := &terminal{kick: make(chan struct{}, 1)}
+	term.ctx, term.cancel = context.WithCancel(t.Context())
+	defer term.cancel()
+	before, after := newStreamConn(), newStreamConn()
+	redialed := make(chan struct{})
+	conn := tunnel.NewObservedReconnectingConn(term.ctx, before, 5, 0, func(context.Context) (tunnel.Conn, error) {
+		close(redialed)
+		return after, nil
+	}, nil, nil, tunnel.TelemetryContext{})
+	ended := make(chan bool, 1)
+	go func() { e, _ := term.pump(conn); ended <- e }()
+	term.reconnectNow() // what NetworkChanged and Reconnect now do
+	select {
+	case <-redialed:
+	case e := <-ended:
+		t.Fatalf("a stream dropped for a network change ended the terminal (ended=%v); want it to reattach", e)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the network change did not redial")
+	}
+	select {
+	case e := <-ended:
+		t.Fatalf("the terminal stopped (ended=%v) after reattaching", e)
+	case <-time.After(200 * time.Millisecond):
+	}
+	after.exit()
+	select {
+	case e := <-ended:
+		if !e {
+			t.Fatal("a shell that exited did not end the terminal")
 		}
-		select {
-		case e := <-ended:
-			return e
-		case <-time.After(5 * time.Second):
-			t.Fatal("the stream did not end")
-			return false
+	case <-time.After(5 * time.Second):
+		t.Fatal("the shell's exit did not end the terminal")
+	}
+}
+
+// stallingConn is a live stream whose link state the test drives, as helperTerminalConn reports silence.
+type stallingConn struct {
+	*streamConn
+	observer atomic.Pointer[func(bool)]
+}
+
+func (c *stallingConn) ObserveLinkState(observer func(bool)) { c.observer.Store(&observer) }
+func (c *stallingConn) stall(stalled bool) {
+	if observer := c.observer.Load(); observer != nil {
+		(*observer)(stalled)
+	}
+}
+
+// A link that goes silent without an error (a NAT mapping or a path that died) used to hang the app with no sign: only
+// desktop pb watched link state. Under the shared supervisor the app says so at once and is attached again when the
+// machine is heard (meanwhile a fresh link is probed, here refused, and the silent one kept).
+func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
+	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) { refuse(w, http.StatusForbidden, "forbidden") })
+	term := &terminal{core: c, handle: "t_silent", machineID: "mch_p", machineName: "mac", sessionID: "ts_1", kick: make(chan struct{}, 1),
+		cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+	term.ctx, term.cancel = context.WithCancel(c.lifetime)
+	defer term.cancel()
+	raw := &stallingConn{streamConn: newStreamConn()}
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	conn := term.supervised(s, raw)
+	defer conn.Close()
+	terminalIs := func(state string) func(map[string]any) bool {
+		return func(e map[string]any) bool {
+			return e["type"] == "terminal" && e["handle"] == "t_silent" && e["state"] == state
 		}
 	}
-	if pump(newStreamConn(), true) {
-		t.Fatal("a stream dropped for a network change ended the terminal; want it to reattach")
+	raw.stall(true)
+	if got := waitEvent(t, &p.eventPlatform, terminalIs("reconnecting")); got["message"] != "No reply from mac yet." {
+		t.Fatalf("silent link shown as %v", got)
 	}
-	if !pump(newStreamConn(), false) {
-		t.Fatal("a shell that exited did not end the terminal")
-	}
+	raw.stall(false)
+	waitEvent(t, &p.eventPlatform, terminalIs("attached"))
 }
 
 // A terminal whose attach was refused shows "Connection lost" with Reconnect. The tap must make a real attempt; it
