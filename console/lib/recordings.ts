@@ -47,7 +47,7 @@ export const recordingMessage = (error: unknown) =>
   (error instanceof Error ? error.message : "Session recordings are unavailable. Try again.")
 
 /** A load failure the table above words itself, as the refusal it is; it keeps the server's reference, which support searches for. */
-export function recordingLoadError(error: unknown): unknown {
+export function recordingLoadError(error: Error | null): Error | null {
   if (!(error instanceof ApiError) || !recordingSentences[error.code]) return error
   return new ApiError(403, error.code, recordingSentences[error.code], undefined, undefined, {
     reference: error.reference,
