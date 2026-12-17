@@ -77,29 +77,27 @@ func copySuppliedExecutable(path string, loginUID int, source installsource.Sour
 	if info.Size() != source.Length || info.Size() < 1 || info.Size() > installsource.MaxBytes {
 		return fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
 	}
-	if err := binarytarget.Validate(path, runtime.GOOS, runtime.GOARCH); err != nil {
+	// The checked descriptor, never the path again: a FIFO swapped in there would hang the root step.
+	if err := binarytarget.ValidateFile(file, runtime.GOOS, runtime.GOARCH); err != nil {
 		return fmt.Errorf("%s is not a pb for this computer: %w", path, err)
 	}
-	verified := &verifiedReader{r: io.LimitReader(file, source.Length+1), hash: sha256.New(), source: source,
-		changed: fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)}
-	if err := atomicfile.WriteFrom(target, verified, ownedBy(0o755)); err != nil {
-		if verified.failed {
-			return verified.changed
-		}
-		return err
+	verified := &verifiedReader{r: io.LimitReader(file, source.Length+1), hash: sha256.New(), source: source}
+	err = atomicfile.WriteFrom(target, verified, ownedBy(0o755))
+	if errors.Is(err, errSuppliedChanged) {
+		return fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
 	}
-	return nil
+	return err
 }
 
-// verifiedReader reads the supplied pb and, at its end, fails with changed unless the bytes read were exactly the
-// verified length and SHA-256, so the copy is never published.
+var errSuppliedChanged = errors.New("the supplied pb is not the verified one")
+
+// verifiedReader reads the supplied pb and, at its end, fails with errSuppliedChanged unless the bytes read were
+// exactly the verified length and SHA-256, so the copy is never published.
 type verifiedReader struct {
-	r       io.Reader
-	hash    hash.Hash
-	n       int64
-	source  installsource.Source
-	changed error
-	failed  bool
+	r      io.Reader
+	hash   hash.Hash
+	n      int64
+	source installsource.Source
 }
 
 func (v *verifiedReader) Read(p []byte) (int, error) {
@@ -107,8 +105,7 @@ func (v *verifiedReader) Read(p []byte) (int, error) {
 	v.hash.Write(p[:n])
 	v.n += int64(n)
 	if errors.Is(err, io.EOF) && (v.n != v.source.Length || hex.EncodeToString(v.hash.Sum(nil)) != v.source.SHA256) {
-		v.failed = true
-		return n, v.changed
+		return n, errSuppliedChanged
 	}
 	return n, err
 }

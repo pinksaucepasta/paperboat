@@ -86,6 +86,27 @@ func TestCopySuppliedExecutableRefuses(t *testing.T) {
 			t.Fatalf("changed bytes accepted: %v", err)
 		}
 	})
+	t.Run("changed after the check keeps the installed pb", func(t *testing.T) {
+		path, data, source := suppliedCopy(t)
+		target := filepath.Join(t.TempDir(), "pb")
+		if err := os.WriteFile(target, []byte("installed pb"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// A byte appended and the length checked over it: only the digest at the end of the stream refuses it.
+		if err := os.WriteFile(path, append(data, 0), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		source.Length = int64(len(data) + 1)
+		if err := copySuppliedExecutable(path, os.Getuid(), source, target); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("changed file accepted: %v", err)
+		}
+		if got, err := os.ReadFile(target); err != nil || string(got) != "installed pb" {
+			t.Fatalf("installed pb changed by a refused copy: %q, %v", got, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(target)); len(entries) != 1 {
+			t.Fatalf("a refused copy left files beside the target: %v", entries)
+		}
+	})
 	t.Run("link", func(t *testing.T) {
 		path, _, source := suppliedCopy(t)
 		link := filepath.Join(t.TempDir(), "pb-link")
