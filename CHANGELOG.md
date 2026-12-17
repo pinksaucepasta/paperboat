@@ -21,3 +21,5 @@ First public release.
 - **Web console** for machines, sessions, previews, tunnels, ENV and teams.
 - **Self-hosting:** run the relay and the preview edge on your own server with `pbh`, or run a Paperboat
   machine in a container.
+
+<!-- ci reuse proof base 2 -->
