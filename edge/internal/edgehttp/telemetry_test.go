@@ -8,6 +8,7 @@ import (
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -424,4 +425,99 @@ func TestRequestTelemetryKeepsUpgradeResponseBodyWritable(t *testing.T) {
 		t.Fatalf("write did not reach the origin: %q err=%v", origin.written.String(), err)
 	}
 	_ = writer.Close()
+}
+
+// resetOnCloseBody blocks reads until Close, then fails them as a carrier stream the edge reset itself does.
+type resetOnCloseBody struct{ closed chan struct{} }
+
+func (b *resetOnCloseBody) Read([]byte) (int, error) {
+	<-b.closed
+	return 0, errors.New("stream reset")
+}
+func (b *resetOnCloseBody) Close() error { close(b.closed); return nil }
+
+// 12-17 GO-80/GO-7U/GO-7V: a WebSocket's visitor closed it (the canary's 90 s hold ends with close 1000); the upgrade
+// proxy then closed its side, and the copy still reading the other side failed with the edge's own teardown (a local
+// stream reset, "use of closed network connection"). Each was reported as an edge forwarding failure.
+func TestRequestTelemetryOwnCloseOfUpgradedStreamIsNotAFailure(t *testing.T) {
+	t.Run("origin side", func(t *testing.T) {
+		producer, metrics, _ := newTestRequestTelemetry(t)
+		origin := &resetOnCloseBody{closed: make(chan struct{})}
+		transport := producer.RoundTripper(telemetryRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusSwitchingProtocols, ProtoMajor: 1, Body: origin, Header: make(http.Header), Request: request}, nil
+		}))
+		upgrade := httptest.NewRequest(http.MethodGet, "http://origin.invalid/socket", nil)
+		upgrade.Header.Set("Connection", "Upgrade")
+		upgrade.Header.Set("Upgrade", "websocket")
+		response, err := transport.RoundTrip(upgrade)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := make(chan error, 1)
+		go func() { _, err := response.Body.Read(make([]byte, 8)); read <- err }()
+		_ = response.Body.Close()
+		if err := <-read; err == nil {
+			t.Fatal("blocked read did not fail")
+		}
+		samples := metrics.Snapshot()
+		if got := metricValue(samples, edgetelemetry.MetricRouteRequests, "tunnel_https_wss", "failed"); got != 0 {
+			t.Fatalf("own close counted as %d failed requests", got)
+		}
+		if got := metricValue(samples, edgetelemetry.MetricRouteRequests, "tunnel_https_wss", "success"); got != 1 {
+			t.Fatalf("success count = %d", got)
+		}
+	})
+	t.Run("visitor side", func(t *testing.T) {
+		producer, metrics, _ := newTestRequestTelemetry(t)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		client, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		server, err := listener.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lifecycle := producer.startRequest(context.Background(), producer.infoFor(context.Background()), "websocket", true)
+		conn := &trackedConn{Conn: server, lifecycle: lifecycle}
+		read := make(chan error, 1)
+		go func() { _, err := conn.Read(make([]byte, 8)); read <- err }()
+		time.Sleep(20 * time.Millisecond) // the read is blocked in the kernel before Close
+		_ = conn.Close()
+		if err := <-read; !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("read error = %v, want the closed-connection error", err)
+		}
+		samples := metrics.Snapshot()
+		if got := metricValue(samples, edgetelemetry.MetricEdgeRequests, "websocket", "failed"); got != 0 {
+			t.Fatalf("own close counted as %d failed requests", got)
+		}
+		if got := metricValue(samples, edgetelemetry.MetricEdgeRequests, "websocket", "success"); got != 1 {
+			t.Fatalf("success count = %d", got)
+		}
+	})
+}
+
+// 12-17 GO-82/GO-88: one branded 502/503 page went to the tracker twice, as the page (error_page_served) and again as
+// the request's 5xx end (reportFailure "request failed with status 502"). The page is the request's one event.
+func TestEdgeErrorPageIsTheRequestsOnlyFailureEvent(t *testing.T) {
+	producer, _, _ := newTestRequestTelemetry(t)
+	unreported := true
+	handler := producer.Handler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("X-Paperboat-Error", "upstream_unavailable")
+		writeErrorPage(writer, http.StatusBadGateway, upstreamUnavailableMessage)
+		unreported = firstFailureOfRequest(request.Context())
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://edge.invalid/", nil))
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d", response.Code)
+	}
+	if unreported {
+		t.Fatal("the page's request was still unreported: its 5xx end would be a second event")
+	}
 }

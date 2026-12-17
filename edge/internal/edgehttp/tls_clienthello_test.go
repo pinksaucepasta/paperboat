@@ -182,3 +182,27 @@ func TestNoSNIIsReservedForInfrastructureIP(t *testing.T) {
 		}
 	}
 }
+
+// 12-17 golden window: 130 edge_tls_dispatch_failed ERROR lines per two hours were peers sending a name-less hello (82)
+// or bytes that are not TLS (48): what a peer sends is not an edge failure.
+func TestPeerCausedClientHelloIsNotAnEdgeFailure(t *testing.T) {
+	for name, wire := range map[string][]byte{
+		"no SNI":  testClientHello(t, ""),
+		"not TLS": []byte("GET / HTTP/1.1\r\nHost: example.test\r\n\r\n"),
+		"cut":     testClientHello(t, "app.customer.test")[:20],
+	} {
+		var failures []string
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := newSharedTLSListener(listener, nil, nil, nil, "edge.example.test", nil, nil, func(_ context.Context, phase string, err error) {
+			failures = append(failures, phase+": "+err.Error())
+		})
+		l.dispatch(&helloTestConn{input: bytes.NewReader(wire)}, false)
+		_ = l.Close()
+		if len(failures) != 0 {
+			t.Errorf("%s: reported as edge failures: %v", name, failures)
+		}
+	}
+}
