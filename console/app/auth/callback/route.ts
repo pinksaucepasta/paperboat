@@ -10,6 +10,7 @@ import {
 import { callbackRetry, callbackRetryPage } from "@/lib/auth-retry"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { outageOver, reportOutage } from "@/lib/outage-report"
+import { traceFrom } from "@/lib/error-reference"
 
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams
@@ -34,7 +35,10 @@ export async function GET(request: Request): Promise<Response> {
     reportOutage("auth-callback", error)
     return redirect("/auth/failed")
   }
-  outageOver("auth-callback")
+  const refusal = callback.ok ? undefined : await refusalOf(callback)
+  // An answered fault is reported under the server's own reference, the one the failed page shows.
+  if (callback.status >= 500) reportOutage("auth-callback", null, refusal?.reference)
+  else outageOver("auth-callback")
 
   // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
   if (callback.status === 429) {
@@ -54,22 +58,25 @@ export async function GET(request: Request): Promise<Response> {
 
   const stored = readCookie(cookie, "pb-return")
   const returnTo = (stored && safeReturnPath(decodeURIComponent(stored))) || "/"
-  const response = redirect(callback.ok ? returnTo : await failurePath(callback))
+  const response = redirect(callback.ok ? returnTo : failurePath(refusal))
   relayCookies(callback, response)
   response.headers.append("set-cookie", `pb-return=; ${cookieAttributes("/auth", 0)}`)
   response.headers.set("referrer-policy", "no-referrer")
   return response
 }
 
-/** A sign-in the server refused on purpose (a banned account, a blocked network) says so, with the support reference. */
-async function failurePath(callback: Response): Promise<string> {
-  const body = (await callback.clone().json().catch(() => null)) as { error?: { code?: unknown; support_reference?: unknown } } | null
-  const code = body?.error?.code
-  if (code !== "account_banned" && code !== "ip_blocked") return "/auth/failed"
-  const query = new URLSearchParams({ reason: code })
-  const reference = body?.error?.support_reference
-  if (typeof reference === "string" && /^[\w.-]{1,80}$/.test(reference)) query.set("ref", reference)
-  return `/auth/failed?${query}`
+/** What the server's failed answer says: the refusal code (a banned account, a blocked network) and its support reference. */
+async function refusalOf(callback: Response): Promise<{ code?: unknown; reference?: string }> {
+  const body = (await callback.clone().json().catch(() => null)) as { error?: { code?: unknown; support_reference?: unknown; request_id?: unknown } } | null
+  return { code: body?.error?.code, reference: traceFrom(callback, body?.error).reference }
+}
+
+/** A failed sign-in says which refusal it was and always carries the server's support reference. */
+function failurePath(refusal?: { code?: unknown; reference?: string }): string {
+  const query = new URLSearchParams()
+  if (refusal?.code === "account_banned" || refusal?.code === "ip_blocked") query.set("reason", refusal.code)
+  if (refusal?.reference) query.set("ref", refusal.reference)
+  return query.size ? `/auth/failed?${query}` : "/auth/failed"
 }
 
 function redirect(path: string): Response {

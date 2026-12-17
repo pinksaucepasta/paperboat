@@ -120,7 +120,7 @@ async function exchangeCode(code: string, state: string) {
       traceFrom(response, body?.error),
     )
   }
-  return checked("POST", "github/oauth/callback", body.data)
+  return checked("POST", "github/oauth/callback", body.data, response)
 }
 
 export const disconnectGitHub = () => api<GitHubStatus>("github/connection", { method: "DELETE" })

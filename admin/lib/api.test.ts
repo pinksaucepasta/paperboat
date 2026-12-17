@@ -64,3 +64,17 @@ test("each role sees only the pages it may read", () => {
   expect(titles("operations")).toEqual(["/machines", "/abuse", "/capacity", "/traffic", "/status", "/infrastructure", "/fleet"])
   expect(titles("billing")).toContain("/billing")
 })
+
+test("the server's support-reference header beats the body's request id", async () => {
+  answer(503, { error: { code: "x", request_id: "req_1" } }, { "support-reference": "support_header" })
+  expect((await failure(api("/v1/admin/overview"))).reference).toBe("support_header")
+  answer(409, { error: { code: "x", request_id: "req_1" } }, { "support-reference": "support_header" })
+  expect((await failure(post("/v1/admin/x"))).reference).toBe("support_header")
+})
+
+test("a success the panel cannot read is an error with the server's reference", async () => {
+  globalThis.fetch = (async () => new Response("<html>", { status: 200, headers: { "support-reference": "support_header" } })) as unknown as typeof fetch
+  const error = await failure(api("/v1/admin/overview"))
+  expect(error.code).toBe("invalid_response")
+  expect(error.reference).toBe("support_header")
+})

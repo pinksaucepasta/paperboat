@@ -203,7 +203,7 @@ export async function guestApi<T>(path: string, init?: RequestInit): Promise<T> 
       traceFrom(response, body?.error),
     )
   }
-  return checked(init?.method, path, body.data)
+  return checked(init?.method, path, body.data, response)
 }
 
 export type BrowserSession = { session: TerminalSession; access_method: "account" | "code" }

@@ -46,6 +46,15 @@ export const recordingMessage = (error: unknown) =>
   (error instanceof ApiError && recordingSentences[error.code]) ||
   (error instanceof Error ? error.message : "Session recordings are unavailable. Try again.")
 
+/** A load failure the table above words itself, as the refusal it is; it keeps the server's reference, which support searches for. */
+export function recordingLoadError(error: unknown): unknown {
+  if (!(error instanceof ApiError) || !recordingSentences[error.code]) return error
+  return new ApiError(403, error.code, recordingSentences[error.code], undefined, undefined, {
+    reference: error.reference,
+    requestId: error.requestId,
+  })
+}
+
 /** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
 export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
 
