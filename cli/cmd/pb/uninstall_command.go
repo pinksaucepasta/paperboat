@@ -45,6 +45,9 @@ func uninstallCommand() *cobra.Command {
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return commandPreparationFailure{step: prepareMachineName, cause: err}
 			}
+			if err := platformUninstallPreflight(); err != nil {
+				return err
+			}
 			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
 				return err
 			}

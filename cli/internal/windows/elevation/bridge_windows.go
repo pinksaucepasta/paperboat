@@ -45,6 +45,8 @@ var (
 	waitForProcess                 = waitForProcessExit
 	terminateProcess               = windows.TerminateProcess
 	closeProcessHandle             = windows.CloseHandle
+	inJobForRun                    = currentProcessInJob
+	jobAllowsBreakawayForRun       = currentJobAllowsBreakaway
 )
 
 type shellExecuteInfo struct {
@@ -1583,6 +1585,42 @@ func launchDeniedError(err error, inJob func() bool) error {
 		return reporting.WithHiddenCause(fmt.Errorf("%w: %v", ErrElevationRestrictedJob, err), err)
 	}
 	return err
+}
+
+// DetachedLaunchRefused is ErrElevationRestrictedJob when LaunchDetached would be refused, so a caller can stop before
+// it changes anything: an elevated process starts the helper with CREATE_BREAKAWAY_FROM_JOB, which a job without
+// BREAKAWAY_OK (Task Scheduler, some CI and IDE terminals) denies. A non-elevated launch goes through UAC, outside the job.
+func DetachedLaunchRefused() error {
+	if !isCurrentProcessElevatedForRun() || !inJobForRun() || jobAllowsBreakawayForRun() {
+		return nil
+	}
+	return ErrElevationRestrictedJob
+}
+
+// currentJobAllowsBreakaway starts a suspended cmd.exe with createProcessForRun's breakaway flag and ends it at once:
+// with nested jobs only a real launch shows whether every job lets it go. A probe that fails for another reason
+// counts as allowed; the launch itself then reports any refusal.
+func currentJobAllowsBreakaway() bool {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return true
+	}
+	commandLine, err := windows.UTF16PtrFromString(QuoteArgument(filepath.Join(system, "cmd.exe")) + " /c exit 0")
+	if err != nil {
+		return true
+	}
+	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
+	var process windows.ProcessInformation
+	// hidden: createProcessFlagsForRun sets CREATE_NO_WINDOW, and the probe never runs (CREATE_SUSPENDED).
+	err = windows.CreateProcess(nil, commandLine, nil, nil, false, createProcessFlagsForRun()|windows.CREATE_SUSPENDED,
+		nil, nil, &startup, &process)
+	if err != nil {
+		return !errors.Is(err, windows.ERROR_ACCESS_DENIED)
+	}
+	_ = windows.TerminateProcess(process.Process, 0)
+	_ = windows.CloseHandle(process.Thread)
+	_ = windows.CloseHandle(process.Process)
+	return true
 }
 
 func currentProcessInJob() bool {

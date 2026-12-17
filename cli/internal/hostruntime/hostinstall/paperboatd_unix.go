@@ -199,8 +199,7 @@ func defaultUnixHost() unixHost {
 			return rootupdate.DrainForSwap(ctx, rootupdate.HostGate(""), from, to, digest, func(note string) { fmt.Fprintln(os.Stderr, note) })
 		}}
 	h.startReload = startDetachedReload(h.binary)
-	h.stopSessions = stopSessionsAsLoginUser(h.binary)
-	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	h = h.withLoginUserSteps()
 	h.manDir = ManualDirectory
 	h.link = service.PaperboatdBinary
 	if h.platform == "darwin" {
@@ -223,6 +222,13 @@ func systemdRunning() bool {
 }
 
 var newUnixHost = defaultUnixHost
+
+// withLoginUserSteps runs the login user's uninstall steps with h.binary.
+func (h unixHost) withLoginUserSteps() unixHost {
+	h.stopSessions = stopSessionsAsLoginUser(h.binary)
+	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	return h
+}
 
 // serviceCommandLimit bounds one systemctl or launchctl call: a wedged service manager must not hold the root step.
 const serviceCommandLimit = time.Minute

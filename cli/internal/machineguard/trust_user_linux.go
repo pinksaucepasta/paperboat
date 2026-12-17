@@ -236,8 +236,32 @@ func cleanupLinuxUserTrust(ctx context.Context, run nssCommand) error {
 	err := cleanupLinuxUserTrustExcept(ctx, nil, run)
 	if err == nil {
 		clearLinuxUserTrustCache()
+		pruneLinuxUserTrustParents()
 	}
 	return err
+}
+
+// pruneLinuxUserTrustParents removes <config>/paperboat/machineguard and <config>/paperboat once the receipts folder
+// below them is gone, each only while it is an empty real directory: a service install's login user has nothing else
+// there, and anything pb or the user keeps in them stays (os.Remove refuses a non-empty directory). After a local
+// domain change (the other CleanupUserTrust caller) the daemon's next trust install re-creates them.
+func pruneLinuxUserTrustParents() {
+	if os.Geteuid() == 0 {
+		return
+	}
+	home, err := currentUserHome()
+	if err != nil {
+		return
+	}
+	machineguard := filepath.Dir(linuxUserTrustStatePath(home))
+	for _, dir := range []string{machineguard, filepath.Dir(machineguard)} {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			return
+		}
+		if os.Remove(dir) != nil {
+			return
+		}
+	}
 }
 
 func cleanupLinuxUserTrustExcept(ctx context.Context, active *x509.Certificate, run nssCommand) error {
@@ -815,16 +839,19 @@ func clearLinuxUserTrustCache() {
 	linuxUserTrustCache.Unlock()
 }
 
-func linuxUserTrustStateDirectory(home string, uid uint32, create bool) (string, error) {
+// linuxUserTrustStatePath is the account's browser trust receipts folder, <config>/paperboat/machineguard/trusted-ca,
+// with <config> inside home.
+func linuxUserTrustStatePath(home string) string {
 	//paperboat:allow-source-policy raw-user-path owner=machineguard reason=user-daemon-home-validated
 	config, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	if config == "" || !filepath.IsAbs(config) || !pathWithin(home, filepath.Clean(config)) {
+	if err != nil || config == "" || !filepath.IsAbs(config) || !pathWithin(home, filepath.Clean(config)) {
 		config = filepath.Join(home, ".config")
 	}
-	directory := filepath.Join(config, "paperboat", "machineguard", "trusted-ca")
+	return filepath.Join(config, "paperboat", "machineguard", "trusted-ca")
+}
+
+func linuxUserTrustStateDirectory(home string, uid uint32, create bool) (string, error) {
+	directory := linuxUserTrustStatePath(home)
 	canonical, exists, err := canonicalOwnedDirectory(directory, home, uid, create)
 	if err == nil && !exists && create {
 		if err = os.MkdirAll(canonical, 0700); err == nil {

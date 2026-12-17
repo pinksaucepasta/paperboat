@@ -5,7 +5,7 @@ import time
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, uninstall, uninstall_inbox
+from e2e.fixtures import build, devices, one_pb, uninstall, uninstall_inbox
 from e2e.platforms.macos import GUARD_ANCHOR, GUARD_STATE_DIR, OWN_PAC_URL
 from e2e.suites.golden import common, lifecycle
 
@@ -341,78 +341,31 @@ def windows_trust_fixtures(t, device):
 
 
 def windows_non_elevated_refusal(t, device, win):
-    """`pb uninstall` under a non-elevated (LUA) token, from a least-privilege scheduled task: it must be refused
-    and change nothing. (machineguard.Purge's own elevation check sits behind this refusal on the CLI path.)"""
+    """`pb uninstall` by an account without administrator rights must be refused and change nothing. It runs as a
+    throwaway standard user (one_pb.windows_second_user): a least-privilege task of the operator is no such account
+    on Windows Server, where UAC is off and a /RL LIMITED task gets the full administrator token (golden 12-17: that
+    "non-elevated" uninstall stopped the services and removed pb)."""
     if not device.is_windows:
         return
-    from e2e.platforms.windows import ps_quote
-    name = f'pbe2e-g26-{t.tag}'
-    out_file = device.path(device.workdir, f'g26-lua-{t.tag}.txt')
-    script_file = device.path(device.workdir, f'g26-lua-{t.tag}.ps1')
-
-    def drop_task():
-        for script in (f'schtasks.exe /Delete /TN {ps_quote(name)} /F',
-                       f'Remove-Item -Force -ErrorAction SilentlyContinue {ps_quote(out_file)}'):
-            try:
-                device.sh(script, timeout=60)
-            except Exception:
-                pass
-
-    t.cleanup(drop_task, 'delete the g26 non-elevated uninstall task')
     failures, code, text = [], None, ''
     try:
-        device.write(script_file, (f"& {ps_quote(installed_path(device))} uninstall --yes --json 2>&1 | "
-                                   f"Out-File -FilePath {ps_quote(out_file)} -Encoding utf8\n"
-                                   'exit $LASTEXITCODE\n').encode())
-        made = device.sh(f"$when = (Get-Date).AddMinutes(10).ToString('HH:mm'); "
-                         f"$tr = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File {script_file}'; "
-                         f'schtasks.exe /Create /TN {ps_quote(name)} /TR $tr /SC ONCE /ST $when /RL LIMITED /F',
-                         timeout=120)
-        if made.code:
-            raise AssertionError(f'creating the non-elevated task exited {made.code}: {made.output[-400:]}')
-        ran = device.sh(f'schtasks.exe /Run /TN {ps_quote(name)}', timeout=120)
-        if ran.code:
-            raise AssertionError(f'running the non-elevated task exited {ran.code}: {ran.output[-400:]}')
-
-        def done():
-            query = device.sh(f'schtasks.exe /Query /TN {ps_quote(name)} /V /FO LIST', timeout=60)
-            if query.code:
-                raise AssertionError(f'schtasks /Query exited {query.code}: {query.output[-300:]}')
-            fields = {}
-            for line in query.stdout.splitlines():
-                if ':' in line:
-                    key, value = line.split(':', 1)
-                    fields[key.strip()] = value.strip()
-            if fields.get('Status') == 'Running' or fields.get('Last Run Result') in \
-                    ('', '267011', '267008', '267009', '266243'):
-                raise AssertionError(f'task status={fields.get("Status")!r} result={fields.get("Last Run Result")!r}')
-            if not device.exists(out_file):
-                raise AssertionError('the non-elevated uninstall has written no output yet')
-            body = device.read(out_file).decode('utf-8', 'replace')
-            if not body.strip():
-                raise AssertionError('the non-elevated uninstall output is empty')
-            return fields.get('Last Run Result'), body
-
-        code, text = t.wait_until(done, 240, 'the non-elevated pb uninstall finishes', interval=3)
+        answers, _, _ = one_pb.windows_second_user(t, device, [('uninstall', '--yes', '--json')])
+        _, code, text = answers[0]
     except Exception as problem:
         failures.append(str(problem)[:500])
-    finally:
-        drop_task()
     if code is not None:
-        try:
-            if int(code) == 0:
-                failures.append('the non-elevated pb uninstall exited 0')
-        except ValueError:
-            failures.append(f'the non-elevated task reported no exit code: {code!r}')
+        if code == 0:
+            failures.append('the standard user\'s pb uninstall exited 0')
         if 'administrator' not in text.lower():
-            failures.append(f'the non-elevated pb uninstall did not refuse as an administrator operation: {text[-500:]}')
+            failures.append('the standard user\'s pb uninstall did not refuse as an administrator operation: '
+                            f'{text[-500:]}')
         present = {thumb for thumb, _ in device.certificates_in('Root')}
         if win and not set(win['own']).issubset(present):
-            failures.append('the non-elevated pb uninstall removed the Paperboat root')
+            failures.append('the standard user\'s pb uninstall removed the Paperboat root')
         if not device.exists(GUARD_STATE):
-            failures.append('the non-elevated pb uninstall removed the machine guard state')
+            failures.append('the standard user\'s pb uninstall removed the machine guard state')
         if not device.exists(installed_path(device)):
-            failures.append('the non-elevated pb uninstall removed the pb binary')
+            failures.append('the standard user\'s pb uninstall removed the pb binary')
     with t.step('windows: a non-elevated pb uninstall is refused and changes nothing', independent=True):
         t.check(not failures, '; '.join(failures))
 

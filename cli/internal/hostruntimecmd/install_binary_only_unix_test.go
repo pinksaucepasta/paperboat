@@ -60,6 +60,34 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	}
 }
 
+// A box an older uninstall left with its pb in place (golden 2026.12.17.1 box cells): a fresh install replaces it.
+func TestInstallBinaryOnlyReplacesALeftoverPb(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(root, "bin")
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "pb"), []byte("old-pb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "downloaded")
+	if err := os.WriteFile(source, []byte("new-pb"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	defer func(previous string) { systemCommandDirectory = previous }(systemCommandDirectory)
+	systemCommandDirectory = directory
+	target, err := installBinaryOnly(t.Context(), source, &bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("install over the leftover pb: %v", err)
+	}
+	if body, _ := os.ReadFile(target); string(body) != "new-pb" {
+		t.Fatalf("installed %q over the leftover, want the new pb", body)
+	}
+}
+
 // A non-root account without sudo that cannot write the system command directory is told plainly what to do, and
 // callers still recognise the cause (it was a masked "could not finish the command" with only a support reference).
 func TestInstallBinaryOnlyRefusalSaysWhatToDo(t *testing.T) {
