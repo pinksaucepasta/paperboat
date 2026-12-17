@@ -1075,7 +1075,10 @@ func TestReconnectingConnReplacesALinkWhoseReadFails(t *testing.T) {
 	}
 	connection := NewObservedReconnectingConn(context.Background(), open(5, "old"), 1, time.Millisecond,
 		func(context.Context) (Conn, error) { return open(11, "new"), nil }, nil, nil, TelemetryContext{})
-	defer connection.Close()
+	defer func() { // the supervisor has ended when the test does: a later test's write to reattachRefillAfter is ordered after its read
+		_ = connection.Close()
+		connection.Wait()
+	}()
 	got := make(chan struct{})
 	go func() {
 		var output []byte
