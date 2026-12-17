@@ -195,7 +195,11 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err != nil {
 				return err
 			}
-			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit)
+			ownName, err := heldByReplacedRecord(ctx, tx, userID, pairing.RequestedAlias.String, pairing.ReplacesMachineID.String)
+			if err != nil {
+				return err
+			}
+			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit && !ownName)
 			if err != nil {
 				return err
 			}
