@@ -18,6 +18,7 @@ from concurrent import futures
 import math
 import os
 from pathlib import Path
+import shutil
 import signal
 import threading
 import time
@@ -120,6 +121,7 @@ class Starter:
         self.thread = threading.Thread(target=self.loop, daemon=True)
 
     def __enter__(self):
+        shutil.rmtree(self.problems, ignore_errors=True)  # a rerun in the same run directory: none of the last run's
         if threading.current_thread() is threading.main_thread():  # SIGTERM, SIGHUP: out through __exit__, as Ctrl-C
             self.handlers = {number: signal.signal(number, _stop) for number in (signal.SIGTERM, signal.SIGHUP)}
         self.thread.start()
@@ -220,8 +222,13 @@ class Starter:
             except V.SetupError as problem:
                 self.retry[pool_name] = time.monotonic() + pool.START_RETRY
                 self.log(f'pools: could not start {count} {pool_name} runner(s): {problem}'[:600])
-                self.problems.mkdir(parents=True, exist_ok=True)
-                problem_file.write_text(f'{time.strftime("%H:%M:%S")} {problem}'[:600] + '\n')
+                try:  # whole or not at all: a cell reads it at any moment
+                    self.problems.mkdir(parents=True, exist_ok=True)
+                    temporary = problem_file.with_name(f'{pool_name}.{os.getpid()}.tmp')
+                    temporary.write_text(f'{time.strftime("%H:%M:%S")} {problem}'[:600] + '\n')
+                    temporary.replace(problem_file)
+                except OSError as failed:
+                    self.log(f'pools: could not keep the start problem for the cells: {failed}'[:300])
         self.starts[pool_name] = threading.Thread(target=run, daemon=True)
         self.starts[pool_name].start()
 

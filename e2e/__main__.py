@@ -259,7 +259,7 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
 
     def remaining():  # how long the cells still to finish take by the plan: a GitHub runner is started for that
         cells_left = list(left)
-        return plans.simulate(plans.first_costs(cells_left, len(cells_left), table), {})['wall']
+        return plans.simulate(plans.first_costs(cells_left, len(cells_left), table), {'total': args.jobs})['wall']
     with azure.held(vms, lambda text: print(text, flush=True), run_dir / 'azure.json'), \
             poolwatch.Starter(run_dir / 'started', needed, lambda: max((lease[id(cell)] for cell in list(left)), default=0),
                               lambda text: print(text, flush=True), remaining), \

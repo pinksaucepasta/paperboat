@@ -130,6 +130,11 @@ class Rounds(od.Scripts):
         self.assertFalse((self.dir / 'pool-starts' / 'circlepool').exists())
         with mock.patch.dict('os.environ', {'E2E_RUN_DIR': str(self.dir)}):
             self.assertEqual(pool.start_problem('circlepool'), '')
+        (self.dir / 'pool-starts').mkdir(exist_ok=True)
+        (self.dir / 'pool-starts' / 'winpool').write_text('12:00:00 the last run\'s problem\n')
+        with mock.patch.object(poolwatch, 'INTERVAL', 0.01), self.starter(0):
+            pass
+        self.assertFalse((self.dir / 'pool-starts' / 'winpool').exists(), 'a rerun in the same directory starts clean')
 
     def test_one_start_per_pool_at_a_time(self):
         release, asked = threading.Event(), []
