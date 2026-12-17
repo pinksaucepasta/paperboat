@@ -14,16 +14,19 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // F18-06: exec/ssh on a machine outside an API token's scope is refused by the control plane
 // when the daemon asks for the descriptor; the command must say so, not "local service failed".
+// The refusal also carries the server's support reference, so pb shows and reports the one the server stored.
 func TestLocalAPIPeerStreamOpenReportsAnAPITokenScopeRefusal(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "scope.sock")
+	reference := supportref.New()
 	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 		Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),
 		PeerStreams: peerStreamBrokerFunc(func(context.Context, Peer, PeerStreamRequest) (net.Conn, error) {
-			return nil, fmt.Errorf("issue exec descriptor: %w", &api.APIError{Status: http.StatusForbidden, Code: TokenScopeCode, Message: "raw server text"})
+			return nil, fmt.Errorf("issue exec descriptor: %w", &api.APIError{Status: http.StatusForbidden, Code: TokenScopeCode, Message: "raw server text", SupportReference: reference})
 		})})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +45,7 @@ func TestLocalAPIPeerStreamOpenReportsAnAPITokenScopeRefusal(t *testing.T) {
 	}
 	_, err = client.OpenPeerStream(context.Background(), request)
 	var remote *RemoteError
-	if !errors.As(err, &remote) || remote.StatusCode != http.StatusForbidden || remote.Code != TokenScopeCode || remote.Message != api.PublicMessage(TokenScopeCode) || remote.Message == "" {
+	if !errors.As(err, &remote) || remote.StatusCode != http.StatusForbidden || remote.Code != TokenScopeCode || remote.Message != api.PublicMessage(TokenScopeCode) || remote.Message == "" || supportref.FromError(err) != reference {
 		t.Fatalf("error = %#v", err)
 	}
 }

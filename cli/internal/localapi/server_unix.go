@@ -1252,6 +1252,12 @@ func (s *Server) watch(writer http.ResponseWriter, request *http.Request, reques
 }
 
 func writeError(writer http.ResponseWriter, status int, requestID, code, message string) {
+	writeErrorReference(writer, status, requestID, code, message, "")
+}
+
+// writeErrorReference is writeError for a failure another producer already recorded (a server refusal): reference is the
+// one it recorded it under, so pb shows and reports that one instead of its own.
+func writeErrorReference(writer http.ResponseWriter, status int, requestID, code, message, reference string) {
 	if len(message) > 512 {
 		message = message[:512]
 	}
@@ -1263,7 +1269,8 @@ func writeError(writer http.ResponseWriter, status int, requestID, code, message
 		Code      string `json:"code"`
 		Message   string `json:"message"`
 		RequestID string `json:"request_id"`
-	}{ProtocolV1, code, message, requestID})
+		Reference string `json:"support_reference,omitempty"`
+	}{ProtocolV1, code, message, requestID, reference})
 }
 
 func localRequestID() string {

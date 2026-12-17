@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // TokenScopeCode is the local API code for a peer connection the control plane refused because
@@ -52,23 +53,24 @@ func Refusal(code string) bool {
 // reports whether it answered.
 func writeServerRefusal(writer http.ResponseWriter, requestID string, err error) bool {
 	var refused *api.APIError
+	reference := supportref.FromError(err)
 	switch {
 	case errors.Is(err, api.ErrUnauthenticated):
-		writeError(writer, http.StatusUnauthorized, requestID, AuthenticationRequiredCode, "this machine is signed out of Paperboat")
+		writeErrorReference(writer, http.StatusUnauthorized, requestID, AuthenticationRequiredCode, "this machine is signed out of Paperboat", reference)
 		return true
 	case errors.As(err, &refused) && (refused.Code == TokenScopeCode || refused.Code == RecipeReachCode):
-		writeError(writer, http.StatusForbidden, requestID, refused.Code, api.PublicMessage(refused.Code))
+		writeErrorReference(writer, http.StatusForbidden, requestID, refused.Code, api.PublicMessage(refused.Code), reference)
 		return true
 	case errors.As(err, &refused) && refused.Code == UpdateRequiredCode && safeText(refused.Message):
 		// A below-floor client: the daemon answered exec, ssh and probe with the generic 'peer stream unavailable' while
 		// the control plane had said 'update required' (F14-07 on Windows: the 1 s policy fetch of the command lost to the
 		// round trip and failed open). The message already names the floor (api.apiErrorMessageFor).
-		writeError(writer, http.StatusUpgradeRequired, requestID, UpdateRequiredCode, refused.Message)
+		writeErrorReference(writer, http.StatusUpgradeRequired, requestID, UpdateRequiredCode, refused.Message, reference)
 		return true
 	case errors.As(err, new(*NoEligiblePathError)):
 		var waiting *NoEligiblePathError
 		errors.As(err, &waiting)
-		writeError(writer, http.StatusServiceUnavailable, requestID, NoEligiblePathCode, waiting.Error())
+		writeErrorReference(writer, http.StatusServiceUnavailable, requestID, NoEligiblePathCode, waiting.Error(), reference)
 		return true
 	}
 	return false

@@ -299,6 +299,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			}
 			continue
 		case *localapi.RemoteError:
+			if supportref.Valid(owner.SupportReference) {
+				if result.supportReference != "" && result.supportReference != owner.SupportReference {
+					referenceConflict = true
+				}
+				result.supportReference = owner.SupportReference
+			}
 			if owner.StatusCode >= 500 {
 				set(commandOperational, current)
 			} else {
