@@ -227,10 +227,7 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 	// G-59), and the tunnel carries the same WebSocket on 443 through the proxy. Tailscale's DERP client CONNECTs only
 	// to :443 (~/ref/tailscale/derp/derphttp/derphttp_client.go dialNodeUsingProxy).
 	if c.config.Tunnel != nil && parseErr == nil && parsed.Port() != "" && parsed.Port() != "443" {
-		// Asked as the https request the WebSocket dial makes: an environment proxy answers nil for a wss URL.
-		asked := *parsed
-		asked.Scheme = "https"
-		if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: &asked, Host: asked.Host, Header: http.Header{}}); via != nil {
+		if via, _ := proxy(&http.Request{Method: http.MethodGet, URL: parsed, Host: parsed.Host, Header: http.Header{}}); via != nil {
 			return c.dialTunnel(ctx)
 		}
 	}

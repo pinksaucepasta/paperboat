@@ -216,14 +216,7 @@ func TestProxiedRelayOnItsOwnPortTakesTheTunnelOnly(t *testing.T) {
 	cert := certificate(t)
 	g := f.grant(key.NewNode().Public(), cert, "proxied")
 	direct, directAttempts := refusingDirect(t)
-	// Like the environment proxy (http.ProxyFromEnvironment), it answers only http and https requests.
-	proxy := func(r *http.Request) (*url.URL, error) {
-		if r.URL.Scheme != "https" && r.URL.Scheme != "http" {
-			return nil, nil
-		}
-		return tr.proxy(r)
-	}
-	wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, Proxy: proxy,
+	wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, Proxy: tr.proxy,
 		TLS: pinnedRelayTLS(t, f, cert, false), Credential: func(context.Context) (string, error) { return f.token(g), nil }, Tunnel: tr.dial})
 	defer wss.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), waitBound)
