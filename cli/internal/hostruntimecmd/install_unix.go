@@ -29,7 +29,6 @@ import (
 	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -96,6 +95,7 @@ func installService(ctx context.Context, executable string, source installsource
 		if err != nil {
 			return "", installFailure("installing the Paperboat service failed", err)
 		}
+		askBrowserTrust(ctx) // after the install step's spinner: its own step owns the line
 		return service.PaperboatdBinary, nil
 	}
 	if !step.tty || authorizeSudoForStep(ctx) {
@@ -125,38 +125,7 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
-	askBrowserTrust(ctx)
 	return nil
-}
-
-// askBrowserTrust is the install's one certificate prompt at the Mac's screen, `pb trust`'s OpTrust: paperboatd's
-// guard start only checks trust (b967a9c9d5), and since the guard moved into paperboatd (a1bbd1c913) nothing in
-// install asked, yet install said the certificate wasn't approved. Linux and Windows trust needs no prompt. A
-// refusal or unanswered dialog leaves trust pending; install still succeeds and says how to finish (pb trust).
-var askBrowserTrust = func(ctx context.Context) {
-	if runtime.GOOS != "darwin" {
-		return
-	}
-	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-	guard, err := machineguard.Connect(probe, machineguard.DefaultSocket())
-	var status machineguard.RuntimeStatus
-	if err == nil {
-		status, err = guard.Status(probe)
-		guard.Close()
-	}
-	cancel()
-	if err != nil || !status.Ready || status.TrustReady || status.DefaultBrowserDomain == "" {
-		return
-	}
-	step := newPairStep(os.Stderr, "Approve the Paperboat certificate in the dialog on this Mac's screen (admin password)...")
-	step.spin()
-	_, err = adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpTrust})
-	var refused *adminapi.Error
-	if errors.As(err, &refused) && refused.Code == adminapi.CodeTrustPending {
-		step.endPending(true) // not approved in time: the closing warning says how to finish (pb trust)
-		return
-	}
-	step.end(err == nil)
 }
 
 // installSystemManuals writes the manuals as root only below directories no other account can change.
@@ -336,7 +305,11 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 		if err != nil {
 			return err
 		}
-		return installServiceAsRoot(ctx, request)
+		if err := installServiceAsRoot(ctx, request); err != nil {
+			return err
+		}
+		askBrowserTrust(ctx)
+		return nil
 	case "uninstall":
 		return uninstallHostService(ctx)
 	case "reload":

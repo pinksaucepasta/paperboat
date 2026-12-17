@@ -57,7 +57,7 @@ func TestCovHostCmdInstallServiceAsRootPropagatesInstallErrorAndSwallowsManualsE
 				if err != nil {
 					t.Fatalf("manuals error escaped a successful install: %v", err)
 				}
-				if rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals,trust" {
+				if rec.manualsCalls != 1 || rec.manualDir != hostinstall.ManualDirectory || strings.Join(rec.order, ",") != "install,manuals" {
 					t.Fatalf("manuals not attempted after install: calls=%d dir=%q order=%v", rec.manualsCalls, rec.manualDir, rec.order)
 				}
 				if !strings.Contains(stderr, "manuals could not be installed") || !strings.Contains(stderr, manualsErr.Error()) {
