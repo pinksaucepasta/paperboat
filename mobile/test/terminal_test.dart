@@ -321,7 +321,11 @@ void main() {
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    await openTerminal(tester);
+    final models = await openTerminal(tester);
+    // Not the extra-keys row: its keys are Termux's size (37.5 dp rows, activity_termux.xml:101), a deliberate choice so
+    // the terminal keeps the screen. Every other control stays at 48 dp.
+    models.terminalPrefs.setExtraKeys([]);
+    await settle(tester);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     handle.dispose();
   });

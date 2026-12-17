@@ -92,7 +92,7 @@ class TerminalPrefs extends ChangeNotifier {
 
   /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
   /// TermuxPropertyConstants.java:263-266).
-  static const minKeyScale = 1.0;
+  static const minKeyScale = 0.75;
   static const maxKeyScale = 1.5;
 
   final SettingsStore _store;

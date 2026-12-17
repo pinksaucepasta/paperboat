@@ -13,10 +13,10 @@ import 'extra_key_defs.dart';
 /// ExtraKeysView.java:224) and how often a repeating key fires then (Termux DEFAULT_LONG_PRESS_REPEAT_DELAY, :144).
 const _repeatEvery = Duration(milliseconds: 80);
 
-/// A row is 48 dp tall at the default scale and a key never gets narrower than 48 dp before the row scrolls: the
-/// Android tap-target minimum (Termux's rows are 37.5 dp, activity_termux.xml:101).
-const _rowHeight = 48.0;
-const _minKeyWidth = 48.0;
+/// A row is 37.5 dp tall at the default scale, as Termux's (activity_termux.xml:101): a terminal wants the screen, and
+/// the key-height setting makes the rows taller. A key never gets narrower than this before the row scrolls.
+const _rowHeight = 37.5;
+const _minKeyWidth = 40.0;
 
 /// The person's keys in rows (Termux's two rows by default). Keys share a
 /// row's width equally, as Termux's grid does (ExtraKeysView.java:472-482). Ctrl and Alt latch for the next key
