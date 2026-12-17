@@ -276,6 +276,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links
+  check python3 tools/error-words.py --check # the word lists against every module's error strings (it was a shared test: shared's group does not read the other modules)
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'

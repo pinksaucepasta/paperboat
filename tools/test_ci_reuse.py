@@ -53,6 +53,10 @@ class Keys(unittest.TestCase):
                 self.assertEqual(self.changed(path), self.CLI_READERS)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
+    def test_a_cli_source_change_reruns_policy_which_runs_the_repository_wide_checks_such_as_error_words(self):
+        self.assertIn("policy", self.changed("cli/cmd/pb/new.go"))
+        self.assertNotIn("shared", self.changed("relay/new.go"))  # shared no longer reads other modules' strings: policy does
+
     def test_a_cli_test_file_reruns_the_groups_that_run_cli_tests_and_not_the_ones_that_only_build_it(self):
         for path in ("cli/cmd/pb/a_test.go", "cli/cmd/pb/new_test.go"):  # edited, and added
             with self.subTest(path=path):
