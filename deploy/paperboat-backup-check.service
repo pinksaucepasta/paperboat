@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the database's WAL archiving and pgBackRest backup freshness
+
+[Service]
+Type=oneshot
+# User unit on the canary host. paperboat-canary.env sets BACKUP_DB_HOST (ssh target of the read-only backup monitor user, see deploy/README.md)
+# and CANARY_ALERT_THREAD; the alert goes out through canary.send_alert, as host_resources does.
+EnvironmentFile=%h/.config/paperboat-canary.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/paperboat/tools/probe/backup_check.py
+TimeoutStartSec=120
+Nice=10
