@@ -211,6 +211,9 @@ def require_lease(host, name, need, log=lambda text: None):
         log(f'{name} is a static host or a Modal sandbox (its own timeout covers the cell): no lease end, needed {need}s')
         return None
     pool_name = name.rpartition('-')[0]
+    if pool_name == 'circlepool' and need >= durations.CIRCLE_HOST_SECONDS:
+        # Capped, it was accepted and died under the cell: G-40's 1801 s exec (4800 s) lost its target mid-exec (golden 2026-12-17).
+        raise V.SetupError(f'no circlepool host lives the {need}s the cell needs: a linuxpool or static host serves it')
     need = durations.capped_for(name, need)
     noted, probed = lease_left(name), runner_lease_left(host, pool_name)
     left = probed if probed is not None else noted
@@ -537,6 +540,9 @@ def start_runners(pool_name, count, need, log=lambda text: None):
     for each in pools:
         if len(names) >= count:
             break
+        if each == 'circlepool' and need >= durations.CIRCLE_HOST_SECONDS:  # require_lease refuses its hosts
+            problems.append(f'no circlepool host lives the {need}s the claim needs')
+            continue
         try:
             names += start_one(each, count - len(names), lease_hours(each, need), log)
         except V.SetupError as problem:

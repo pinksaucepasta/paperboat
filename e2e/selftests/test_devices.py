@@ -78,6 +78,10 @@ class Board(unittest.TestCase):
             with self.assertRaises(V.SetupError):
                 pool.require_lease(Host('lease-left 100\n'), 'linuxpool-25', 600)
             self.assertEqual(pool.require_lease(Host(''), 'winpool-3', 600), 9000)
+            # No circlepool host lives a 4800 s cell (G-40): refused however long its lease looks; a 1800 s ask is capped as before.
+            with self.assertRaises(V.SetupError):
+                pool.require_lease(Host('lease-left 3500\n'), 'circlepool-16', 4800)
+            self.assertEqual(pool.require_lease(Host('lease-left 3500\n'), 'circlepool-16', 3000), 3500)
 
     def test_a_lock_that_is_no_longer_ours_is_never_freed(self):
         with tempfile.TemporaryDirectory() as locks:
