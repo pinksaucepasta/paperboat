@@ -14,7 +14,7 @@ class ReportFilter {
   final _sent = <String>{};
 
   SentryEvent? call(SentryEvent event, Hint hint) {
-    final key = fingerprint(event);
+    final key = '${fingerprint(event)}|${event.tags?[referenceTag]}';
     if (_sent.length >= maxEvents || !_sent.add(key)) return null;
     return scrub(event);
   }
@@ -44,6 +44,29 @@ class ReportFilter {
     }
     return event;
   }
+}
+
+/// The tag every event about a failure the user saw carries: the support reference shown in the sentence.
+const referenceTag = 'support_reference';
+
+// The core's sentence ends "Support reference: support_<uuid>." (mobile/CONTRACT.md §1; shared/supportref).
+final _shownReference = RegExp(
+  r'Support reference: (support_[0-9a-f-]{36})\.\s*$',
+);
+
+/// The reference in a sentence the user is shown, null when the sentence has none (the user caused it).
+String? shownReference(String message) =>
+    _shownReference.firstMatch(message)?.group(1);
+
+/// Reports [error] (type and stack only: [ReportFilter] removes its text) under the reference its sentence shows,
+/// so this event and the core's report and the server's record are found by the one reference the user read.
+void reportShown(Object error, String message) {
+  final reference = shownReference(message);
+  if (reference == null) return;
+  Sentry.captureException(
+    error,
+    withScope: (scope) => scope.setTag(referenceTag, reference),
+  );
 }
 
 /// Sentry options for the app: errors only (no traces, screenshots, view trees or breadcrumbs), scrubbed and
