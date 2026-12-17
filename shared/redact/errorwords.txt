@@ -6251,6 +6251,7 @@ resume_secret
 resume_stream_open
 resume_unavailable
 resume_unwrapped
+resumed
 resync_failed
 retain
 retained
