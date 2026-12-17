@@ -222,25 +222,11 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := aggregateUsage(ctx, tx, args, &out); err != nil {
 			return err
 		}
-		// Group the window's events once, then page resources and their paths from that result. Never re-read the events per
-		// resource: a page of 200 then costs hundreds of rescans of the whole window and the request times out.
+		// Read the window once, page its resources by key, then sum bytes and paths for the page's resources only. Never group
+		// every path of the window with its names and then regroup it per resource, and never re-read the events per resource:
+		// a workspace with 46,000 resources took 2.3 s (78,000 wide path rows, then 46,000 resources, sorted) for a page of 200.
 		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
-		rows, err := tx.Query(ctx, `WITH paths AS (
-          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,max(resource_name) resource_name,max(machine_name) machine_name,max(node_name) node_name,sum(upload_bytes) upload,sum(download_bytes) download
-          FROM (`+usageSource+`) e WHERE `+predicate+`
-          GROUP BY resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id
-        ), resources AS (
-          SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload)::bigint upload,sum(download)::bigint download,count(*) total
-          FROM paths GROUP BY resource_kind,resource_id,resource_route_id,machine_id
-        ), selected AS (
-          SELECT * FROM resources ORDER BY resource_kind,resource_id,resource_route_id,machine_id LIMIT $13 OFFSET $14
-        ), ranked AS (
-          SELECT paths.*,row_number() OVER (PARTITION BY resource_kind,resource_id,resource_route_id,machine_id ORDER BY mode,hosting,node_id) position
-          FROM paths JOIN selected USING (resource_kind,resource_id,resource_route_id,machine_id)
-        ) SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,r.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload::bigint,p.download::bigint,(SELECT count(*) FROM resources)
-        FROM selected r LEFT JOIN ranked p ON p.resource_kind=r.resource_kind AND p.resource_id=r.resource_id AND p.resource_route_id=r.resource_route_id AND p.machine_id=r.machine_id
-          AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
-        ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`, detailArgs...)
+		rows, err := tx.Query(ctx, detailQuery, detailArgs...)
 		if err != nil {
 			return err
 		}
@@ -284,6 +270,31 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 	})
 	return out, err
 }
+
+// detailQuery pages the window's resources and their paths: args are the 12 filters of predicate, then limit, offset, path limit and
+// path offset. The window is read once (src); every later step works on that result, and bytes, names and paths are summed
+// for the page's resources only (TestUsageDetailQueryReadsTheWindowOncePostgres).
+const detailQuery = `WITH src AS MATERIALIZED (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,resource_name,machine_name,node_name,upload_bytes,download_bytes
+          FROM (` + usageSource + `) e WHERE ` + predicate + `
+        ), keys AS (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id FROM src GROUP BY resource_kind,resource_id,resource_route_id,machine_id
+        ), page AS (
+          SELECT * FROM keys ORDER BY resource_kind,resource_id,resource_route_id,machine_id LIMIT $13 OFFSET $14
+        ), paths AS (
+          SELECT e.resource_kind,e.resource_id,e.resource_route_id,e.machine_id,e.mode,e.hosting,e.node_id,max(e.resource_name) resource_name,max(e.machine_name) machine_name,max(e.node_name) node_name,sum(e.upload_bytes) upload,sum(e.download_bytes) download
+          FROM src e JOIN page USING (resource_kind,resource_id,resource_route_id,machine_id)
+          GROUP BY e.resource_kind,e.resource_id,e.resource_route_id,e.machine_id,e.mode,e.hosting,e.node_id
+        ), selected AS (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,max(resource_name) resource_name,max(machine_name) machine_name,sum(upload)::bigint upload,sum(download)::bigint download,count(*) total
+          FROM paths GROUP BY resource_kind,resource_id,resource_route_id,machine_id
+        ), ranked AS (
+          SELECT paths.*,row_number() OVER (PARTITION BY resource_kind,resource_id,resource_route_id,machine_id ORDER BY mode,hosting,node_id) position
+          FROM paths
+        ) SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,r.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload::bigint,p.download::bigint,(SELECT count(*) FROM keys)
+        FROM selected r LEFT JOIN ranked p ON p.resource_kind=r.resource_kind AND p.resource_id=r.resource_id AND p.resource_route_id=r.resource_route_id AND p.machine_id=r.machine_id
+          AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
+        ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`
 
 // Whole UTC days inside the window come from day rows of resource_bandwidth_hourly, the remaining whole UTC hours from its
 // hour rows; a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as
