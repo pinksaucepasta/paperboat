@@ -67,6 +67,20 @@ class ProxyKeepAlive(unittest.TestCase):
         self.assertIsNotNone(idle, "Caddy's 5 min server idle is shorter than Cloudflare's reuse")
         self.assertGreater(seconds(idle.group(1)), CLOUDFLARE_ORIGIN_IDLE)
 
+    def test_console_host_access_log_has_timing_and_no_credentials(self):
+        # A stalled page must show at the origin how long the request took (2026-12-17: console sign-in stalled 5-10 min with no
+        # origin log), and the log must not hold session cookies or the OAuth code/state.
+        caddy = (HERE / "console-host/Caddyfile").read_text()
+        snippet = re.search(r"\(access_log\) \{(.*?)\n\}\n", caddy, re.S).group(1)
+        self.assertIn("output stdout", snippet)
+        self.assertIn("upstream_latency {http.reverse_proxy.upstream.latency}", snippet)
+        for secret in ("request>headers>Cookie delete", "request>headers>Authorization delete", "resp_headers>Set-Cookie delete",
+                       "replace code REDACTED", "replace state REDACTED"):
+            self.assertIn(secret, snippet)
+        self.assertEqual(len(re.findall(r"^\timport access_log$", caddy, re.M)), 2, "console and admin both log")
+        compose = (HERE / "console-host/compose.yaml").read_text()
+        self.assertIn('max-size: "50m", max-file: "4"', compose, "stdout is the container log: its size is capped")
+
     def test_parser(self):
         self.assertEqual(seconds("16m"), 960)
         self.assertEqual(seconds("1m30s"), 90)
