@@ -222,11 +222,11 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     val before = spokenLines
     val size = value.cols * value.rows
     spokenLines = lines
-    val moved = before == null || size != spokenSize || scrolledByPerson
+    val moved = size != spokenSize || scrolledByPerson
     spokenSize = size
     scrolledByPerson = false
-    if (moved) return
-    val added = TerminalAnnouncer.added(before!!, lines, value.cursorY)
+    if (moved || before == null) return
+    val added = TerminalAnnouncer.added(before, lines, value.cursorY)
     if (added.isEmpty()) return
     if (pendingSpeech.isNotEmpty()) pendingSpeech.append('\n')
     pendingSpeech.append(added)
