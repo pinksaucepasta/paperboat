@@ -40,6 +40,7 @@ type IngressAuthority struct {
 	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
 	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
 	offline       map[string]bool                              // preview hostnames whose owner machine is asleep, from the same fetch
+	tunnelOffline map[string]bool                              // tunnel hostnames whose machine stopped serving them, from the same fetch
 	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
 	fetched       time.Time
@@ -417,8 +418,13 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.blocked[b.Hostname] = b.Legal
 	}
 	a.offline = make(map[string]bool, len(snapshot.Offline))
+	a.tunnelOffline = make(map[string]bool)
 	for _, o := range snapshot.Offline {
-		a.offline[o.Hostname] = true
+		if o.Tunnel {
+			a.tunnelOffline[o.Hostname] = true
+		} else {
+			a.offline[o.Hostname] = true
+		}
 	}
 	a.unavailable = make(map[string]bool, len(snapshot.Unavailable))
 	for _, u := range snapshot.Unavailable {
@@ -680,6 +686,18 @@ func (a *IngressAuthority) OwnerOffline(hostname string) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.offline[hostname]
+}
+
+// TunnelOffline reports whether the last server snapshot lists hostname as an active tunnel whose machine stopped
+// serving it: an edge with no holder to forward it to gives it TLS and the 502 upstream_unavailable page. Unlike
+// OwnerOffline it never stops a forward: a holder whose carrier came back (newer than this snapshot) still serves it.
+func (a *IngressAuthority) TunnelOffline(hostname string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.tunnelOffline[hostname]
 }
 
 // Withheld reports whether the last server snapshot withheld the hostname: an operator took it down, or the server

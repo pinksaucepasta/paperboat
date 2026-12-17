@@ -231,6 +231,13 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the handshake answer did not finish after the contact change")
 	}
+	// The dial waiting on w is released: awaitMeow puts this claimed waiter back, later answers skip it, and its dial
+	// re-checks admission itself (review of 51ab486d14).
+	select {
+	case <-w.ready:
+	default:
+		t.Fatal("an answer claimed while its waiter was invalidated never released the dial: it stalls to its deadline")
+	}
 }
 
 // Review of b6eb2018c, P4: a failed nonce source was ignored and the handshake went out with a zero nonce. It now

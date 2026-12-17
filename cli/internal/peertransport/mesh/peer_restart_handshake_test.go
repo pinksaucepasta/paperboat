@@ -344,3 +344,27 @@ func TestNewEndpointsKeepAFreshSession(t *testing.T) {
 	}
 	echoWithin(t, trace, client, host, 2*time.Second)
 }
+
+// Golden G-47 windows #2 (2026-12-17): a netmap refresh invalidated the peer while the exec's handshake was still
+// unanswered. That deleted the handshake's waiter and the admitted peer, every later answer was ignored, and the dial
+// waited 7.6 s for nothing until the exec was killed. A handshake invalidated while unanswered keeps asking, its answer
+// completes it, and the dial re-admits the peer it needs.
+func TestHandshakeInvalidatedWhileUnansweredStillCompletes(t *testing.T) {
+	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
+	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr := netip.MustParseAddr("fd7a:115c:a1e0::72")
+	hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::73")
+	trace := newFailureTrace(t)
+	client := startEchoEngine(t, region, clientKey, clientAddr, hostKey.Public(), hostAddr, trace.logf("client"))
+	host := startEchoEngine(t, region, hostKey, hostAddr, clientKey.Public(), clientAddr, trace.logf("host"))
+	client.dropMeowed.Store(1) // the first answer is lost: the handshake is unanswered when the peer is invalidated
+	invalidated := time.AfterFunc(300*time.Millisecond, func() { client.InvalidateAuthorizedPeer(hostKey.Public()) })
+	defer invalidated.Stop()
+	started := time.Now()
+	echoWithin(t, trace, client, host, 3*time.Second)
+	if took := time.Since(started); took > 4*time.Second {
+		t.Fatalf("the invalidated handshake took %v; its next answer comes about 1 s after the first", took)
+	}
+}

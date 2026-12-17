@@ -62,7 +62,11 @@ type Component struct {
 	Required bool
 	// Retry restarts a failed optional component with backoff until it starts. Set it only for a service whose
 	// Start works again after a failed Start and its rollback Shutdown.
-	Retry   bool
+	Retry bool
+	// Remote marks a component whose Start asks the control plane (it waits out request timeouts while Paperboat is
+	// unreachable). Remote components start in order after Start returned, so the host serves from its cached state
+	// and reports ready meanwhile; a failure is an optional component's. They must be optional.
+	Remote  bool
 	Service Service
 }
 
@@ -127,7 +131,7 @@ func New(config Config) (*Daemon, error) {
 	}
 	seen := make(map[string]struct{}, len(config.Components))
 	for _, component := range config.Components {
-		if component.Name == "" || component.Service == nil {
+		if component.Name == "" || component.Service == nil || component.Remote && component.Required {
 			return nil, ErrInvalidConfig
 		}
 		if _, exists := seen[component.Name]; exists {
@@ -155,7 +159,12 @@ func (d *Daemon) Start(ctx context.Context) error {
 		d.reference = supportref.New()
 	}
 	ctx = d.diagnosticContext(ctx)
+	var remote []Component
 	for _, component := range d.config.Components {
+		if component.Remote {
+			remote = append(remote, component)
+			continue
+		}
 		if err := invokeComponent(ctx, component, "component_start", component.Service.Start); err != nil {
 			cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
 			failedCleanupErr := invokeComponent(cleanupCtx, component, "component_rollback", component.Service.Shutdown)
@@ -177,7 +186,58 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.running = true
 	d.failedStart = false
+	if len(remote) > 0 {
+		if d.retryCtx == nil {
+			d.retryCtx, d.retryCancel = context.WithCancel(context.WithoutCancel(ctx))
+		}
+		remoteCtx := d.retryCtx
+		d.retries.Add(1)
+		go func() {
+			defer safego.Report()
+			defer d.retries.Done()
+			d.startRemote(remoteCtx, remote)
+		}()
+	}
 	return nil
+}
+
+// startRemote starts the Remote components in order. Shutdown stops it (stopRetries) before stopping d.started.
+func (d *Daemon) startRemote(ctx context.Context, components []Component) {
+	for _, component := range components {
+		if ctx.Err() != nil {
+			return
+		}
+		err := invokeComponent(ctx, component, "component_start", component.Service.Start)
+		if err == nil {
+			d.mu.Lock()
+			stopping := ctx.Err() != nil
+			if !stopping {
+				d.started = append(d.started, component)
+			}
+			d.mu.Unlock()
+			if stopping {
+				cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
+				_ = invokeComponent(cleanupCtx, component, "component_shutdown", component.Service.Shutdown)
+				cancel()
+			}
+			continue
+		}
+		cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
+		cleanupErr := invokeComponent(cleanupCtx, component, "component_rollback", component.Service.Shutdown)
+		cancel()
+		d.mu.Lock()
+		if cleanupErr != nil {
+			// Partial allocations remain: Shutdown retries the cleanup.
+			d.started = append(d.started, component)
+			d.mu.Unlock()
+			d.report(component.Name, errors.Join(err, cleanupErr), 0)
+			continue
+		}
+		if ctx.Err() == nil && d.retryCtx != nil { // nil: stopRetries is stopping this run
+			d.optionalFailedLocked(ctx, component, err)
+		}
+		d.mu.Unlock()
+	}
 }
 
 func (d *Daemon) Shutdown(ctx context.Context) error {

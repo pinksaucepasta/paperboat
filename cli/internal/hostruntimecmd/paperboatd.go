@@ -415,7 +415,7 @@ func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
 	return err
 }
 
-// hostReady reports the running host child's "ready" line (its work socket listens).
+// hostReady reports the running host child's "ready" line (it serves: daemoncmd hostChildReady).
 func (d *paperboatd) hostReady(ctx context.Context) bool {
 	d.mu.Lock()
 	host := d.host

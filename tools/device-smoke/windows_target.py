@@ -151,10 +151,12 @@ def bracket_env_script(name):
 
 
 def diagnostics_scan_script(values):
-    """grep -rlF over the daemon's diagnostics directory: prints the files that contain one of the values."""
-    return ("$d=Join-Path (Join-Path (Join-Path $env:LOCALAPPDATA 'Paperboat') 'state') 'diagnostics'\n"
-            "Get-ChildItem -LiteralPath $d -Recurse -File -ErrorAction SilentlyContinue|ForEach-Object{\n"
-            "$f=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite');$t=(New-Object IO.StreamReader($f)).ReadToEnd();$f.Close()\n"
+    """grep -rlF over pb's own (%LOCALAPPDATA%) and the daemon's (%ProgramData%\\Paperboat\\root) diagnostics: prints the
+    files that contain one of the values, and UNREADABLE when the daemon's directory cannot be listed."""
+    return ("$ds=@((Join-Path $env:LOCALAPPDATA 'Paperboat\\state\\diagnostics'),(Join-Path $env:ProgramData 'Paperboat\\root\\diagnostics'))\n"
+            "try{[void](Get-ChildItem -LiteralPath $ds[1] -ErrorAction Stop)}catch{[Console]::Out.Write(\"UNREADABLE`n\")}\n"
+            "Get-ChildItem -LiteralPath $ds -Recurse -File -ErrorAction SilentlyContinue|ForEach-Object{\n"
+            "$f=[IO.File]::Open($_.FullName,'Open','Read','ReadWrite,Delete');$t=(New-Object IO.StreamReader($f)).ReadToEnd();$f.Close()\n"
             "foreach($v in @(%s)){if($t.Contains($v)){[Console]::Out.Write($_.FullName+\"`n\");break}}}" % _names(values))
 
 

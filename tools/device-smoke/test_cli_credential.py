@@ -65,24 +65,6 @@ class StateBase(unittest.TestCase):
             self.assertEqual(Path('/x/state/paperboat'), cli_credential.state_base())
 
 
-class DiagnosticsText(unittest.TestCase):
-    """free_plan counted plan-gate events in ~/.local/state/paperboat, which no machine writes to any more: it counted 0 and passed."""
-
-    def test_the_events_under_the_state_directory_are_read(self):
-        with tempfile.TemporaryDirectory() as base:
-            events = Path(base, 'user/runtime/daemon/diagnostics')
-            events.mkdir(parents=True)
-            (events / 'e.ndjson').write_text('{"code": "subscription_required"}\n')
-            with patch.object(cli_credential, 'state_base', return_value=Path(base)), patch.object(free_plan.os, 'getuid', return_value=0):
-                self.assertIn('subscription_required', free_plan.diagnostics_text())
-
-    def test_a_directory_that_cannot_be_read_fails_instead_of_counting_nothing(self):
-        with tempfile.TemporaryDirectory() as base, patch.object(cli_credential, 'state_base', return_value=Path(base)), \
-                patch.object(free_plan.os, 'getuid', return_value=0):
-            with self.assertRaisesRegex(RuntimeError, 'cannot read the daemon diagnostics'):
-                free_plan.diagnostics_text()
-
-
 class BugreportReadsTheStateDirectory(unittest.TestCase):
     """bugreport_lifecycle gathered secrets from ~/.config/paperboat and diagnostics from ~/.local/state/paperboat, which hold nothing now."""
 

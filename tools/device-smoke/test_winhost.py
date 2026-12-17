@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import os
 import pathlib
 import subprocess
@@ -1444,14 +1445,19 @@ class FreePlanAndTagsOnTheDevice(unittest.TestCase):
             def env(self, name):
                 return 'C:\\Users\\u\\AppData\\Local'
 
-            def count_in_files(self, directory, pattern, text):
-                asked.append((str(directory), pattern, text))
-                return 1 if text == 'subscription_required' else 0
+            def runtime_dir(self):
+                return pathlib.PureWindowsPath('C:\\ProgramData\\Paperboat\\user\\runtime')
+
+            def matching_lines(self, directory, filter_, pattern):
+                asked.append(str(directory))
+                # the gate is only in the root daemon's events, as on a root-only install (golden 2026-12-17)
+                lines = ['{"code":"subscription_required"}', '{"code":"ok"}'] if 'ProgramData' in str(directory) else []
+                return [line for line in lines if re.search(pattern, line)]
 
         with patch('winhost.device', return_value=Device()):
             self.assertEqual(1, free_plan.gate_events())
-        self.assertEqual({'C:\\Users\\u\\AppData\\Local\\Paperboat\\state\\diagnostics'}, {a[0] for a in asked})
-        self.assertIn('"http_status": "402"', [a[2] for a in asked])
+        self.assertEqual(['C:\\Users\\u\\AppData\\Local\\Paperboat\\state\\diagnostics',
+                          'C:\\ProgramData\\Paperboat\\root\\diagnostics'], asked)
 
     def test_machine_tags_runs_pb_on_the_device_for_the_windows_side(self):
         import machine_tags
@@ -1482,9 +1488,10 @@ class FreePlanUnixPath(unittest.TestCase):
 
     plan = {'state': 'free', 'seats_bought': 0, 'allowance_bytes': 5, 'usage_bytes': 1, 'allowance_period_end': '2026-12-01T00:00:00Z'}
 
-    def run_main(self, plan=None, machines=None, exec_codes=(0,), diagnostics=''):
+    def run_main(self, plan=None, machines=None, exec_codes=(0,), diagnostics='', daemon=''):
         import contextlib
         import io
+        import tempfile
         import free_plan
         machines = machines if machines is not None else [{'alias': 't', 'state': 'online', 'online': True, 'permissions': ['terminal', 'exec']}]
         codes = list(exec_codes)
@@ -1495,11 +1502,17 @@ class FreePlanUnixPath(unittest.TestCase):
             return (codes.pop(0) if len(codes) > 1 else codes[0]), 'out'
 
         fake = SimpleNamespace(access_token=lambda: 'tok', server_url=lambda: 'https://api.example.test', DARWIN=False)
-        out = io.StringIO()
-        with patch('winhost.device', return_value=None), patch.dict(sys.modules, {'cli_credential': fake}), \
-                patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
-                patch.object(free_plan, 'diagnostics_text', lambda: diagnostics), patch('time.sleep'), \
-                patch('sys.argv', ['free_plan.py', 't']), contextlib.redirect_stdout(out):
+        with tempfile.TemporaryDirectory() as home:
+            diagnostics_dir = pathlib.Path(home) / '.local/state/paperboat/diagnostics'
+            diagnostics_dir.mkdir(parents=True)
+            (diagnostics_dir / 'e.ndjson').write_text(diagnostics)
+            out = io.StringIO()
+            with patch('winhost.device', return_value=None), patch.dict(sys.modules, {'cli_credential': fake}), \
+                    patch.object(free_plan, 'api', lambda path, token, server: plan or self.plan), patch.object(free_plan, 'run', run), \
+                    patch.object(free_plan.daemon_diagnostics, 'USER', diagnostics_dir), patch('time.sleep'), \
+                    patch.object(free_plan.daemon_diagnostics, 'lines',
+                                 lambda pattern='.', device=None: [line for line in daemon.splitlines() if re.search(pattern, line)]), \
+                    patch('sys.argv', ['free_plan.py', 't']), contextlib.redirect_stdout(out):
                 free_plan.main()
         return json.loads(out.getvalue())
 
@@ -1515,7 +1528,8 @@ class FreePlanUnixPath(unittest.TestCase):
                 ('online with terminal and exec', dict(machines=[{'alias': 't', 'state': 'online', 'online': True, 'permissions': ['terminal']}])),
                 ('exec failed', dict(exec_codes=(1,))),
                 ('plan gate', dict(diagnostics='{"code": "Subscription_Required"}\n')),
-                ('plan gate', dict(diagnostics='{"http_status": "402"}\n'))):
+                ('plan gate', dict(diagnostics='{"http_status": "402"}\n')),
+                ('plan gate', dict(daemon='{"code":"machine_plan_inactive"}\n'))):  # the root daemon's own events
             with self.subTest(message), self.assertRaisesRegex(RuntimeError, message):
                 self.run_main(**kwargs)
 
@@ -1721,13 +1735,17 @@ class EnvFamilyPlumbing(unittest.TestCase):
         import windows_target
         counted = []
         device = SimpleNamespace(env=lambda name: r'C:\Users\u\AppData\Local', path_flavor=pathlib.PureWindowsPath,
-                                 count_in_files=lambda directory, pattern, text, recurse: counted.append((str(directory), text, recurse)) or (text == 'o-2'))
+                                 runtime_dir=lambda: pathlib.PureWindowsPath(r'C:\ProgramData\Paperboat\user\runtime'),
+                                 count_in_files=lambda directory, pattern, text, recurse: counted.append((str(directory), text, recurse))
+                                 or (text == 'o-2' and 'ProgramData' in str(directory)))  # only the root daemon's events hold it
         with patch.object(winhost, 'device', lambda: device), patch.object(env_scopes, 'run', lambda *a, **k: (0, '', '')), \
                 patch.object(env_scopes, 'windows', lambda machine: False):
             env_scopes.Output.seen = ['clean']
             self.assertEqual(['diagnostics on this machine'], env_scopes.leaked(('p-1', 'o-2'), 'linux'))
         self.assertEqual([(r'C:\Users\u\AppData\Local\Paperboat\state\diagnostics', 'p-1', True),
-                          (r'C:\Users\u\AppData\Local\Paperboat\state\diagnostics', 'o-2', True)], counted)
+                          (r'C:\Users\u\AppData\Local\Paperboat\state\diagnostics', 'o-2', True),
+                          (r'C:\ProgramData\Paperboat\root\diagnostics', 'p-1', True),
+                          (r'C:\ProgramData\Paperboat\root\diagnostics', 'o-2', True)], counted)
 
     def test_team_scope_sides_and_runner_fixtures(self):
         import windows_checks

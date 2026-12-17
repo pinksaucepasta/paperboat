@@ -81,6 +81,9 @@ type Config struct {
 	// PreviewOwnerOffline, when set, reports a preview host whose lease is active while its owner machine is
 	// offline or asleep: without a carrier its requests get the "machine offline" page (503), never a 404.
 	PreviewOwnerOffline func(host string) bool
+	// TunnelOffline, when set, reports a tunnel host whose machine stopped serving it (the server's offline list): with
+	// or without its lingering route it gets 502 upstream_unavailable, never 503 tunnel_starting or a 404.
+	TunnelOffline func(host string) bool
 	// ServerWithheld, when set, reports a host whose route the server withheld for its own failure: with or without
 	// a carrier its requests get 503 control_unavailable with a support reference, never a 404.
 	ServerWithheld func(host string) bool
@@ -112,6 +115,10 @@ type Config struct {
 }
 
 type routeMatchContextKey struct{}
+
+// tunnelOfflineContextKey marks a request for a tunnel the server lists as stopped serving (Config.TunnelOffline),
+// so the proxy's error handler answers its failed forward 502 upstream_unavailable, not 503 tunnel_starting.
+type tunnelOfflineContextKey struct{}
 
 // RouteMatchFromContext returns the generation-fenced match selected by the
 // edge policy, if this request passed through a configured route matcher.
@@ -428,7 +435,7 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 		// A tunnel route the edge holds as still starting (pending) is forwarded, since its carrier usually serves it
 		// already; when the device ends the stream before answering, the tunnel is starting, not broken (panel event D,
 		// 2026-11-28: a first request right after pb tunnel create got 502 and the route activated about 1 s later).
-		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) {
+		if matched, ok := request.Context().Value(routeMatchContextKey{}).(route.RouteMatch); ok && matched.Rule.Kind == route.TunnelHTTPSWSS && tunnelRouteStarting(matched.Rule.ObservedState) && request.Context().Value(tunnelOfflineContextKey{}) != true {
 			writer.Header().Set("X-Paperboat-Error", "tunnel_starting")
 			writer.Header().Set("Retry-After", "1")
 			writeErrorPage(writer, http.StatusServiceUnavailable, tunnelStartingMessage)
@@ -442,6 +449,12 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 }
 
 const tunnelStartingMessage = "This tunnel is starting. Retry in a moment."
+
+// tunnelOffline reports a tunnel host (a request's Host, any form) the server lists as stopped serving.
+func (p *Policy) tunnelOffline(value string) bool {
+	host, ok := dispatchHost(value)
+	return ok && p.config.TunnelOffline != nil && p.config.TunnelOffline(host)
+}
 
 // tunnelRouteStarting reports a tunnel route state that is staged but not yet active.
 func tunnelRouteStarting(state string) bool { return state == "pending" || state == "registering" }
@@ -676,6 +689,11 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				writeServerWithheld(w, r)
 				return
 			}
+			if errors.Is(acquireErr, route.ErrNoMatch) && p.tunnelOffline(candidateHost) {
+				w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
+				writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
+				return
+			}
 			if errors.Is(acquireErr, route.ErrNoMatch) && p.config.PreviewOwnerOffline != nil && p.config.PreviewOwnerOffline(candidateHost) {
 				w.Header().Set("X-Paperboat-Error", "preview_owner_offline")
 				w.Header().Set("Retry-After", "30")
@@ -753,7 +771,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			routeID = matched.Rule.ID
 		}
 		setVisitorRoute(r.Context(), routeID, expectedKind)
-		r = r.WithContext(context.WithValue(lease.Context(), routeMatchContextKey{}, matched))
+		r = r.WithContext(context.WithValue(context.WithValue(lease.Context(), routeMatchContextKey{}, matched), tunnelOfflineContextKey{}, p.tunnelOffline(r.Host)))
 	}
 	if !ok || !normalizeRequestTarget(r, host) {
 		writeErrorPage(w, http.StatusNotFound, "")

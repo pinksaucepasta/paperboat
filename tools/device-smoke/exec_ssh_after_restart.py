@@ -12,7 +12,6 @@ Limits: exec 5 s, ssh 10 s. Measured cold after a restart (p50/max, d0b4dc735): 
 Pool Macs share the image's SSH host keys: regenerate them before installing, or ssh legs fail on a host-key mismatch."""
 import argparse
 import datetime
-import glob
 import json
 import os
 import random
@@ -22,6 +21,7 @@ import time
 import uuid
 
 from collect import run_all
+import daemon_diagnostics
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
 import windows_target
@@ -79,8 +79,6 @@ LEG_LOGS = (
 )
 
 
-DIAGNOSTICS = os.path.expanduser('~/Library/Application Support/Paperboat/state/diagnostics' if os.uname().sysname == 'Darwin'
-                                  else '~/.local/state/paperboat/diagnostics')
 # terminal/redial_step: the dial's steps (carrier_dial, quic_handshake, admission_ack) with durations, for ssh and exec too
 STALL_CATEGORIES = ('peer_stream', 'stream_open', 'peer_connect', 'transport', 'terminal', 'lifecycle')
 STALL_FIELDS = ('step', 'state', 'duration_ms', 'component', 'cause', 'error_chain', 'source_file', 'source_line')
@@ -91,17 +89,20 @@ def daemon_events_since(since, paths=None, limit=60):
     leg waited in, which no journal line does."""
     moment = datetime.datetime.fromtimestamp(int(since), datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
     lines = []
-    for path in sorted(paths if paths is not None else glob.glob(os.path.join(DIAGNOSTICS, 'events-*.ndjson'))):
-        for line in open(path, errors='replace'):
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if event.get('at', '') < moment or not str(event.get('category', '')).startswith(STALL_CATEGORIES):
-                continue
-            fields = event.get('fields') or {}
-            detail = ' '.join('%s=%s' % (k, fields[k]) for k in STALL_FIELDS if fields.get(k))
-            lines.append('%s %s/%s %s' % (event['at'], event.get('category'), event.get('code', ''), detail))
+    if paths is None:  # the root daemon's own directory; the per-user one stays empty on a root-only install
+        source = daemon_diagnostics.lines()
+    else:
+        source = [line for path in sorted(paths) for line in open(path, errors='replace')]
+    for line in source:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get('at', '') < moment or not str(event.get('category', '')).startswith(STALL_CATEGORIES):
+            continue
+        fields = event.get('fields') or {}
+        detail = ' '.join('%s=%s' % (k, fields[k]) for k in STALL_FIELDS if fields.get(k))
+        lines.append('%s %s/%s %s' % (event['at'], event.get('category'), event.get('code', ''), detail))
     return sorted(lines)[-limit:]
 
 
@@ -114,7 +115,11 @@ def leg_logs(label, since, run=None):
             parts.append('== %s\n%s' % (name, (done.stdout + done.stderr).strip()))
         except (subprocess.SubprocessError, OSError) as problem:
             parts.append('== %s\nnot collected: %s' % (name, problem))
-    parts.append('== daemon events\n' + ('\n'.join(daemon_events_since(since)) or 'none'))
+    try:
+        events = '\n'.join(daemon_events_since(since)) or 'none'
+    except (RuntimeError, subprocess.SubprocessError, OSError) as problem:  # never hide the leg's own failure
+        events = 'not collected: %s' % problem
+    parts.append('== daemon events\n' + events)
     path = os.path.join(tempfile.gettempdir(), 'paperboat-f1-error-leg-' + uuid.uuid4().hex)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as output:
@@ -154,7 +159,7 @@ $p.StartInfo.RedirectStandardOutput=$true;$p.StartInfo.RedirectStandardError=$tr
 if(-not $p.WaitForExit([int][math]::Max(1,$ms))){try{$p.Kill()}catch{};[void]$p.WaitForExit(2000)
 $so='';if($e.Wait(2000)){$so=$e.Result};return @{rc=-1;out='';err=('no answer, killed after '+[int]$ms+' ms; stderr before the kill: '+$so.Trim())}}
 @{rc=$p.ExitCode;out=$o.Result;err=$e.Result}}
-$diag=Join-Path $env:LOCALAPPDATA 'Paperboat\state\diagnostics'
+$diag=Join-Path $env:ProgramData 'Paperboat\root\diagnostics'
 $cats='^(peer_stream|stream_open|peer_connect|transport|terminal|lifecycle)'
 function Events($since){$out=@();foreach($f in @(Get-ChildItem -LiteralPath $diag -Filter 'events-*.ndjson' -ErrorAction SilentlyContinue)){
 $text='';try{$fs=[IO.File]::Open($f.FullName,'Open','Read','ReadWrite,Delete');try{$text=(New-Object IO.StreamReader($fs)).ReadToEnd()}finally{$fs.Dispose()}}catch{continue}

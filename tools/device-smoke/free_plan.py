@@ -7,17 +7,16 @@ Reads the plan with a one-day API token of the signed-in account, made by pb for
 import argparse
 import contextlib
 import json
-import os
 import re
 import secrets
 import subprocess
 import time
 import urllib.request
 
+import daemon_diagnostics
 import winhost
 
 PB = winhost.pb_path()
-GATES = ('machine_plan_inactive', 'subscription_required', '"http_status":"402"')
 
 
 def api(path, token, server):
@@ -53,28 +52,14 @@ def credential():
 
 
 def gate_events():
-    """How many local diagnostics events mention a plan gate."""
+    """How many diagnostics events of this machine (pb's own and the daemon's) mention a plan gate."""
+    pattern = '(?i)machine_plan_inactive|subscription_required|"http_status": ?"402"'
     device = winhost.device()
     if device:
-        directory = winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics'
-        return sum(device.count_in_files(directory, '*.ndjson', text) for text in GATES + ('"http_status": "402"',))
-    gate = 0
-    for line in diagnostics_text().lower().splitlines():
-        if 'machine_plan_inactive' in line or 'subscription_required' in line or '"http_status":"402"' in line.replace(' ', ''):
-            gate += 1
-    return gate
-
-
-def diagnostics_text():
-    """The daemon's diagnostics events as text. They sit root-owned under the state directory; a directory that cannot
-    be read fails the check, since counting nothing would pass it."""
-    import cli_credential
-    directory = cli_credential.state_base() / 'user/runtime/daemon/diagnostics'
-    done = subprocess.run((['sudo', '-n'] if os.getuid() else []) + ['sh', '-c', 'find "$0" -name "*.ndjson" -exec cat {} +', str(directory)],
-                          capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    if done.returncode:
-        raise RuntimeError('cannot read the daemon diagnostics in %s: %s' % (directory, done.stderr[-200:]))
-    return done.stdout
+        directories = (winhost.RemotePath(device, device.env('LOCALAPPDATA')) / 'Paperboat' / 'state' / 'diagnostics',
+                       daemon_diagnostics.device_daemon(device))
+        return sum(len(device.matching_lines(directory, '*.ndjson', pattern)) for directory in directories)
+    return len(daemon_diagnostics.user_lines(pattern)) + len(daemon_diagnostics.lines(pattern))
 
 
 def main():
