@@ -735,8 +735,28 @@ func (c *ReconnectingConn) Close() error {
 		if conn != nil {
 			err = conn.Close()
 		}
+		c.waitForProbe()
 	})
 	return err
+}
+
+// probeCloseWait bounds how long Close waits for a probe's dial to notice its cancelled context.
+const probeCloseWait = 2 * time.Second
+
+// waitForProbe returns once a probe dialing when Close cancelled its context has ended, so the reconnect function (an app's
+// credential and state files included) is not used after Close returned; a dial that ignores its context cannot hold Close
+// longer than probeCloseWait.
+func (c *ReconnectingConn) waitForProbe() {
+	ended := make(chan struct{})
+	go func() {
+		c.probing.Lock()
+		c.probing.Unlock()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(probeCloseWait):
+	}
 }
 
 // closeProbed closes a probe link nobody will adopt.

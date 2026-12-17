@@ -855,6 +855,32 @@ func TestReconnectingConnClosesAProbeThatStoredDuringTheSupervisorsRedial(t *tes
 }
 
 // Close ends a stored probe link too, and the supervisor does not adopt one after Close.
+// A probe dialing when the terminal is closed used the reconnect function after Close returned: the mobile core's dial reads
+// and writes the account's credential files, which a test's TempDir cleanup then found still being written
+// (TestSilentLinkShowsReconnectingAndRecovers/recovers, "directory not empty"). Close returns once the probe has ended.
+func TestReconnectingConnCloseWaitsForAProbeStillDialing(t *testing.T) {
+	old := newHandoverConn()
+	dialing := make(chan struct{})
+	var once sync.Once
+	var returned atomic.Bool
+	c := NewReconnectingConn(context.Background(), old, 600, time.Millisecond, func(ctx context.Context) (Conn, error) {
+		once.Do(func() { close(dialing) })
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // work after the cancellation, as the credential store's
+		returned.Store(true)
+		return nil, ctx.Err()
+	})
+	select {
+	case <-dialing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stalled link was never probed")
+	}
+	_ = c.Close()
+	if !returned.Load() {
+		t.Fatal("Close returned while the probe was still using the reconnect function")
+	}
+}
+
 func TestReconnectingConnCloseEndsAStoredProbe(t *testing.T) {
 	first := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
 	stale := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
