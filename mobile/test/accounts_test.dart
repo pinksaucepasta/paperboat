@@ -1,0 +1,211 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
+import 'package:paperboat/state/session_model.dart';
+import 'package:paperboat/ui/workspace_switcher.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
+
+const grace = Account(id: 'a2', email: 'grace@example.test');
+
+const adaSaved = SavedAccount(
+  id: 'slot-ada',
+  email: 'ada@example.test',
+  displayName: 'Ada',
+);
+const graceSaved = SavedAccount(
+  id: 'slot-grace',
+  email: 'grace@example.test',
+  serverUrl: 'https://pb.selfhost.test',
+  customServer: true,
+);
+
+/// Ada in use, Grace signed in on the device too.
+FakeCore twoAccounts() => FakeCore()
+  ..savedAccounts = [
+    const SavedAccount(
+      id: 'slot-ada',
+      email: 'ada@example.test',
+      displayName: 'Ada',
+      current: true,
+    ),
+    graceSaved,
+  ]
+  ..accountStates = {
+    'slot-grace': const CoreState(
+      signedIn: true,
+      account: grace,
+      vpn: VpnState.off,
+    ),
+    '': const CoreState(signedIn: false, vpn: VpnState.off),
+  };
+
+Future<void> openSwitcher(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Open navigation menu'));
+  await settle(tester);
+  await tester.tap(find.byType(WorkspaceTile));
+  await settle(tester);
+}
+
+final inSheet = find.byType(BottomSheet);
+
+void main() {
+  // One account per device: using another meant signing out and in again, and the switcher only knew workspaces.
+  testWidgets(
+    'the switcher lists the accounts and switches without a sign-in',
+    (tester) async {
+      final core = twoAccounts();
+      final models = await pumpApp(tester, core);
+      await openSwitcher(tester);
+      expect(
+        find.descendant(of: inSheet, matching: find.text('Ada')),
+        findsOneWidget,
+      );
+      // Another server says so under the account.
+      expect(
+        find.descendant(of: inSheet, matching: find.text('pb.selfhost.test')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+      );
+      await settle(tester);
+      expect(core.calls, contains('account.switch slot-grace'));
+      expect(core.calls, isNot(contains('signIn.start')));
+      expect(models.session.phase, SessionPhase.signedIn);
+      expect(models.session.account?.email, 'grace@example.test');
+      expect(inSheet, findsNothing);
+    },
+  );
+
+  testWidgets('a refused switch says why and stays in the account', (
+    tester,
+  ) async {
+    final core = twoAccounts()..accountStates.remove('slot-grace');
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await tester.tap(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+    );
+    await settle(tester);
+    expect(
+      find.text('This account is no longer signed in on this device.'),
+      findsOneWidget,
+    );
+    expect(models.session.account?.email, 'ada@example.test');
+  });
+
+  testWidgets(
+    'Add account signs in one more, and the saved ones stay one tap away',
+    (tester) async {
+      final core = twoAccounts();
+      final models = await pumpApp(tester, core);
+      await openSwitcher(tester);
+      await tester.tap(find.text('Add account'));
+      await settle(tester);
+      expect(core.calls, contains('account.switch '));
+      expect(find.text('Sign in to Paperboat'), findsOneWidget);
+
+      // Ada and Grace are still signed in: going back needs no sign-in.
+      core.savedAccounts = [adaSaved, graceSaved];
+      core.accountStates['slot-ada'] = const CoreState(
+        signedIn: true,
+        account: ada,
+        vpn: VpnState.off,
+      );
+      await models
+          .start(); // the sign-in screen reads the accounts when it opens
+      await settle(tester);
+      expect(
+        find.text('Or continue with an account on this device'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Ada'));
+      await settle(tester);
+      expect(core.calls, contains('account.switch slot-ada'));
+      expect(models.session.account?.email, 'ada@example.test');
+    },
+  );
+
+  testWidgets('signing out of one account opens the one used last', (
+    tester,
+  ) async {
+    final core = twoAccounts()
+      ..afterSignOut = const CoreState(
+        signedIn: true,
+        account: grace,
+        vpn: VpnState.off,
+      )
+      ..onSignOut = () async =>
+          'This device is signed out, but its server was unreachable.';
+    final models = await pumpApp(tester, core);
+    await models.signOut();
+    await settle(tester);
+    expect(models.session.phase, SessionPhase.signedIn);
+    expect(models.session.account?.email, 'grace@example.test');
+    expect(
+      find.text('This device is signed out, but its server was unreachable.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the last sign-out goes to sign-in with no saved accounts', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    final models = await pumpApp(tester, core);
+    await models.signOut();
+    await settle(tester);
+    expect(models.session.phase, SessionPhase.signedOut);
+    expect(find.text('Sign in to Paperboat'), findsOneWidget);
+    expect(
+      find.text('Or continue with an account on this device'),
+      findsNothing,
+    );
+  });
+
+  // The server refusing this app version showed "Run `pb update`" and nothing lasting.
+  testWidgets('a refused app version keeps a banner up at Home', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    expect(find.textContaining('no longer supported'), findsNothing);
+    core.emit(
+      const UpdateEvent(
+        'This version of the Paperboat app is no longer supported. Update the app, then try again.',
+      ),
+    );
+    await settle(tester);
+    expect(
+      find.text(
+        'This version of Paperboat is no longer supported. Update the app.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'the error reports switch reaches the core, at start and on change',
+    (tester) async {
+      final core = FakeCore();
+      final models = await pumpApp(
+        tester,
+        core,
+        stored: {'errorReports': 'off'},
+      );
+      expect(models.settings.errorReports, isFalse);
+      expect(core.errorReports, isFalse);
+      models.settings.setErrorReports(true);
+      await settle(tester);
+      expect(core.errorReports, isTrue);
+      expect(core.calls.where((c) => c.startsWith('reporting.set')), [
+        'reporting.set false',
+        'reporting.set true',
+      ]);
+    },
+  );
+}

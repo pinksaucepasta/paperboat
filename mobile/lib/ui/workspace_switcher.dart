@@ -17,6 +17,131 @@ String _initial(String name) =>
 
 const _personal = Workspace(id: 'personal', name: 'Personal');
 
+/// The line under an account's name: its email when the name is another, and the server when it is not the build's.
+String? _accountDetail(SavedAccount a) {
+  final server = a.customServer ? Uri.tryParse(a.serverUrl)?.host ?? '' : '';
+  final detail = [
+    if (a.displayName.isNotEmpty) a.email,
+    if (server.isNotEmpty) server,
+  ].join(' · ');
+  return detail.isEmpty ? null : detail;
+}
+
+/// One saved account as a row; [onTap] null leaves it as the current one.
+class _AccountRow extends StatelessWidget {
+  const _AccountRow(this.account, {this.onTap, this.enabled = true});
+
+  final SavedAccount account;
+  final VoidCallback? onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = _accountDetail(account);
+    return ListTile(
+      enabled: enabled,
+      selected: account.current,
+      leading: CircleAvatar(radius: 14, child: Text(_initial(account.name))),
+      title: Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: detail == null
+          ? null
+          : Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: account.current ? const Icon(Icons.check) : null,
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
+      onTap: onTap,
+    );
+  }
+}
+
+/// The accounts already signed in on this device, on the sign-in screen: one tap goes back to any of them, so adding
+/// an account (or a revoked one) never strands the others. Nothing when there are none.
+class SavedAccounts extends StatefulWidget {
+  const SavedAccounts({super.key});
+
+  @override
+  State<SavedAccounts> createState() => _SavedAccountsState();
+}
+
+class _SavedAccountsState extends State<SavedAccounts> {
+  List<SavedAccount> _accounts = const [];
+  String? _busy;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await AppScope.read(context).core.accounts();
+      if (mounted) setState(() => _accounts = all);
+    } catch (_) {
+      // Signing in still works; the saved accounts show at the next start.
+    }
+  }
+
+  Future<void> _use(SavedAccount a) async {
+    setState(() {
+      _busy = a.id;
+      _error = null;
+    });
+    try {
+      await AppScope.read(context).switchAccount(a.id);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final others = [
+      for (final a in _accounts)
+        if (!a.current) a,
+    ];
+    if (others.isEmpty) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.x6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Or continue with an account on this device',
+            style: text.titleSmall,
+          ),
+          if (_busy != null)
+            const Padding(
+              padding: EdgeInsets.only(top: Space.x2),
+              child: LinearProgressIndicator(),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.x2),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: text.bodyMedium?.copyWith(color: cs.error),
+                ),
+              ),
+            ),
+          for (final a in others)
+            _AccountRow(a, enabled: _busy == null, onTap: () => _use(a)),
+        ],
+      ),
+    );
+  }
+}
+
 /// The first thing in the drawer, as the console's top bar starts with its switcher: the workspace in use, and a tap
 /// opens the list to switch.
 class WorkspaceTile extends StatelessWidget {
@@ -83,11 +208,68 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
   String? _error;
   bool _sso = false;
 
+  /// The accounts signed in on this device; switching between them needs no new sign-in (Tailscale's switcher).
+  List<SavedAccount> _accounts = const [];
+
   @override
   void initState() {
     super.initState();
     unawaited(widget.models.workspace.load());
+    unawaited(_loadAccounts());
   }
+
+  Future<void> _loadAccounts() async {
+    try {
+      final all = await widget.models.core.accounts();
+      if (mounted) setState(() => _accounts = all);
+    } catch (_) {
+      // The account in use still shows; another try is the next open.
+    }
+  }
+
+  /// Uses the account [id], or signs in one more for ''. On success the app starts over in it, which closes this
+  /// sheet; the accounts already signed in stay.
+  Future<void> _account(String id) async {
+    setState(() {
+      _busy = id.isEmpty ? '+' : id;
+      _error = null;
+      _sso = false;
+    });
+    try {
+      await widget.models.switchAccount(id);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = null;
+        _error = errorText(e);
+      });
+    }
+  }
+
+  Widget _accountList(TextStyle? title) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
+        child: Text('Accounts', style: title),
+      ),
+      for (final a in _accounts)
+        _AccountRow(
+          a,
+          enabled: _busy == null,
+          onTap: a.current ? null : () => _account(a.id),
+        ),
+      ListTile(
+        enabled: _busy == null,
+        leading: const Icon(Icons.person_add_alt),
+        title: const Text('Add account'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
+        onTap: () => _account(''),
+      ),
+      const Divider(),
+    ],
+  );
 
   Future<void> _pick(Workspace w) async {
     final model = widget.models.workspace;
@@ -198,6 +380,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _accountList(text.titleMedium),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   Space.x4,

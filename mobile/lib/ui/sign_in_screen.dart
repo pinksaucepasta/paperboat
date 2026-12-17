@@ -12,6 +12,7 @@ import '../widgets/brand_mark.dart';
 import '../widgets/copy.dart';
 import '../widgets/protected_screen.dart';
 import '../widgets/reason_card.dart';
+import 'workspace_switcher.dart';
 
 enum _Step { idle, starting, waiting, failed }
 
@@ -91,9 +92,15 @@ class _SignInScreenState extends State<SignInScreen> {
     final (String title, Widget body, Widget bottom) = switch (_step) {
       _Step.idle => (
         'Sign in to Paperboat',
-        _Idle(
-          notice: _models.session.notice,
-          server: _models.session.customServer,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Idle(
+              notice: _models.session.notice,
+              server: _models.session.customServer,
+            ),
+            const SavedAccounts(),
+          ],
         ),
         _IdleActions(
           onSignIn: _begin,

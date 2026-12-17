@@ -32,7 +32,8 @@ import (
 
 // The device's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
 // ~/Paperboat/Inbox, cli/internal/inbox/inbox.go:543-549). Kotlin opens and shares them through a FileProvider.
-func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox") }
+// inboxDir is the current account's received files (Inbox/<slot>: the Android FileProvider shares Inbox/ and below).
+func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox", c.slot) }
 
 func (c *Core) inboxPath(arguments) (any, error) {
 	return map[string]any{"path": c.inboxDir()}, nil

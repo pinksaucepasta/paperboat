@@ -24,6 +24,7 @@ sealed class CoreEvent {
         for (final f in asJsonList(j['files'])) LocalFile.fromJson(f),
       ]),
       'session' => SessionEvent(asText(j['message']) ?? ''),
+      'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
       'workspace' => WorkspaceEvent(
         id: asText(j['id']) ?? '',
@@ -77,6 +78,12 @@ final class ShareEvent extends CoreEvent {
 /// The server revoked this device; go back to sign-in.
 final class SessionEvent extends CoreEvent {
   const SessionEvent(this.message);
+  final String message;
+}
+
+/// The server no longer accepts this app version; say so until it is updated.
+final class UpdateEvent extends CoreEvent {
+  const UpdateEvent(this.message);
   final String message;
 }
 

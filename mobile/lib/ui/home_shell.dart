@@ -15,6 +15,7 @@ import 'files/files_screen.dart';
 import 'lists.dart';
 import 'machines_screen.dart';
 import 'settings_screen.dart';
+import 'update_banner.dart';
 
 /// The app's one scaffold: the console's sidebar as a drawer, and the chosen page under the app bar. On Machines the
 /// app bar is the search field (☰ Search machines, avatar); the VPN switch heads the list. Settings opens from the
@@ -44,7 +45,12 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
     _generation = _models.workspace.generation;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _files());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Said when the app started over in another account (after a sign-out the server did not hear of).
+      final notice = _models.workspace.takeNotice();
+      if (notice != null && mounted) showMessage(context, notice);
+      unawaited(_files());
+    });
   }
 
   @override
@@ -248,6 +254,7 @@ class _HomeShellState extends State<HomeShell> {
                     ? const SizedBox(width: double.infinity)
                     : const OfflineBanner(),
               ),
+              if (models.session.updateRequired) const UpdateBanner(),
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
