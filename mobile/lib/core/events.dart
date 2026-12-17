@@ -14,6 +14,9 @@ sealed class CoreEvent {
         phase: parseTerminalPhase(j['state']),
         message: asText(j['message']),
         path: ConnectionPath.parse(j['path']),
+        lastContact: j['lastContact'] is num
+            ? DateTime.fromMillisecondsSinceEpoch(asInt(j['lastContact']))
+            : null,
       ),
       'transfer' => TransferEvent(Transfer.fromJson(j)),
       'inbox' => const InboxEvent(),
@@ -44,11 +47,15 @@ final class TerminalEvent extends CoreEvent {
     required this.phase,
     this.message,
     this.path,
+    this.lastContact,
   });
   final String handle;
   final TerminalPhase phase;
   final String? message;
   final ConnectionPath? path;
+
+  /// While a silent link is kept: when the machine was last heard.
+  final DateTime? lastContact;
 }
 
 final class TransferEvent extends CoreEvent {

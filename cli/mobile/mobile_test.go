@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
-	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -495,10 +494,11 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
 		term.mu.Lock()
-		term.conn, term.pending, term.pendingAt = nil, []byte("ls\r"), time.Now().Add(-tc.age)
+		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
 		conn := &recordingConn{}
-		term.adopt(resolver.ConnectInfo{}, conn, tc.resumed)
+		term.link(conn, tc.resumed, term.currentEpoch())
+		term.flush()
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
@@ -777,7 +777,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com")
+	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com", "wlan0", 100)
 	if _, shown := c.vpnState()["privateDns"]; shown {
 		t.Fatal("named while the VPN is off")
 	}
@@ -788,7 +788,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
 		t.Fatalf("privateDns = %v", got)
 	}
-	c.NetworkChanged("192.0.2.1", "")
+	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
 	select {
 	case event := <-platform.events:
 		if event["type"] != "vpn" || event["privateDns"] != nil {

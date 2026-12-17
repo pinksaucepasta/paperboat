@@ -341,9 +341,17 @@ class FakeCore implements Core {
     );
   }
 
+  /// Thrown by terminalReconnect when set, as when the core no longer has the terminal; after [reconnectGate]
+  /// completes, when that is set too.
+  Object? reconnectError;
+  Completer<void>? reconnectGate;
+
   @override
-  Future<void> terminalReconnect(String handle) async =>
-      calls.add('terminal.reconnect $handle');
+  Future<void> terminalReconnect(String handle) async {
+    calls.add('terminal.reconnect $handle');
+    await reconnectGate?.future;
+    if (reconnectError != null) throw reconnectError!;
+  }
 
   @override
   Future<void> terminalClose(String handle) async =>

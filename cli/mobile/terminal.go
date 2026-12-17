@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 // A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
@@ -33,6 +34,12 @@ type terminal struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	kick   chan struct{} // reconnect now (network back, app foregrounded, user tapped)
+	wrote  chan struct{} // wakes the writer: input or a new size waits to go out
+
+	stateMu     sync.Mutex // orders a link's "attached" with a drop's "reconnecting"
+	redialMu    sync.Mutex // guards the two below, and a kick's Redial against the supervisor starting to dial
+	redialing   bool       // the supervisor is dialing a new link
+	redialAgain bool       // a kick came while it was: the link it makes may be on the old network
 
 	mu           sync.Mutex
 	conn         tunnel.Conn
@@ -44,7 +51,11 @@ type terminal struct {
 	queue        *resolver.TerminalInputQueue
 	pending      []byte // input typed while no connection was attached
 	pendingAt    time.Time
-	attached     bool   // a connection was adopted before
+	attached     bool   // a connection was linked before
+	linked       bool   // conn has a current link: the writer may send to it
+	sentCols     uint16 // the size the current link was last given
+	sentRows     uint16
+	epoch        uint64 // counts drops: a link made before the latest one is not current
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
 	closedBy atomic.Pointer[string]
@@ -126,7 +137,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		}
 		sessionID, name = created.ID, created.Name
 	}
-	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+	t := &terminal{core: c, handle: "t_" + uuid.NewString(), machineID: machine.ID, machineName: machine.Alias, sessionID: sessionID, sessionName: name, generation: uint64(max(machine.InstallationGeneration, 0)), kick: make(chan struct{}, 1), wrote: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
 	t.ctx, t.cancel = context.WithCancel(c.lifetime)
 	c.mu.Lock()
 	if c.session != s { // signed out while the terminal was being created
@@ -157,29 +168,24 @@ func (c *Core) withTerminal(handle string, do func(*terminal) error) error {
 	return do(t)
 }
 
-// TerminalWrite sends typed input. Input written while reconnecting waits in the sequenced queue and is sent once.
-// Its errors are encoded like Call's: Kotlin shows them as the core's sentences, never as an unexpected exception.
+// TerminalWrite queues typed input for the terminal's writer, never sending on the caller's (UI) thread: a send can
+// wait for the input queue's acks or for the supervisor's next link. Keys typed during a short reconnect are sent if
+// the same session resumes within pendingInputAge; a fresh attach or a later one drops them (the prompt they were
+// typed at may be gone). Its errors are encoded like Call's: Kotlin shows them as the core's sentences.
 func (c *Core) TerminalWrite(handle string, data []byte) error {
 	err := c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
-		conn := t.conn
-		t.mu.Unlock()
-		if conn == nil {
-			// Keys typed during a short reconnect wait here and are sent if the same session resumes within
-			// pendingInputAge; a fresh attach or a later one drops them (the prompt they were typed at may be gone).
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			if len(t.pending)+len(data) > maxPendingInput {
-				return failure("reconnecting", "The terminal is reconnecting; type again in a moment.", nil)
-			}
-			if len(t.pending) == 0 {
-				t.pendingAt = time.Now()
-			}
-			t.pending = append(t.pending, data...)
-			return nil
+		defer t.mu.Unlock()
+		// One paste of any size goes to a live link; input piling up behind a slow or lost one is bounded.
+		if len(t.pending)+len(data) > maxPendingInput && (len(t.pending) > 0 || !t.linked) {
+			return failure("reconnecting", "The terminal is reconnecting; type again in a moment.", nil)
 		}
-		_, err := conn.Write(append([]byte(nil), data...))
-		return err
+		if len(t.pending) == 0 {
+			t.pendingAt = time.Now()
+		}
+		t.pending = append(t.pending, data...)
+		t.wake()
+		return nil
 	})
 	if err != nil {
 		return c.encode("terminal", err)
@@ -187,7 +193,7 @@ func (c *Core) TerminalWrite(handle string, data []byte) error {
 	return nil
 }
 
-// TerminalResize forwards the view's grid. The size is remembered for the next attach.
+// TerminalResize records the view's grid; the writer gives it to the current link and link to each new one.
 func (c *Core) TerminalResize(handle string, cols, rows int) error {
 	if cols < 2 || rows < 2 || cols > 1000 || rows > 1000 {
 		return nil
@@ -195,11 +201,8 @@ func (c *Core) TerminalResize(handle string, cols, rows int) error {
 	return c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
 		t.cols, t.rows = uint16(cols), uint16(rows)
-		conn := t.conn
 		t.mu.Unlock()
-		if conn != nil {
-			return conn.Resize(uint16(rows), uint16(cols))
-		}
+		t.wake()
 		return nil
 	})
 }
@@ -294,25 +297,34 @@ func (t *terminal) state(state, message string) {
 }
 
 // run attaches, pumps output to the native terminal and reattaches until the session ends or the user closes it.
+// Each attachment runs under the reconnect supervisor desktop pb uses (supervised); run itself only starts over once
+// the supervisor gives up, with a backoff that never ends, and after a refusal waits for the user's Reconnect.
 func (t *terminal) run(s *session) {
 	defer func() {
 		if message := t.closedBy.Load(); message != nil && t.ctx.Err() != nil {
 			t.state("closed", *message)
 		}
 	}()
+	go t.writeLoop()
 	t.state("connecting", "")
 	first := true
 	delay := time.Second
 	for t.ctx.Err() == nil {
-		conn, err := t.attach(s, first)
+		raw, resumed, err := t.attach(t.ctx, s, first)
 		if err != nil {
 			if t.ctx.Err() != nil {
 				return
 			}
-			var u *userError
-			if errors.As(err, &u) && (u.code == "forbidden" || u.code == "not_found" || u.code == "signed_out") {
+			if refused(err) {
+				// No automatic retry can help; the user's Reconnect tries again (the loop must still be here for it).
 				t.state("failed", t.core.shown("terminal", err).text())
-				return
+				select {
+				case <-t.ctx.Done():
+					return
+				case <-t.kick:
+					t.state("reconnecting", "")
+					continue
+				}
 			}
 			t.state("reconnecting", t.core.shown("terminal", reconnectError(err)).text())
 			if !t.wait(delay) {
@@ -323,7 +335,9 @@ func (t *terminal) run(s *session) {
 		}
 		first, delay = false, time.Second
 		t.core.succeeded("terminal")
-		t.state("attached", "")
+		epoch := t.currentEpoch()
+		conn := t.supervised(s, raw)
+		t.link(conn, resumed, epoch) // unless the supervisor dropped the link already
 		ended, code := t.pump(conn)
 		if ended {
 			t.mu.Lock()
@@ -338,8 +352,91 @@ func (t *terminal) run(s *session) {
 			}
 			return
 		}
-		t.state("reconnecting", "The connection dropped.")
+		t.dropped("The connection dropped.")
 	}
+}
+
+// refused is an attach failure no retry can change.
+func refused(err error) bool {
+	var u *userError
+	return errors.As(err, &u) && (u.code == "forbidden" || u.code == "not_found" || u.code == "signed_out")
+}
+
+// supervised puts an attachment under the reconnect supervisor of desktop pb (tunnel.ReconnectingConn, as
+// cli/cmd/pb/connect_run.go:653 does): a lost link is redialed at once (resume secret first, output from the cursor,
+// input once by attachment id), a silent one is kept while a fresh one is probed, and a clean end of a link still
+// silent is a lost link, not the session's end. Its states are the terminal's. After a refusal, or with its budget
+// spent, it ends with the transport lost and run starts over.
+func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingConn {
+	return t.supervisedBy(raw, func(ctx context.Context) (tunnel.Conn, bool, error) {
+		next, resumed, err := t.attach(ctx, s, false)
+		if err == nil || !refused(err) {
+			return next, resumed, err
+		}
+		var u *userError
+		if errors.As(err, &u) && u.code != "signed_out" {
+			// Like desktop pb (cmd/pb/terminal_sharing_command.go reconnectResolveError): a 403 or 404 ends the
+			// terminal even while its link is silent, instead of after the transport gives up on it.
+			return nil, false, tunnel.Revoked(err)
+		}
+		return nil, false, tunnel.StopReconnect(err)
+	})
+}
+
+// supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
+func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) (tunnel.Conn, bool, error)) *tunnel.ReconnectingConn {
+	var supervisor atomic.Pointer[tunnel.ReconnectingConn]
+	var resumed atomic.Bool
+	t.redialMu.Lock()
+	t.redialing, t.redialAgain = false, false
+	t.redialMu.Unlock()
+	reconnect := func(ctx context.Context) (tunnel.Conn, error) {
+		next, wasResumed, err := reattach(ctx)
+		if err != nil {
+			return nil, err
+		}
+		resumed.Store(wasResumed)
+		return next, nil
+	}
+	observe := func(event tunnel.ReconnectEvent) {
+		conn := supervisor.Load()
+		switch event {
+		case tunnel.ReconnectStarted:
+			t.redialMu.Lock()
+			t.redialing = true
+			t.redialMu.Unlock()
+			message := ""
+			if conn != nil && conn.ReconnectReason() == "the connection to the machine was lost" {
+				message = "The connection dropped."
+			}
+			t.dropped(message)
+		case tunnel.ReconnectStalled:
+			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
+			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
+			t.whileLinked(func() {
+				t.core.emit("terminal", map[string]any{"handle": t.handle, "state": "reconnecting", "message": "No reply from " +
+					t.machineName + ".", "lastContact": time.Now().Add(-terminalprotocol.StallAfter).UnixMilli()})
+			})
+		case tunnel.ReconnectResumed:
+			t.whileLinked(func() { t.state("attached", "") })
+		case tunnel.ReconnectRecovered:
+			if conn != nil {
+				t.core.succeeded("terminal")
+				t.link(conn, resumed.Load(), t.currentEpoch())
+				t.redialMu.Lock()
+				again := t.redialAgain
+				t.redialing, t.redialAgain = false, false
+				t.redialMu.Unlock()
+				if again {
+					go conn.Redial() // the network moved while this link was being dialed, maybe on the old one
+				}
+			}
+		}
+	}
+	conn := tunnel.NewObservedReconnectingConn(t.ctx, raw, tunnel.ReattachAttempts(1), time.Second, reconnect, nil, nil,
+		tunnel.TelemetryContext{MachineID: t.machineID}, tunnel.WithReconnectObserver(observe))
+	supervisor.Store(conn)
+	return conn
 }
 
 func (t *terminal) wait(delay time.Duration) bool {
@@ -355,19 +452,29 @@ func (t *terminal) wait(delay time.Duration) bool {
 	}
 }
 
-// pump copies output until the stream ends; ended reports that the session itself finished (not the transport).
-func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
+// pump copies output until the supervised stream ends; ended reports that the session itself finished.
+func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 	buf := make([]byte, terminalReadSize)
 	done := make(chan struct{})
 	go func() {
-		// A kick while attached means the network changed under a live stream: drop it so the loop resumes at once
-		// instead of waiting for the old path to time out.
-		select {
-		case <-t.kick:
-			_ = conn.Close()
-		case <-t.ctx.Done():
-			_ = conn.Close()
-		case <-done:
+		for {
+			select {
+			case <-t.kick:
+				// The network changed under a live stream, or the user asked: redial now instead of waiting for the
+				// old path to time out. The supervisor knows it closed the link itself, so this is never an exit.
+				// While it is dialing there is no link to close; it redials again once that dial is done. Held across
+				// Redial, the lock keeps the supervisor from starting a dial unseen in between.
+				t.redialMu.Lock()
+				if t.redialing || !conn.Redial() {
+					t.redialAgain = true
+				}
+				t.redialMu.Unlock()
+			case <-t.ctx.Done():
+				_ = conn.Close()
+				return
+			case <-done:
+				return
+			}
 		}
 	}()
 	defer close(done)
@@ -381,8 +488,8 @@ func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 		}
 	}
 	t.mu.Lock()
-	if t.conn == conn {
-		t.conn = nil
+	if t.conn == tunnel.Conn(conn) {
+		t.conn, t.linked = nil, false
 	}
 	t.mu.Unlock()
 	code, waitErr := conn.Wait()
@@ -393,8 +500,8 @@ func (t *terminal) pump(conn tunnel.Conn) (ended bool, code int) {
 	return waitErr == nil, code
 }
 
-// attach dials the session: first a resume with the held secret, then a fresh descriptor.
-func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
+// attach dials the session: first a resume with the held secret, then a fresh descriptor. resumed says which.
+func (t *terminal) attach(ctx context.Context, s *session, first bool) (conn tunnel.Conn, resumed bool, err error) {
 	t.mu.Lock()
 	previous := t.info
 	t.mu.Unlock()
@@ -404,18 +511,19 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 		t.prepare(&target, false)
 		resumeInfo := previous
 		resumeInfo.Terminal = &target
-		ctx, cancel := context.WithTimeout(t.ctx, resumeBudget)
-		conn, err := s.tunnel.Dial(ctx, resumeInfo)
+		resumeCtx, cancel := context.WithTimeout(ctx, resumeBudget)
+		conn, err := s.tunnel.Dial(resumeCtx, resumeInfo)
 		cancel()
 		if err == nil {
-			return t.adopt(resumeInfo, conn, true), nil
+			t.remember(resumeInfo)
+			return conn, true, nil
 		}
 	}
 	client, err := t.core.client(s)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ctx, cancel := context.WithTimeout(t.ctx, time.Duration(config.DefaultReadyTimeoutSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(config.DefaultReadyTimeoutSeconds)*time.Second)
 	defer cancel()
 	cfg := &config.Config{ServerURL: t.core.issuer}
 	cfg.Connect.ReadyTimeoutSeconds, cfg.Connect.PollIntervalSeconds = config.DefaultReadyTimeoutSeconds, config.DefaultPollIntervalSeconds
@@ -425,38 +533,127 @@ func (t *terminal) attach(s *session, first bool) (tunnel.Conn, error) {
 	}
 	info, err := resolver.NewAPIResolver(client, cfg).Resolve(ctx, request)
 	if err != nil {
-		return nil, apiFailure("Paperboat could not reach the terminal on "+t.machineName, err)
+		return nil, false, apiFailure("Paperboat could not reach the terminal on "+t.machineName, err)
 	}
 	if info.Terminal == nil {
-		return nil, failure("server", "Paperboat did not return a terminal for "+t.machineName+". Try again.", nil)
+		return nil, false, failure("server", "Paperboat did not return a terminal for "+t.machineName+". Try again.", nil)
 	}
 	t.prepare(info.Terminal, first)
 	if first {
 		t.core.platform.TerminalReset(t.handle)
 	}
-	conn, err := s.tunnel.Dial(ctx, info)
+	conn, err = s.tunnel.Dial(ctx, info)
 	if err != nil {
-		return nil, unreachable(s, t.machineID, t.machineName, "It retries when the network is back.", err)
+		return nil, false, unreachable(s, t.machineID, t.machineName, "It retries when the network is back.", err)
 	}
-	return t.adopt(info, conn, false), nil
+	t.remember(info)
+	return conn, false, nil
 }
 
-func (t *terminal) adopt(info resolver.ConnectInfo, conn tunnel.Conn, resumed bool) tunnel.Conn {
+// remember keeps the descriptor of the attachment that connected, for the next resume.
+func (t *terminal) remember(info resolver.ConnectInfo) {
 	t.mu.Lock()
-	t.info, t.conn = info, conn
-	cols, rows := t.cols, t.rows
-	pending := t.pending
+	t.info = info
+	t.mu.Unlock()
+}
+
+// link makes conn the terminal's link and shows it attached, unless the link was dropped after epoch was read (a late
+// link must not override a newer drop). Keys typed during a short reconnect are kept if the same session resumed
+// within pendingInputAge; a fresh attach after a drop drops them. The very first attach is where they were typed for.
+func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.mu.Lock()
+	if t.epoch != epoch {
+		t.mu.Unlock()
+		return
+	}
 	if t.attached && !resumed || time.Since(t.pendingAt) > pendingInputAge {
-		pending = nil // a fresh attach after a drop may show another prompt; the very first attach is where they were typed for
+		t.pending = nil
 	}
 	t.attached = true
-	t.pending = nil
+	t.conn, t.linked = conn, true
+	t.sentCols, t.sentRows = 0, 0
 	t.mu.Unlock()
-	_ = conn.Resize(rows, cols)
-	if len(pending) > 0 {
-		_, _ = conn.Write(pending)
+	t.wake()
+	t.state("attached", "")
+}
+
+// dropped marks the link lost: input waits for the next one, and a link made before now is not linked any more.
+func (t *terminal) dropped(message string) {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.mu.Lock()
+	t.epoch++
+	t.linked = false
+	t.mu.Unlock()
+	t.state("reconnecting", message)
+}
+
+// whileLinked shows a link-state change (reported on its own goroutine) only while the link is the terminal's, in
+// order with links and drops: a stall cleared after a drop must not show attached.
+func (t *terminal) whileLinked(show func()) {
+	t.stateMu.Lock()
+	defer t.stateMu.Unlock()
+	t.mu.Lock()
+	linked := t.linked
+	t.mu.Unlock()
+	if linked {
+		show()
 	}
-	return conn
+}
+
+func (t *terminal) currentEpoch() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.epoch
+}
+
+func (t *terminal) wake() {
+	select {
+	case t.wrote <- struct{}{}:
+	default:
+	}
+}
+
+// writeLoop sends input and size changes in order, off the callers' threads, until the terminal is closed.
+func (t *terminal) writeLoop() {
+	for {
+		select {
+		case <-t.ctx.Done():
+			return
+		case <-t.wrote:
+			t.flush()
+		}
+	}
+}
+
+// flush gives the current link the latest size and the queued input. A send that waits for the next link carries its
+// input to it, as desktop pb's supervisor does.
+func (t *terminal) flush() {
+	for {
+		t.mu.Lock()
+		conn := t.conn
+		if !t.linked || conn == nil {
+			t.mu.Unlock()
+			return
+		}
+		cols, rows := t.cols, t.rows
+		resize := cols != t.sentCols || rows != t.sentRows
+		t.sentCols, t.sentRows = cols, rows
+		pending := t.pending
+		t.pending = nil
+		t.mu.Unlock()
+		if resize {
+			_ = conn.Resize(rows, cols)
+		}
+		if len(pending) == 0 && !resize {
+			return
+		}
+		if len(pending) > 0 {
+			_, _ = conn.Write(pending)
+		}
+	}
 }
 
 // prepare fills the attach parameters: the whole history on the first attach, only what was missed afterwards.

@@ -101,7 +101,7 @@ down), and both stop the VPN through `PaperboatVpnService.stop` like `vpn.stop`;
 ### Events (`type`)
 
 - `vpn` → `VpnState`
-- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss"}`; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
+- `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss", lastContact?: Int}`; `lastContact` (on `reconnecting` while the link is kept but silent) is when the machine was last heard, Unix ms, for a "Last contact Ns ago" count; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
 - `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app)
@@ -143,7 +143,7 @@ func (c *Core) TerminalResize(handle string, cols, rows int) error
 func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
-func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
+func (c *Core) NetworkChanged(dnsServersCSV, privateDNS, iface string, network int64)  // underlying (non-VPN) network: DNS for forwarding; Private DNS hostname or ""; interface name and Network handle (0: none), so the peer engines rebind
 func (c *Core) CACertificatePEM() (string, error)
 func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns its JSON error {"code","message","reference"} like any core error
 ```
