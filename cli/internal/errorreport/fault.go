@@ -307,7 +307,7 @@ func (r *Reporter) faultEvent(ctx context.Context, f Fault, suppressed uint32, s
 	if len(f.ErrorChain) > 0 {
 		event.Tags["error_chain"] = strings.Join(f.ErrorChain, ",")
 	}
-	event.Exception = []sentry.Exception{{Type: f.Code, Value: f.Cause, Stacktrace: safeStack(skip)}}
+	event.Exception = []sentry.Exception{{Type: f.Code, Value: f.Cause, Stacktrace: eventStack(ctx, skip)}}
 	event.Fingerprint = []string{"{{ default }}", f.Component, f.Stage, f.Code, f.Cause}
 	if f.Outcome == "success" {
 		event.Level, event.Tags["outcome"] = sentry.LevelInfo, recoveredOutcome
