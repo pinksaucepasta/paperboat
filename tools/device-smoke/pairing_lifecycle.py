@@ -430,16 +430,28 @@ def doctor_report(binary, timeout=60):
     return report.get('data', report)
 
 
+def browser_trust_pending_warning(check):
+    """macOS: the browser HTTPS certificate waits for a person to approve its prompt at the Mac's screen, which a CI
+    runner never has. pb says everything else works (cli/cmd/pb/install_trust.go browserTrustPendingMessage)."""
+    return (sys.platform == 'darwin' and check.get('code') == 'machine_guard_version' and check.get('status') == 'warning'
+            and check.get('fix') == 'pb trust')
+
+
 def doctor_healthy(report):
-    """overall healthy; on a Windows device also degraded when only the HTTP.sys busy-port warning keeps it from healthy."""
+    """overall healthy; also degraded when the only warning is one this host cannot clear: the Windows HTTP.sys busy
+    port on a Windows device, the unapproved browser certificate prompt on a Mac."""
     if report.get('overall') == 'healthy':
         return True
-    if report.get('overall') != 'degraded' or not winhost.device():
+    if report.get('overall') != 'degraded':
         return False
-    if not all(check.get('status') == 'pass' or http_sys_port_warning(check) for check in report.get('checks', [])):
+    tolerated = http_sys_port_warning if winhost.device() else browser_trust_pending_warning
+    if not all(check.get('status') == 'pass' or tolerated(check) for check in report.get('checks', [])):
         return False
-    print('doctor gate: tolerated the busy-port warning (the Windows HTTP service, HTTP.sys PID 4, owns port 80/443 on this '
-          'runner: browser URLs are off by the host, not by Paperboat)', flush=True)
+    if winhost.device():
+        print('doctor gate: tolerated the busy-port warning (the Windows HTTP service, HTTP.sys PID 4, owns port 80/443 on this '
+              'runner: browser URLs are off by the host, not by Paperboat)', flush=True)
+    else:
+        print('doctor gate: tolerated the browser certificate prompt nobody can approve on this Mac runner', flush=True)
     return True
 
 
