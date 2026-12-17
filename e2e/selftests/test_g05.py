@@ -84,8 +84,8 @@ class SignInLocation(unittest.TestCase):
         base = re.search(r'func platformBase\(\) string \{ return "([^"]+)" \}',
                          (cli / 'internal/hostruntime/statedir/paths_darwin.go').read_text())[1]
         statedir = (cli / 'internal/hostruntime/statedir/statedir.go').read_text()
-        self.assertIn('func UserDir() string    { return filepath.Join(Base(), "user") }', statedir)
-        self.assertIn('func ConfigDir() string  { return filepath.Join(UserDir(), "config") }', statedir)
+        self.assertRegex(statedir, r'func UserDir\(\) string\s+\{ return filepath\.Join\(Base\(\), "user"\) \}')
+        self.assertRegex(statedir, r'func ConfigDir\(\) string\s+\{ return filepath\.Join\(UserDir\(\), "config"\) \}')
         self.assertIn('filepath.Join(statedir.ConfigDir(), "credentials")',
                       (cli / 'internal/config/auth.go').read_text())
         self.assertIn(f'd="{base}/user/config/credentials/secrets"', g05.SIGN_IN_MODES)
