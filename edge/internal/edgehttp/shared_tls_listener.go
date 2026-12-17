@@ -200,6 +200,13 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 	}()
 	hooks := l.hooks.Load()
 	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, hooks != nil && hooks.Mesh != nil && !forwarded)
+	var peer *clientHelloFailure
+	if errors.As(err, &peer) {
+		// What the peer sent (a scanner, a port probe, a name-less hello) is not an edge failure, as net/http's
+		// "TLS handshake error" lines are not (datacarrier.ClientCausedDiagnostic; Caddy, Tailscale derper).
+		l.logClosed("client_hello", "")
+		return
+	}
 	if err != nil {
 		l.observe("tls_dispatch", err)
 		return

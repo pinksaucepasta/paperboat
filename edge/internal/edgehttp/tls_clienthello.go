@@ -20,8 +20,13 @@ const maximumClientHelloBytes = 64 << 10
 const clientHelloTimeout = 5 * time.Second
 
 var errClientHello = errors.New("TLS ingress requires a bounded ClientHello with an exact SNI hostname")
+
+// errNoServerName is a ClientHello the peer sent whole, without a name this edge can route (no SNI, an IP, a bad name).
+var errNoServerName = &clientHelloFailure{}
 var errHelloInspected = errors.New("ClientHello inspection complete")
 
+// clientHelloFailure is a connection whose peer sent no usable ClientHello: bytes that are not TLS, a reset, a hello
+// slower than clientHelloTimeout, or one without a routable name (errNoServerName). The peer caused it.
 type clientHelloFailure struct{ cause error }
 
 func (e *clientHelloFailure) Error() string        { return "TLS ingress ClientHello could not be validated" }
@@ -109,7 +114,7 @@ func inspectClientHello(ctx context.Context, connection net.Conn, infrastructure
 		}
 		cause = errors.Join(cause, inspectCtx.Err())
 		if cause == nil {
-			return nil, helloInfo{}, errClientHello
+			return nil, helloInfo{}, errNoServerName
 		}
 		return nil, helloInfo{}, &clientHelloFailure{cause: cause}
 	}
