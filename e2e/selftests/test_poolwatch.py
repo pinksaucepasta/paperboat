@@ -136,6 +136,53 @@ class Rounds(od.Scripts):
             pass
         self.assertFalse((self.dir / 'pool-starts' / 'winpool').exists(), 'a rerun in the same directory starts clean')
 
+    def gh_note(self, pool_name, slot, left):
+        """A GitHub pool runner up and free with `left` seconds of its job left, started by this run."""
+        notes = self.dir / 'ssh' / f'{pool_name}-claims'
+        notes.mkdir(parents=True, exist_ok=True)
+        (notes / str(slot)).write_text('owner\n')
+        (notes / f'{slot}.end').write_text(f'{int(time.time() + left)}\n')
+        self.board += f'{pool_name}-{slot} up FREE\n'
+        self.ours_named(f'{pool_name}-{slot}')
+
+    def ours_named(self, name):
+        (self.dir / 'started').mkdir(exist_ok=True)
+        (self.dir / 'started' / name).write_text('1\n')
+
+    def test_a_mac_or_windows_start_that_fails_is_kept_for_the_cells_and_retried_later(self):
+        """C3: macpool's and winpool's start error goes the same way as circlepool's: logged, kept for the cells'
+        claims, and the pool not asked again before START_RETRY."""
+        for name in ('macpool', 'winpool'):
+            self.script(name, f'#!/usr/bin/env bash\necho "{name} $*" >> "$CALLS"\necho "{name}: no runner account" >&2\nexit 1\n')
+        starter = poolwatch.Starter(self.dir / 'started', lambda: {'macpool': 1, 'winpool': 2}, lambda: 0,
+                                    self.lines.append, remaining=lambda: 3600)
+        with mock.patch.object(pool, 'START_TRIES', 1):
+            starter.round(report=False)
+            self.settle(starter)
+            for name in ('macpool', 'winpool'):
+                self.assertIn(f'{name}: no runner account', (self.dir / 'pool-starts' / name).read_text())
+                self.assertTrue(any(line.startswith(f'pools: could not start') and name in line for line in self.lines))
+            starter.round(report=False)  # within START_RETRY: neither pool is asked again
+            self.settle(starter)
+        self.assertEqual(sorted(call.split(' end=')[0] for call in self.calls()), ['macpool start 1 2', 'winpool start 2 2'])
+
+    def test_a_replacement_asks_what_the_run_still_needs_and_a_long_run_stays_within_five_hours(self):
+        """R4: a run of 7 h starts its Mac runner for 5 h (the most); when that runner's job runs short, it is ended and
+        its replacement is asked for what the run then still needs (2 h left + 30 min: 3 h), never more than 5."""
+        self.script('macpool', '#!/usr/bin/env bash\necho "macpool $* end=${POOL_END:-}" >> "$CALLS"\n'
+                               'case "$1" in start) echo "started machines 7 for $3 h; waiting for SSH" >&2 ;; esac\n')
+        left = [7 * 3600]
+        starter = poolwatch.Starter(self.dir / 'started', lambda: {'macpool': 1}, lambda: 1800, self.lines.append,
+                                    remaining=lambda: left[0])
+        starter.round(report=False)
+        self.settle(starter)
+        self.gh_note('macpool', 3, 600)  # hours later: a runner of this run with 10 minutes of its job left, free
+        left[0] = 2 * 3600
+        starter.round(report=False)
+        self.settle(starter)
+        self.assertEqual([call.split(' end=')[0] for call in self.calls()],
+                         ['macpool start 1 5', 'macpool stop 3', 'macpool start 1 3'])
+
     def test_one_start_per_pool_at_a_time(self):
         release, asked = threading.Event(), []
 
@@ -237,3 +284,32 @@ class Rounds(od.Scripts):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RunWiring(unittest.TestCase):
+    def test_the_run_asks_its_starter_for_mac_and_windows_runners_up_to_each_pools_size(self):
+        """C3: needed() of a run with macOS and Windows cells names macpool and winpool, each at most its pool's size."""
+        import contextlib
+        import tempfile
+        from pathlib import Path
+        from e2e import __main__ as cli
+        from e2e.core import plan as plans
+        from e2e.fixtures import build
+        given = []
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+
+        def starter(ledger, wanted, longest, log, remaining):
+            given.append(wanted())
+            return contextlib.nullcontext()
+        with mock.patch.object(build, 'ensure', return_value=Path('/nonexistent/manifest.json')), \
+                mock.patch.object(poolwatch, 'Starter', starter), \
+                mock.patch.object(plans, 'pool_sizes', lambda: dict(plans.POOL_DEFAULT, macos=1, windows=30, browser=24)), \
+                mock.patch.object(cli.runner, 'run', lambda run_dir, *a, **_: (run_dir / 'report.md').write_text('') or []), \
+                mock.patch.object(cli.V, 'worst', return_value=cli.V.PASS), mock.patch('builtins.print'), \
+                mock.patch.dict('os.environ', {'E2E_EGRESS_ECHO_URL': 'https://echo.example.test'}):
+            cli.main(['run', '--tests', 'G-59', '--platforms', 'macos,windows', '--copies', '3', '--jobs', '6',
+                      '--run-dir', directory.name])
+        self.assertEqual(len(given), 1)
+        self.assertEqual(given[0].get('macpool'), 1, f'three Mac cells, one Mac in the pool: {given[0]}')
+        self.assertEqual(given[0].get('winpool'), 3, f'three Windows cells: {given[0]}')
