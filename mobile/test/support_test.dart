@@ -14,6 +14,8 @@ Future<void> openSettings(WidgetTester tester) async {
 Future<void> openRow(WidgetTester tester, String row) async {
   await openSettings(tester);
   await tester.scrollUntilVisible(find.text(row), 200);
+  await tester.ensureVisible(find.text(row));
+  await settle(tester);
   await tester.tap(find.text(row));
   await settle(tester);
 }

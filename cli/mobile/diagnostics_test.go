@@ -68,19 +68,6 @@ func (d *diagnosticsServer) handle(t *testing.T) http.HandlerFunc {
 	}
 }
 
-// startRecording makes the core record its failures; the process's recorder is put back when the test ends.
-func startRecording(t *testing.T, c *Core) {
-	t.Helper()
-	c.startDiagnostics()
-	t.Cleanup(func() {
-		recording.mu.Lock()
-		defer recording.mu.Unlock()
-		recording.restore()
-		_ = recording.recorder.Close()
-		recording.recorder, recording.restore = nil, nil
-	})
-}
-
 func bundleEvents(t *testing.T, bundle []byte) string {
 	t.Helper()
 	archive, err := zip.NewReader(bytes.NewReader(bundle), int64(len(bundle)))
@@ -108,7 +95,6 @@ func TestReportSendUploadsTheRecordedFailuresAndKeepsNoCopy(t *testing.T) {
 	defer errorreport.Install(errorreport.NewReporterOn(&sentEvents{}))()
 	server := &diagnosticsServer{}
 	c, _ := apiCore(t, server.handle(t))
-	startRecording(t, c)
 	failed := c.shown("inbox", failure("server", "Paperboat could not list the Inbox.", syscall.EIO))
 	if failed.reference == "" {
 		t.Fatal("the failure shown has no reference")
@@ -143,7 +129,6 @@ func codeOf(err error) string {
 func TestReportSendFailuresSayWhatToDo(t *testing.T) {
 	server := &diagnosticsServer{rejectPut: true}
 	c, _ := apiCore(t, server.handle(t))
-	startRecording(t, c)
 	_, err := c.reportSend(arguments{})
 	if code := codeOf(err); code != "network" {
 		t.Errorf("a refused upload = %q (%v), want network", code, err)
@@ -152,7 +137,6 @@ func TestReportSendFailuresSayWhatToDo(t *testing.T) {
 		t.Errorf("%d bundle file(s) kept after a failed upload", len(left))
 	}
 	signedOut := testCore(t)
-	startRecording(t, signedOut)
 	if _, err := signedOut.reportSend(arguments{}); codeOf(err) != "signed_out" {
 		t.Errorf("signed out = %q (%v), want signed_out", codeOf(err), err)
 	}

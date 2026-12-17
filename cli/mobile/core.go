@@ -217,6 +217,7 @@ func (c *Core) state(arguments) (any, error) {
 
 // Close stops every terminal, transfer and the VPN. Kotlin calls it when the process ends.
 func (c *Core) Close() {
+	c.stopDiagnostics()
 	c.StopVPN()
 	c.mu.Lock()
 	s := c.session

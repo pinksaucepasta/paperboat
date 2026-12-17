@@ -38,6 +38,7 @@ const (
 // and the failures before that are still what support needs.
 var recording struct {
 	mu       sync.Mutex
+	owner    *Core // the core that started it: only that core stops it
 	recorder *diagnostics.Recorder
 	restore  func()
 }
@@ -58,8 +59,20 @@ func (c *Core) startDiagnostics() {
 	if err != nil { // the report then carries this run's failures only, and its manifest says persistence was unavailable
 		recorder = diagnostics.NewMemoryRecorder()
 	}
-	recording.recorder = recorder
+	recording.owner, recording.recorder = c, recorder
 	recording.restore = errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { _ = recorder.RecordFault(fault) })
+}
+
+// stopDiagnostics ends the recording this core started (Close); a core opened since keeps its own.
+func (c *Core) stopDiagnostics() {
+	recording.mu.Lock()
+	defer recording.mu.Unlock()
+	if recording.owner != c {
+		return
+	}
+	recording.restore()
+	_ = recording.recorder.Close()
+	recording.owner, recording.recorder, recording.restore = nil, nil, nil
 }
 
 func (c *Core) diagnosticsRecorder() *diagnostics.Recorder {
