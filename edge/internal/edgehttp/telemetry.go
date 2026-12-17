@@ -639,6 +639,9 @@ type responseBody struct {
 	stop      func() bool
 	once      sync.Once
 	err       error
+	// closing is set before the edge closes the body itself: a read blocked on it then fails with the edge's own
+	// teardown (a local stream reset), which ends the request and is not its failure.
+	closing atomic.Bool
 }
 
 func newResponseBody(ctx context.Context, body io.ReadCloser, lifecycle *requestLifecycle) io.ReadCloser {
@@ -695,6 +698,7 @@ func (b *responseBody) Close() error {
 	if b == nil {
 		return nil
 	}
+	b.closing.Store(true)
 	b.once.Do(func() {
 		b.stopMu.Lock()
 		stop := b.stop
@@ -714,7 +718,7 @@ func (b *responseBody) finish(err error) {
 	if b == nil || b.lifecycle == nil {
 		return
 	}
-	if requestErrorLeaves(err, func(leaf error) bool { return leaf == io.EOF }, true) {
+	if b.closing.Load() || requestErrorLeaves(err, func(leaf error) bool { return leaf == io.EOF }, true) {
 		err = nil
 	}
 	b.lifecycle.finishWith(err)
@@ -883,13 +887,17 @@ type trackedConn struct {
 	lifecycle *requestLifecycle
 	once      sync.Once
 	closeErr  error
+	// closing is set before the edge closes the hijacked connection itself (the WebSocket bridge or the upgrade proxy
+	// ended): the read still blocked on it fails with "use of closed network connection", which is the edge's own
+	// teardown racing Close, not the request's failure (12-17 GO-80).
+	closing atomic.Bool
 }
 
 func (c *trackedConn) Read(payload []byte) (int, error) {
 	n, err := c.Conn.Read(payload)
 	if c.lifecycle != nil {
 		c.lifecycle.addIngress(n)
-		if err != nil {
+		if err != nil && !c.closing.Load() {
 			c.lifecycle.finishWith(err)
 		}
 	}
@@ -900,7 +908,7 @@ func (c *trackedConn) Write(payload []byte) (int, error) {
 	n, err := c.Conn.Write(payload)
 	if c.lifecycle != nil {
 		c.lifecycle.addEgress(n)
-		if err != nil {
+		if err != nil && !c.closing.Load() {
 			c.lifecycle.finishWith(err)
 		}
 	}
@@ -911,6 +919,7 @@ func (c *trackedConn) Close() error {
 	if c == nil || c.Conn == nil {
 		return nil
 	}
+	c.closing.Store(true)
 	c.once.Do(func() {
 		c.closeErr = c.Conn.Close()
 		if c.lifecycle != nil {
