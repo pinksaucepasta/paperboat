@@ -245,7 +245,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
     super.onInitializeAccessibilityNodeInfo(info)
     val lines = frame?.lines().orEmpty()
-    info.contentDescription = "Terminal"
+    // Not a contentDescription: TalkBack would speak it instead of the text.
+    info.hintText = "Terminal"
     info.text = lines.joinToString("\n").trimEnd()
     info.isScrollable = true
     info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)

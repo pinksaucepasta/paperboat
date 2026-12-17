@@ -8,6 +8,7 @@ package cloud.paperboat.app.terminal
 internal object TerminalLinks {
   const val MAX_LINKS = 200
   private const val MAX_LENGTH = 2048
+  private const val TRIM_SLACK = 16
 
   private val link = Regex("""https?://[^\s<>"'`\u0000-\u001f\u007f]+""", RegexOption.IGNORE_CASE)
 
@@ -18,6 +19,8 @@ internal object TerminalLinks {
   fun scan(text: String): List<String> {
     val found = LinkedHashSet<String>()
     for (match in link.findAll(text).toList().asReversed()) {
+      // Trimming walks back over trailing punctuation: a huge match is skipped first, so one long line costs nothing.
+      if (match.value.length > MAX_LENGTH + TRIM_SLACK) continue
       val url = trim(match.value)
       if (url.length <= MAX_LENGTH && url.substringAfter("://").isNotEmpty()) found.add(url)
       if (found.size >= MAX_LINKS) break

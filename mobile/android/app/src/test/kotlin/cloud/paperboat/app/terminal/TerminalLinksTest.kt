@@ -47,4 +47,12 @@ class TerminalLinksTest {
     assertFalse(TerminalLinks.isOpenable("https://"))
     assertFalse(TerminalLinks.isOpenable("https://a b"))
   }
+
+  @Test
+  fun aHugeLineOfBracketsIsSkippedQuickly() {
+    val started = System.nanoTime()
+    val found = TerminalLinks.scan("https://a" + ")".repeat(500_000) + "\nhttps://b.test/ok")
+    assertEquals(listOf("https://b.test/ok"), found)
+    assertTrue((System.nanoTime() - started) / 1_000_000 < 2000)
+  }
 }
