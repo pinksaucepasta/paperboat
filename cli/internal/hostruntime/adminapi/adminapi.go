@@ -180,7 +180,7 @@ type Status struct {
 	LoginUser   string `json:"login_user"`
 	Online      bool   `json:"online"`       // host child wanted
 	HostRunning bool   `json:"host_running"` // host child process alive
-	HostReady   bool   `json:"host_ready"`   // work socket answers
+	HostReady   bool   `json:"host_ready"`   // the host child serves (hostd too once paired)
 	Sessions    bool   `json:"sessions"`     // sessions child alive
 	Root        bool   `json:"root"`         // paperboatd runs as root/SYSTEM (false in user mode)
 	RecipeBound bool   `json:"recipe_bound"`

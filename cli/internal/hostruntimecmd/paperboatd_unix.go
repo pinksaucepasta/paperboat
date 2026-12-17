@@ -308,7 +308,7 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) erro
 }
 
 // unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child, AMENDMENT 1 A1). The
-// child writes "ready\n" once its work socket listens; closing the pipe tells it to exit.
+// child writes "ready\n" once it serves (daemoncmd hostChildReady); closing the pipe tells it to exit.
 type unixHost struct {
 	command  *exec.Cmd
 	channel  *net.UnixConn

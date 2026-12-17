@@ -12,8 +12,8 @@ import (
 // HostChild is a running `pb daemon __host` started as the login user.
 //
 // Supervisor pipe (review item 1): on Unix the child gets fd 3, on Windows an inherited handle whose value is in
-// PAPERBOAT_SUPERVISOR_HANDLE. The child writes "ready\n" once the work socket listens (ready = listening, not
-// signed in / enrolled / online) and exits when it reads EOF (paperboatd died). Ready() reports that line.
+// PAPERBOAT_SUPERVISOR_HANDLE. The child writes "ready\n" once it serves (the work socket listens and, on a
+// paired machine, hostd serves; not signed in / online) and exits when it reads EOF (paperboatd died). Ready() reports that line.
 type HostChild interface {
 	Ready() <-chan struct{}
 	// Sessions delivers the host child's "sessions" requests (contract A1): paperboatd starts the sessions process

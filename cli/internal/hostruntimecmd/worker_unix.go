@@ -184,6 +184,9 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
 		return runtimeFailure("hostd readiness could not be written", err)
 	}
+	if config.Ready != nil {
+		config.Ready()
+	}
 	watchdogInterval := notifier.WatchdogInterval()
 	var watchdog <-chan time.Time
 	if watchdogInterval > 0 {

@@ -363,14 +363,40 @@ func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
 	enrolls := 0
 	enrolled := func(context.Context) error { enrolls++; return failed }
 	offer := hostEnrollment{Credential: "pbe_secret"}
-	if err := hostChildReady(t.Context(), offer, listening, enrolled); !errors.Is(err, failed) || enrolls != 1 {
+	unpaired := func() (string, error) { return "", os.ErrNotExist }
+	serving := make(chan struct{})
+	close(serving)
+	if err := hostChildReady(t.Context(), offer, listening, enrolled, unpaired, serving); !errors.Is(err, failed) || enrolls != 1 {
 		t.Fatalf("a failed enrollment reported ready: %v (%d enrolls)", err, enrolls)
 	}
-	if err := hostChildReady(t.Context(), offer, listening, func(context.Context) error { return nil }); err != nil {
+	if err := hostChildReady(t.Context(), offer, listening, func(context.Context) error { return nil }, unpaired, serving); err != nil {
 		t.Fatalf("an enrolled child was not ready: %v", err)
 	}
-	if err := hostChildReady(t.Context(), hostEnrollment{}, listening, enrolled); err != nil || enrolls != 1 {
-		t.Fatalf("without an offer the child waited for enrollment: %v (%d enrolls)", err, enrolls)
+	if err := hostChildReady(t.Context(), hostEnrollment{}, listening, enrolled, unpaired, make(chan struct{})); err != nil || enrolls != 1 {
+		t.Fatalf("without an offer the child waited for enrollment or hostd: %v (%d enrolls)", err, enrolls)
+	}
+}
+
+// G-47 2026-12-17: pb service restart waits for this "ready", which came once the work socket listened, while hostd
+// still started; the pb ssh run next found no published host keys and no peer listener. On an enrolled machine
+// (offered an enrollment or already paired) the host child is ready only once hostd serves.
+func TestHostChildOfAPairedMachineIsReadyOnlyOnceHostdServes(t *testing.T) {
+	listening := func(context.Context) error { return nil }
+	enrolled := func(context.Context) error { return nil }
+	paired := func() (string, error) { return "machine_1", nil }
+	for name, offer := range map[string]hostEnrollment{"paired": {}, "offered": {Credential: "pbe_secret"}} {
+		t.Run(name, func(t *testing.T) {
+			serving := make(chan struct{})
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if err := hostChildReady(ctx, offer, listening, enrolled, paired, serving); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("ready before hostd served: %v", err)
+			}
+			close(serving)
+			if err := hostChildReady(t.Context(), offer, listening, enrolled, paired, serving); err != nil {
+				t.Fatalf("not ready once hostd served: %v", err)
+			}
+		})
 	}
 }
 

@@ -106,6 +106,9 @@ func TestRunHostdKeepsStableObservationAliveAfterWorkerActivation(t *testing.T) 
 	config := HostChildHostd{Socket: socket, StateDir: hostdRoot, Executable: filepath.Join(root, "pb"), Token: bytes.Repeat([]byte{0x53}, 32)}
 
 	host := newRunHostdObservationHost()
+	// The host child's "ready" (pb service restart's wait) comes from Ready: only once the worker is active.
+	readyActive := make(chan bool, 1)
+	config.Ready = func() { readyActive <- host.activated.Load() }
 	worker := &runHostdObservationWorker{host: host}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -130,6 +133,14 @@ func TestRunHostdKeepsStableObservationAliveAfterWorkerActivation(t *testing.T) 
 		case <-deadline.C:
 			t.Fatalf("post-activation observations=%d, want at least 2; total=%d", host.postActivation.Load(), host.calls.Load())
 		}
+	}
+	select {
+	case active := <-readyActive:
+		if !active {
+			t.Fatal("hostd reported ready before the worker was active")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("hostd never reported ready")
 	}
 	cancel()
 	select {

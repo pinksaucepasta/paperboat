@@ -292,6 +292,9 @@ func runHostChild(command *cobra.Command) error {
 	// and config sync stop so the next host child can start them, and hostd serves on until that child's hostd takes
 	// its listeners over.
 	retire := make(chan struct{})
+	// hostdServing closes when hostd serves: components started and the worker active (HostChildHostd.Ready).
+	hostdServing := make(chan struct{})
+	var hostdServed sync.Once
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error {
 			return afterPreviousHostChild(ctx, hostChildStopLimit, func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) })
@@ -311,7 +314,8 @@ func runHostChild(command *cobra.Command) error {
 				return err
 			}
 			defer setHostChildWork(nil)
-			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork, Retire: retire})
+			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork, Retire: retire,
+				Ready: func() { hostdServed.Do(func() { close(hostdServing) }) }})
 		}},
 		{name: "config sync", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
@@ -320,14 +324,14 @@ func runHostChild(command *cobra.Command) error {
 			return runHostChildConfigSync(ctx, layout.runtime)
 		}},
 	}
-	// The supervisor pipe (contract A1): "ready" once the work socket listens and, when paperboatd offered an
-	// enrollment, once this machine is enrolled: paperboatd keeps offering the credential until ready, so a first
-	// enrollment that fails is retried by the next host child. The whole child ends when paperboatd is gone (EOF),
-	// except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
+	// The supervisor pipe (contract A1): "ready" once the work socket listens, when paperboatd offered an enrollment
+	// once this machine is enrolled (paperboatd keeps offering the credential until ready, so a first enrollment that
+	// fails is retried by the next host child), and on an enrolled machine once hostd serves. The whole child ends when
+	// paperboatd is gone (EOF), except hostd after paperboatd said "retire". Run by hand (no pipe) the child just runs.
 	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
 			err := runSupervisorPipe(ctx, pipe, func(ctx context.Context) error {
-				return hostChildReady(ctx, offered, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) }, enrolled)
+				return hostChildReady(ctx, offered, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) }, enrolled, enrolledMachineID, hostdServing)
 			}, sessions.answer)
 			if errors.Is(err, errSupervisorRetire) {
 				close(retire) // before returning: runHostComponents then leaves hostd running
@@ -355,15 +359,28 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 	}
 }
 
-// hostChildReady returns once the work socket listens and, when an enrollment was offered, the machine is enrolled.
-func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error) error {
+// hostChildReady returns once the work socket listens, the machine is enrolled when an enrollment was offered, and
+// hostd serves when the machine is enrolled. The work socket alone is not ready: pb service restart returned while
+// hostd still started, and the pb ssh run next found no published host keys and no peer listener (G-47 2026-12-17).
+// Like `tailscale up` waiting for ipn.Running (~/ref/tailscale/cmd/tailscale/cli/up.go), ready means it serves. A
+// machine not yet paired has no hostd until pb pair, so its work socket is all there is to wait for.
+func hostChildReady(ctx context.Context, offered hostEnrollment, listening, enrolled func(context.Context) error, machineID func() (string, error), hostdServing <-chan struct{}) error {
 	if err := listening(ctx); err != nil {
 		return err
 	}
-	if offered.Credential == "" {
+	if offered.Credential != "" {
+		if err := enrolled(ctx); err != nil {
+			return err
+		}
+	} else if _, err := machineID(); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return enrolled(ctx)
+	select {
+	case <-hostdServing:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // sessionsRequests asks paperboatd to start the sessions process and waits for its answer (contract A1), so a

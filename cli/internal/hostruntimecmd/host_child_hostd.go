@@ -16,6 +16,9 @@ type HostChildHostd struct {
 	// Owner, when set, gets hostd's workload owner once it exists: the host child's work socket asks it for the
 	// worker's open SSH connections and file transfers (GET /v1/local/busy).
 	Owner func(HostChildWork)
+	// Ready, when set, is called once hostd serves ("pb daemon hostd ready"): its components started (peer transport,
+	// managed SSH with the host keys published) and the worker is active. The host child's "ready" waits for it.
+	Ready func()
 	// Retire, closed when paperboatd is gone, makes hostd wait for the next host child to take its listeners over
 	// (bounded) instead of stopping.
 	Retire <-chan struct{}
