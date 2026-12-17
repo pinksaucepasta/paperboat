@@ -1,0 +1,1 @@
+{"cross":false,"jobs":[{"module":"cli","dirs":["internal/errorreport","mobile"],"whole":false,"docs":false},{"module":"server","dirs":["internal/httpapi"],"whole":false,"docs":false},{"module":"shared","dirs":["client/api"],"whole":false,"docs":false}]}
