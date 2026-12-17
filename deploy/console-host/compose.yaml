@@ -1,9 +1,10 @@
-# Console host proxy. .env (owner-only): PAPERBOAT_PROXY_IMAGE, PAPERBOAT_CONSOLE_HOST, PAPERBOAT_ADMIN_HOST.
+# Console host proxy. .env (owner-only): PAPERBOAT_CONSOLE_HOST, PAPERBOAT_ADMIN_HOST. The image is release.yml's pinned Caddy, the one
+# deploy/test_console_caddy.sh proves the Caddyfile's log redaction on (it fails when the two differ).
 name: paperboat
 services:
   proxy:
     logging: {driver: json-file, options: {max-size: "50m", max-file: "4"}}
-    image: ${PAPERBOAT_PROXY_IMAGE:?set PAPERBOAT_PROXY_IMAGE}
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     environment:
       PAPERBOAT_CONSOLE_HOST: ${PAPERBOAT_CONSOLE_HOST:?set PAPERBOAT_CONSOLE_HOST}

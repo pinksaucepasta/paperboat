@@ -12,6 +12,7 @@
 # state=, X-Action-Redirect). Proxy-Authorization is deleted here rather than left to Caddy's default redaction, which
 # log_credentials would turn off. Caddy 2.11 takes one filter per field, so the URI's query keys and path segments are one
 # multi_regexp (deploy/test_console_caddy.sh runs a request through both loggers).
+# Keys match case-sensitively, as the apps read them; a percent-encoded name (%63ode=), only hand-made, is not matched.
 (redact) {
 	request>headers>Cookie delete
 	request>headers>Authorization delete
