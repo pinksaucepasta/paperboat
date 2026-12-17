@@ -195,13 +195,15 @@ type node struct {
 	ln     net.Listener
 	public *edgehttp.PublicTCPListeners
 	held   *fakeHeld
-	src    *fakeSource
-	mesh   *forward.Mesh
-	hits   atomic.Int64
-	cfg    func(*forward.Config)
-	dialed []net.Conn
-	dialMu sync.Mutex
-	vip    net.IP // the address this node's listener shows for its accepted connections
+	// notReady: held names this node does not serve yet (carrier attached, server decision not published)
+	notReady fakeHeld
+	src      *fakeSource
+	mesh     *forward.Mesh
+	hits     atomic.Int64
+	cfg      func(*forward.Config)
+	dialed   []net.Conn
+	dialMu   sync.Mutex
+	vip      net.IP // the address this node's listener shows for its accepted connections
 }
 
 // echo handler: GET answers who served it; an Upgrade request becomes a raw echo stream.
@@ -244,7 +246,8 @@ func newNode(t *testing.T, id string, visitorCert, unknownCert tls.Certificate) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := n.public.WrapTLSListener(routableListener{ln, n.vip}, n.held.has, n.held.has)
+	admitted := func(name string) bool { return n.held.has(name) && !n.notReady.has(name) }
+	shared, err := n.public.WrapTLSListener(routableListener{ln, n.vip}, n.held.has, admitted)
 	if err != nil {
 		t.Fatal(err)
 	}
