@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 // UpdateRequest is an update an operator asked this node for (Update in the console or admin).
@@ -21,7 +23,7 @@ type UpdateRequest struct {
 	State         string `json:"state"`
 }
 
-// ErrUpdateRequired means this pbh is below its update floor; the error text says why and how to update.
+// ErrUpdateRequired means this pbh is below its update floor (HTTP 426); the ResponseError's Message says why and how to update.
 var ErrUpdateRequired = errors.New("this pbh release is below the minimum supported version")
 
 // UpdateNode is how pbh talks to the server about its own update, with its node's runtime credential.
@@ -52,8 +54,11 @@ func (u *UpdateNode) DownloadClient() *http.Client {
 	return &http.Client{Transport: u.node.http.Transport, Timeout: 10 * time.Minute, CheckRedirect: u.node.http.CheckRedirect}
 }
 
-// Check reports this pbh's version and returns the update to run, if any.
+// Check reports this pbh's version and returns the update to run, if any. It is called once a minute for as long as
+// pbh runs, so each call is its own request under its own support reference: the server stores few occurrences per
+// reference, and one process-long reference would stop being stored after a few failures.
 func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest, error) {
+	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
 	var out struct {
 		Data struct {
 			Update *UpdateRequest `json:"update"`
@@ -71,9 +76,9 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(body, &refusal)
-		return nil, fmt.Errorf("%w: %s (support reference %s)", ErrUpdateRequired, refusal.Error.Message, reference)
+		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference, Message: refusal.Error.Message}
 	case status != http.StatusOK:
-		return nil, ResponseError{Status: status, SupportReference: reference}
+		return nil, ResponseError{Step: "check for an update", Status: status, SupportReference: reference}
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, errors.New("update check response is invalid")
@@ -81,14 +86,16 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 	return out.Data.Update, nil
 }
 
-// Report records one step of the running update, with the exact failure and its support reference.
+// Report records one step of the running update, with the exact failure and its support reference, which is also
+// the one the request is sent under.
 func (u *UpdateNode) Report(ctx context.Context, id, state, detail, supportReference string) error {
+	ctx = reporting.WithSupportReference(ctx, supportReference) // ignored when empty or invalid
 	status, _, reference, err := u.post(ctx, "/v1/selfhost/update/report", map[string]string{"id": id, "state": state, "detail": detail, "support_reference": supportReference})
 	if err != nil {
 		return err
 	}
 	if status != http.StatusNoContent {
-		return ResponseError{Status: status, SupportReference: reference}
+		return ResponseError{Step: "report the update", Status: status, SupportReference: reference}
 	}
 	return nil
 }

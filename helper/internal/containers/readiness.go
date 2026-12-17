@@ -39,17 +39,25 @@ type NodeReadiness struct {
 
 // ResponseError is a server refusal by status. SupportReference is the one the server answered under: the one the
 // request sent, which the server adopts, else the one it minted (invariant: shown = GlitchTip = stored).
+// The text omits the reference: whoever shows the failure shows the reference (RequestReference) once.
 type ResponseError struct {
+	Step             string // what pbh was doing, e.g. "check node readiness"
 	Status           int
 	SupportReference string
+	Message          string // the server's own explanation, when it gave one
 }
 
 func (e ResponseError) Error() string {
-	text := "check node readiness: server returned HTTP" + strconv.Itoa(e.Status)
-	if e.SupportReference != "" {
-		text += " (support reference " + e.SupportReference + ")"
+	text := e.Step + ": server returned HTTP " + strconv.Itoa(e.Status)
+	if e.Message != "" {
+		text += ": " + e.Message
 	}
 	return text
+}
+
+// Is makes the update-floor refusal (HTTP 426) match ErrUpdateRequired.
+func (e ResponseError) Is(target error) bool {
+	return target == ErrUpdateRequired && e.Status == http.StatusUpgradeRequired
 }
 
 // sendReference puts the request's support reference on req: the invocation's own (so what pbh shows, reports and the
@@ -175,7 +183,7 @@ func (n *nodeClient) readiness(ctx context.Context) (NodeReadiness, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return result, ResponseError{Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
+		return result, ResponseError{Step: "check node readiness", Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
 	}
 	var wire struct {
 		Data NodeReadiness `json:"data"`
@@ -236,7 +244,7 @@ func ProbePort(ctx context.Context, dir, transport string, port int, nonce strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return PortProbe{}, ResponseError{Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
+		return PortProbe{}, ResponseError{Step: "probe the port", Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
 	}
 	var wire struct {
 		Data PortProbe `json:"data"`

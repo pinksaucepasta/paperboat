@@ -361,7 +361,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		cancel()
 		if errors.Is(err, containers.ErrUpdateRequired) && time.Since(lastRefusal) > time.Hour {
 			lastRefusal = time.Now()
-			fmt.Fprintln(out, err)
+			fmt.Fprintf(out, "%v (support reference %s)\n", err, containers.RequestReference(err))
 		}
 		if err != nil || request == nil {
 			continue
