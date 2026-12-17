@@ -57,4 +57,18 @@ class TerminalFrameTest {
     val badVersion = good.copyOf().also { it[4] = 2 }
     assertNull(TerminalFrame.decode(badVersion))
   }
+
+  @Test
+  fun linesAreTheTextOfEachRowWithoutTrailingBlanks() {
+    val frame = TerminalFrame.decode(
+      snapshot(2, 2, listOf(Triple(0, 0, "h"), Triple(0, 0, "i"), Triple(0, 0, ""), Triple(0, 0, "x"))),
+    )!!
+    assertEquals(listOf("hi", " x"), frame.lines())
+  }
+
+  @Test
+  fun invisibleCellsReadAsBlanks() {
+    val frame = TerminalFrame.decode(snapshot(2, 1, listOf(Triple(0, 1 shl 4, "s"), Triple(0, 0, "x"))))!!
+    assertEquals(listOf(" x"), frame.lines())
+  }
 }

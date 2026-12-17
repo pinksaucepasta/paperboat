@@ -57,6 +57,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
+			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
 			clientConfiguration(cfg).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response struct {
@@ -74,6 +75,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				"tunnel_base_domain":       "public." + base,
 				"runtime_base_domain":      "runtime." + base,
 				"abuse_mailbox":            "abuse@mail." + base,
+				"privacy_url":              "https://www." + base + "/legal/privacy/",
 			} {
 				if response.Data[field] != want {
 					t.Errorf("%s=%q, want %q", field, response.Data[field], want)
@@ -83,6 +85,18 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				t.Errorf("purchase_consent=%v", response.Data["purchase_consent"])
 			}
 		})
+	}
+}
+
+func TestPrivacyURLNamesThePolicyOnTheConfiguredSite(t *testing.T) {
+	for site, want := range map[string]string{
+		"":                           "",
+		"https://site.example.test":  "https://site.example.test/legal/privacy/",
+		"https://site.example.test/": "https://site.example.test/legal/privacy/",
+	} {
+		if got := privacyURL(site); got != want {
+			t.Errorf("privacyURL(%q)=%q, want %q", site, got, want)
+		}
 	}
 }
 

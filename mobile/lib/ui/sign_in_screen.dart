@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/core.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -9,7 +10,10 @@ import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/copy.dart';
+import '../widgets/qr_view.dart';
+import '../widgets/protected_screen.dart';
 import '../widgets/reason_card.dart';
+import 'workspace_switcher.dart';
 
 enum _Step { idle, starting, waiting, failed }
 
@@ -25,37 +29,40 @@ class _SignInScreenState extends State<SignInScreen> {
   _Step _step = _Step.idle;
   SignInStart? _code;
   String? _error;
-  bool _cancelled = false;
+
+  /// Counts the sign-ins begun and cancelled: an answer from an earlier one is ignored.
+  int _attempt = 0;
 
   AppModels get _models => AppScope.of(context);
 
   Future<void> _begin() async {
     final models = _models;
+    final attempt = ++_attempt;
     setState(() {
       _step = _Step.starting;
       _error = null;
-      _cancelled = false;
     });
     try {
       final start = await models.core.signInStart();
-      if (!mounted) return;
+      if (!mounted || attempt != _attempt) {
+        // Cancelled while the code was being fetched: the core must not keep waiting for it.
+        if (mounted && _step == _Step.idle) _cancel();
+        return;
+      }
       setState(() {
         _code = start;
         _step = _Step.waiting;
       });
       unawaited(_open(start));
       final account = await models.core.signInWait();
-      if (mounted) models.enter(account);
-    } catch (e) {
       if (!mounted) return;
-      if (_cancelled && errorCode(e) == 'cancelled') {
-        setState(() => _step = _Step.idle);
-      } else {
-        setState(() {
-          _error = errorText(e);
-          _step = _Step.failed;
-        });
-      }
+      models.enter(account);
+    } catch (e) {
+      if (!mounted || attempt != _attempt) return;
+      setState(() {
+        _error = errorText(e);
+        _step = _Step.failed;
+      });
     }
   }
 
@@ -80,7 +87,8 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   void _cancel() {
-    _cancelled = true;
+    _attempt++;
+    setState(() => _step = _Step.idle);
     unawaited(_models.core.signInCancel().catchError((Object _) {}));
   }
 
@@ -89,9 +97,15 @@ class _SignInScreenState extends State<SignInScreen> {
     final (String title, Widget body, Widget bottom) = switch (_step) {
       _Step.idle => (
         'Sign in to Paperboat',
-        _Idle(
-          notice: _models.session.notice,
-          server: _models.session.customServer,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Idle(
+              notice: _models.session.notice,
+              server: _models.session.customServer,
+            ),
+            const SavedAccounts(),
+          ],
         ),
         _IdleActions(
           onSignIn: _begin,
@@ -102,11 +116,15 @@ class _SignInScreenState extends State<SignInScreen> {
       _Step.starting => (
         'Sign in to Paperboat',
         const _Starting(),
-        const SizedBox.shrink(),
+        _CancelAction(onCancel: _cancel),
       ),
       _Step.waiting => (
         'Enter this code',
-        _Waiting(code: _code!),
+        // Anyone who sees the code can approve it for their own account.
+        ProtectedScreen(
+          level: ScreenProtection.secure,
+          child: _Waiting(code: _code!),
+        ),
         _WaitingActions(onOpen: () => _open(_code!), onCancel: _cancel),
       ),
       _Step.failed => (
@@ -346,6 +364,16 @@ class _ServerDialogState extends State<_ServerDialog> {
   }
 }
 
+class _CancelAction extends StatelessWidget {
+  const _CancelAction({required this.onCancel});
+
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) =>
+      OutlinedButton(onPressed: onCancel, child: const Text('Cancel'));
+}
+
 class _Starting extends StatelessWidget {
   const _Starting();
 
@@ -412,6 +440,20 @@ class _Waiting extends StatelessWidget {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: Space.x4),
+        Center(
+          child: QrView(
+            data: code.verificationUriComplete,
+            size: 168,
+            label: 'QR code of the sign-in page. Scan it with a phone to approve there.',
+          ),
+        ),
+        const SizedBox(height: Space.x2),
+        Text(
+          'Or scan this with a phone.',
+          textAlign: TextAlign.center,
+          style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: Space.x3),
         if (code.expiresIn > 0)

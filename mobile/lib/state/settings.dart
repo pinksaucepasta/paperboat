@@ -29,13 +29,22 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> write(String key, String value) async => _values[key] = value;
 }
 
-/// Appearance, terminal text size and the haptics switch. Saved as they change.
+/// Appearance, terminal text size, the haptics and error reports switches. Saved as they change.
 class Settings extends ChangeNotifier {
   Settings._(this._store);
 
-  static const minFontSize = 9.0;
-  static const maxFontSize = 28.0;
+  /// The terminal text sizes, in sp: one definition, handed to the native view (pinch and the volume keys clamp to
+  /// it there) and used by the settings. The top is Termux's (termux-shared TermuxAppSharedPreferences.java:141,
+  /// 256; ConnectBot stops at 30 sp); the bottom is a single unit, as the person asked, where Termux stops at 4 dp.
+  static const minFontSize = 1.0;
+  static const maxFontSize = 256.0;
   static const defaultFontSize = 14.0;
+
+  /// The size one step up or down: a tenth, and at least 1, so a person can cross 1 to 256 in a few taps.
+  static double steppedFontSize(double size, {required bool larger}) {
+    final step = (size * 0.1).roundToDouble().clamp(1.0, maxFontSize);
+    return (larger ? size + step : size - step).clamp(minFontSize, maxFontSize);
+  }
 
   static Future<Settings> load(SettingsStore store) async {
     final s = Settings._(store);
@@ -51,6 +60,7 @@ class Settings extends ChangeNotifier {
             .toDouble();
     s._haptics = await store.read('haptics') != 'off';
     s._vpnExplained = await store.read('vpnExplained') == 'yes';
+    s._errorReports = await store.read('errorReports') != 'off';
     return s;
   }
 
@@ -60,6 +70,7 @@ class Settings extends ChangeNotifier {
   bool _dynamicColor = false;
   bool _haptics = true;
   bool _vpnExplained = false;
+  bool _errorReports = true;
 
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
@@ -70,6 +81,10 @@ class Settings extends ChangeNotifier {
 
   /// True once the person has seen the VPN permission explanation.
   bool get vpnExplained => _vpnExplained;
+
+  /// Whether crash and error reports go to Paperboat (on by default). The one switch for both the app and its core:
+  /// the app's reporting reads it, and [AppModels] hands every change to the core.
+  bool get errorReports => _errorReports;
 
   void setThemeMode(ThemeMode mode) =>
       _set('themeMode', mode.name, () => _themeMode = mode);
@@ -85,6 +100,11 @@ class Settings extends ChangeNotifier {
 
   void setHaptics(bool on) =>
       _set('haptics', on ? 'on' : 'off', () => _haptics = on);
+
+  void setErrorReports(bool on) {
+    if (on == _errorReports) return;
+    _set('errorReports', on ? 'on' : 'off', () => _errorReports = on);
+  }
 
   void markVpnExplained() =>
       _set('vpnExplained', 'yes', () => _vpnExplained = true);

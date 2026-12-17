@@ -362,7 +362,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 // The local-access domain decides which names the device answers itself and what its local CA may sign, so it is
 // validated (splitdns.NormalizeBrowserDomain: a private suffix, never a public one) and pinned at first use: a later
 // discovery answer cannot move the device's DNS or CA to another domain. Sign-out clears the pin.
-func (c *Core) domainFile() string { return filepath.Join(c.dataDir, "local-domain") }
+func (c *Core) domainFile() string { return filepath.Join(slotDir(c.dataDir, c.slot), "local-domain") }
 
 func (c *Core) pinnedDomain() string {
 	raw, err := os.ReadFile(c.domainFile())
@@ -397,6 +397,9 @@ func (c *Core) pinDomain(s *session, raw string) string {
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a
 // 4xx carries the server's own sentence (api.APIError.Message), which is already written for people.
 func apiFailure(step string, err error) error {
+	if refused := versionFailure(step, err); refused != nil {
+		return refused
+	}
 	var refused *api.APIError
 	if !errors.As(err, &refused) {
 		var undecodable *api.ResponseDecodeError

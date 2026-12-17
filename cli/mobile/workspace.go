@@ -44,7 +44,7 @@ func (s *session) selected() (workspace, uint64) {
 	return s.workspace, s.scope
 }
 
-func (c *Core) workspaceFile() string { return filepath.Join(c.dataDir, "workspace") }
+func (c *Core) workspaceFile() string { return filepath.Join(slotDir(c.dataDir, c.slot), "workspace") }
 
 type workspaceChoice struct {
 	Account string `json:"account"`

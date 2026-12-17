@@ -151,6 +151,47 @@ func (s *Server) OnNetworkChange(f func()) func() {
 	return monitor.RegisterChangeCallback(func(*netmon.ChangeDelta) { f() })
 }
 
+// LinkChanged tells the engine the device's network changed, as an app's connectivity callbacks see it. Its monitor
+// reads the interfaces again now: on Android it has no route socket and otherwise polls every 10 minutes, waiting
+// to be told (~/ref/tailscale net/netmon/polling.go:61-66; tailscale-android libtailscale/net.go:248-263), so until
+// then the sockets and paths stay on the old network. A major change (another interface or addresses) rebinds the
+// engine by itself (wgengine/userspace.go linkChange). replaced is set when the network itself is another one: then
+// the sockets are rebound and the paths learned again even when the interface and addresses look the same, as
+// tailscale-android does on a socket change (libtailscale/backend.go:307-313). It returns once the monitor has read
+// the new state (Rebind drops relay connections on addresses that state no longer has), at most linkChangeWait.
+func (s *Server) LinkChanged(replaced bool) {
+	if s.lb == nil {
+		return
+	}
+	monitor, ok := s.lb.sys.NetMon.GetOK()
+	if !ok {
+		return
+	}
+	read := make(chan bool, 1) // whether the change was major
+	defer monitor.RegisterChangeCallback(func(delta *netmon.ChangeDelta) {
+		select {
+		case read <- delta.RebindLikelyRequired:
+		default:
+		}
+	})()
+	monitor.InjectEvent() // an injected event always reaches the callbacks
+	major := false
+	select {
+	case major = <-read:
+	case <-time.After(linkChangeWait):
+	case <-s.closingContext().Done():
+		return
+	}
+	if replaced && !major {
+		magic := s.lb.sys.MagicSock.Get()
+		magic.Rebind()
+		magic.ReSTUN("network-replaced")
+	}
+}
+
+// linkChangeWait bounds LinkChanged: the monitor reads events at most once a second (netmon.go debounce).
+const linkChangeWait = 2 * time.Second
+
 // PrepareRelay proves that the selected region's owned carrier can connect and ping.
 func (s *Server) PrepareRelay(ctx context.Context, id tailcfg.DERPRegionID) error {
 	if s.lb == nil {

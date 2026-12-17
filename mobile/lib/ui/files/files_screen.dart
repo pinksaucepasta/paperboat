@@ -160,8 +160,67 @@ class _FilesScreenState extends State<FilesScreen> {
         if (files.inbox.isEmpty) {
           return [const _EmptyInbox()];
         }
-        return [for (final f in files.inbox) _InboxRow(file: f)];
+        final shown = files.inboxMatches;
+        return [
+          // Search and the count appear once the list is long enough to need them (and stay while a search is typed).
+          if (files.inbox.length > _searchAbove || files.inboxQuery.isNotEmpty)
+            _InboxSearch(files: files, shown: shown.length),
+          if (shown.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(Space.x6),
+              child: Text(
+                'No files match this search',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          for (final f in shown) _InboxRow(key: ValueKey(f.id), file: f),
+        ];
     }
+  }
+}
+
+/// How many received files it takes before the Inbox shows its search box and count.
+const _searchAbove = 8;
+
+class _InboxSearch extends StatelessWidget {
+  const _InboxSearch({required this.files, required this.shown});
+
+  final FilesModel files;
+  final int shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = files.inbox.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Space.x4,
+        Space.x2,
+        Space.x4,
+        Space.x1,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SearchBar(
+            hintText: 'Search received files',
+            elevation: const WidgetStatePropertyAll(0),
+            leading: const Icon(Icons.search),
+            onChanged: files.searchInbox,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: Space.x1),
+            child: Text(
+              shown == total
+                  ? '$total files'
+                  : 'Showing $shown of $total files',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -308,16 +367,27 @@ class _NoMachineCard extends StatelessWidget {
   }
 }
 
-enum _InboxAction { open, share, delete }
+enum _InboxAction { open, save, share, delete }
 
 class _InboxRow extends StatelessWidget {
-  const _InboxRow({required this.file});
+  const _InboxRow({super.key, required this.file});
 
   final InboxFile file;
 
   Future<void> _call(BuildContext context, Future<void> Function() call) async {
     try {
       await call();
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  /// Copies the file to Downloads, where other apps and the Files app find it, and says what it was saved as.
+  Future<void> _save(BuildContext context) async {
+    final files = AppScope.of(context).files;
+    try {
+      final name = await files.saveToDevice(file.id);
+      if (context.mounted) showMessage(context, 'Saved to Downloads as $name');
     } catch (e) {
       if (context.mounted) showMessage(context, errorText(e));
     }
@@ -404,6 +474,8 @@ class _InboxRow extends StatelessWidget {
                 switch (a) {
                   case _InboxAction.open:
                     _call(context, () => models.files.open(file.id));
+                  case _InboxAction.save:
+                    _save(context);
                   case _InboxAction.share:
                     _call(context, () => models.files.share(file.id));
                   case _InboxAction.delete:
@@ -412,6 +484,10 @@ class _InboxRow extends StatelessWidget {
               },
               itemBuilder: (context) => const [
                 PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
+                PopupMenuItem(
+                  value: _InboxAction.save,
+                  child: Text('Save to device'),
+                ),
                 PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
                 PopupMenuItem(
                   value: _InboxAction.delete,

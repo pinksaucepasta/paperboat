@@ -15,15 +15,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
@@ -49,8 +52,11 @@ type Platform interface {
 // Core is the one process-wide Paperboat client. Kotlin keeps a single instance for the app's lifetime.
 type Core struct {
 	dataDir string
-	issuer  string
-	// customServer: the user chose this server on the sign-in screen (server.go); otherwise it is the build's.
+	// slot is the current account's slot (accounts.go): the core works only in it, and reopens to use another.
+	slot   string
+	issuer string
+	// buildIssuer is the build's server; customServer: issuer is another, chosen on the sign-in screen (server.go).
+	buildIssuer  string
 	customServer bool
 	deviceName   string
 	platform     Platform
@@ -66,6 +72,7 @@ type Core struct {
 	signIn    *pendingSignIn
 	terminals map[string]*terminal
 	transfers map[string]*transfer
+	live      liveTransfers // what is moving now, for the "transfers" event (files_live.go)
 	downloads chan struct{} // slots for Inbox downloads running at once (files_remote.go)
 	// downloading is the bytes of the running Inbox downloads, held against the free space each new one needs.
 	downloading int64
@@ -76,12 +83,20 @@ type Core struct {
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
 	privateDNS string
-	failing    map[string]failureStreak // area -> the failure already reported for its current streak
+	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
+	// 0 for none) and its interface: when either moves, terminals reconnect (NetworkChanged). lastNetwork is the last
+	// non-zero handle: another one is another network, so the peer engines rebind even behind the same interface.
+	network          int64
+	networkInterface string
+	lastNetwork      int64
+	failing          map[string]failureStreak // area -> the failure already reported for its current streak
 	// receiveFailure is the last failed collection of files sent to this device, as inbox.list shows it ("" once one
 	// starts again): receiving runs in the background, so nothing else would show it.
 	receiveFailure string
 	// signingOut is set while signOut stops and wipes: no call may load the saved sign-in into a new session then.
 	signingOut bool
+	// updateRequired: the server refused this app version; the app says so until it is updated.
+	updateRequired bool
 
 	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
 	switching sync.Mutex    // one workspace switch at a time (workspace.go)
@@ -97,24 +112,32 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	if platform == nil || !filepath.IsAbs(dataDir) {
 		return nil, errors.New("the app storage could not be opened")
 	}
-	issuer, err := serverAddress(serverURL)
+	build, err := serverAddress(serverURL)
 	if err != nil {
 		return nil, errors.New("this build has no valid Paperboat server address")
 	}
-	custom := false
-	if chosen, err := os.ReadFile(filepath.Join(dataDir, serverFile)); err == nil {
-		if chosenIssuer, err := serverAddress(string(chosen)); err == nil {
-			issuer, custom = chosenIssuer, true
-		}
+	slot, err := currentSlot(dataDir)
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(slotDir(dataDir, slot), "profiles"), 0o700)
 	}
-	if err := os.MkdirAll(filepath.Join(dataDir, "profiles"), 0o700); err != nil {
+	if err != nil {
 		return nil, fmt.Errorf("the app storage could not be prepared: %w", err)
+	}
+	removeEmptySlots(dataDir, platform, slot)
+	// A signed-in account stays on its own server; an empty slot signs in to the server chosen last, else the build's.
+	issuer := build
+	if account, ok := loadSlot(dataDir, platform, slot); ok {
+		issuer = account.issuer
+	} else if chosen, err := os.ReadFile(filepath.Join(dataDir, serverFile)); err == nil {
+		if chosenIssuer, err := serverAddress(string(chosen)); err == nil {
+			issuer = chosenIssuer
+		}
 	}
 	lifetime, stop := context.WithCancel(context.Background())
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13}
 	c := &Core{
-		dataDir: dataDir, issuer: issuer, customServer: custom, deviceName: strings.TrimSpace(deviceName), platform: platform,
-		store:    config.ProfileStore{Path: filepath.Join(dataDir, "profiles"), Secrets: platformSecrets{platform}},
+		dataDir: dataDir, slot: slot, issuer: issuer, buildIssuer: build, customServer: issuer != build, deviceName: strings.TrimSpace(deviceName),
+		platform: platform, store: slotStore(dataDir, platform, slot),
 		tls:      tlsConfig,
 		http:     &http.Client{Timeout: 60 * time.Second, Transport: capver.Transport(&http.Transport{TLSClientConfig: tlsConfig.Clone(), Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second})}, // capver: signed peer configs then carry the home relay (shared/peernetwork/capver.go:26)
 		lifetime: lifetime, stop: stop,
@@ -125,6 +148,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
+	c.startDiagnostics()
 	return c, nil
 }
 
@@ -144,6 +168,7 @@ func (c *Core) Call(method, argsJSON string) (string, error) {
 	result, err := handler(arguments(args))
 	area, _, _ := strings.Cut(method, ".")
 	if err != nil {
+		c.observe(err)
 		return "", c.encode(area, err)
 	}
 	c.succeeded(area)
@@ -167,6 +192,9 @@ func (c *Core) methods() map[string]handler {
 		"signIn.wait":       c.signInWait,
 		"signIn.cancel":     c.signInCancel,
 		"signOut":           c.signOut,
+		"accounts.list":     c.accountsList,
+		"account.switch":    c.accountSwitch,
+		"reporting.set":     c.reportingSet,
 		"machines.list":     c.listMachines,
 		"workspaces.list":   c.workspacesList,
 		"workspace.set":     c.workspaceSet,
@@ -197,12 +225,18 @@ func (c *Core) methods() map[string]handler {
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
 		"ca.info":                c.caInfo,
+		"report.send":            c.reportSend, // diagnostics.go
+		"about.info":             c.aboutInfo,
 	}
 }
 
 func (c *Core) state(arguments) (any, error) {
+	c.mu.Lock()
+	updateRequired := c.updateRequired
+	c.mu.Unlock()
 	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
-		"localDomain": c.inventory.localDomain()} // the names the app may open over plain http (browser.open)
+		"localDomain":    c.inventory.localDomain(), // the names the app may open over plain http (browser.open)
+		"updateRequired": updateRequired, "errorReports": !reportsOff.Load()}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true
 		out["account"] = s.account()
@@ -214,6 +248,7 @@ func (c *Core) state(arguments) (any, error) {
 
 // Close stops every terminal, transfer and the VPN. Kotlin calls it when the process ends.
 func (c *Core) Close() {
+	c.stopDiagnostics()
 	c.StopVPN()
 	c.mu.Lock()
 	s := c.session
@@ -228,19 +263,84 @@ func (c *Core) Close() {
 // StartErrorReporting sends the core's failures to the build's GlitchTip project ("mobile"), through the same
 // errorreport path as pb: one event per failure streak, no traces, sanitized events (errorreport.go sanitize).
 // Kotlin calls it once before New with the build-time DSN; an empty DSN (a local build) reports nothing.
-// The flood state lives in dataDir, so a crash-looping app still sends one event per streak.
+// The flood state lives in dataDir, so a crash-looping app still sends one event per streak. Nothing is sent while
+// the person has turned error reports off (reporting.set, kept in dataDir so the VPN starting without the app obeys
+// it too). A Go panic ends the process, so the runtime writes it to dataDir and the next start reports it.
 func StartErrorReporting(dsn, release, dataDir string) {
-	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil {
+	if strings.TrimSpace(dsn) == "" || errorreport.Current() != nil || !filepath.IsAbs(dataDir) {
 		return
 	}
-	for key, value := range map[string]string{"PB_TELEMETRY": "on", "PB_SENTRY_DSN": dsn, "PB_SENTRY_RELEASE": release, "PB_SENTRY_TRACES_SAMPLE_RATE": "0", "PB_SENTRY_METRICS_ENABLED": "false"} {
+	// The reporter is built on and then set to the person's choice: built off, it could never be turned on.
+	for key, value := range map[string]string{"PB_TELEMETRY": "on", "PB_SENTRY_DSN": dsn, "PB_SENTRY_RELEASE": release, "PB_SENTRY_TRACES_SAMPLE_RATE": "0",
+		"PB_SENTRY_METRICS_ENABLED": "false", config.EnvConfigPath: filepath.Join(dataDir, "reporting-config.json")} { // ApplyChoice reads a config; the app has none
 		_ = os.Setenv(key, value)
 	}
 	reporter := errorreport.FromEnvironment()
-	if filepath.IsAbs(dataDir) {
-		reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
-	}
+	reporter.PersistFloodState(filepath.Join(dataDir, "error-report-flood.json"))
 	errorreport.Install(reporter)
+	_, err := os.Stat(filepath.Join(dataDir, reportsOffFile))
+	applyReporting(err != nil)
+	reportCrash(reporter, filepath.Join(dataDir, crashFile))
+}
+
+const (
+	reportsOffFile = "error-reports-off"
+	crashFile      = "crash.txt"
+	maxCrashOutput = 256 << 10 // the crashed goroutine comes first; the rest of a dump is not read
+)
+
+// reportsOff: the person turned error reports off. Read by report (no support reference that finds nothing).
+var reportsOff atomic.Bool
+
+func applyReporting(on bool) {
+	reportsOff.Store(!on)
+	value := "off"
+	if on {
+		value = "on"
+	}
+	_ = os.Setenv("PB_TELEMETRY", value)
+	errorreport.Current().ApplyChoice() // the reporter's own gate: off drops what is queued, and its tick keeps it off
+}
+
+// reportCrash sends the crash the previous run left in path, then has the runtime write the next one there
+// (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors). Tailscale only logs the panicking
+// call's stack before re-panicking (libtailscale/backend.go:70), which reaches nobody once the process is gone.
+func reportCrash(reporter *errorreport.Reporter, path string) {
+	if f, err := os.Open(path); err == nil {
+		out, _ := io.ReadAll(io.LimitReader(f, maxCrashOutput))
+		_ = f.Close()
+		if frames := errorreport.CrashFrames(out); len(frames) > 0 && !reportsOff.Load() {
+			reporter.CaptureCrash(context.Background(), "paperboat-mobile", frames)
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close() // SetCrashOutput keeps its own duplicate
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// reportingSet turns error reports on or off ({on: bool}) for the core, as the app's Settings switch does for its own.
+func (c *Core) reportingSet(a arguments) (any, error) {
+	on, ok := a["on"].(bool)
+	if !ok {
+		return nil, failure("invalid_request", "The app sent a request Paperboat could not read. Update the app.", nil)
+	}
+	path := filepath.Join(c.dataDir, reportsOffFile)
+	var err error
+	if on {
+		if err = os.Remove(path); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	} else {
+		err = os.WriteFile(path, nil, 0o600)
+	}
+	applyReporting(on) // now, even when saving the choice failed: the person asked for it
+	if err != nil {
+		return nil, failure("internal", "Paperboat could not save the error reports choice; it applies until the app restarts.", err)
+	}
+	return map[string]any{"on": on}, nil
 }
 
 // report records a failure that reached the user, once per streak: the same failure in the same area is not sent
@@ -248,12 +348,15 @@ func StartErrorReporting(dsn, release, dataDir string) {
 // reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
 // signed out, not allowed) are not failures of the app and are not sent.
 func (c *Core) report(area string, err error) (reference string, sent bool) {
+	if reportsOff.Load() {
+		return "", false
+	}
 	var u *userError
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
 		case "cancelled", "access_denied", "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
-			"machine_offline", "machine_update_required", "file_too_large", "conflict":
+			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required":
 			return "", false
 		}
 		userCode = u.code
@@ -292,6 +395,26 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	c.failing[area] = failureStreak{code: userCode, reference: fault.SupportReference}
 	c.mu.Unlock()
 	return fault.SupportReference, true
+}
+
+// observe acts on what a failed call says about the whole app: the server no longer accepts this app version (said
+// once, as Mullvad's unsupported-version notice: VersionNotificationUseCase.kt), or it refused the sign-in, which is
+// then confirmed by renewing it (revoked: auth.go).
+func (c *Core) observe(err error) {
+	var u *userError
+	if errors.As(err, &u) && u.code == "update_required" {
+		c.mu.Lock()
+		first := !c.updateRequired
+		c.updateRequired = true
+		c.mu.Unlock()
+		if first {
+			c.emit("update", map[string]any{"message": updateText})
+		}
+	}
+	var refused *api.APIError
+	if errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
+		c.confirmSignedOut()
+	}
 }
 
 // succeeded ends an area's failure streak: the next failure there is a new one, with its own report and reference.
@@ -513,24 +636,3 @@ func (a arguments) integer(key string) int64 {
 	}
 	return 0
 }
-
-// platformSecrets is the config.SecretStore over the Kotlin Keystore-backed store.
-type platformSecrets struct{ platform Platform }
-
-// errSecretUnreadable: Android's Keystore could not be used right now (busy, or not unlocked yet after a reboot). A
-// key that is gone for good is not this: Kotlin forgets that secret and answers "not found" (signed out).
-var errSecretUnreadable = errors.New("the device's secure storage could not be read")
-
-func (s platformSecrets) Get(ref string) (string, error) {
-	value, err := s.platform.SecretGet(ref)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", errSecretUnreadable, err)
-	}
-	if value == "" {
-		return "", config.ErrSecretNotFound
-	}
-	return value, nil
-}
-
-func (s platformSecrets) Set(ref, value string) error { return s.platform.SecretSet(ref, value) }
-func (s platformSecrets) Delete(ref string) error     { return s.platform.SecretDelete(ref) }

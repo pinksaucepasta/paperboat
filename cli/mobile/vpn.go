@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -180,10 +181,14 @@ func (v *vpnStack) stop() {
 	v.wg.Wait()
 }
 
-// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain and
-// its Private DNS hostname ("" when off or automatic), and reconnects terminals at once instead of waiting for their
-// old path to time out (AND net.go:248-263 does the same for netmon).
-func (c *Core) NetworkChanged(dnsServers, privateDNS string) {
+// NetworkChanged gives the underlying network's DNS servers (comma separated) for names outside the local domain, its
+// Private DNS hostname ("" when off or automatic), its interface name and its handle (0 when there is no network).
+// The peer engines are told every time, so their sockets and paths (direct and relay) follow the device instead of
+// staying bound to the old network until the app restarts. When the default network itself moved, the terminals
+// reconnect once the engines have read the new state, instead of waiting for their old path to time out; a change
+// of DNS or capabilities alone leaves live streams alone. Tailscale-android does the same
+// (libtailscale/net.go:248-263, backend.go:301-313).
+func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, network int64) {
 	var servers []string
 	for _, field := range strings.Split(dnsServers, ",") {
 		if addr, err := netip.ParseAddr(strings.TrimSpace(field)); err == nil && !vpnPrefix.Contains(addr) {
@@ -199,11 +204,31 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS string) {
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
 	on := c.vpn != nil
+	moved := network != c.network || defaultInterface != c.networkInterface
+	replaced := network != 0 && c.lastNetwork != 0 && network != c.lastNetwork
+	c.network, c.networkInterface = network, defaultInterface
+	if network != 0 {
+		c.lastNetwork = network
+	}
+	s := c.session
 	c.mu.Unlock()
 	if changed && on {
 		c.emit("vpn", c.vpnState())
 	}
-	c.TerminalReconnectAll()
+	networkmonitor.SetDefaultInterface(defaultInterface)
+	if moved {
+		// Kept-alive connections to the server are on the old network: the next call (a reattach's resolve) would
+		// wait out its timeout on one. NetBird drops them on a network change too (client/netevents, sweep).
+		c.http.CloseIdleConnections()
+	}
+	go func() {
+		if s != nil {
+			s.tunnel.LinkChanged(replaced) // returns once the engines have read the new state (at most ~2 s)
+		}
+		if moved {
+			c.TerminalReconnectAll()
+		}
+	}()
 }
 
 func (c *Core) upstreamDNS() []string {

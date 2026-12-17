@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
-	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -495,10 +494,11 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
 		term.mu.Lock()
-		term.conn, term.pending, term.pendingAt = nil, []byte("ls\r"), time.Now().Add(-tc.age)
+		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
 		conn := &recordingConn{}
-		term.adopt(resolver.ConnectInfo{}, conn, tc.resumed)
+		term.link(conn, tc.resumed, term.currentEpoch())
+		term.flush()
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
@@ -516,7 +516,7 @@ func (r *recordingConn) Close() error                { return nil }
 func (r *recordingConn) Resize(uint16, uint16) error { return nil }
 func (r *recordingConn) Wait() (int, error)          { return 0, nil }
 
-func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
+func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 	c := testCore(t)
 	checked := ""
 	original := checkServer
@@ -541,7 +541,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	if reopened.issuer != "https://pb.example.test:8443" || !reopened.customServer {
 		t.Fatalf("reopened on %q (custom %v)", reopened.issuer, reopened.customServer)
 	}
-	if _, err := reopened.signOut(nil); err != nil {
+	if _, err := reopened.Call("server.set", `{"url":""}`); err != nil {
 		t.Fatal(err)
 	}
 	again, err := New(c.dataDir, "https://api.example.test", "Test device", &fakePlatform{})
@@ -550,7 +550,7 @@ func TestServerChoiceIsHTTPSOnlySavedAndClearedBySignOut(t *testing.T) {
 	}
 	defer again.Close()
 	if again.issuer != "https://api.example.test" || again.customServer {
-		t.Fatalf("after sign-out the device is on %q, want the build's server", again.issuer)
+		t.Fatalf("after choosing the build's server again the device is on %q", again.issuer)
 	}
 }
 
@@ -777,7 +777,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com")
+	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com", "wlan0", 100)
 	if _, shown := c.vpnState()["privateDns"]; shown {
 		t.Fatal("named while the VPN is off")
 	}
@@ -788,7 +788,7 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
 		t.Fatalf("privateDns = %v", got)
 	}
-	c.NetworkChanged("192.0.2.1", "")
+	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
 	select {
 	case event := <-platform.events:
 		if event["type"] != "vpn" || event["privateDns"] != nil {

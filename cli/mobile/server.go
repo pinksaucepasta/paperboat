@@ -18,8 +18,9 @@ import (
 )
 
 // A self-hosted or test server instead of the build's, chosen on the sign-in screen: the device's version of pb's
-// --server and Tailscale's "Use an alternate server". It is kept in the app's private storage, used by New, and
-// removed by sign-out, which puts the device back on the build's server.
+// --server and Tailscale's "Use an alternate server". It is kept in the app's private storage, across sign-outs, and
+// used by New for the next sign-in; server.set "" goes back to the build's. A signed-in account stays on its own
+// server (its slot's, accounts.go).
 const serverFile = "server-url"
 
 // serverAddress accepts an https origin only: no user info, path, query or fragment. Plain http would carry the

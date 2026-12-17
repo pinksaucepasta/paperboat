@@ -68,6 +68,12 @@ internal object GhosttyBridge {
 
   @JvmStatic external fun nativeScrollToBottom(handle: Long)
 
+  /** How many BELs the terminal saw since the last call. */
+  @JvmStatic external fun nativeTakeBells(handle: Long): Int
+
+  /** The whole screen with its scrollback as UTF-8 (the last ~1 MB), or null when it cannot be read. */
+  @JvmStatic external fun nativeScreenText(handle: Long): ByteArray?
+
   // Mode ids understood by nativeModeEnabled.
   const val MODE_CURSOR_KEYS = 1
   const val MODE_BRACKETED_PASTE = 2

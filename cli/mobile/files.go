@@ -32,7 +32,8 @@ import (
 
 // The device's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
 // ~/Paperboat/Inbox, cli/internal/inbox/inbox.go:543-549). Kotlin opens and shares them through a FileProvider.
-func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox") }
+// inboxDir is the current account's received files (Inbox/<slot>: the Android FileProvider shares Inbox/ and below).
+func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox", c.slot) }
 
 func (c *Core) inboxPath(arguments) (any, error) {
 	return map[string]any{"path": c.inboxDir()}, nil
@@ -127,6 +128,8 @@ type transfer struct {
 	// incoming: a download from a machine's Inbox (files_remote.go) of fileID, not a send.
 	incoming bool
 	fileID   string
+	stage    string // the download's temp file in the Inbox, kept between attempts to resume it (mu)
+	etag     string // the version of the machine's file its bytes belong to (mu)
 	files    []*os.File
 	sources  []filetransfer.Source
 	size     int64
@@ -229,6 +232,7 @@ func (t *transfer) running() bool {
 }
 
 func (t *transfer) closeFiles() {
+	t.dropStage()
 	for _, f := range t.files {
 		_ = f.Close()
 	}
@@ -329,7 +333,7 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 			fields["path"] = path
 		}
 	}
-	c.emit("transfer", fields)
+	c.emitTransfer(fields)
 }
 
 func (t *transfer) committed() int64 {

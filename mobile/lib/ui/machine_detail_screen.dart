@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../theme/space.dart';
-import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import 'browser_sheet.dart';
 import 'files/machine_files.dart';
@@ -40,8 +39,6 @@ class MachineDetailScreen extends StatelessWidget {
     );
   }
 }
-
-enum _Menu { copyName }
 
 class _Detail extends StatefulWidget {
   const _Detail({required this.machine});
@@ -120,15 +117,6 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
             tooltip: 'Open in browser',
             onPressed: () => showBrowserSheet(context, m),
             icon: const Icon(Icons.public),
-          ),
-          PopupMenuButton<_Menu>(
-            tooltip: 'More',
-            onSelected: (a) => switch (a) {
-              _Menu.copyName => copyText(context, m.dnsName ?? m.alias, 'name'),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: _Menu.copyName, child: Text('Copy name')),
-            ],
           ),
         ],
         bottom: TabBar(

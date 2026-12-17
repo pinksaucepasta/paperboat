@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
@@ -97,6 +99,77 @@ void main() {
     await tester.tap(find.text('Reconnect now'));
     await settle(tester);
     expect(core.calls, contains('terminal.reconnect h1'));
+  });
+
+  testWidgets('a silent link counts up from the last contact, as mosh does', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    final heard = DateTime.now().subtract(const Duration(seconds: 12));
+    final event = CoreEvent.parse({
+      'type': 'terminal',
+      'handle': 'h1',
+      'state': 'reconnecting',
+      'message': 'No reply from nas.',
+      'lastContact': heard.millisecondsSinceEpoch,
+    });
+    core.emit(event!);
+    await settle(tester);
+    // A slow runner may cross a second boundary between the event and the check.
+    expect(
+      find.textContaining(RegExp(r'nas\. Last contact 1[23] s ago\.$')),
+      findsOneWidget,
+    );
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.textContaining(RegExp(r'nas\. Last contact 1[345] s ago\.$')),
+      findsOneWidget,
+    );
+
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester); // the overlay fades out
+    expect(find.textContaining('Last contact'), findsNothing);
+    await tester.pump(const Duration(seconds: 1)); // the count stops with it
+  });
+
+  testWidgets('a Reconnect the core cannot try keeps the count going', (
+    tester,
+  ) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    final heard = DateTime.now().subtract(const Duration(seconds: 12));
+    core.emit(
+      TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.reconnecting,
+        message: 'No reply from nas.',
+        lastContact: heard,
+      ),
+    );
+    await settle(tester);
+    core
+      ..reconnectError = StateError('gone')
+      ..reconnectGate = Completer<void>();
+    final tried = models.terminals.reconnect('h1');
+    // A tick while the core is asked finds no count and stops the ticker.
+    await tester.pump(const Duration(seconds: 1));
+    core.reconnectGate!.complete();
+    await expectLater(tried, throwsStateError);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.textContaining(RegExp(r'nas\. Last contact 1[345] s ago\.$')),
+      findsOneWidget,
+    );
+
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('offline while reconnecting says it will retry', (tester) async {
@@ -321,8 +394,68 @@ void main() {
     tester,
   ) async {
     final handle = tester.ensureSemantics();
-    await openTerminal(tester);
+    final models = await openTerminal(tester);
+    // Not the extra-keys row: its keys are Termux's size (37.5 dp rows, activity_termux.xml:101), a deliberate choice so
+    // the terminal keeps the screen. Every other control stays at 48 dp.
+    models.terminalPrefs.setExtraKeys([]);
+    await settle(tester);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     handle.dispose();
+  });
+
+  testWidgets('Reconnect clears the reason of the state before', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.failed,
+        message: 'The machine stopped answering.',
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Reconnect'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
+    expect(find.text('Reconnecting'), findsOneWidget);
+    expect(
+      find.text('Reconnecting: The machine stopped answering.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('resume leaves an ended session ended', (tester) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.ended,
+        message: 'The session ended (exit 0).',
+      ),
+    );
+    await settle(tester);
+    models.resumed();
+    await settle(tester);
+    expect(core.calls, isNot(contains('terminal.reconnect h1')));
+    expect(find.text('Terminal closed'), findsOneWidget);
+    expect(find.textContaining('Reconnecting'), findsNothing);
+  });
+
+  testWidgets('resume reconnects a dropped terminal', (tester) async {
+    final models = await openTerminal(tester);
+    final core = coreOf(models);
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.reconnecting,
+        message: 'The connection dropped.',
+      ),
+    );
+    await settle(tester);
+    models.resumed();
+    await settle(tester);
+    expect(core.calls, contains('terminal.reconnect h1'));
   });
 }

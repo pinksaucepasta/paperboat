@@ -12,6 +12,7 @@ dependencies:
   animations: 3.0.0
   dynamic_color: 2.1.0
   material_ui: 1.14.0
+  qr: 3.0.2
   sentry_flutter: 10.7.0
   shared_preferences: 2.5.6
 

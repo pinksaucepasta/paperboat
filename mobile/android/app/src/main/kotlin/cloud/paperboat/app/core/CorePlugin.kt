@@ -14,6 +14,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import cloud.paperboat.app.notify.Notices
+import cloud.paperboat.app.notify.Transfers
 import cloud.paperboat.app.terminal.TerminalRegistry
 import cloud.paperboat.app.vpn.PaperboatVpnService
 import cloud.paperboat.core.mobile.Core
@@ -27,6 +29,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The Dart <-> core bridge (CONTRACT.md §1). Calls run on a small pool, never the main thread; most go to Go's Core.call
@@ -40,10 +43,16 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
     private var pendingPick: MethodChannel.Result? = null
     private var pendingVpn: MethodChannel.Result? = null
-    private var afterNotificationAsk: (() -> Unit)? = null
+    private var pendingFolder: MethodChannel.Result? = null
+    @Volatile private var signInUrl: String? = null // the page signIn.start gave: browser.open shows it in a Custom Tab
+    private val signInHold = AtomicInteger(NO_HOLD) // this sign-in's hold token, released once: by wait, cancel or a failed start
+    private val afterPermission = HashMap<Int, MutableList<() -> Unit>>()
     private val sharedIn = mutableListOf<Map<String, Any?>>()
+    private val screen = ScreenGuard(activity)
+    private val deviceSave = DeviceSave(activity.applicationContext)
 
     init {
+        Notices.listen(activity.applicationContext)
         methods.setMethodCallHandler(this)
         EventChannel(engine.dartExecutor.binaryMessenger, "paperboat/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
@@ -68,6 +77,17 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
         when (call.method) {
             "files.pick" -> pick(result)
+            "files.chooseSaveFolder" -> chooseFolder(result)
+            // Android 8-9 need the storage permission for Downloads; a chosen folder needs none.
+            "inbox.save", "ca.save" -> if (call.method == "inbox.save" && deviceSave.folder != null) {
+                pool.execute { run(call.method, args, result) }
+            } else withStorage { pool.execute { run(call.method, args, result) } }
+            "screen.protect" -> {
+                val key = args["key"] as? String
+                if (key.isNullOrEmpty() || !screen.set(key, args["level"] as? String ?: "")) {
+                    result.error("invalid_request", "Paperboat asked to protect a screen in a way this app does not know.", null)
+                } else result.success(null)
+            }
             "vpn.start" -> startVpn(result)
             // No public intent goes deeper on Android 11+ (KeyChain.createInstallIntent refuses CA certs); HTTP Toolkit opens the same screen.
             "settings.openSecurity" -> ui(result) {
@@ -78,7 +98,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 val uri = Uri.parse(args["url"] as? String ?: "")
                 if (uri.host.isNullOrEmpty() || !(uri.scheme == "https" || uri.scheme == "http" && machineHost(uri.host!!))) {
                     result.error("invalid_request", "Paperboat sent a link this app will not open.", null)
-                } else ui(result) { activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                } else ui(result) { activity.startActivity(SignInBrowser.open(uri, signIn = uri.toString() == signInUrl)) }
             }
             "share.pending" -> {
                 val files = synchronized(sharedIn) { sharedIn.toList().also { sharedIn.clear() } }
@@ -98,16 +118,49 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 // Both close and reopen the core: one at a time, so neither answers from a core the other closed.
                 "signOut" -> synchronized(CoreHolder) {
-                    stopVpnService()
-                    val out = runCatching { parse(core().call("signOut", "{}")) }
-                    CoreHolder.wipeSecrets()
-                    CoreHolder.reopen(activity) // back on the build's server
-                    out.getOrThrow()
+                    AccountSteps.signOut(
+                        stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
+                        signOut = { parse(core().call("signOut", "{}")) },
+                        reopen = { reopen() }, // the account used last, or an empty slot
+                        accounts = { JSONObject(it.call("accounts.list", "{}")).getJSONArray("items").length() },
+                        wipe = { CoreHolder.wipeSecrets() },
+                    )
+                }
+                "account.switch" -> synchronized(CoreHolder) {
+                    AccountSteps.switch(
+                        stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
+                        switch = { core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()) },
+                        reopen = { reopen() },
+                        state = { parse(it.call("core.state", "{}")) },
+                    )
                 }
                 "server.set" -> synchronized(CoreHolder) {
                     core().call("server.set", JSONObject(args.mapKeys { it.key.toString() }).toString())
-                    val reopened = CoreHolder.reopen(activity) ?: throw IllegalStateException(ERROR_NOT_STARTED)
+                    val reopened = reopen() ?: throw IllegalStateException(ERROR_NOT_STARTED)
                     parse(reopened.call("core.state", "{}"))
+                }
+                // The browser is in front until the user approves: the process is held in the foreground from the tap
+                // (the app still in front, before the browser opens, as Tailscale) until the wait ends.
+                "signIn.start" -> {
+                    if (signInHold.get() == NO_HOLD) {
+                        val token = PaperboatVpnService.hold(activity)
+                        if (!signInHold.compareAndSet(NO_HOLD, token)) PaperboatVpnService.release(activity, token)
+                    }
+                    val start = runCatching { parse(core().call(method, "{}")) }.onFailure { releaseSignIn() }.getOrThrow()
+                    signInUrl = (start as? Map<*, *>)?.get("verificationUriComplete") as? String
+                    start
+                }
+                "signIn.wait" -> try {
+                    parse(core().call(method, "{}")).also { activity.runOnUiThread { backToApp() } }
+                } finally {
+                    signInUrl = null
+                    releaseSignIn()
+                }
+                // The screen may be gone without waiting (backed out during start): cancel ends the hold too.
+                "signIn.cancel" -> try {
+                    parse(core().call(method, "{}"))
+                } finally {
+                    releaseSignIn()
                 }
                 "terminal.open" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
                     // Output may already be arriving (it lands in the model); typed keys go to the core from now on.
@@ -121,14 +174,21 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
+                "inbox.save" -> deviceSave.save(inboxFile(args["id"] as String))
+                "files.saveFolder" -> mapOf("name" to deviceSave.folderName())
+                "files.resetSaveFolder" -> deviceSave.reset().let { mapOf("name" to null) }
                 "vpn.stop" -> { stopVpnService(); parse(core().call("vpn.state", "{}")) }
                 "ca.save" -> saveCertificate()
                 "ca.info" -> (parse(core().call(method, "{}")) as Map<*, *>).let { info ->
                     if (info["created"] == true) info + ("installed" to caInstalled()) else info
                 }
                 "app.info" -> appInfo()
+                "permissions.status" -> SystemSettings.permissions(activity)
+                "settings.open" -> SystemSettings.open(activity, args["page"] as? String ?: "").let { null }
                 else -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()))
             }
+            // Signed in: ask for notifications now, so an always-on VPN that cannot start is not silent (Android 13+).
+            if (method == "signIn.wait") activity.runOnUiThread { askNotifications {} }
             activity.runOnUiThread { result.success(value) }
         } catch (e: Exception) {
             val (code, message, reference) = coreError(method, e)
@@ -137,6 +197,29 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun core(): Core = CoreHolder.current() ?: throw IllegalStateException(ERROR_NOT_STARTED)
+
+    /**
+     * Closes the core and opens it again (sign-out, account switch, server change). The closed core says nothing more,
+     * so what it was moving is over: the transfer foreground and its notification end with it.
+     */
+    private fun reopen(): Core? = CoreHolder.reopen(activity).also {
+        activity.runOnUiThread { Transfers.onProgress(activity.applicationContext, JSONObject().put("active", 0)) }
+    }
+
+    private fun releaseSignIn() {
+        val token = signInHold.getAndSet(NO_HOLD)
+        if (token != NO_HOLD) PaperboatVpnService.release(activity, token)
+    }
+
+    /**
+     * Approved: back over the sign-in page, as Tailscale (MainActivity.kt:476-494). Android may refuse the start from
+     * the background; the notice then says where to go, and goes when the app is opened.
+     */
+    private fun backToApp() {
+        if (Notices.appVisible) return
+        runCatching { activity.startActivity(SignInBrowser.backToApp(activity)) }
+        if (!Notices.appVisible) Notices.signedIn(activity.applicationContext)
+    }
 
     /**
      * Plain http only for this device's machines: a name under the local-access domain or a VPN address (100.127.x.y),
@@ -235,12 +318,47 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         }
     }
 
-    private fun inboxIntent(id: String, action: String) {
+    /** The received file [id] names (inbox.list): only a file directly in the Inbox, never a staging file or receipt. */
+    private fun inboxFile(id: String): File {
         val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
         val name = File(id).name
-        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE) // staging files and receipts, never shared
-        val file = File(path, name)
-        if (!file.isFile) throw IllegalStateException(ERROR_INBOX_GONE)
+        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE)
+        return File(path, name).takeIf { it.isFile } ?: throw IllegalStateException(ERROR_INBOX_GONE)
+    }
+
+    /** Lets the user pick the folder received files are saved to (`inbox.save`); cancelling keeps the one there was. */
+    private fun chooseFolder(result: MethodChannel.Result) {
+        pendingFolder?.success(mapOf("name" to deviceSave.folderName()))
+        pendingFolder = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        try {
+            activity.startActivityForResult(intent, REQUEST_FOLDER)
+        } catch (e: android.content.ActivityNotFoundException) { // Android TV has no folder picker
+            pendingFolder = null
+            result.error("unavailable", "This device has no folder picker. Saved files go to ${DeviceSave.DOWNLOADS_LABEL}.", null)
+        }
+    }
+
+    /** Android 8 and 9 need the storage permission to write to Downloads; later versions use MediaStore without it. */
+    private fun withStorage(then: () -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ask(Manifest.permission.WRITE_EXTERNAL_STORAGE, REQUEST_STORAGE, then)
+        } else then()
+    }
+
+    /** Asks for [permission] once for everything waiting on it; each waiter carries on whatever the answer. */
+    private fun ask(permission: String, requestCode: Int, then: () -> Unit) {
+        val waiting = afterPermission.getOrPut(requestCode) { mutableListOf() }
+        waiting += then
+        if (waiting.size == 1) activity.requestPermissions(arrayOf(permission), requestCode)
+    }
+
+    private fun inboxIntent(id: String, action: String) {
+        val file = inboxFile(id)
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
         // The sending machine chose the name and so the type: only kinds a viewer renders without running anything
@@ -260,22 +378,20 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
      * not, the VPN goes on: the service runs without the notification being shown (tailscale-android only checks the
      * permission and posts nothing without it, App.kt:701-713). Android shows the question at most twice.
      */
-    private fun startVpn(result: MethodChannel.Result) {
+    private fun startVpn(result: MethodChannel.Result) = askNotifications { consentAndStart(result) }
+
+    private fun askNotifications(then: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            afterNotificationAsk = { consentAndStart(result) }
-            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
-            return
-        }
-        consentAndStart(result)
+            ask(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFICATIONS, then)
+        } else then()
     }
 
-    /** The answer to the notification question, whatever it was: carry on turning the VPN on. */
+    /** The answer to a permission question, whatever it was: carry on (turning the VPN on, saving a file). */
     fun onPermissionResult(requestCode: Int): Boolean {
-        if (requestCode != REQUEST_NOTIFICATIONS) return false
-        afterNotificationAsk?.invoke()
-        afterNotificationAsk = null
+        val waiting = afterPermission.remove(requestCode) ?: return false
+        waiting.forEach { it() }
         return true
     }
 
@@ -304,6 +420,21 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     pending.success(mapOf("state" to "starting"))
                 } else {
                     pending.error("vpn_denied", "Android did not allow the VPN. Turn it on again and tap OK.", null)
+                }
+            }
+            REQUEST_FOLDER -> {
+                val pending = pendingFolder ?: return true
+                pendingFolder = null
+                val tree = data?.data
+                pool.execute {
+                    try {
+                        if (resultCode == Activity.RESULT_OK && tree != null) deviceSave.choose(tree)
+                        val name = deviceSave.folderName()
+                        activity.runOnUiThread { pending.success(mapOf("name" to name)) }
+                    } catch (e: Exception) {
+                        val (code, message) = coreError("files.chooseSaveFolder", e)
+                        activity.runOnUiThread { pending.error(code, message, null) }
+                    }
                 }
             }
             REQUEST_PICK -> {
@@ -386,6 +517,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun localError(e: Exception, text: String): Pair<String, String>? {
+        if (e is SaveError) return "file" to text
         return when (text) {
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
@@ -406,7 +538,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val REQUEST_PICK = 4101
         const val REQUEST_VPN = 4102
         const val REQUEST_NOTIFICATIONS = 4103
-        const val ERROR_NOT_STARTED = "core not started"
+        const val REQUEST_STORAGE = 4104
+        const val NO_HOLD = -1
+        const val REQUEST_FOLDER = 4105
+        const val ERROR_NOT_STARTED = AccountSteps.NOT_STARTED
         const val ERROR_FILE_OPEN = "file open"
         const val ERROR_INBOX_GONE = "inbox gone"
         const val ERROR_RISKY = "risky type"

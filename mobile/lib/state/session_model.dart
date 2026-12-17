@@ -14,7 +14,26 @@ class SessionModel extends ChangeNotifier {
   String? notice;
   bool online = true;
 
-  void starting() => _set(SessionPhase.starting);
+  /// The server no longer accepts this app version: the app says so until it is updated.
+  bool updateRequired = false;
+
+  /// How many times the app started (over): at launch, and after a sign-out or an account switch. Home is built anew
+  /// for each, so nothing of the previous account stays on screen.
+  int starts = 0;
+  bool _startedOver = false;
+
+  void starting() {
+    starts++;
+    _startedOver = true;
+    _set(SessionPhase.starting);
+  }
+
+  /// True once after [starting]: the screens opened above Home belong to what came before and close.
+  bool takeStartOver() {
+    final startedOver = _startedOver;
+    _startedOver = false;
+    return startedOver;
+  }
 
   void signedIn(Account who) {
     account = who;
@@ -42,6 +61,12 @@ class SessionModel extends ChangeNotifier {
 
   void setAppInfo(AppInfo info) {
     appInfo = info;
+    notifyListeners();
+  }
+
+  void setUpdateRequired(bool value) {
+    if (updateRequired == value) return;
+    updateRequired = value;
     notifyListeners();
   }
 

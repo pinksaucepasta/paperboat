@@ -86,6 +86,42 @@ func TestInboxHandlerStreamsTheFileBoundByTheCredential(t *testing.T) {
 	}
 }
 
+// A phone on a flaky network resumes a download: Range continues it while If-Range names the file it started on, and
+// a file that changed meanwhile is sent whole again.
+func TestInboxHandlerResumesADownload(t *testing.T) {
+	handler, root := inboxFixture(t, goodInboxClaims)
+	id := inbox.FileID("report final.pdf")
+	get := func(headers map[string]string) (*httptest.ResponseRecorder, string) {
+		request := inboxRequest(http.MethodGet, id)
+		for k, v := range headers {
+			request.Header.Set(k, v)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		body, _ := io.ReadAll(recorder.Result().Body)
+		return recorder, string(body)
+	}
+	whole, _ := get(nil)
+	etag := whole.Header().Get("ETag")
+	if etag == "" || whole.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("a download names its version and offers ranges: %v", whole.Header())
+	}
+	part, body := get(map[string]string{"Range": "bytes=6-", "If-Range": etag})
+	if part.Code != http.StatusPartialContent || body != "inbox" || part.Header().Get("Content-Range") != "bytes 6-10/11" || part.Header().Get("Content-Length") != "5" {
+		t.Fatalf("resume: status=%d headers=%v body=%q", part.Code, part.Header(), body)
+	}
+	if err := os.WriteFile(filepath.Join(root, "report final.pdf"), []byte("HELLO INBOX!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed, body := get(map[string]string{"Range": "bytes=6-", "If-Range": etag})
+	if changed.Code != http.StatusOK || body != "HELLO INBOX!" {
+		t.Fatalf("a changed file is sent whole: status=%d body=%q", changed.Code, body)
+	}
+	if past, _ := get(map[string]string{"Range": "bytes=99-"}); past.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("a range past the end: status=%d", past.Code)
+	}
+}
+
 // The download is announced under a name every OS's browser keeps as it is (the Inbox keeps the original).
 func TestInboxHandlerAnnouncesAPortableDownloadName(t *testing.T) {
 	for name, want := range map[string]string{"trail.": "trail_", "CON.txt": "_CON.txt", "a:b.txt": "a_b.txt"} {

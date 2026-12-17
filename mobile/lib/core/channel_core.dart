@@ -51,7 +51,21 @@ class ChannelCore implements Core {
   Future<void> signInCancel() => _call('signIn.cancel');
 
   @override
-  Future<void> signOut() => _call('signOut');
+  Future<String?> signOut() async =>
+      asText((await _call('signOut'))['message']);
+
+  @override
+  Future<List<SavedAccount>> accounts() async => [
+    for (final a in asJsonList((await _call('accounts.list'))['items']))
+      SavedAccount.fromJson(a),
+  ];
+
+  @override
+  Future<CoreState> switchAccount(String id) async =>
+      CoreState.fromJson(await _call('account.switch', {'id': id}));
+
+  @override
+  Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
   @override
   Future<MachineList> machines() async =>
@@ -211,6 +225,10 @@ class ChannelCore implements Core {
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override
+  Future<String> inboxSave(String id) async =>
+      asText((await _call('inbox.save', {'id': id}))['name']) ?? '';
+
+  @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>
       RemoteInbox.fromJson(
         await _call('machines.inbox', {'machineId': machineId, 'q': q}),
@@ -323,6 +341,37 @@ class ChannelCore implements Core {
 
   @override
   Future<AppInfo> appInfo() async => AppInfo.fromJson(await _call('app.info'));
+
+  @override
+  Future<AboutInfo> aboutInfo() async =>
+      AboutInfo.fromJson(await _call('about.info'));
+
+  @override
+  Future<String> sendReport() async =>
+      asText((await _call('report.send'))['reference']) ?? '';
+
+  @override
+  Future<SystemPermissions> permissions() async =>
+      SystemPermissions.fromJson(await _call('permissions.status'));
+
+  @override
+  Future<void> openSystemSettings(SystemSettingsPage page) =>
+      _call('settings.open', {'page': page.name});
+
+  @override
+  Future<String?> saveFolder() async =>
+      asText((await _call('files.saveFolder'))['name']);
+
+  @override
+  Future<String?> chooseSaveFolder() async =>
+      asText((await _call('files.chooseSaveFolder'))['name']);
+
+  @override
+  Future<void> resetSaveFolder() => _call('files.resetSaveFolder');
+
+  @override
+  Future<void> protectScreen(String key, ScreenProtection level) =>
+      _call('screen.protect', {'key': key, 'level': level.name});
 
   List<LocalFile> _files(Json result) => [
     for (final f in asJsonList(result['files'])) LocalFile.fromJson(f),

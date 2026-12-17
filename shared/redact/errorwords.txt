@@ -5340,6 +5340,7 @@ principal_valid
 printed
 prior
 priority
+privacy_url
 private
 private-key
 private_access
@@ -6257,6 +6258,7 @@ resume_secret
 resume_stream_open
 resume_unavailable
 resume_unwrapped
+resumed
 resync_failed
 retain
 retained

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
@@ -20,6 +21,8 @@ type clientConfigurationResponse struct {
 	MachinesURL           string `json:"machines_url"`
 	// AbuseMailbox is where abuse is reported by email (the marketing abuse page shows it).
 	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
+	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
+	PrivacyURL string `json:"privacy_url,omitempty"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
 	PurchaseConsent purchaseConsent `json:"purchase_consent"`
 }
@@ -27,6 +30,14 @@ type clientConfigurationResponse struct {
 type purchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
+}
+
+// privacyURL is the policy's page on the marketing site (marketing/src/pages/legal/privacy.astro), "" without a site.
+func privacyURL(siteURL string) string {
+	if siteURL == "" {
+		return ""
+	}
+	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
 func clientConfiguration(cfg config.Config) http.HandlerFunc {
@@ -42,6 +53,7 @@ func clientConfiguration(cfg config.Config) http.HandlerFunc {
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
+		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		PurchaseConsent:       purchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
 	}
 	configurationErr := cfg.ValidateClientDiscovery()

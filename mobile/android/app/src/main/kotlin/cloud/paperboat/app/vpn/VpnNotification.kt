@@ -4,9 +4,11 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.VpnService
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.MainActivity
 import cloud.paperboat.app.R
+import cloud.paperboat.app.notify.Notices
 
 /**
  * The ongoing notification of the VPN service, which Android requires of a foreground service: says the VPN is on, for
@@ -15,14 +17,15 @@ import cloud.paperboat.app.R
  * (android/src/main/java/com/tailscale/ipn/App.kt:719-767).
  */
 object VpnNotification {
-    const val CHANNEL = "vpn"
+    /** The one VPN notification: the service's while on, the "off" one after (the next start replaces it). */
+    const val ID = 1
 
     fun build(context: Context): Notification {
         val title = if (VpnStatus.phase == "starting") R.string.vpn_starting_title else R.string.vpn_on_title
         val workspace = VpnStatus.workspace
         // The title already says the VPN is on, so "Connected" is not repeated; only a state that needs saying is.
         val status = if (VpnStatus.phase == "on" && VpnStatus.online) "" else status(context)
-        return NotificationCompat.Builder(context, CHANNEL)
+        return NotificationCompat.Builder(context, Notices.VPN)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(title))
             .setContentText(
@@ -51,6 +54,40 @@ object VpnNotification {
             else -> R.string.vpn_status_off
         },
     )
+
+    /**
+     * After the VPN went off (Disconnect, the app, another VPN, the core): says so and offers Connect, silent and
+     * dismissible, as tailscale-android's "Not connected" (App.kt:208-210, 718-767). Connect starts the service
+     * directly while Android's VPN consent stands, else opens the app to ask for it (as the tile).
+     */
+    fun buildOff(context: Context): Notification {
+        val connect = if (VpnService.prepare(context) == null) {
+            PendingIntent.getForegroundService(context, 2, Intent(context, PaperboatVpnService::class.java), PendingIntent.FLAG_IMMUTABLE)
+        } else {
+            openApp(context)
+        }
+        return NotificationCompat.Builder(context, Notices.VPN)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.vpn_off_title))
+            .setContentIntent(openApp(context))
+            .addAction(0, context.getString(R.string.vpn_connect), connect)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+    }
+
+    /** While a sign-in waits for the browser (PaperboatVpnService.hold): says why Paperboat is running. */
+    fun buildSigningIn(context: Context): Notification = NotificationCompat.Builder(context, Notices.VPN)
+        .setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle(context.getString(R.string.signing_in_title))
+        .setContentText(context.getString(R.string.signing_in_text))
+        .setContentIntent(openApp(context))
+        .setOngoing(true)
+        .setSilent(true)
+        .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        .build()
 
     fun openApp(context: Context): PendingIntent =
         PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

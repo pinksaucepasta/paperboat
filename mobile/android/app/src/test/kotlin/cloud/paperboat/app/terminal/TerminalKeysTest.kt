@@ -83,4 +83,33 @@ class TerminalKeysTest {
     assertEquals(emptyList<Pair<Boolean, Boolean>>(), latchEvents)
     assertEquals("\u0003", keys.commit("c"))
   }
+
+  @Test
+  fun aLockedModifierStaysOnAfterAKeyAndTheEventSaysSo() {
+    keys.latch(ctrl = true, alt = true, ctrlLock = true, altLock = false)
+    assertEquals("\u001b\u0003", keys.commit("c"))
+    assertEquals(listOf(true to false), latchEvents)
+    assertEquals("\u0003", keys.commit("c")) // ctrl still locked, alt used up
+    assertEquals("\u0003", keys.commit("c"))
+    keys.latch(ctrl = false, alt = false)
+    assertEquals("c", keys.commit("c"))
+  }
+
+  @Test
+  fun aLockOnAModifierThatIsOffMeansNothing() {
+    keys.latch(ctrl = false, alt = false, ctrlLock = true, altLock = true)
+    assertEquals("c", keys.commit("c"))
+    assertEquals(emptyList<Pair<Boolean, Boolean>>(), latchEvents)
+  }
+
+  @Test
+  fun aNewlineFromTheKeyboardIsEnterCarriageReturn() {
+    assertEquals("\r", keys.commit("\n"))
+    assertEquals("ls\r", keys.commit("ls\n"))
+  }
+
+  @Test
+  fun backspaceIsARowKey() {
+    assertEquals("\u007f", keys.rowKey("backspace"))
+  }
 }

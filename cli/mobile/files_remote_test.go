@@ -307,10 +307,12 @@ func TestFilesErrorsMapByTheServersCodeFirst(t *testing.T) {
 		{"409 machine_update_required", "", "machine_update_required"},
 		{"404 user_machine_not_found", "", "not_found"},
 		{"403 insufficient_scope", "", "forbidden"},
-		{"401 unauthenticated", "", "signed_out"},
 		{"500 internal_error", "", "server"},
 		{"", "409 capability_disabled", "machine_unavailable"},
 		{"", "503 inbox_unavailable", "machine_unavailable"},
+		// Last: a 401 makes the core renew the sign-in to confirm a revocation (confirmSignedOut), and the renewal,
+		// which cannot reach this test's server, holds every later call back until its retry.
+		{"401 unauthenticated", "", "signed_out"},
 	} {
 		m.refusal.Store(tc.server)
 		machine.Store(tc.machine)
@@ -461,6 +463,90 @@ func TestInboxDownloadCancelRemovesTheTempAndRetryStartsOver(t *testing.T) {
 	if left != 0 {
 		t.Fatalf("%d transfers left", left)
 	}
+}
+
+// resumingMachine serves content as the machine's Inbox does (Range with If-Range against etag). The first answer
+// stops after cut bytes, as a flaky network does; ranges records what each request asked for.
+func resumingMachine(content, etag string, cut int, ranges *[]string) http.HandlerFunc {
+	var mu sync.Mutex
+	var calls int
+	return func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		*ranges = append(*ranges, r.Header.Get("Range")+" "+r.Header.Get("If-Range"))
+		mu.Unlock()
+		w.Header().Set("ETag", etag)
+		if first {
+			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+			_, _ = io.WriteString(w, content[:cut])
+			return // the connection ends short of the announced length
+		}
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content))
+	}
+}
+
+// Large files over a flaky network: Retry continues the download from the bytes already on the device.
+func TestInboxDownloadRetryResumesFromTheKeptBytes(t *testing.T) {
+	var ranges []string
+	c, p, _ := machineCore(t, resumingMachine("0123456789", `"v1"`, 4, &ranges))
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
+	done := waitTransfer(t, &p.eventPlatform, "done")
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "big.bin")); err != nil || string(data) != "0123456789" {
+		t.Fatalf("big.bin = %q, %v", data, err)
+	}
+	if len(ranges) != 2 || ranges[0] != " " || ranges[1] != `bytes=4- "v1"` {
+		t.Errorf("requests = %q: the retry must ask for the rest of the file it started", ranges)
+	}
+	if done["sent"] != float64(10) {
+		t.Errorf("done = %v", done)
+	}
+	assertNoTemps(t, c)
+}
+
+// A file that changed on the machine between attempts is downloaded whole, never joined to the old bytes.
+func TestInboxDownloadRetryStartsOverWhenTheFileChanged(t *testing.T) {
+	var calls atomic.Int32
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("ETag", `"v1"`)
+			w.Header().Set("Content-Length", "10")
+			_, _ = io.WriteString(w, "01234")
+			return
+		}
+		w.Header().Set("ETag", `"v2"`) // If-Range names v1: the whole file comes back
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader("ABCDEFGHIJ"))
+	})
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
+	waitTransfer(t, &p.eventPlatform, "done")
+	if data, _ := os.ReadFile(filepath.Join(c.inboxDir(), "big.bin")); string(data) != "ABCDEFGHIJ" {
+		t.Fatalf("big.bin = %q", data)
+	}
+	assertNoTemps(t, c)
+}
+
+// Cancel frees the bytes a failed download kept for its Retry.
+func TestInboxDownloadCancelDropsTheKeptBytes(t *testing.T) {
+	var ranges []string
+	c, p, _ := machineCore(t, resumingMachine("0123456789", `"v1"`, 4, &ranges))
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	if temps, _ := filepath.Glob(filepath.Join(c.inboxDir(), ".paperboat-delivery-*")); len(temps) != 1 {
+		t.Fatalf("a failed download keeps its bytes for Retry: %v", temps)
+	}
+	call(t, c, "files.cancel", `{"transferId":"`+id+`"}`)
+	waitTransfer(t, &p.eventPlatform, "cancelled")
+	assertNoTemps(t, c)
 }
 
 func TestInboxDeleteReportsEachFileAndStopsAtAMachineFailure(t *testing.T) {
@@ -772,7 +858,14 @@ func TestInboxDownloadStallsOnATrickle(t *testing.T) {
 // Starting the core removes the staging files a killed app left, and nothing a download still writes or the user owns.
 func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 	dir := t.TempDir()
-	inbox := filepath.Join(dir, "Inbox")
+	const slot = "0123456789abcdef0123456789abcdef"
+	if err := os.MkdirAll(slotDir(dir, slot), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := chooseSlot(dir, slot); err != nil {
+		t.Fatal(err)
+	}
+	inbox := filepath.Join(dir, "Inbox", slot)
 	if err := os.MkdirAll(inbox, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -800,5 +893,40 @@ func TestCoreStartSweepsOnlyStaleStaging(t *testing.T) {
 	}
 	if strings.Join(left, ",") != ".paperboat-delivery-fedcba9876543210,.paperboat-delivery-mine,notes.txt" {
 		t.Fatalf("Inbox after start = %v", left)
+	}
+}
+
+// A step whose context already ended must not start: untilDone would return at once while the step went on in the
+// background, reading credentials under the shared lock after the caller (and a test's TempDir) was gone
+// (TestTransferStartedAcrossASwitchIsCancelledNotRun's lock directory outlived the test).
+func TestUntilDoneDoesNotStartAStepWhoseContextEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := make(chan struct{}, 1)
+	_, err := untilDone(ctx, func() (int, error) { started <- struct{}{}; return 1, nil }, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v; want the context's", err)
+	}
+	select {
+	case <-started:
+		t.Fatal("the step ran after its context had ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A kept file that already holds every byte is not resumed from its end (the machine answers that range with 416): the
+// next attempt downloads the file again.
+func TestResumePointIgnoresACompleteKeptFile(t *testing.T) {
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := os.WriteFile(stage, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := &transfer{stage: stage, etag: `"v1"`, size: 10}
+	if n, etag := tr.resumePoint(); n != 0 || etag != "" {
+		t.Fatalf("a complete file resumes at %d %q", n, etag)
+	}
+	tr.size = 20
+	if n, etag := tr.resumePoint(); n != 10 || etag != `"v1"` {
+		t.Fatalf("a partial file resumes at %d %q", n, etag)
 	}
 }

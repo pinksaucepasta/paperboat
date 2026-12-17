@@ -26,9 +26,15 @@ class TerminalModel internal constructor(val handle: String) {
   @Volatile private var viewOwner: Any? = null
   @Volatile private var onChanged: (() -> Unit)? = null
 
+  /** What the bell notification calls this terminal (the machine's name), set by the view. */
+  @Volatile var label = ""
+  @Volatile private var onScreen = false
+  private val bellGate = BellGate()
+
   /** Output from the machine. */
   fun feed(data: ByteArray) {
     if (data.isEmpty()) return
+    var bell = false
     val responses = synchronized(lock) {
       when {
         closed -> null
@@ -38,6 +44,7 @@ class TerminalModel internal constructor(val handle: String) {
         }
         else -> {
           val replies = GhosttyBridge.nativeFeed(session, data)
+          bell = GhosttyBridge.nativeTakeBells(session) > 0
           // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
           clearSelectionLocked()
           replies
@@ -45,6 +52,7 @@ class TerminalModel internal constructor(val handle: String) {
       }
     }
     changed(responses)
+    if (bell && bellGate.ring(System.currentTimeMillis())) TerminalAlerts.ring(handle, label, onScreen)
   }
 
   /** Forget everything before a full replay of the session. */
@@ -68,6 +76,14 @@ class TerminalModel internal constructor(val handle: String) {
     if (viewOwner !== owner) return
     viewOwner = null
     onChanged = null
+    onScreen = false
+  }
+
+  /** The attached view is in front of the person (its window has focus), or not: only then is a bell already seen. */
+  internal fun showing(owner: Any, on: Boolean) {
+    if (viewOwner !== owner) return
+    onScreen = on
+    if (on) TerminalAlerts.clear(handle)
   }
 
   internal fun close() {
@@ -109,6 +125,11 @@ class TerminalModel internal constructor(val handle: String) {
     synchronized(lock) { if (session == 0L) null else GhosttyBridge.nativeSnapshot(session) }
 
   internal fun hasSelection(): Boolean = synchronized(lock) { selecting }
+
+  /** The screen and its scrollback as text (soft-wrapped lines joined), for the link scan. */
+  internal fun screenText(): String = synchronized(lock) {
+    if (session == 0L) "" else GhosttyBridge.nativeScreenText(session)?.let { String(it, Charsets.UTF_8) }.orEmpty()
+  }
 
   internal fun scroll(rows: Int) {
     synchronized(lock) { if (session != 0L) GhosttyBridge.nativeScroll(session, rows) }
@@ -182,7 +203,9 @@ class TerminalModel internal constructor(val handle: String) {
     if (session == 0L) return null
     val replay = pending?.data
     pending = null
-    return if (replay == null || replay.isEmpty()) null else GhosttyBridge.nativeFeed(session, replay)
+    if (replay == null || replay.isEmpty()) return null
+    // Output that arrived before the first layout: nobody was looking, so its BELs do not ring.
+    return GhosttyBridge.nativeFeed(session, replay).also { GhosttyBridge.nativeTakeBells(session) }
   }
 
   private fun applyThemeLocked() =

@@ -678,6 +678,20 @@ func (t *PeerTerminalTunnel) RefreshNetwork() {
 	}
 }
 
+// LinkChanged passes a network change the app saw to the native runtime's engines (tailnet.Authority.LinkChanged);
+// replaced says the network itself is another one. Without a native runtime nothing is bound to the old network.
+func (t *PeerTerminalTunnel) LinkChanged(replaced bool) {
+	if t == nil {
+		return
+	}
+	t.nativeMu.Lock()
+	runtime := t.nativeRuntime
+	t.nativeMu.Unlock()
+	if runtime != nil && runtime.authority != nil {
+		runtime.authority.LinkChanged(replaced)
+	}
+}
+
 // NativeRelayCandidates reads the same signed relay inventory used by native
 // sessions. It initializes the daemon's shared native authority if needed.
 func (t *PeerTerminalTunnel) NativeRelayCandidates(ctx context.Context) ([]tailnet.RegionalNode, error) {

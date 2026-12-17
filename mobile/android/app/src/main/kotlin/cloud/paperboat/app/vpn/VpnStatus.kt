@@ -11,6 +11,7 @@ object VpnStatus {
     @Volatile var phase = "off" // off | starting | on | stopping | error, as the "vpn" event's state
     @Volatile var online = true // the phone's own (non-VPN) network, from the "network" event
     @Volatile var workspace = "" // the name the app shows for the current workspace: Personal, or the team
+    @Volatile var lockdown = false // always-on with "Block connections without VPN": the phone has no internet while off
 
     val running get() = phase == "starting" || phase == "on"
 

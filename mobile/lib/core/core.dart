@@ -19,7 +19,20 @@ abstract class Core {
   /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.
   Future<Account> signInWait();
   Future<void> signInCancel();
-  Future<void> signOut();
+
+  /// Signs this account out and removes it from the device. Afterwards the core is in the account used last, or
+  /// signed out; read it again with [init]. Returns why the server could not be told, or null.
+  Future<String?> signOut();
+
+  /// Every account signed in on this device, most recently used first.
+  Future<List<SavedAccount>> accounts();
+
+  /// Makes the saved account [id] current without signing in again; '' starts signing in one more. Returns the core's
+  /// state in that account.
+  Future<CoreState> switchAccount(String id);
+
+  /// Turns the core's error reports on or off (the app's Settings switch).
+  Future<void> setErrorReports(bool on);
 
   Future<MachineList> machines();
 
@@ -83,6 +96,9 @@ abstract class Core {
   Future<void> inboxShare(String id);
   Future<void> inboxDelete(String id);
 
+  /// Copies a received file to the device's shared storage (Downloads) and returns the name it was saved under.
+  Future<String> inboxSave(String id);
+
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
 
@@ -122,9 +138,49 @@ abstract class Core {
   /// Writes the certificate to Downloads and returns its file name.
   Future<String> caSave();
   Future<void> openSecuritySettings();
+
   Future<void> openBrowser(String url);
 
   /// Files shared into the app from another app; the core clears them.
   Future<List<LocalFile>> sharePending();
   Future<AppInfo> appInfo();
+
+  /// The core's revision and the server's privacy policy address (`about.info`).
+  Future<AboutInfo> aboutInfo();
+
+  /// Sends the redacted diagnostic bundle to support and returns its support reference (`report.send`). Throws
+  /// `signed_out`, `network` or `internal` with a sentence to show.
+  Future<String> sendReport();
+
+  /// Notification and battery state from Android (`permissions.status`).
+  Future<SystemPermissions> permissions();
+
+  /// Opens one of Android's own settings pages for this app (`settings.open`).
+  Future<void> openSystemSettings(SystemSettingsPage page);
+
+  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// Downloads/Paperboat.
+  Future<String?> saveFolder();
+
+  /// Opens Android's folder picker; returns the folder in use afterwards
+  /// (unchanged when the user cancels). Error `unavailable`: no picker.
+  Future<String?> chooseSaveFolder();
+
+  /// Back to Downloads/Paperboat.
+  Future<void> resetSaveFolder();
+
+  /// Protects the screen while [key]'s view shows something private, until
+  /// called again with [ScreenProtection.off]; keys are independent.
+  Future<void> protectScreen(String key, ScreenProtection level);
+}
+
+enum ScreenProtection {
+  off,
+
+  /// Out of screenshots, screen recordings and recents (a sign-in code).
+  secure,
+
+  /// Out of the recents list; screenshots stay the user's choice (Android
+  /// 13+; earlier versions have only [secure]). For the terminal.
+  recents,
 }

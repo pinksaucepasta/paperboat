@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/reporting.dart';
 import 'package:paperboat/state/errors.dart';
+import 'package:paperboat/state/settings.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 SentryEvent failure({String type = 'StateError', SentryLevel? level}) =>
@@ -113,6 +114,22 @@ void main() {
       expect(text, sentence);
       expect(sent, hasLength(1), reason: 'no core reference, no event');
       expect(sent.single.tags![referenceTag], ref);
+    },
+  );
+
+  // Error reports were always on in release builds, with no way to turn them off.
+  test(
+    'nothing is sent while the switch is off, and the choice is kept',
+    () async {
+      final store = MemorySettingsStore();
+      final settings = await Settings.load(store);
+      expect(settings.errorReports, isTrue, reason: 'on by default');
+      final filter = ReportFilter(enabled: () => settings.errorReports);
+      settings.setErrorReports(false);
+      expect(filter(failure(), Hint()), isNull);
+      expect((await Settings.load(store)).errorReports, isFalse);
+      settings.setErrorReports(true);
+      expect(filter(failure(), Hint()), isNotNull);
     },
   );
 }

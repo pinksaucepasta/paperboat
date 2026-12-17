@@ -14,6 +14,9 @@ sealed class CoreEvent {
         phase: parseTerminalPhase(j['state']),
         message: asText(j['message']),
         path: ConnectionPath.parse(j['path']),
+        lastContact: j['lastContact'] is num
+            ? DateTime.fromMillisecondsSinceEpoch(asInt(j['lastContact']))
+            : null,
       ),
       'transfer' => TransferEvent(Transfer.fromJson(j)),
       'inbox' => const InboxEvent(),
@@ -21,6 +24,7 @@ sealed class CoreEvent {
         for (final f in asJsonList(j['files'])) LocalFile.fromJson(f),
       ]),
       'session' => SessionEvent(asText(j['message']) ?? ''),
+      'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
       'workspace' => WorkspaceEvent(
         id: asText(j['id']) ?? '',
@@ -44,11 +48,15 @@ final class TerminalEvent extends CoreEvent {
     required this.phase,
     this.message,
     this.path,
+    this.lastContact,
   });
   final String handle;
   final TerminalPhase phase;
   final String? message;
   final ConnectionPath? path;
+
+  /// While a silent link is kept: when the machine was last heard.
+  final DateTime? lastContact;
 }
 
 final class TransferEvent extends CoreEvent {
@@ -70,6 +78,12 @@ final class ShareEvent extends CoreEvent {
 /// The server revoked this device; go back to sign-in.
 final class SessionEvent extends CoreEvent {
   const SessionEvent(this.message);
+  final String message;
+}
+
+/// The server no longer accepts this app version; say so until it is updated.
+final class UpdateEvent extends CoreEvent {
+  const UpdateEvent(this.message);
   final String message;
 }
 

@@ -193,6 +193,22 @@ func (a *Authority) NetworkChanged() {
 	}
 }
 
+// LinkChanged passes a network change an app saw (mesh.Server.LinkChanged) to the engines this authority runs; their
+// monitors then report it to Run, the relay recovery and the endpoint reports like any other link change.
+func (a *Authority) LinkChanged(replaced bool) {
+	a.mu.Lock()
+	engines := []*mesh.Server{a.clientEngine}
+	if a.server != nil {
+		engines = append(engines, a.server.server)
+	}
+	a.mu.Unlock()
+	for _, engine := range engines {
+		if engine != nil {
+			engine.LinkChanged(replaced)
+		}
+	}
+}
+
 // RelayProbeWake fires on every network or link change (NetworkChanged, from the engine's netmon callback): the home
 // relay is re-measured and re-picked at once, as Tailscale's link change re-runs netcheck.
 func (a *Authority) RelayProbeWake() <-chan struct{} {

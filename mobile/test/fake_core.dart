@@ -129,7 +129,19 @@ class FakeCore implements Core {
   Future<InboxList> Function() onInbox = () async => const InboxList([]);
   Future<VpnState> Function() onVpnStart = () async =>
       const VpnState(VpnPhase.starting);
-  Future<void> Function() onSignOut = () async {};
+
+  /// What `signOut` answers (the message when the server could not be told); throw to fail it.
+  Future<String?> Function() onSignOut = () async => null;
+
+  /// The core's state after a sign-out (Kotlin reopens it): signed out, unless another account is saved.
+  CoreState afterSignOut = const CoreState(signedIn: false, vpn: VpnState.off);
+
+  /// The accounts signed in on this device, and the state each opens in when switched to ('' = a new sign-in).
+  var savedAccounts = <SavedAccount>[];
+  var accountStates = <String, CoreState>{};
+
+  /// The last error reports choice the app gave the core.
+  bool? errorReports;
 
   /// When set, `core.init` throws it once.
   Object? initError;
@@ -184,9 +196,36 @@ class FakeCore implements Core {
   Future<void> signInCancel() async => calls.add('signIn.cancel');
 
   @override
-  Future<void> signOut() {
+  Future<String?> signOut() async {
     calls.add('signOut');
-    return onSignOut();
+    final message = await onSignOut();
+    state = afterSignOut;
+    return message;
+  }
+
+  @override
+  Future<List<SavedAccount>> accounts() async {
+    calls.add('accounts.list');
+    return savedAccounts;
+  }
+
+  @override
+  Future<CoreState> switchAccount(String id) async {
+    calls.add('account.switch $id');
+    final next = accountStates[id];
+    if (next == null) {
+      throw failure(
+        'not_found',
+        'This account is no longer signed in on this device.',
+      );
+    }
+    return state = next;
+  }
+
+  @override
+  Future<void> setErrorReports(bool on) async {
+    calls.add('reporting.set $on');
+    errorReports = on;
   }
 
   @override
@@ -341,9 +380,17 @@ class FakeCore implements Core {
     );
   }
 
+  /// Thrown by terminalReconnect when set, as when the core no longer has the terminal; after [reconnectGate]
+  /// completes, when that is set too.
+  Object? reconnectError;
+  Completer<void>? reconnectGate;
+
   @override
-  Future<void> terminalReconnect(String handle) async =>
-      calls.add('terminal.reconnect $handle');
+  Future<void> terminalReconnect(String handle) async {
+    calls.add('terminal.reconnect $handle');
+    await reconnectGate?.future;
+    if (reconnectError != null) throw reconnectError!;
+  }
 
   @override
   Future<void> terminalClose(String handle) async =>
@@ -393,6 +440,12 @@ class FakeCore implements Core {
 
   @override
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
+
+  @override
+  Future<String> inboxSave(String id) async {
+    calls.add('inbox.save $id');
+    return 'saved-$id';
+  }
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
   var remoteFiles = <RemoteFile>[];
@@ -540,6 +593,42 @@ class FakeCore implements Core {
   @override
   Future<List<LocalFile>> sharePending() async => const [];
 
+  /// The About page's discovery answer and what Report a problem does.
+  Future<AboutInfo> Function() onAboutInfo = () async => const AboutInfo(
+    commit: '4f9c2a1b7d',
+    privacyUrl: 'https://site.example.test/legal/privacy/',
+  );
+  Future<String> Function() onSendReport = () async =>
+      'support_01234567-89ab-4def-8123-456789abcdef';
+  SystemPermissions systemPermissions = const SystemPermissions(
+    notifications: true,
+    batteryUnrestricted: false,
+  );
+  Object? permissionsError;
+
+  @override
+  Future<AboutInfo> aboutInfo() {
+    calls.add('about.info');
+    return onAboutInfo();
+  }
+
+  @override
+  Future<String> sendReport() {
+    calls.add('report.send');
+    return onSendReport();
+  }
+
+  @override
+  Future<SystemPermissions> permissions() async {
+    calls.add('permissions.status');
+    if (permissionsError != null) throw permissionsError!;
+    return systemPermissions;
+  }
+
+  @override
+  Future<void> openSystemSettings(SystemSettingsPage page) async =>
+      calls.add('settings.open ${page.name}');
+
   @override
   Future<AppInfo> appInfo() async => const AppInfo(
     version: '0.1.0',
@@ -547,4 +636,34 @@ class FakeCore implements Core {
     serverUrl: 'https://server.example.test',
     deviceName: 'Pixel 9',
   );
+
+  /// The folder saved files go to; null is Downloads/Paperboat.
+  String? folder;
+
+  @override
+  Future<String?> saveFolder() async => folder;
+
+  @override
+  Future<String?> chooseSaveFolder() async {
+    calls.add('files.chooseSaveFolder');
+    return folder = 'Paperboat files';
+  }
+
+  @override
+  Future<void> resetSaveFolder() async {
+    calls.add('files.resetSaveFolder');
+    folder = null;
+  }
+
+  /// Each screen's protection by key, as `screen.protect` leaves it.
+  final protection = <String, ScreenProtection>{};
+
+  @override
+  Future<void> protectScreen(String key, ScreenProtection level) async {
+    if (level == ScreenProtection.off) {
+      protection.remove(key);
+    } else {
+      protection[key] = level;
+    }
+  }
 }

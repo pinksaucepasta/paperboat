@@ -294,6 +294,27 @@ func (c *blockingReconnectConn) Close() error {
 	return nil
 }
 
+// Redial reads the current link, then marks and closes it. When that link had already ended by itself, the mark was a
+// flag any later end consumed: the next link's shell exit was taken for a requested redial and the terminal
+// reattached instead of ending. Only the end of the link Redial closed is a redial now.
+func TestReconnectingConnRedialOfAnEndedLinkLeavesALaterExitAnExit(t *testing.T) {
+	ended := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
+	live := &blockingReconnectConn{reconnectTestConn: &reconnectTestConn{}, stop: make(chan struct{})}
+	var reconnects atomic.Int32
+	c := NewReconnectingConn(context.Background(), live, 600, time.Millisecond, func(context.Context) (Conn, error) {
+		reconnects.Add(1)
+		return nil, errors.New("the shell is gone")
+	})
+	defer c.Close()
+	c.mu.Lock()
+	c.redialed = ended // a Redial that read the link just before it ended by itself
+	c.mu.Unlock()
+	_ = live.Close() // the shell exits: a clean end
+	if code, err := c.Wait(); err != nil || code != 0 || reconnects.Load() != 0 {
+		t.Fatalf("code=%d err=%v after %d redials: a shell exit was taken for a requested redial", code, err, reconnects.Load())
+	}
+}
+
 // A shared terminal whose role changed redials for fresh authorization; a plain close of the old
 // connection reports a clean end, so without Redial the joined terminal would just exit.
 func TestReconnectingConnRedialReplacesTheConnection(t *testing.T) {

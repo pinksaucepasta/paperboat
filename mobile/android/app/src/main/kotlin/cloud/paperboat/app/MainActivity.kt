@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import cloud.paperboat.app.core.CorePlugin
+import cloud.paperboat.app.core.NetworkWatcher
+import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.terminal.TerminalPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -25,12 +27,32 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         core?.dispose()
         core = null
+        TerminalPlugin.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) shared(intent)
+    }
+
+    // Back in the foreground the phone may be on another network than the last report said: read it again, so the
+    // offline line, the peer paths and the terminals follow the network the phone is on now (unchanged: nothing).
+    override fun onResume() {
+        super.onResume()
+        NetworkWatcher.refresh()
+    }
+
+    // While the screen shows, transfer results are not repeated as notifications.
+    override fun onStart() {
+        super.onStart()
+        Notices.appVisible = true
+        Notices.cancelAccount(this) // the app shows sign-in itself
+    }
+
+    override fun onStop() {
+        Notices.appVisible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
