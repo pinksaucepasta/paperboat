@@ -114,11 +114,21 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 // Both close and reopen the core: one at a time, so neither answers from a core the other closed.
                 "signOut" -> synchronized(CoreHolder) {
-                    PaperboatVpnService.stop(activity, quiet = true)
-                    val out = runCatching { parse(core().call("signOut", "{}")) }
-                    CoreHolder.wipeSecrets()
-                    CoreHolder.reopen(activity) // back on the build's server
-                    out.getOrThrow()
+                    AccountSteps.signOut(
+                        stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
+                        signOut = { parse(core().call("signOut", "{}")) },
+                        reopen = { CoreHolder.reopen(activity) }, // the account used last, or an empty slot
+                        accounts = { JSONObject(it.call("accounts.list", "{}")).getJSONArray("items").length() },
+                        wipe = { CoreHolder.wipeSecrets() },
+                    )
+                }
+                "account.switch" -> synchronized(CoreHolder) {
+                    AccountSteps.switch(
+                        stopVpn = { PaperboatVpnService.stop(activity, quiet = true) },
+                        switch = { core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString()) },
+                        reopen = { CoreHolder.reopen(activity) },
+                        state = { parse(it.call("core.state", "{}")) },
+                    )
                 }
                 "server.set" -> synchronized(CoreHolder) {
                     core().call("server.set", JSONObject(args.mapKeys { it.key.toString() }).toString())
@@ -478,7 +488,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val REQUEST_STORAGE = 4104
         const val REQUEST_FOLDER = 4105
         const val GENERIC = "Something went wrong in Paperboat. Try again."
-        const val ERROR_NOT_STARTED = "core not started"
+        const val ERROR_NOT_STARTED = AccountSteps.NOT_STARTED
         const val ERROR_FILE_OPEN = "file open"
         const val ERROR_INBOX_GONE = "inbox gone"
         const val ERROR_RISKY = "risky type"
