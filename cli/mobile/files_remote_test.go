@@ -463,6 +463,90 @@ func TestInboxDownloadCancelRemovesTheTempAndRetryStartsOver(t *testing.T) {
 	}
 }
 
+// resumingMachine serves content as the machine's Inbox does (Range with If-Range against etag). The first answer
+// stops after cut bytes, as a flaky network does; ranges records what each request asked for.
+func resumingMachine(content, etag string, cut int, ranges *[]string) http.HandlerFunc {
+	var mu sync.Mutex
+	var calls int
+	return func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		*ranges = append(*ranges, r.Header.Get("Range")+" "+r.Header.Get("If-Range"))
+		mu.Unlock()
+		w.Header().Set("ETag", etag)
+		if first {
+			w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+			_, _ = io.WriteString(w, content[:cut])
+			return // the connection ends short of the announced length
+		}
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(content))
+	}
+}
+
+// Large files over a flaky network: Retry continues the download from the bytes already on the device.
+func TestInboxDownloadRetryResumesFromTheKeptBytes(t *testing.T) {
+	var ranges []string
+	c, p, _ := machineCore(t, resumingMachine("0123456789", `"v1"`, 4, &ranges))
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
+	done := waitTransfer(t, &p.eventPlatform, "done")
+	if data, err := os.ReadFile(filepath.Join(c.inboxDir(), "big.bin")); err != nil || string(data) != "0123456789" {
+		t.Fatalf("big.bin = %q, %v", data, err)
+	}
+	if len(ranges) != 2 || ranges[0] != " " || ranges[1] != `bytes=4- "v1"` {
+		t.Errorf("requests = %q: the retry must ask for the rest of the file it started", ranges)
+	}
+	if done["sent"] != float64(10) {
+		t.Errorf("done = %v", done)
+	}
+	assertNoTemps(t, c)
+}
+
+// A file that changed on the machine between attempts is downloaded whole, never joined to the old bytes.
+func TestInboxDownloadRetryStartsOverWhenTheFileChanged(t *testing.T) {
+	var calls atomic.Int32
+	c, p, _ := machineCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("ETag", `"v1"`)
+			w.Header().Set("Content-Length", "10")
+			_, _ = io.WriteString(w, "01234")
+			return
+		}
+		w.Header().Set("ETag", `"v2"`) // If-Range names v1: the whole file comes back
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader("ABCDEFGHIJ"))
+	})
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	call(t, c, "files.retry", `{"transferId":"`+id+`"}`)
+	waitTransfer(t, &p.eventPlatform, "done")
+	if data, _ := os.ReadFile(filepath.Join(c.inboxDir(), "big.bin")); string(data) != "ABCDEFGHIJ" {
+		t.Fatalf("big.bin = %q", data)
+	}
+	assertNoTemps(t, c)
+}
+
+// Cancel frees the bytes a failed download kept for its Retry.
+func TestInboxDownloadCancelDropsTheKeptBytes(t *testing.T) {
+	var ranges []string
+	c, p, _ := machineCore(t, resumingMachine("0123456789", `"v1"`, 4, &ranges))
+	args := `{"machineId":"mch_1","fileId":"0123456789abcdef","name":"big.bin"}`
+	id := call(t, c, "machines.inboxDownload", args)["transferId"].(string)
+	waitTransfer(t, &p.eventPlatform, "failed")
+	idle(t, c, id)
+	if temps, _ := filepath.Glob(filepath.Join(c.inboxDir(), ".paperboat-delivery-*")); len(temps) != 1 {
+		t.Fatalf("a failed download keeps its bytes for Retry: %v", temps)
+	}
+	call(t, c, "files.cancel", `{"transferId":"`+id+`"}`)
+	waitTransfer(t, &p.eventPlatform, "cancelled")
+	assertNoTemps(t, c)
+}
+
 func TestInboxDeleteReportsEachFileAndStopsAtAMachineFailure(t *testing.T) {
 	var broken atomic.Bool
 	var calls atomic.Int32
@@ -818,5 +902,22 @@ func TestUntilDoneDoesNotStartAStepWhoseContextEnded(t *testing.T) {
 	case <-started:
 		t.Fatal("the step ran after its context had ended")
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A kept file that already holds every byte is not resumed from its end (the machine answers that range with 416): the
+// next attempt downloads the file again.
+func TestResumePointIgnoresACompleteKeptFile(t *testing.T) {
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := os.WriteFile(stage, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := &transfer{stage: stage, etag: `"v1"`, size: 10}
+	if n, etag := tr.resumePoint(); n != 0 || etag != "" {
+		t.Fatalf("a complete file resumes at %d %q", n, etag)
+	}
+	tr.size = 20
+	if n, etag := tr.resumePoint(); n != 10 || etag != `"v1"` {
+		t.Fatalf("a partial file resumes at %d %q", n, etag)
 	}
 }

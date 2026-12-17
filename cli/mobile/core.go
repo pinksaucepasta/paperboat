@@ -66,6 +66,7 @@ type Core struct {
 	signIn    *pendingSignIn
 	terminals map[string]*terminal
 	transfers map[string]*transfer
+	live      liveTransfers // what is moving now, for the "transfers" event (files_live.go)
 	downloads chan struct{} // slots for Inbox downloads running at once (files_remote.go)
 	// downloading is the bytes of the running Inbox downloads, held against the free space each new one needs.
 	downloading int64

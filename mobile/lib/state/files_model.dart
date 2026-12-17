@@ -35,6 +35,23 @@ class FilesModel extends ChangeNotifier {
       if (!_hidden.contains(f.id)) f,
   ];
 
+  /// What the Inbox search box holds; [inboxMatches] is [inbox] narrowed by it (name or sending machine).
+  String inboxQuery = '';
+
+  List<InboxFile> get inboxMatches {
+    final q = inboxQuery.trim().toLowerCase();
+    if (q.isEmpty) return inbox;
+    return [
+      for (final f in inbox)
+        if ('${f.name} ${f.fromMachine ?? ''}'.toLowerCase().contains(q)) f,
+    ];
+  }
+
+  void searchInbox(String query) {
+    inboxQuery = query;
+    notifyListeners();
+  }
+
   Future<void> loadInbox() async {
     try {
       final list = await _core.inboxList();
@@ -217,6 +234,9 @@ class FilesModel extends ChangeNotifier {
   Future<void> open(String id) => _core.inboxOpen(id);
   Future<void> share(String id) => _core.inboxShare(id);
 
+  /// Copies a received file to the device's Downloads; returns the name it got there.
+  Future<String> saveToDevice(String id) => _core.inboxSave(id);
+
   /// Hides a file while its delete can still be undone.
   void hide(String id) {
     _hidden.add(id);
@@ -250,6 +270,7 @@ class FilesModel extends ChangeNotifier {
       incoming = const [];
     }
     _inbox = const [];
+    inboxQuery = '';
     _hidden.clear();
     _downloads.clear();
     requests = const [];

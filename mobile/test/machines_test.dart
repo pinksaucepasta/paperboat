@@ -94,6 +94,39 @@ void main() {
     expect(find.text('laptop'), findsOneWidget);
   });
 
+  testWidgets('machines are by name, shared ones under their own heading', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([
+        const Machine(id: 's1', alias: 'build', shared: true),
+        const Machine(id: 'b', alias: 'Zed'),
+        const Machine(id: 'a', alias: 'alpha'),
+      ]);
+    await pumpApp(tester, core);
+    double top(String t) => tester.getTopLeft(find.text(t)).dy;
+    expect(top('alpha'), lessThan(top('Zed')));
+    expect(top('Zed'), lessThan(top('Shared machines')));
+    expect(top('Shared machines'), lessThan(top('build')));
+    expect(find.text('Your machines'), findsOneWidget);
+  });
+
+  testWidgets('a long list has status filters and a count', (tester) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([
+        for (var i = 0; i < 12; i++)
+          Machine(id: 'm$i', alias: 'host-$i', online: i < 3),
+      ]);
+    await pumpApp(tester, core);
+    expect(find.text('12 machines'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Online'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Online'));
+    await settle(tester);
+    expect(find.text('Showing 3 of 12 machines'), findsOneWidget);
+    expect(find.text('host-0'), findsOneWidget);
+    expect(find.text('host-5'), findsNothing);
+  });
+
   testWidgets('pulling down refreshes the list', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core);
