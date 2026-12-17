@@ -54,6 +54,8 @@ const (
 	TopicStoredFiles     Topic = "stored_files"
 	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine).
 	TopicRecipe Topic = "recipe"
+	// TopicTeamInbox moves when a Team Inbox request arrives for this account or changes state.
+	TopicTeamInbox Topic = "team_inbox"
 )
 
 const (

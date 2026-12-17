@@ -23,7 +23,7 @@ func pbPath() (string, error) {
 func relaunch() {
 	executable, err := os.Executable()
 	if err == nil {
-		// hidden: Paperboat.exe is a GUI program (built -H=windowsgui): it has no console window to show.
+		// hidden: Paperboat.exe is a GUI-subsystem app (-H=windowsgui), so it has no console window to hide.
 		err = exec.Command(filepath.Join(filepath.Dir(executable), "Paperboat.exe"), "-updated").Start()
 	}
 	if err != nil {

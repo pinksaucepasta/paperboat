@@ -410,7 +410,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return eventsErr
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
-		accessEvents := events.hub.Subscribe(machineevents.TopicMachineAccess)
+		// A Team Inbox change joins the same debounced refresh, which reads the menu bar app's Inbox counts again.
+		accessEvents := events.hub.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicTeamInbox)
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
 		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too (migration 373)

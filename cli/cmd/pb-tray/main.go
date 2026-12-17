@@ -246,7 +246,7 @@ func (a *app) runFeed() error {
 		args = append(args, "--updated")
 	}
 	command := exec.Command(a.pb, args...)
-	processlaunch.ConfigureBackground(command) // the console program pb.exe opens no window for the feed
+	processlaunch.ConfigureBackground(command)
 	stdin, err := command.StdinPipe()
 	if err != nil {
 		return err
