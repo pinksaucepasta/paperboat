@@ -73,6 +73,7 @@ func TestProbeFailurePassesOnTheServersReference(t *testing.T) {
 	server := supportref.New()
 	input := httptest.NewRequest(http.MethodPost, "/v1/peer-probes", bytes.NewReader(body))
 	input = input.WithContext(supportref.WithContext(input.Context(), supportref.New()))
+	input.Header.Set("Content-Type", "application/json")
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
 	defer restore()
