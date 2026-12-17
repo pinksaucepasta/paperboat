@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         core?.dispose()
         core = null
+        TerminalPlugin.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

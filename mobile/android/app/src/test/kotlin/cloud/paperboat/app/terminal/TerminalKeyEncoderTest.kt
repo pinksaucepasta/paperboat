@@ -80,4 +80,20 @@ class TerminalKeyEncoderTest {
     assertNull(encode(KeyEvent.KEYCODE_ENTER))
     assertNull(encode(KeyEvent.KEYCODE_CTRL_LEFT, ctrl))
   }
+
+  @Test
+  fun rowKeyNamesIncludeFunctionInsertAndDelete() {
+    assertEquals(KeyEvent.KEYCODE_F1, TerminalKeyEncoder.keyCode("f1"))
+    assertEquals(KeyEvent.KEYCODE_F12, TerminalKeyEncoder.keyCode("f12"))
+    assertEquals(KeyEvent.KEYCODE_INSERT, TerminalKeyEncoder.keyCode("insert"))
+    assertEquals(KeyEvent.KEYCODE_FORWARD_DEL, TerminalKeyEncoder.keyCode("delete"))
+    assertNull(TerminalKeyEncoder.keyCode("f0"))
+    assertNull(TerminalKeyEncoder.keyCode("f13"))
+    assertNull(TerminalKeyEncoder.keyCode("f"))
+    assertNull(TerminalKeyEncoder.keyCode("fx"))
+    assertEquals("\u001bOP", encode(KeyEvent.KEYCODE_F1))
+    assertEquals("\u001b[24~", encode(KeyEvent.KEYCODE_F12))
+    assertEquals("\u001b[3~", encode(KeyEvent.KEYCODE_FORWARD_DEL))
+    assertEquals("\u001b[2~", encode(KeyEvent.KEYCODE_INSERT))
+  }
 }
