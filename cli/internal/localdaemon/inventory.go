@@ -344,6 +344,15 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 			})
 		}
 	}
+	// The account for the menu bar app, read with the machine list; a failed read keeps the last one (the menu shows
+	// what it showed, as through any outage) and fails nothing else.
+	var account *localapi.AccountStatus
+	accountRead := false
+	if source, ok := i.source.(AccountInventorySource); ok && sourceErr == nil {
+		var accountErr error
+		stage(func(stageCtx context.Context) { account, accountErr = source.ReadAccount(stageCtx) })
+		accountRead = accountErr == nil
+	}
 	// A local-access-only failure (the machine guard still starting, say) leaves the snapshot showing local access
 	// unavailable and the coordinator retrying; it does not fail the refresh a pb login asked for.
 	refreshReconcileErr := reconcileErr
@@ -377,7 +386,10 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	if _, err := i.store.Update(now, func(current *localapi.Snapshot) (localapi.Snapshot, error) {
 		desired := localapi.Snapshot{DaemonState: "ready", DaemonVersion: buildinfo.Version}
 		if current != nil {
-			desired.Machines, desired.SSHDomain = current.Machines, current.SSHDomain
+			desired.Machines, desired.SSHDomain, desired.Account = current.Machines, current.SSHDomain, current.Account
+		}
+		if accountRead {
+			desired.Account = account
 		}
 		if sourceErr == nil {
 			desired.Machines = preserveLocalObservations(mapMachines(machines), current)
@@ -804,7 +816,7 @@ func (e LocalAccessPendingError) Error() string {
 // signedOutSnapshot is the state of a computer the server no longer accepts: no machines, and the way back in.
 func signedOutSnapshot(desired *localapi.Snapshot) {
 	desired.DaemonState = "awaiting_enrollment"
-	desired.Machines = nil
+	desired.Machines, desired.Account = nil, nil
 	desired.Health = []localapi.HealthItem{{Code: "authentication_required", Severity: "info", Title: "Paperboat is signed out on this computer (not added yet, or removed from the account)", Recovery: "Run `pb login` to sign in and add this computer", ETag: "authentication_required"}}
 }
 

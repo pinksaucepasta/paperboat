@@ -1,0 +1,13 @@
+[icon connected] Paperboat: Connected
+Connected  (disabled)
+Set up for ana on this computer  (disabled)
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

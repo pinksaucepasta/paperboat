@@ -155,6 +155,8 @@ type InstallRequest struct {
 	// to the host child only after the server's signed statement for it, fetched by paperboatd, names this account.
 	OwnerAccountID string
 	OwnerEmail     string
+	// NoMenuBar keeps the menu bar app off this computer (pb install --no-menu-bar, else the recorded choice).
+	NoMenuBar bool
 }
 
 func validateInstallRequest(request InstallRequest) error {
@@ -195,7 +197,7 @@ func validateInstallRequest(request InstallRequest) error {
 func installRecord(request InstallRequest, now time.Time) statedir.Install {
 	return statedir.Install{
 		LoginUser: request.User, UID: -1, GID: -1, SID: request.UserSID, Home: request.Home,
-		ControlURL: request.ControlURL, Version: buildinfo.Version, Installed: now.UTC(),
+		ControlURL: request.ControlURL, Version: buildinfo.Version, Installed: now.UTC(), NoMenuBar: request.NoMenuBar,
 	}
 }
 
@@ -1033,7 +1035,7 @@ func UninstallReportingRestart(ctx context.Context) error {
 		func() error { _, err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName); return err },
 		func() error { return removeSSHDService(ctx, config) },
 		func() error { return terminateInstalledProcesses(installedBinaryPath()) })
-	result = errors.Join(result, err)
+	result = errors.Join(result, err, removeTray(ctx))
 	result = errors.Join(result, cleanLoginUserHome(ctx, install))
 	result = errors.Join(result, sshdErr, windowsopenssh.RemovePaperboatState(ctx, config))
 	result = errors.Join(result, deleteWindowsService(manager, WindowsServiceName))

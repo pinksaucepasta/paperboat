@@ -1,0 +1,14 @@
+[icon attention] Paperboat: Signed out
+Signed out  (disabled)
+Sign In…  <sign-in>
+----
+Settings  >
+    [x] Open at Login  <open-at-login>
+    [x] Update Automatically  <auto-update>
+    ----
+    Report a Problem…  <report>
+    ----
+    Paperboat 2026.12.17.0  (disabled)
+Open Console  <console>
+----
+Quit Paperboat  <quit>

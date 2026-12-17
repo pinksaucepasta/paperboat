@@ -164,8 +164,14 @@ pushed batch. Preserve the baseline checks during targeted reruns.
   ```sh
   V=dev-$(git rev-parse --short HEAD)
   L="-X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Version=$V -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.Commit=$(git rev-parse HEAD) -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.ProtocolVersion=1 -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultServerURL=https://api.pprbt.dev -X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.DefaultReleaseURL=https://api.pprbt.dev"
-  cd cli && for t in linux/amd64 darwin/arm64 windows/amd64; do CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$L" -o ../.build/$V/pb-${t%/*}-${t#*/}$([ ${t%/*} = windows ] && echo .exe) ./cmd/pb; done
+  cd cli && for t in linux/amd64 darwin/arm64 windows/amd64; do
+    T="-s -w"; [ ${t%/*} = windows ] && { go run ./tools/mkwinres -tray -arch ${t#*/} -out cmd/pb-tray/winres_windows_${t#*/}.syso; T="$T -H=windowsgui"; }
+    CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$T" -o internal/traybin/pb-tray ./cmd/pb-tray
+    CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -tags traybundle -ldflags "$L" -o ../.build/$V/pb-${t%/*}-${t#*/}$([ ${t%/*} = windows ] && echo .exe) ./cmd/pb
+  done
   ```
+  The menu bar app (`cmd/pb-tray`) rides inside pb (`internal/traybin`, `-tags traybundle`); paperboatd places it on
+  every start. A pb built without the tag places no app.
 
 ## Test devices
 
