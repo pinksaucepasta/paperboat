@@ -14,6 +14,10 @@ import (
 // single powershell exit 1 failed a whole install).
 const firewallSnapshotAttempts = 3
 
+// firewallCommandLimit bounds one firewall PowerShell command. Measured 2026-12-17 (GitHub runners, the snapshot
+// query): Windows x64 6 s cold, 1.7 s warm; Windows ARM64 25 s warm and over 30 s cold, so 30 s failed ARM machines.
+const firewallCommandLimit = 2 * time.Minute
+
 func snapshotFirewall(ctx context.Context, config Config) (snapshot FirewallSnapshot, err error) {
 	for attempt := 1; attempt <= firewallSnapshotAttempts; attempt++ {
 		if snapshot, err = snapshotFirewallOnce(ctx, config); err == nil || attempt == firewallSnapshotAttempts {
@@ -29,7 +33,7 @@ func snapshotFirewall(ctx context.Context, config Config) (snapshot FirewallSnap
 }
 
 func snapshotFirewallOnce(ctx context.Context, config Config) (FirewallSnapshot, error) {
-	timed, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timed, cancel := context.WithTimeout(ctx, firewallCommandLimit)
 	defer cancel()
 	script := strings.Join([]string{
 		"$ErrorActionPreference='Stop'",
@@ -64,7 +68,7 @@ func mutateOwnedFirewallRule(ctx context.Context, config Config, name, operation
 	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n\x00") {
 		return ErrFirewallOwnership
 	}
-	timed, cancel := context.WithTimeout(ctx, 30*time.Second)
+	timed, cancel := context.WithTimeout(ctx, firewallCommandLimit)
 	defer cancel()
 	script := "$ErrorActionPreference='Stop';" + operation + quotePowerShell(name) + " -ErrorAction Stop" + func() string {
 		if strings.HasPrefix(operation, "Set-") {
