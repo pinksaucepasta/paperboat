@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -36,6 +37,20 @@ const NoPendingInstallationExitCode = 80
 
 // RollbackIncompleteExitCode preserves "the command failed and restoring the previous state did not finish".
 const RollbackIncompleteExitCode = 81
+
+// EnrollmentRefusedExitCode is `bootstrap --enroll-only` (the host child enrolling with paperboatd's credential) when
+// the server finally refused the token: expired, already used, revoked, or for another OS. Offering it again can never
+// work, so paperboatd stops offering it, and a container's pb daemon --foreground ends with the refusal (G-08).
+const EnrollmentRefusedExitCode = 83
+
+// enrollmentExitCode is a failed bootstrap's exit code: EnrollmentRefusedExitCode for an enroll-only final refusal.
+func enrollmentExitCode(args []string, err error) int {
+	if slices.Contains(args, "--enroll-only") && bootstrap.OnlyOutcome(err, bootstrap.ErrEnrollmentTokenExpired,
+		bootstrap.ErrEnrollmentTokenUsed, bootstrap.ErrEnrollmentTokenInvalid, bootstrap.ErrPairingPlatformUnsupported) {
+		return EnrollmentRefusedExitCode
+	}
+	return 1
+}
 
 // TrustPendingExitCode preserves "the certificate was not approved; browser HTTPS stays pending" across elevation.
 const TrustPendingExitCode = 82
@@ -86,7 +101,7 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 	if args[0] == "bootstrap" {
 		if err := runBootstrap(ctx, args[1:], stdin, stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
+			return finishRuntimeCommand(ctx, args[0], stderr, err, enrollmentExitCode(args[1:], err))
 		}
 		return 0
 	}

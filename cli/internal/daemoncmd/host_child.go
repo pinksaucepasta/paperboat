@@ -335,7 +335,17 @@ func runHostChild(command *cobra.Command) error {
 			return err
 		}})
 	}
-	return runHostComponents(ctx, hostChildStopLimit, components)
+	return hostChildExit(runHostComponents(ctx, hostChildStopLimit, components))
+}
+
+// hostChildExit is the host child's result: a final refusal of paperboatd's enrollment credential is its exit status
+// (paperboatd then never offers that credential again), not the joined errors of the parts it stopped.
+func hostChildExit(err error) error {
+	var refused exitCodeError
+	if errors.As(err, &refused) && refused.code == hostruntimecmd.EnrollmentRefusedExitCode {
+		return refused
+	}
+	return err
 }
 
 // afterPreviousHostChild runs the work socket's daemon. After paperboatd restarted, the previous host child stops its
