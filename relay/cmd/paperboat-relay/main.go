@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -267,7 +268,10 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		defer tunnel.Close()
 	}
 	wssTLS := derpquic.WSSServerTLS(pair)
-	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, versionHandler(server.WSSHandler())), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
+	// Every machine's relay latency probe is a TCP connect and close (cli/internal/netlatency), which net/http logged as
+	// "TLS handshake error ... EOF": about 10,000 lines per relay per two hours on 12-17.
+	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, versionHandler(server.WSSHandler())), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10,
+		ErrorLog: log.New(httpaccess.ServerLogFilter(log.Printf), "", 0)}
 	ctx, cancel := context.WithCancel(processCtx)
 	defer cancel()
 	// The operator-approved WSS TCP port also serves STUN over UDP. This

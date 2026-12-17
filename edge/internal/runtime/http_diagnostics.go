@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -21,7 +20,7 @@ type httpDiagnosticWriter struct {
 }
 
 func (w httpDiagnosticWriter) Write(data []byte) (int, error) {
-	if datacarrier.ClientCausedDiagnostic(data) {
+	if httpaccess.ClientCausedDiagnostic(data) {
 		return len(data), nil
 	}
 	w.reporter.ObserveFailure(w.ctx, "http_server", errHTTPServerDiagnostic)

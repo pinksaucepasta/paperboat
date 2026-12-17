@@ -402,7 +402,7 @@ func (writer carrierHTTPDiagnosticWriter) Write(data []byte) (int, error) {
 	}
 	slog.Warn("carrier_http_diagnostic", "text", text)
 	failure := ErrCarrierHTTPServer
-	if ClientCausedDiagnostic(data) {
+	if httpaccess.ClientCausedDiagnostic(data) {
 		failure = errCarrierConnection
 	}
 	writer.service.observeFailure(failure)
