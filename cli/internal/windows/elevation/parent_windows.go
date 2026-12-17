@@ -26,6 +26,7 @@ func IsParentProcessElevated() bool {
 	defer windows.CloseHandle(parent)
 	// An exited process stays openable, with a readable token, while any handle to it is open (an antivirus scan, a
 	// tracer: briefly, at random), so a parent that exited is not always refused by openParent (#157).
+	// shortcut: a parent that exited with code 259 (STILL_ACTIVE) reads as active here; needs a lingering handle and an elevated parent, so rare; upgrade by also waiting on the process handle.
 	var exitCode uint32
 	if windows.GetExitCodeProcess(parent, &exitCode) != nil || exitCode != stillActive {
 		return false
