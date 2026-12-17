@@ -76,7 +76,7 @@ await drive(async (h) => {
   let history = ""
   await until(async () => {
     history = await portal.locator("body").innerText().catch(() => "")
-    return /\$8\.00/.test(history) && /\bPaid\b/.test(history)
+    return /\$8\.00[\s\S]{0,80}\bPaid\b|\bPaid\b[\s\S]{0,80}\$8\.00/.test(history) // one row, not a price and a word apart
   }, 60000, "the portal's invoice history lists the paid $8.00 invoice").catch(async (error) => {
     await h.shot(portal, "receipt-missing").catch(() => {})
     fail(`${error.message}; at ${where(portal)}; the portal shows: ${history.replace(/\s+/g, " ").slice(0, 400)}`)

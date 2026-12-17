@@ -42,6 +42,8 @@ def credential():
     device = winhost.device()
     name = 'free-plan-' + secrets.token_hex(4)
     created = winhost.pb_text(PB, ['api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json'], timeout=60)
+    if created.returncode:
+        raise RuntimeError('pb api-token create failed: ' + (created.stdout + created.stderr)[-200:])
     try:
         value = json.loads(created.stdout)
         if device:
