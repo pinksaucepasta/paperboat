@@ -339,7 +339,7 @@ function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React
   )
 }
 
-/** Pairing refused because the workspace reached its plan's machine limit (no billing_url here). */
+/** Pairing refused because the workspace reached its plan's machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",

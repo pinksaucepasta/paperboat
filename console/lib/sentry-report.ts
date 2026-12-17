@@ -22,3 +22,14 @@ export function reportsShownError(error: unknown): boolean {
   if (error.status >= 400 && error.status < 500) return false
   return !(error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504)
 }
+
+/**
+ * Whether the reference shown for `error` finds anything: the server's own, or one minted for an error without it. Minted
+ * ones are found by their tag when reported (above), and the browser's own offline notice
+ * (no answer at all) stays in the browser console. A refusal the console worded itself (a 4xx it made, a team bucket or
+ * machine connection that failed in the browser) never reached the server or the tracker: a reference for it finds nothing.
+ */
+export function mintsFindableReference(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  return Boolean(error.reference) || reportsShownError(error) || error.code === "network" || error.code === "timeout"
+}
