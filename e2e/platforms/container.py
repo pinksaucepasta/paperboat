@@ -53,11 +53,20 @@ SUDO_RETRIES = (SUDO_RETRY, ADMIN_RETRY)
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
 DAEMON_EXIT = '/var/log/pbe2e/daemon.exit'
-# Made by `pb daemon --foreground` once the machine is enrolled and its host child serves.
-# Sets $s to hostd's socket in the host child (cli statedir.RuntimeDir()/hostd): the foreground daemon runs as root
-# here, so the state is the system layout's.
-HOST_SOCKET_PATH = '/var/lib/paperboat/user/runtime/hostd/hostd.sock'
-HOST_SOCKET = f's={HOST_SOCKET_PATH}; '
+# hostd's directory in the host child (cli statedir.RuntimeDir()/hostd): the foreground daemon runs as root here, so the
+# state is the system layout's.
+HOST_SOCKET_DIR = '/var/lib/paperboat/user/runtime/hostd'
+
+
+def host_sockets(directory):
+    """Lists hostd's generation sockets, one `path:inode:mtime:ctime` line each. A generation binds its own
+    hostd.sock.<pid> once the machine is enrolled and it serves (cli hostruntimecmd.HostdPrivateSocket); the fixed
+    hostd.sock.handover passes between generations, so it never means a new one serves."""
+    return (f'for s in {directory}/hostd.sock.[0-9]*; do [ -S "$s" ] && stat -c "%n:%i:%Y:%Z" "$s"; done 2>/dev/null; '
+            'true')
+
+
+HOST_SOCKETS = host_sockets(HOST_SOCKET_DIR)
 
 # Fixture web server. Debian and Ubuntu images have perl-base; Alpine has busybox nc.
 PERL_SERVER = r'''
@@ -368,8 +377,7 @@ class ContainerDevice(PosixDevice):
         if self.daemon_running():
             raise V.CheckFailed('pb daemon --foreground is already running in the container')
         # A socket left by an earlier run is not removed (the product must cope); it just does not count as serving.
-        identity = 'stat -c "%i:%Y:%Z" "$s" 2>/dev/null'
-        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOST_SOCKET}{identity} || true', timeout=30).ok().stdout.strip()
+        before = set(self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOST_SOCKETS}', timeout=30).ok().stdout.split())
         script = (f'{self._prelude()}{credential}'
                   f'{self.pb_path} daemon --foreground >> {DAEMON_LOG} 2>&1 & '
                   f'echo $! > {DAEMON_PID}; wait $!; echo $? > {DAEMON_EXIT}')
@@ -380,11 +388,13 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'docker exec -d failed in {self.container}: {launch.stderr[-500:]}')
         state, code, note = '', 124, f'neither serving nor exited within {timeout}s'
         while time.monotonic() - started < timeout:
-            probe = self.sh(f'{HOST_SOCKET}if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
-                            f'elif [ -S "$s" ] && [ "$({identity})" != {shlex.quote(before)} ]; then echo serving; fi',
-                            timeout=30)
-            state = probe.stdout.strip()
-            if state:
+            probe = self.sh(f'if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; else {HOST_SOCKETS}; fi',
+                            timeout=30).stdout.strip()
+            if probe.startswith('exit'):
+                state = probe
+                break
+            if set(probe.split()) - before:
+                state = 'serving'
                 break
             time.sleep(1)
         if state == 'serving':
