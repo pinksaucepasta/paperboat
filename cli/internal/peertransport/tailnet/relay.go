@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-derp-carrier
+	"go4.org/mem"
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-derp-carrier
 	"tailscale.com/types/key"
@@ -409,7 +410,7 @@ func (a *Authority) discoveryPublicKey(expected string) (string, error) {
 		if expected != "" && derpquic.KeyString(private.Public()) != expected {
 			return ErrStaleAuthority
 		}
-		result = derpquic.DiscoKeyString(mesh.DiscoPublicForNode(private).DiscoPublic)
+		result = discoKeyString(mesh.DiscoPublicForNode(private).DiscoPublic)
 		return nil
 	})
 	return result, err
@@ -647,4 +648,17 @@ func relayTunnel(node RegionalNode) func(context.Context) (net.Conn, error) {
 	return func(ctx context.Context) (net.Conn, error) {
 		return carriertunnel.Dial(ctx, carriertunnel.DialConfig{URL: node.TunnelURL, Proxy: relayWSSProxy})
 	}
+}
+
+// parseDiscoKey and discoKeyString read and write a disco key in the encoding the server and relay grants use.
+func parseDiscoKey(value string) (key.DiscoPublic, error) {
+	node, err := derpquic.ParseKey(value)
+	if err != nil {
+		return key.DiscoPublic{}, err
+	}
+	return key.DiscoPublicFromRaw32(mem.B(node.AppendTo(nil))), nil
+}
+
+func discoKeyString(k key.DiscoPublic) string {
+	return base64.RawURLEncoding.EncodeToString(k.AppendTo(nil))
 }

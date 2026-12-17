@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"go4.org/mem"
-
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
@@ -183,17 +181,6 @@ func allowedAdmitted(a, b Grant) bool {
 }
 func controlAdmitted(a, b Grant) bool {
 	return a.AccountID == b.AccountID && a.networkMember() && b.networkMember()
-}
-
-func ParseDiscoKey(value string) (key.DiscoPublic, error) {
-	node, err := ParseKey(value)
-	if err != nil {
-		return key.DiscoPublic{}, err
-	}
-	return key.DiscoPublicFromRaw32(mem.B(node.AppendTo(nil))), nil
-}
-func DiscoKeyString(k key.DiscoPublic) string {
-	return base64.RawURLEncoding.EncodeToString(k.AppendTo(nil))
 }
 
 // classifiedFailure preserves a transport or credential cause alongside the

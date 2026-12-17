@@ -182,7 +182,7 @@ func (a *Authority) PrepareRegional(ctx context.Context, peerID string) error {
 			for _, candidate := range a.current.Peers {
 				if candidate.Identity.EndpointID == peerID {
 					peer, _ = publicKey(candidate.Identity.WireGuardPublicKey)
-					disco, _ = derpquic.ParseDiscoKey(candidate.Identity.DiscoPublicKey)
+					disco, _ = parseDiscoKey(candidate.Identity.DiscoPublicKey)
 					break
 				}
 			}
@@ -344,7 +344,7 @@ func (r *regionalRecovery) prepareProvisional(ctx context.Context, peerID string
 	if !ok {
 		return ErrRegionalAuthority
 	}
-	disco, err := derpquic.ParseDiscoKey(freshPeers[freshPeer].Identity.DiscoPublicKey)
+	disco, err := parseDiscoKey(freshPeers[freshPeer].Identity.DiscoPublicKey)
 	if err != nil {
 		return err
 	}
@@ -1013,7 +1013,7 @@ func (r *regionalRecovery) run(ctx context.Context) {
 				// that exchange, so install the still-authorized signed peer locally
 				// before assigning its selected region.
 				if server, ok := r.engine.(*mesh.Server); ok {
-					disco, discoErr := derpquic.ParseDiscoKey(freshPeer.Identity.DiscoPublicKey)
+					disco, discoErr := parseDiscoKey(freshPeer.Identity.DiscoPublicKey)
 					if discoErr != nil {
 						err = discoErr
 					} else {
@@ -1180,7 +1180,7 @@ func (a *Authority) peerRelayDisco(nodeID string, peer NetworkPeer) (key.DiscoPu
 	a.relay.mu.Lock()
 	_, granted := a.relay.grants[nodeID]
 	a.relay.mu.Unlock()
-	disco, _ := derpquic.ParseDiscoKey(peer.Identity.DiscoPublicKey)
+	disco, _ := parseDiscoKey(peer.Identity.DiscoPublicKey)
 	if !granted || disco.IsZero() {
 		return key.DiscoPublic{}, ErrAuthority
 	}

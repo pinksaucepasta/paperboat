@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
-	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
@@ -47,7 +46,7 @@ func (a *Authority) peerContactsLocked() map[key.NodePublic]mesh.PeerContact {
 	contacts := make(map[key.NodePublic]mesh.PeerContact)
 	for _, p := range a.installedPeersLocked() {
 		pub, err := publicKey(p.Identity.WireGuardPublicKey)
-		disco, discoErr := derpquic.ParseDiscoKey(p.Identity.DiscoPublicKey)
+		disco, discoErr := parseDiscoKey(p.Identity.DiscoPublicKey)
 		if err != nil || discoErr != nil || disco.IsZero() {
 			continue
 		}
@@ -355,7 +354,7 @@ func (a *Authority) Descriptor(peerID string) (mesh.Addr, error) {
 			return "", authorityPeerAdmissionError{}
 		}
 		node, err := publicKey(peer.Identity.WireGuardPublicKey)
-		disco, discoErr := derpquic.ParseDiscoKey(peer.Identity.DiscoPublicKey)
+		disco, discoErr := parseDiscoKey(peer.Identity.DiscoPublicKey)
 		if err != nil || discoErr != nil || disco.IsZero() {
 			return "", authorityPeerBindingError{}
 		}
@@ -392,7 +391,7 @@ func (a *Authority) Client(descriptor mesh.Addr, peerID string) (*UDPClient, err
 			continue
 		}
 		pub, _ := publicKey(p.Identity.WireGuardPublicKey)
-		disco, discoErr := derpquic.ParseDiscoKey(p.Identity.DiscoPublicKey)
+		disco, discoErr := parseDiscoKey(p.Identity.DiscoPublicKey)
 		if discoErr != nil || info.ServerPublic.NodePublic != pub || info.ServerDiscoPublic.DiscoPublic != disco {
 			return nil, ErrAuthority
 		}
