@@ -340,7 +340,7 @@ class Plan(unittest.TestCase):
 
     def test_a_dispatched_run_reuses_nothing_and_a_package_shard_leaves_shared_out(self):
         never = lambda *args: self.fail("a dispatched run looks nothing up")
-        plan = ci_reuse.github_plan({}, dispatch=True, shared=False, find=never)
+        plan = ci_reuse.github_plan(KEYS, dispatch=True, shared=False, find=never)  # a whole-suite dispatch has keys to record and still reuses nothing
         self.assertEqual({c["module"] for c in json.loads(plan["platform"])["include"]}, {"cli"})
         self.assertEqual((plan["run_s4u"], plan["run_macos_root"], plan["run_package"], plan["reused"]), ("false", "false", "false", ""))
 
@@ -407,6 +407,67 @@ class Handover(unittest.TestCase):
         self.assertEqual(mobile["record"]["steps"][-1]["env"]["REUSE_KEYS"], "${{ needs.changes.outputs.keys }}")
 
 
+class Loud(unittest.TestCase):
+    """A recording that cannot happen is on the run page (2026-12-18: a whole-suite dispatch recorded nothing and said nothing)."""
+
+    def run_main(self, argv, keys):
+        import contextlib, io
+        real = os.environ.get("REUSE_KEYS")
+        os.environ["REUSE_KEYS"] = keys
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = ci_reuse.main(argv)
+        finally:
+            os.environ.pop("REUSE_KEYS") if real is None else os.environ.__setitem__("REUSE_KEYS", real)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_record_without_keys_fails_and_warns(self):
+        code, out, err = self.run_main(["record", "--repo", "o/r", "--sha", "HEAD", "--run-id", "1"], "")
+        self.assertEqual(code, 1)
+        self.assertIn("::warning::ci reuse: record: no reuse keys", out)
+
+    def test_a_mark_without_its_key_fails_and_warns(self):
+        code, out, _ = self.run_main(["mark", "mobile", "--sha", "HEAD"], f"cli={KEYS['cli']}")
+        self.assertEqual((code, "::warning::ci reuse: mark: no key for mobile" in out), (1, True))
+
+    def test_the_log_says_which_job_kept_a_group_from_being_recorded(self):
+        circle = {"statuses": [{"context": f"ci/circleci: {j}", "state": "success"} for j in ci_reuse.GROUPS["cli"][1] if j != "cli-shard-3"]}
+        fetch = lambda path: json.dumps(circle if path.endswith("/status?per_page=100") else {"check_runs": []} if "check-runs" in path else {"jobs": []})
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            recorded, failed = ci_reuse.record("o/r", "HEAD", "1", KEYS, fetch, lambda *args: "")
+        self.assertEqual((recorded, failed), ([], []))
+        self.assertIn("cli not recorded, not green: cli-shard-3=missing", out.getvalue())
+
+    def test_a_failed_push_is_a_warning_and_a_failed_record(self):
+        circle = {"statuses": [{"context": "ci/circleci: relay", "state": "success"}]}
+        fetch = lambda path: json.dumps(circle if path.endswith("/status?per_page=100") else {"check_runs": []} if "check-runs" in path else {"jobs": []})
+
+        def run(*args):
+            if args[0] == "push":
+                raise subprocess.CalledProcessError(1, args)
+            return ""
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", KEYS, fetch, run), ([], ["relay"]))
+        self.assertIn("::warning::ci reuse: could not record relay", out.getvalue())
+
+    def test_a_whole_suite_dispatch_is_a_verdict_and_a_narrowed_one_is_not(self):
+        import yaml
+        jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+        verdict = jobs["ci"]["if"]
+        for needed in ("github.event_name == 'push'", "inputs.packages == ''", "inputs.run == ''", "inputs.count == '1'", "!inputs.norace", "inputs.shared"):
+            self.assertIn(needed, verdict)
+        reuse = next(step for step in jobs["changes"]["steps"] if step.get("id") == "reuse")
+        for narrowed in ("inputs.packages != ''", "inputs.run != ''", "inputs.count != '1'", "inputs.norace", "!inputs.shared"):
+            self.assertIn(narrowed, reuse["env"]["NO_KEYS"])  # the same cases, so no keys are made for a run nobody records
+        mobile = yaml.safe_load((ROOT / ".github/workflows/mobile.yml").read_text())["jobs"]["record"]["if"]
+        self.assertIn("github.event_name == 'workflow_dispatch'", mobile)
+
+
 class Record(unittest.TestCase):
     def test_a_group_is_recorded_only_when_every_one_of_its_jobs_is_green(self):
         circle = {"statuses": [{"context": f"ci/circleci: {j}", "state": "success"} for j in ci_reuse.GROUPS["cli"][1] if j != "cli-shard-3"] +
@@ -424,8 +485,8 @@ class Record(unittest.TestCase):
             pushed.append(args[2].split(":")[1].split("/")[2])
             run_refs.append(args[2])
             return ""
-        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", KEYS, fetch, run), ["relay", "s4u"])
-        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", {}, fetch, run), [], "no keys, nothing recorded")
+        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", KEYS, fetch, run), (["relay", "s4u"], []))
+        self.assertEqual(ci_reuse.record("o/r", "HEAD", "1", {}, fetch, run), ([], []), "no keys, nothing recorded")
         self.assertEqual(pushed, ["relay", "s4u"])
         self.assertEqual(run_refs, [f"HEAD:refs/ci-green/relay/{KEYS['relay']}", f"HEAD:refs/ci-green/s4u/{KEYS['s4u']}"])
 

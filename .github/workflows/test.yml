@@ -93,10 +93,12 @@ jobs:
           SHA: ${{ github.sha }}
           DISPATCH: ${{ github.event_name == 'workflow_dispatch' && '--dispatch' || '' }}
           SHARED: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.shared) || 'true' }}
+          # A push and a dispatch of the whole suite are a commit's verdict (the CI job records their green groups): they need the keys.
+          NO_KEYS: ${{ github.event_name == 'workflow_dispatch' && (inputs.packages != '' || inputs.run != '' || inputs.count != '1' || inputs.norace || !inputs.shared) && '--no-keys' || '' }}
         shell: bash
         run: |
           set -o pipefail
-          python3 tools/ci_reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH | tee -a "$GITHUB_OUTPUT"
+          python3 tools/ci_reuse.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" --shared "$SHARED" $DISPATCH $NO_KEYS | tee -a "$GITHUB_OUTPUT"
 
   # Build and test shared and cli on macOS, Windows and Windows ARM (Windows through tools/win-test.sh, without the race detector unless winrace is set; never on ARM, which Go's race detector does not support).
   platform:
@@ -272,11 +274,13 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: ./cli/tools/package-smoke.ps1 -Arch ($env:TARGET.Split('-')[1]) -Version $env:RELEASE_VERSION -ServerUrl $env:DEFAULT_SERVER_URL
 
-  # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
+  # The one check for a commit: the jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes and
+  # dispatches of the whole suite (no packages, no -run, count 1, race detector, shared) wait. Reuse is recorded here, so a whole-suite
+  # dispatch of a ci/ commit (a discovery run, 2026-12-18) leaves its green groups for the commits after it.
   ci:
     name: CI
     needs: [changes, platform, s4u, macos-root, package]
-    if: ${{ always() && github.event_name == 'push' }}
+    if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
