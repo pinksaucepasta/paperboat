@@ -16,4 +16,9 @@ object TerminalPlugin {
     val channel = MethodChannel(messenger, CHANNEL)
     TerminalAlerts.opener = { handle -> channel.invokeMethod("open", mapOf("handle" to handle)) }
   }
+
+  /** The engine is going away: a bell tap now only opens the app. */
+  fun unregister() {
+    TerminalAlerts.opener = null
+  }
 }

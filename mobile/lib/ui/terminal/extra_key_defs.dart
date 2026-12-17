@@ -153,8 +153,11 @@ class ExtraKeyDef {
         case r'\':
           out.write(r'\');
         case 'x':
-          final hex = i + 4 <= text.length
-              ? int.tryParse(text.substring(i + 2, i + 4), radix: 16)
+          final digits = i + 4 <= text.length
+              ? text.substring(i + 2, i + 4)
+              : '';
+          final hex = RegExp(r'^[0-9a-fA-F]{2}$').hasMatch(digits)
+              ? int.parse(digits, radix: 16)
               : null;
           if (hex == null) {
             out.write(c);

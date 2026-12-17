@@ -75,6 +75,9 @@ void main() {
       expect(ExtraKeyDef.expandEscapes(r'\r\n'), '\r\r');
       // Not an escape: stays as typed, including a trailing backslash and a short hex.
       expect(ExtraKeyDef.expandEscapes(r'\q\x2'), r'\q\x2');
+      // A sign is not a hex digit: no negative character code, no plus.
+      expect(ExtraKeyDef.expandEscapes(r'\x-1'), r'\x-1');
+      expect(ExtraKeyDef.expandEscapes(r'\x+4'), r'\x+4');
       expect(ExtraKeyDef.expandEscapes(r'ab\'), r'ab\');
     });
 
@@ -295,6 +298,18 @@ void main() {
       await g.up();
       await settle(tester);
       expect(calls, ['text |']);
+    });
+
+    testWidgets('a drag across a key (scrolling the row) presses nothing', (
+      tester,
+    ) async {
+      await openTerminal(tester);
+      final g = await tester.startGesture(tester.getCenter(find.text('Esc')));
+      await g.moveBy(const Offset(60, 0));
+      await tester.pump(kLongPressTimeout * 2);
+      await g.up();
+      await settle(tester);
+      expect(terminalControllers['h1']!.calls, isEmpty);
     });
 
     testWidgets('a tap on the dash sends the dash', (tester) async {
