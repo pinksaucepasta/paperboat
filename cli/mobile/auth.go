@@ -117,9 +117,9 @@ func (c *Core) confirmSignedOut() {
 // app is told to show sign-in with the reason (a session event; CONTRACT.md). As NetBird's session-expired banner
 // (HomeFragment.java:867-940) and Tailscale's NeedsLogin state.
 func (c *Core) revoked(s *session) {
-	if _, err := c.endSession(s, false); err != nil {
+	if _, err := c.endSession(s, false); errors.Is(err, errSessionGone) {
 		return // signed out or switched meanwhile: nothing of s is left to end
-	}
+	} // a failed removal still ended the session: the app must leave it either way
 	c.emit("session", map[string]any{"signedIn": false, "message": revokedText})
 }
 

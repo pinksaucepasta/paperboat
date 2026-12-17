@@ -133,17 +133,30 @@ func removeSlot(dataDir string, platform Platform, id string) error {
 	return os.RemoveAll(slotDir(dataDir, id))
 }
 
-// removeEmptySlots removes every slot but keep that holds no signed-in account: an "Add account" left unfinished, or
-// a sign-out the app was killed in the middle of.
+// removeEmptySlots removes every slot but keep that surely holds no signed-in account: an "Add account" left
+// unfinished, or a sign-out the app was killed in the middle of. A slot that only could not be read now is kept: its
+// account must not be signed out by one failed read.
 func removeEmptySlots(dataDir string, platform Platform, keep string) {
 	entries, _ := os.ReadDir(filepath.Join(dataDir, accountsDir))
 	for _, entry := range entries {
-		if id := entry.Name(); entry.IsDir() && validSlot(id) && id != keep {
-			if _, ok := loadSlot(dataDir, platform, id); !ok {
-				_ = removeSlot(dataDir, platform, id)
-			}
+		if id := entry.Name(); entry.IsDir() && validSlot(id) && id != keep && slotEmpty(dataDir, platform, id) {
+			_ = removeSlot(dataDir, platform, id)
 		}
 	}
+}
+
+// slotEmpty: the slot has no server (never finished a sign-in) or its server has no saved sign-in.
+func slotEmpty(dataDir string, platform Platform, id string) bool {
+	raw, err := os.ReadFile(filepath.Join(slotDir(dataDir, id), slotServer))
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	issuer, parseErr := serverAddress(string(raw))
+	if err != nil || parseErr != nil {
+		return false
+	}
+	profile, err := slotStore(dataDir, platform, id).Load(issuer)
+	return errors.Is(err, config.ErrNoCredentials) || err == nil && profile.CLIClientSessionID == ""
 }
 
 // slotSecrets is the config.SecretStore of one slot over the Kotlin Keystore-backed store: every ref is prefixed with
@@ -261,12 +274,8 @@ func (c *Core) accountSwitch(a arguments) (any, error) {
 		c.mu.Unlock()
 		return nil, failure("busy", "Paperboat is signing out. Try again in a moment.", nil)
 	}
-	pending := c.signIn
-	c.signIn = nil
 	c.mu.Unlock()
-	if pending != nil {
-		pending.cancel()
-	}
+	_, _ = c.signInCancel(nil) // a sign-in in progress belongs to this slot; the server forgets its code too
 	if id == c.slot {
 		return nil, nil
 	}

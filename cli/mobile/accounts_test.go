@@ -226,6 +226,29 @@ func TestSavedAccountsSwitchAndSignOutKeepEachOthersSecrets(t *testing.T) {
 	}
 }
 
+// A slot that could not be read at one start is another account still signed in: only a surely empty one is removed.
+func TestAnUnreadableSlotIsKeptAndAnEmptyOneRemoved(t *testing.T) {
+	dir := t.TempDir()
+	unreadable, empty := "11111111111111111111111111111111", "22222222222222222222222222222222"
+	if err := os.MkdirAll(filepath.Join(slotDir(dir, unreadable), slotServer), 0o700); err != nil { // reading it fails
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(slotDir(dir, empty), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(dir, "https://api.example.test", "Test device", &fakePlatform{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := os.Stat(slotDir(dir, unreadable)); err != nil {
+		t.Fatalf("the unreadable slot was removed: %v", err)
+	}
+	if _, err := os.Stat(slotDir(dir, empty)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the empty slot stayed: %v", err)
+	}
+}
+
 // The server chosen on the sign-in screen is kept across sign-out; server.set "" goes back to the build's.
 func TestServerChoiceIsKeptAcrossSignOut(t *testing.T) {
 	c := testCore(t)
