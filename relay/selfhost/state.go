@@ -59,8 +59,8 @@ func validateConfig(c Config) error {
 	if n, e := strconv.Atoi(claimPort); e != nil || n < 1 || n > 65535 {
 		return errors.New("claim listen port must be a number from 1 to 65535")
 	}
-	// The claim listener and the edge's loopback listeners share the node's TCP ports with the components.
-	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true}
+	// The claim listener and the edge's and relay's loopback listeners share the node's TCP ports with the components.
+	reserved := map[int]bool{edgeports.EdgeHealth: true, edgeports.EdgePrivateHTTPS: true, edgeports.RelayHealth: true, edgeports.RelayTunnel: true}
 	if n, err := strconv.Atoi(claimPort); err == nil {
 		reserved[n] = true
 	}
@@ -79,7 +79,7 @@ func validateConfig(c Config) error {
 		}
 		for _, p := range []int{v.TCPPort, v.QUICPort} {
 			if p < 1 || p > 65535 || ports[p] || reserved[p] {
-				return errors.New("component ports must be distinct and must not use the claim port or the edge health and private HTTPS ports")
+				return errors.New("component ports must be distinct and must not use the claim port or the edge and relay loopback ports")
 			}
 			ports[p] = true
 		}
