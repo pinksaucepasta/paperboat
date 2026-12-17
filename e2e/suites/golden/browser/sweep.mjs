@@ -62,6 +62,7 @@ export const POLLS = [
   poll("machines", 3, "lib/machine-list.ts", ["/"]),
   poll("machines/summary", 15, "lib/api.ts", ["/"]),
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
+  poll("apps", 3, "lib/app-list.ts", []), // the Apps tab of /, only while it is on screen; behind it one fetch for the count
   poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]), // only while the id is not in the list
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
   poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
