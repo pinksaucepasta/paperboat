@@ -325,11 +325,11 @@ func (c *Core) shown(area string, err error) *userError {
 }
 
 // PlatformFailure reports a failure on the Android side of a method call (an exception Kotlin did not expect) and
-// returns the sentence to show, with the step and a support reference. detail is the exception type only: never a
-// file name or other content.
+// returns the error JSON ({"code","message","reference"}, as every call's error) to hand Dart, so the reference the
+// person reads is also data. detail is the exception type only: never a file name or other content.
 func (c *Core) PlatformFailure(method, detail string) string {
 	area, _, _ := strings.Cut(method, ".")
-	return c.shown(area, errors.New("android "+method+": "+detail)).text()
+	return c.encode(area, errors.New("android "+method+": "+detail)).Error()
 }
 
 // encode is shown, encoded for the platform channel.
@@ -486,7 +486,12 @@ func encodeError(err error) error {
 	if !errors.As(err, &u) {
 		u = &userError{code: "internal", message: "Something went wrong in Paperboat. Try again.", cause: err}
 	}
-	line, _ := json.Marshal(map[string]string{"code": u.code, "message": u.text()})
+	// reference is the same one the sentence ends with; Dart tags its own event with it and never reads the sentence.
+	line, _ := json.Marshal(struct {
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+		Reference string `json:"reference,omitempty"`
+	}{u.code, u.text(), u.reference})
 	return errors.New(string(line))
 }
 

@@ -379,28 +379,31 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
      */
     private fun coreError(method: String, e: Exception): Triple<String, String, String?> {
         val text = e.message ?: ""
-        runCatching { JSONObject(text) }.getOrNull()?.let {
-            return Triple(it.optString("code", "internal"), it.optString("message", GENERIC), it.optString("reference").ifEmpty { null })
-        }
-        val (code, message) = localError(method, e, text)
-        return Triple(code, message, null)
+        return parseCoreError(text) ?: localError(method, e, text)
     }
 
-    private fun localError(method: String, e: Exception, text: String): Pair<String, String> {
-        return when (text) {
+    private fun parseCoreError(text: String): Triple<String, String, String?>? =
+        runCatching { JSONObject(text) }.getOrNull()?.let {
+            Triple(it.optString("code", "internal"), it.optString("message", GENERIC), it.optString("reference").ifEmpty { null })
+        }
+
+    private fun localError(method: String, e: Exception, text: String): Triple<String, String, String?> {
+        val (code, message) = when (text) {
             ERROR_NOT_STARTED -> "internal" to "Paperboat is still starting. Try again."
             ERROR_FILE_OPEN -> "file" to "Android could not open this file. Pick it again."
             ERROR_INBOX_GONE -> "not_found" to "This file is no longer in the Inbox."
             ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
-            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else "internal" to platformFailure(method, e)
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else return platformFailure(method, e)
         }
+        return Triple(code, message, null)
     }
 
-    /** An unexpected exception, reported by the core: the sentence names the step and carries a support reference. */
-    private fun platformFailure(method: String, e: Exception): String =
-        runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull() ?: GENERIC
+    /** An unexpected exception, reported by the core, which answers the same error JSON as any call (step, sentence, reference). */
+    private fun platformFailure(method: String, e: Exception): Triple<String, String, String?> =
+        runCatching { CoreHolder.current()?.platformFailure(method, e.javaClass.simpleName) }.getOrNull()?.let(::parseCoreError)
+            ?: Triple("internal", GENERIC, null)
 
     private companion object {
         const val REQUEST_PICK = 4101

@@ -145,7 +145,7 @@ func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin 
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS string)  // underlying (non-VPN) network DNS, for forwarding; Private DNS hostname or ""
 func (c *Core) CACertificatePEM() (string, error)
-func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the sentence with step + support reference
+func (c *Core) PlatformFailure(method, detail string) string // an unexpected Kotlin exception (detail = its class name only): reports it, returns the error JSON `{"code","message","reference"}` (sentence with step + support reference, and the reference as data)
 ```
 Kotlin `TerminalModel` (terminal writer) exposes: `TerminalRegistry.model(handle): TerminalModel`,
 `model.feed(ByteArray)`, `model.reset()`, and calls back `TerminalSink.write(ByteArray)` / `TerminalSink.resize(cols, rows)`,
