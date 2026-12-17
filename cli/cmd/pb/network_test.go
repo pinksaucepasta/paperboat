@@ -17,6 +17,9 @@ import (
 var testPrivateRoot string
 
 func TestMain(m *testing.M) {
+	if mode := os.Getenv("PB_TRAY_FEED_HELPER"); mode != "" { // the tray feed tests' re-exec child (tray_feed_test.go)
+		os.Exit(trayFeedHelperMain(mode))
+	}
 	// Keep local test servers independent of the developer's system proxy settings.
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)

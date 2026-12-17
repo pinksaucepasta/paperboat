@@ -270,7 +270,7 @@ func (f *feedFake) deps() trayFeedDeps {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.commandArgs = append(f.commandArgs, args)
-			command := exec.CommandContext(ctx, self, "-test.run=^TestTrayFeedHelperProcess$")
+			command := exec.CommandContext(ctx, self)
 			command.Env = append(os.Environ(), "PB_TRAY_FEED_HELPER="+f.commandMode)
 			f.commands = append(f.commands, command)
 			return command, nil
@@ -1314,13 +1314,10 @@ func TestTrayConsoleLinkIsEmptyBeforeTheDaemonNamedIt(t *testing.T) {
 	}
 }
 
-// TestTrayFeedHelperProcess is the `pb login --json` child of the sign-in tests: it speaks the protocol of the mode
-// the test names and does nothing in a normal run.
-func TestTrayFeedHelperProcess(t *testing.T) {
-	mode := os.Getenv("PB_TRAY_FEED_HELPER")
-	if mode == "" {
-		t.Skip("runs only as the child of the sign-in tests")
-	}
+// trayFeedHelperMain is the `pb login --json` child of the sign-in tests. The tests re-exec the test binary with
+// PB_TRAY_FEED_HELPER set to a mode; TestMain runs this before any test and exits with its status, so the child speaks the
+// protocol of that mode and runs nothing else.
+func trayFeedHelperMain(mode string) int {
 	approval := `{"state":"waiting","approval_url":"` + testConsole + `/approve?user_code=ABCD-EFGH"}`
 	switch mode {
 	case "login-ok":
@@ -1330,9 +1327,10 @@ func TestTrayFeedHelperProcess(t *testing.T) {
 	case "login-denied":
 		fmt.Println(approval)
 		fmt.Fprintln(os.Stderr, "warning: something unrelated\nsign-in was denied")
-		t.FailNow()
+		return 1
 	case "login-hang":
 		fmt.Println(approval)
 		time.Sleep(time.Minute) // ended by the test's feed
 	}
+	return 0
 }
