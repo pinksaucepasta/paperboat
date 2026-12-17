@@ -152,9 +152,13 @@ function Invoke-PaperboatInstall([string]$FilePath) {
   if ($LASTEXITCODE -ne 0) {
     # pb's own --json error says why (a refusal, a missing administrator); the exit code alone does not.
     $code = $LASTEXITCODE
-    $message = try { [string](([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json).error.message } catch { '' }
-    if ([string]::IsNullOrWhiteSpace($message)) { Fail "pb install failed with exit code $code." }
-    Fail "pb install failed: $message"
+    $failure = try { (([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json).error } catch { $null }
+    $message = try { [string]$failure.message } catch { '' }
+    # The support reference lets support find the report; error.cause (a privileged step's details) is never shown.
+    $reference = try { [string]$failure.support_reference } catch { '' }
+    $suffix = if ([string]::IsNullOrWhiteSpace($reference)) { '' } else { " (support reference: $reference)" }
+    if ([string]::IsNullOrWhiteSpace($message)) { Fail "pb install failed with exit code $code.$suffix" }
+    Fail "pb install failed: $message$suffix"
   }
   try {
     $result = ([string]::Join([Environment]::NewLine, [string[]]$raw)) | ConvertFrom-Json

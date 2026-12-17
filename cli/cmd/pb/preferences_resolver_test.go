@@ -277,3 +277,54 @@ func TestNewerPreferencesVersionNamesTheRecoveryAndRecoveryWorks(t *testing.T) {
 		t.Fatal("a refused load rewrote the preferences file")
 	}
 }
+
+// 2026-12-17, a Mac: a preferences file pb could not load made `pb install` (and every command) refuse with a
+// message that named neither the file nor why. Commands that set up or remove pb now run without it, after one line
+// that names the file; other commands still refuse, naming the file and the reason.
+// Mutation that fails it: preferenceSetupInvocation returning false, or preferenceLoadFailure without its path.
+func TestSetupCommandsRunOverPreferencesTheyCannotLoadAndRefusalsNameTheFile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	invalid := func(t *testing.T) (string, string) {
+		configPath := filepath.Join(t.TempDir(), "config.json")
+		path, _ := preferences.Path(configPath)
+		if err := os.WriteFile(path, []byte(`{"version":1,`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return configPath, path
+	}
+	unreadable := func(t *testing.T) (string, string) {
+		parent := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(parent, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		configPath := filepath.Join(parent, "config.json")
+		path, _ := preferences.Path(configPath)
+		return configPath, path
+	}
+	for name, tc := range map[string]struct {
+		file func(*testing.T) (string, string)
+		why  string
+	}{"invalid": {invalid, "are invalid"}, "unreadable": {unreadable, "could not be read"}} {
+		t.Run(name, func(t *testing.T) {
+			configPath, path := tc.file(t)
+			want := "Local command preferences in " + path + " " + tc.why
+			// A wrong operand count is each command's own refusal, before it runs: the file named once, in the warning
+			// (a preferences refusal would name it again), proves preferences did not block. daemon and __* are what
+			// pair, login and uninstall start.
+			for _, command := range [][]string{{"install", "extra"}, {"uninstall", "extra"}, {"reset", "extra"}, {"setup", "extra"},
+				{"update", "extra"}, {"daemon", "extra"}, {"__userdir"}} {
+				var stdout, stderr bytes.Buffer
+				code := run(context.Background(), append([]string{"--config", configPath}, command...), &stdout, &stderr)
+				if code == 0 || strings.Count(stderr.String(), path) != 1 || !strings.Contains(stderr.String(), want+".") ||
+					!strings.Contains(stderr.String(), "continues without them") {
+					t.Fatalf("pb %s over %s preferences: code %d\n%s", command, name, code, stderr.String())
+				}
+			}
+			var stdout, stderr bytes.Buffer
+			if code := run(context.Background(), []string{"--config", configPath, "preview", "3000"}, &stdout, &stderr); code == 0 ||
+				!strings.Contains(stderr.String(), want) || strings.Contains(stderr.String(), "continues without them") {
+				t.Fatalf("pb preview over %s preferences: code %d\n%s", name, code, stderr.String())
+			}
+		})
+	}
+}

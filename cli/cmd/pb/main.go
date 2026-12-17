@@ -214,10 +214,14 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		}
 	}
 	resolvedArgs, preferenceContext, preferenceErr := preparePreferences(root, args, ctx)
+	if preferenceErr != nil && preferenceSetupInvocation(root, args) {
+		fmt.Fprintln(stderr, "pb:", asPreferenceLoadFailure(preferenceErr).Error(), "This command continues without them.")
+		resolvedArgs, preferenceContext, preferenceErr = preparePreferences(root, append([]string{"--no-customization"}, args...), ctx)
+	}
 	var executed *cobra.Command
 	err := preferenceErr
 	if err != nil {
-		err = preferenceLoadFailure{cause: err}
+		err = asPreferenceLoadFailure(err)
 	}
 	if err == nil {
 		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {

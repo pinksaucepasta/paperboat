@@ -357,13 +357,14 @@ fi
 
 # Linux without systemd (a container): pb install only places the binary, and pb pair (with a token) or pb login
 # starts the user's daemon and `pb daemon --foreground` detached, as that user (root included). A reset would stop and remove a service this machine cannot have.
-# pb_error_message prints the user-facing error.message (never a secret) of a failed `pb ... --json` result.
-pb_error_message() {
+# pb_error_field FILE KEY prints error.KEY of a failed `pb ... --json` result: only "message" (pb's user-facing
+# words, never a secret) or "support_reference". error.cause, which can carry a privileged step's details, is never read.
+pb_error_field() {
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
-    /usr/bin/plutil -extract error.message raw -o - "$1" 2>/dev/null || true
+    /usr/bin/plutil -extract "error.$2" raw -o - "$1" 2>/dev/null || true
   else
-    # POSIX sh only (no python3/jq on stock Debian/Ubuntu/Alpine): the unescaped prefix of error.message.
-    sed -n '1s/^{\("schema_version":"[0-9A-Za-z._-]*",\)\{0,1\}"ok":false,.*"message":"\([^"\\]*\).*$/\2/p' "$1" 2>/dev/null | head -n 1 || true
+    # POSIX sh only (no python3/jq on stock Debian/Ubuntu/Alpine): the unescaped prefix of error.KEY.
+    sed -n "1s/^{\\(\"schema_version\":\"[0-9A-Za-z._-]*\",\\)\\{0,1\\}\"ok\":false,.*\"$2\":\"\\([^\"\\\\]*\\).*\$/\\2/p" "$1" 2>/dev/null | head -n 1 || true
   fi
 }
 
@@ -392,7 +393,7 @@ if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
   "$reset_step" "Clearing the previous Paperboat setup" "$installer_pb" reset --yes --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
     status=$?
     # pb's user-facing error message (never a secret) names why reset failed; the token stays in its file.
-    reason=$(pb_error_message "$temporary/reset.json")
+    reason=$(pb_error_field "$temporary/reset.json" message)
     say "pb installer: pb reset failed${reason:+: $reason}; rerun this installer to retry machine enrollment"
     exit "$status"
   }
@@ -427,10 +428,12 @@ else
   # (no systemd, no system install, not root) it needs no administrator and installs ~/.local/bin/pb.
   "$installer_pb" install --json > "$install_result" || {
     status=$?
-    # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do
-    # (L30); other install errors can carry captured privileged-step details, so they stay unprinted.
-    case $(pb_error_message "$install_result") in "Installing needs root or passwordless sudo"*) exit "$status" ;; esac
-    say "pb installer: pb install failed; rerun this installer and approve administrator access when prompted"
+    reason=$(pb_error_field "$install_result" message)
+    reference=$(pb_error_field "$install_result" support_reference)
+    # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do (L30).
+    case $reason in "Installing needs root or passwordless sudo"*) exit "$status" ;; esac
+    # pb's own message names the failed step and what to do; its support reference lets support find the report.
+    say "pb installer: pb install failed: ${reason:-rerun this installer and approve administrator access when prompted}${reference:+ (support reference: $reference)}"
     exit "$status"
   }
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
