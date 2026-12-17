@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/shared/redact"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 // RequestFailure carries a compile-time control path, status and fixed category. For an HTTP answer it also
@@ -43,7 +44,13 @@ func answeredFailure(ctx context.Context, path string, response *http.Response, 
 	} else if server := response.Header.Get("Server"); server != "" {
 		responder = "server header " + server
 	}
-	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: controlReference(ctx),
+	// The server answers under the reference it was sent (it adopts it) or, when that was refused, the one it minted:
+	// the answer's is the one it stored.
+	reference := controlReference(ctx)
+	if answered := response.Header.Get(supportref.Header); supportref.Valid(answered) {
+		reference = answered
+	}
+	return &RequestFailure{Path: path, Status: response.StatusCode, Category: "http_status", SupportReference: reference,
 		Responder: redact.ErrorText(responder), Body: redact.ResponseText(string(body)), Err: ErrControlUnavailable}
 }
 

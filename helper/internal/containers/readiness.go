@@ -22,6 +22,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type NodeReadiness struct {
@@ -35,10 +37,47 @@ type NodeReadiness struct {
 	PublicIngressVerifiedAt *time.Time `json:"public_ingress_verified_at"`
 }
 
-type ResponseError struct{ Status int }
+// ResponseError is a server refusal by status. SupportReference is the one the server answered under: the one the
+// request sent, which the server adopts, else the one it minted (invariant: shown = GlitchTip = stored).
+type ResponseError struct {
+	Status           int
+	SupportReference string
+}
 
 func (e ResponseError) Error() string {
-	return "check node readiness: server returned HTTP" + strconv.Itoa(e.Status)
+	text := "check node readiness: server returned HTTP" + strconv.Itoa(e.Status)
+	if e.SupportReference != "" {
+		text += " (support reference " + e.SupportReference + ")"
+	}
+	return text
+}
+
+// sendReference puts the request's support reference on req: the invocation's own (so what pbh shows, reports and the
+// server stores are one), else a fresh one. It returns what was sent.
+func sendReference(ctx context.Context, req *http.Request) string {
+	reference := reporting.SupportReference(ctx)
+	if reference == "" {
+		reference = supportref.New()
+	}
+	req.Header.Set(supportref.Header, reference)
+	return reference
+}
+
+// answeredReference is the reference the server answered under (its header), else the one sent.
+func answeredReference(response *http.Response, sent string) string {
+	if answered := response.Header.Get(supportref.Header); supportref.Valid(answered) {
+		return answered
+	}
+	return sent
+}
+
+// RequestReference is the support reference a failed server request carries, or "".
+func RequestReference(err error) string {
+	var response ResponseError
+	if errors.As(err, &response) {
+		return response.SupportReference
+	}
+	return ""
 }
 
 type nodeClient struct {
@@ -129,13 +168,14 @@ func (n *nodeClient) readiness(ctx context.Context) (NodeReadiness, error) {
 		return result, err
 	}
 	req.Header.Set("Authorization", "Bearer "+n.credential)
+	sent := sendReference(ctx, req)
 	response, err := n.http.Do(req)
 	if err != nil {
 		return result, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return result, ResponseError{Status: response.StatusCode}
+		return result, ResponseError{Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
 	}
 	var wire struct {
 		Data NodeReadiness `json:"data"`
@@ -188,6 +228,7 @@ func ProbePort(ctx context.Context, dir, transport string, port int, nonce strin
 	}
 	req.Header.Set("Authorization", "Bearer "+node.credential)
 	req.Header.Set("Content-Type", "application/json")
+	sent := sendReference(ctx, req)
 	node.http.Timeout = 15 * time.Second
 	response, err := node.http.Do(req)
 	if err != nil {
@@ -195,7 +236,7 @@ func ProbePort(ctx context.Context, dir, transport string, port int, nonce strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return PortProbe{}, ResponseError{Status: response.StatusCode}
+		return PortProbe{}, ResponseError{Status: response.StatusCode, SupportReference: answeredReference(response, sent)}
 	}
 	var wire struct {
 		Data PortProbe `json:"data"`

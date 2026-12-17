@@ -797,7 +797,12 @@ func (c *HTTPClient) startRequest(ctx context.Context, operation, call string) (
 					outcome, code = "rejected", "invalid"
 				}
 			} else if c.controlFailure != nil && !c.silent.Load() {
-				c.controlFailure(ctx, call, controlReference(ctx), err)
+				reference := controlReference(ctx)
+				var answered *RequestFailure
+				if errors.As(err, &answered) && answered.SupportReference != "" {
+					reference = answered.SupportReference // the server's own, when it answered under another
+				}
+				c.controlFailure(ctx, call, reference, err)
 				code = "control_request_failed"
 			}
 		}
