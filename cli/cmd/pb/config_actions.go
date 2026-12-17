@@ -545,7 +545,7 @@ func configForce(c *command.Context) error {
 	// A machine that has just restarted has not reported the repository's revision yet; the server would answer an
 	// invalid request ("force_confirmation_required") that names neither the cause nor the way out.
 	if item.RemoteRevision == "" || item.AssignmentVersion < 1 {
-		return fmt.Errorf("%s has not reported its repository's revision yet, so nothing can be forced: wait until `pb config status --json` shows a remote_revision, then run this again", item.Alias)
+		return configSyncRefusal(fmt.Sprintf("%s has not reported its repository's revision yet, so nothing can be forced: wait until `pb config status --json` shows a remote_revision, then run this again", item.Alias))
 	}
 	request := api.ConfigForceRequest{
 		Scope: "config", ExpectedRemoteRevision: item.RemoteRevision, ExpectedAssignmentVersion: item.AssignmentVersion,
