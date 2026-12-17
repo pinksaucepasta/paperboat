@@ -4,7 +4,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { ApiError } from "@/lib/api"
 
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
-const shownReference = (error: Error) => /data-reference="">([^<]*)</.exec(renderToStaticMarkup(<ErrorBlock what="x" error={error} />))?.[1]
+const shownReference = (error: Error) => /data-reference[^>]*>([^<]*)</.exec(renderToStaticMarkup(<ErrorBlock what="x" error={error} />))?.[1]
 
 test("the reference an error block shows is the one its event is tagged with", () => {
   expect(shownReference(new ApiError(500, "x", "m", reference))).toBe(reference)
