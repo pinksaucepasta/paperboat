@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """F13-01 on a Free account: the paired machine works with no subscription, on the allowance model.
 
-Reads the CLI's own access credential in memory (never printed). Usage: free_plan.py TARGET
-On the Windows device (PB_SMOKE_WINDOWS_PB, see winhost.py) the CLI token is DPAPI-protected, so the plan is read
-with a one-day API token of the same account, made by pb.exe for this run and revoked at its end.
+Reads the plan with a one-day API token of the signed-in account, made by pb for this run and revoked at its end
+(never printed; the CLI's own token file moved with the state directory layout, and on Windows it is DPAPI-protected).
+Usage: free_plan.py TARGET
 """
 import argparse
 import contextlib
@@ -40,15 +40,15 @@ def run(*args):
 def credential():
     """(access token, server URL) of the signed-in account."""
     device = winhost.device()
-    if not device:
-        import cli_credential
-        yield cli_credential.access_token(), cli_credential.server_url()
-        return
     name = 'free-plan-' + secrets.token_hex(4)
     created = winhost.pb_text(PB, ['api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json'], timeout=60)
     try:
         value = json.loads(created.stdout)
-        server = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url']
+        if device:
+            server = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['server_url']
+        else:
+            import cli_credential
+            server = cli_credential.server_url()
         yield value.get('data', value)['secret'], server
     finally:
         run('api-token', 'revoke', name, '--workspace', 'personal', '--yes')

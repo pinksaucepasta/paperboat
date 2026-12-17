@@ -1434,6 +1434,23 @@ class FreePlanAndTagsOnTheDevice(unittest.TestCase):
         self.assertEqual(['api-token', 'create', name, '--workspace', 'personal', '--expires', '1d', '--json'], calls[0])
         self.assertEqual(['api-token', 'revoke', name, '--workspace', 'personal', '--yes'], calls[-1])
 
+    def test_the_plan_token_on_a_unix_machine_is_made_by_pb_not_read_from_a_home_file(self):
+        """G-48 linux: the CLI's token file is not under ~/.config/paperboat any more, so the check asks pb for a token."""
+        import free_plan
+        import cli_credential
+        calls = []
+
+        def pb_text(binary, arguments, **options):
+            calls.append(list(arguments))
+            return subprocess.CompletedProcess(arguments, 0, json.dumps({'data': {'secret': 'pbat_SECRET'}}), '')
+
+        with patch('winhost.device', return_value=None), patch('winhost.pb_text', pb_text), \
+                patch.object(cli_credential, 'server_url', return_value='https://api.example.test'), \
+                patch.object(cli_credential, 'access_token', side_effect=AssertionError('the home file was read')):
+            with free_plan.credential() as (token, server):
+                self.assertEqual(('pbat_SECRET', 'https://api.example.test'), (token, server))
+        self.assertEqual('create', calls[0][1])
+
     def test_gate_events_are_counted_in_the_device_diagnostics(self):
         import free_plan
         asked = []
