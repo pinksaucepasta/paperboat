@@ -167,7 +167,11 @@ func explainPingLoss(ctx context.Context, out io.Writer) {
 	}
 	for _, item := range snapshot.Health {
 		if item.Severity == "error" && item.Title != "" {
-			fmt.Fprintf(out, "pb: %s. %s\n", item.Title, item.Recovery)
+			fmt.Fprintf(out, "pb: %s.", item.Title)
+			if item.Recovery != "" {
+				fmt.Fprintf(out, " %s", item.Recovery)
+			}
+			fmt.Fprintln(out)
 		}
 	}
 }
