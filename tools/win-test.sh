@@ -54,7 +54,8 @@ if [ -n "$elevated" ]; then
   # A renamed or deleted elevated test would make the second pass run nothing and look green.
   if [ -z "$RUN" ] && [ "$PACKAGES" = "./..." ]; then
     while read -r name; do
-      grep -E '"Action":"(pass|fail)"' "$EVENTS/elevated.jsonl" | grep -qF "\"Test\":\"$name\"," ||
+      # one grep, no pipe: under pipefail, grep -q ending the pipe early made the writer die of SIGPIPE and a test that ran look like it never did
+      grep -Eq "\"Action\":\"(pass|fail)\".*\"Test\":\"$name\"," "$EVENTS/elevated.jsonl" ||
         { echo "elevated test $name never ran: fix or remove it in cli/tools/win-test-exec/elevated_tests.txt"; status=1; }
     done <<<"$elevated"
   fi
@@ -65,7 +66,7 @@ if [ -n "${NATIVE:-}" ] && [ "$(basename "$PWD")" = cli ]; then
   PAPERBOAT_WINDOWS_OPENSSH_NATIVE=1 wtest native $RACE -exec "$exec_dir/win-test-exec.exe -elevated" -run "^($native)\$" \
     -timeout 45m -count 1 ./internal/windowsopenssh || status=1
   for name in ${native//|/ }; do
-    grep -E '"Action":"(pass|fail)"' "$EVENTS/native.jsonl" | grep -qF "\"Test\":\"$name\"," ||
+    grep -Eq "\"Action\":\"(pass|fail)\".*\"Test\":\"$name\"," "$EVENTS/native.jsonl" ||
       { echo "native test $name never ran"; status=1; }
   done
 fi
