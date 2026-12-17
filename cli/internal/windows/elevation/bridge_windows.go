@@ -1611,6 +1611,7 @@ func currentJobAllowsBreakaway() bool {
 	}
 	startup := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
 	var process windows.ProcessInformation
+	// hidden: createProcessFlagsForRun sets CREATE_NO_WINDOW, and the probe never runs (CREATE_SUSPENDED).
 	err = windows.CreateProcess(nil, commandLine, nil, nil, false, createProcessFlagsForRun()|windows.CREATE_SUSPENDED,
 		nil, nil, &startup, &process)
 	if err != nil {
