@@ -191,7 +191,7 @@ grep -q 'update --abort\|stopped by pbh update --abort' run-red.log || fail "run
 [ "$(servers | wc -l)" = 1 ] && servers | grep -q ' paperboat-server:current$' || fail "run 1 left these servers: $(servers)"
 sudo grep -q lb_policy "$pbh_state/server/Caddyfile" && fail "run 1 left an upgrade route"
 [ "$(version)" = 2026.01.01.1 ] || fail "run 1: the current server does not answer"
-grep -q 'point-in-time restore to' run-red.log || fail "run 1 did not print the restore advice"
+grep -q 'paperboat-backup restore' run-red.log || fail "run 1 did not print the restore advice"
 grep -q 'Restore point (UTC, before the first migration)' run-red.log || fail "run 1 did not print pbh's restore point"
 rm -rf release-state
 
