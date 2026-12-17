@@ -55,7 +55,7 @@ func stopTrayProcesses(ctx context.Context, executable string) error {
 	}
 	var result error
 	for pid, process := range all {
-		if pid > 1 && pid != os.Getpid() && process.exe == executable {
+		if pid > 1 && pid != os.Getpid() && strings.TrimSuffix(process.exe, " (deleted)") == executable { // replaced by an update
 			if err := syscall.Kill(pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 				result = errors.Join(result, fmt.Errorf("stopping the menu bar app (process %d): %w", pid, err))
 			}

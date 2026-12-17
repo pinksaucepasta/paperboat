@@ -32,19 +32,22 @@ type backend interface {
 
 // app connects a backend to the feed.
 type app struct {
-	ui     backend
-	pb     string
-	login  bool
-	mu     sync.Mutex
-	feedIn io.WriteCloser
-	exit   chan struct{} // closed when the app is quitting
-	once   sync.Once
+	ui    backend
+	pb    string
+	login bool
+	// updated is passed to the first feed (pb __tray-feed --updated) after the app restarted for an update.
+	updated bool
+	mu      sync.Mutex
+	feedIn  io.WriteCloser
+	exit    chan struct{} // closed when the app is quitting
+	once    sync.Once
 	// restart is set when the feed reported a newly installed version: the app starts itself again on exit.
 	restart bool
 }
 
 func main() {
 	login := flag.Bool("login", false, "started by the login item: quit when Open at Login is off")
+	updated := flag.Bool("updated", false, "started again by the app itself after an update: say it is done")
 	demo := flag.String("demo", "", "show one of internal/tray's DemoNames instead of the live state (screenshots); list prints them")
 	open := flag.Bool("open", false, "with -demo: open the menu (macOS; Windows and Linux open it with a click)")
 	notify := flag.Bool("notify", false, "with -demo: post a sample notification")
@@ -64,8 +67,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("Paperboat menu: %v", err)
 	}
-	a := &app{pb: pb, login: *login, exit: make(chan struct{})}
+	a := &app{pb: pb, login: *login, updated: *updated, exit: make(chan struct{})}
 	a.ui = newBackend(a.click)
+	quitOnSignal(a.ui)
 	a.ui.run(func() { go a.supervise() })
 	a.stop()
 	if a.restart {
@@ -184,6 +188,9 @@ func (a *app) runFeed() error {
 	if a.login {
 		args = append(args, "--login")
 	}
+	if a.updated {
+		args = append(args, "--updated")
+	}
 	command := exec.Command(a.pb, args...)
 	hideConsole(command)
 	stdin, err := command.StdinPipe()
@@ -205,7 +212,7 @@ func (a *app) runFeed() error {
 	readErr := tray.Lines(stdout, a.handle)
 	_ = stdin.Close()
 	waitErr := command.Wait()
-	a.login = false // a feed started again is no longer the login's start
+	a.login, a.updated = false, false // a feed started again is no longer the login's or the update's start
 	if readErr != nil && !errors.Is(readErr, errQuit) {
 		return readErr
 	}

@@ -105,7 +105,7 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 	case tray.ActionWorkspace:
 		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 		defer cancel()
-		if _, err := f.deps.pb(runCtx, "switch", target); err != nil {
+		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
 			return err
 		}
 		f.askRefresh()
@@ -163,12 +163,22 @@ func (f *trayFeed) admin(ctx context.Context, request adminapi.Request, timeout 
 	return err
 }
 
+// openWeb opens an http(s) link: links come from the server (Console URL, sign-in approval), and the OS opener
+// would launch any other scheme's handler.
+func (f *trayFeed) openWeb(link string) error {
+	parsed, err := url.Parse(link)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+		return errors.New("the Paperboat server sent a link that isn't a web address; not opening it")
+	}
+	return f.deps.open(link)
+}
+
 func (f *trayFeed) openConsole(path string, query url.Values) error {
 	link := f.consoleLink(path, query)
 	if link == "" {
 		return errors.New("the Paperboat server hasn't said where its Console is yet; try again in a minute")
 	}
-	return f.deps.open(link)
+	return f.openWeb(link)
 }
 
 // sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
@@ -232,7 +242,7 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 			continue
 		}
 		if line.ApprovalURL != "" {
-			if err := f.deps.open(line.ApprovalURL); err != nil {
+			if err := f.openWeb(line.ApprovalURL); err != nil {
 				_ = command.Process.Kill()
 				return errors.New("open the approval page: " + err.Error())
 			}

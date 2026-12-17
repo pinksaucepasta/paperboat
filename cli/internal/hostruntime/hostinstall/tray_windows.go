@@ -75,14 +75,19 @@ func placeTrayExecutable(executable string, payload []byte) error {
 	if err := os.WriteFile(staged, payload, 0o755); err != nil {
 		return fmt.Errorf("writing %s: %w", staged, err)
 	}
+	aside := ""
 	if exists(executable) {
-		aside := filepath.Join(filepath.Dir(executable), "Paperboat.old-"+strconv.FormatInt(time.Now().UnixNano(), 10)+".exe")
+		aside = filepath.Join(filepath.Dir(executable), "Paperboat.old-"+strconv.FormatInt(time.Now().UnixNano(), 10)+".exe")
 		if err := windows.MoveFileEx(windows.StringToUTF16Ptr(executable), windows.StringToUTF16Ptr(aside), 0); err != nil {
 			return errors.Join(fmt.Errorf("moving the running %s aside: %w", executable, err), os.Remove(staged))
 		}
 	}
 	if err := windows.MoveFileEx(windows.StringToUTF16Ptr(staged), windows.StringToUTF16Ptr(executable), windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
-		return fmt.Errorf("placing %s: %w", executable, err)
+		result := fmt.Errorf("placing %s: %w", executable, err)
+		if aside != "" { // put the previous app back, so the Run value and shortcut keep working
+			result = errors.Join(result, windows.MoveFileEx(windows.StringToUTF16Ptr(aside), windows.StringToUTF16Ptr(executable), 0))
+		}
+		return errors.Join(result, os.Remove(staged))
 	}
 	return nil
 }
@@ -113,6 +118,11 @@ func setTrayRunValue(command string) error {
 // value and the Start menu shortcut.
 func removeTray(context.Context) error {
 	result := terminateInstalledProcesses(trayWindowsExecutable())
+	// Copies moved aside by an update may still run (until their restart): stop them too.
+	replaced, _ := filepath.Glob(filepath.Join(filepath.Dir(trayWindowsExecutable()), "Paperboat.old-*.exe"))
+	for _, path := range replaced {
+		result = errors.Join(result, terminateInstalledProcesses(path))
+	}
 	if key, err := registry.OpenKey(registry.LOCAL_MACHINE, trayRunKey, registry.SET_VALUE); err == nil {
 		if err := key.DeleteValue(trayRunValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
 			result = errors.Join(result, err)

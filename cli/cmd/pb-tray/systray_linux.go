@@ -125,19 +125,20 @@ func (d *notifier) setup(click func(string)) {
 		}
 	}
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("ActionInvoked"))
+	_ = conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.Notifications"), dbus.WithMatchMember("NotificationClosed"))
 	signals := make(chan *dbus.Signal, 8)
 	conn.Signal(signals)
 	go func() {
 		for signal := range signals {
-			if signal.Name != "org.freedesktop.Notifications.ActionInvoked" || len(signal.Body) != 2 {
+			if len(signal.Body) != 2 {
 				continue
 			}
 			id, _ := signal.Body[0].(uint32)
 			d.mu.Lock()
 			action := d.actions[id]
-			delete(d.actions, id)
+			delete(d.actions, id) // clicked or closed: the entry is done either way
 			d.mu.Unlock()
-			if action != "" {
+			if signal.Name == "org.freedesktop.Notifications.ActionInvoked" && action != "" {
 				click(action)
 			}
 		}

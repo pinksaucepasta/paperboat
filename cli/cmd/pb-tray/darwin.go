@@ -33,7 +33,6 @@ var (
 	selAddItem, selSetTarget      = sel("addItem:"), sel("setTarget:")
 	selPerformOnMain              = sel("performSelectorOnMainThread:withObject:waitUntilDone:")
 	selDrain, selClicked          = sel("paperboatDrain"), sel("paperboatClicked:")
-	selTag, selSetTag             = sel("tag"), sel("setTag:")
 	nsString                      objc.Class
 	notificationsReady            bool
 	notificationActions           sync.Map // request identifier: action
@@ -48,7 +47,6 @@ type darwinBackend struct {
 	queue   []func()
 	target  objc.ID
 	item    objc.ID
-	actions map[int]string
 	last    string // the menu text shown
 	icon    tray.Icon
 	hasIcon bool
@@ -96,10 +94,8 @@ func (b *darwinBackend) newTarget() objc.ID {
 		[]objc.MethodDef{
 			{Cmd: selDrain, Fn: func(objc.ID, objc.SEL) { b.drain() }},
 			{Cmd: selClicked, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
-				b.mu.Lock()
-				action := b.actions[int(objc.Send[int64](sender, selTag))]
-				b.mu.Unlock()
-				if action != "" {
+				// The item carries its action: a menu replaced while open still runs what the user clicked.
+				if action := gostr(sender.Send(sel("representedObject"))); action != "" {
 					go b.click(action)
 				}
 			}},
@@ -203,18 +199,14 @@ func (b *darwinBackend) show(menu tray.Menu) {
 		b.last = text
 		b.setIcon(menu.Icon)
 		b.item.Send(sel("button")).Send(sel("setToolTip:"), nsstr(menu.Tooltip))
-		actions := map[int]string{}
-		root := b.buildMenu(menu.Items, actions)
-		b.mu.Lock()
-		b.actions = actions
-		b.mu.Unlock()
+		root := b.buildMenu(menu.Items)
 		b.item.Send(sel("setMenu:"), root)
 		root.Send(selRelease)
 	})
 }
 
-// buildMenu makes an NSMenu (+1 retained) of items; each actionable item gets a tag that names its action.
-func (b *darwinBackend) buildMenu(items []tray.Item, actions map[int]string) objc.ID {
+// buildMenu makes an NSMenu (+1 retained) of items; each actionable item carries its action ID (representedObject).
+func (b *darwinBackend) buildMenu(items []tray.Item) objc.ID {
 	menu := objc.ID(objc.GetClass("NSMenu")).Send(selAlloc).Send(selInit)
 	menu.Send(sel("setAutoenablesItems:"), false)
 	for _, item := range items {
@@ -229,10 +221,8 @@ func (b *darwinBackend) buildMenu(items []tray.Item, actions map[int]string) obj
 		entry := objc.ID(objc.GetClass("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
 			nsstr(item.Title), action, nsstr(item.Key))
 		if item.ID != "" {
-			tag := len(actions) + 1
-			actions[tag] = item.ID
 			entry.Send(selSetTarget, b.target)
-			entry.Send(selSetTag, int64(tag))
+			entry.Send(sel("setRepresentedObject:"), nsstr(item.ID))
 		}
 		entry.Send(sel("setEnabled:"), !item.Disabled && (item.ID != "" || len(item.Children) > 0))
 		if item.Checkbox && item.Checked {
@@ -242,7 +232,7 @@ func (b *darwinBackend) buildMenu(items []tray.Item, actions map[int]string) obj
 			entry.Send(sel("setToolTip:"), nsstr(item.Tooltip))
 		}
 		if len(item.Children) > 0 {
-			submenu := b.buildMenu(item.Children, actions)
+			submenu := b.buildMenu(item.Children)
 			entry.Send(sel("setSubmenu:"), submenu)
 			submenu.Send(selRelease)
 		}

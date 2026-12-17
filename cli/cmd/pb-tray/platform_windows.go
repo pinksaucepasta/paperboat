@@ -28,9 +28,12 @@ func hideConsole(command *exec.Cmd) { processlaunch.ConfigureBackground(command)
 func relaunch() {
 	executable, err := os.Executable()
 	if err == nil {
-		err = exec.Command(filepath.Join(filepath.Dir(executable), "Paperboat.exe")).Start()
+		err = exec.Command(filepath.Join(filepath.Dir(executable), "Paperboat.exe"), "-updated").Start()
 	}
 	if err != nil {
 		log.Printf("Paperboat menu: start the new version: %v", err)
 	}
 }
+
+// quitOnSignal: Windows stops the app with WM_CLOSE (fyne.io/systray removes the icon) or by terminating it.
+func quitOnSignal(backend) {}

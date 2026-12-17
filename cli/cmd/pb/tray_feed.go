@@ -30,6 +30,7 @@ import (
 func trayFeedCommand() *cobra.Command {
 	command := &cobra.Command{Use: "__tray-feed", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionTrayFeed}
 	command.Flags().Bool("login", false, "")
+	command.Flags().Bool("updated", false, "")
 	return command
 }
 
@@ -84,14 +85,18 @@ type trayFeed struct {
 	refused   bool
 	inboxSeen int // -1 until the first read
 	refresh   chan struct{}
-	rounds    int
-	done      chan struct{}
-	doneOnce  sync.Once
+	sendMu    sync.Mutex // serialises update()
+	// updated: the app started this feed right after an update (pb-tray -updated): say so once it is confirmed.
+	updated  bool
+	rounds   int
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 func actionTrayFeed(command *cobra.Command, _ []string) error {
 	login, _ := command.Flags().GetBool("login")
 	f := newTrayFeed(command, command.OutOrStdout(), defaultTrayFeedDeps(command), login)
+	f.updated, _ = command.Flags().GetBool("updated")
 	return f.run(command.InOrStdin())
 }
 
@@ -150,6 +155,9 @@ func (f *trayFeed) notify(title, body, action string) {
 
 // update changes the state under the lock and sends the menu when it changed.
 func (f *trayFeed) update(change func(*tray.State)) {
+	// One update at a time from change to send, so a menu built from older state never overwrites a newer one.
+	f.sendMu.Lock()
+	defer f.sendMu.Unlock()
 	f.mu.Lock()
 	change(&f.state)
 	state := f.state
@@ -285,9 +293,13 @@ func (f *trayFeed) noticeUpdate(update *tray.Update) {
 	}
 	key := update.Last.Result + " " + update.Last.To
 	f.mu.Lock()
-	previous := f.lastUpdate
-	f.lastUpdate = key
+	previous, afterUpdate := f.lastUpdate, f.updated
+	f.lastUpdate, f.updated = key, false
 	f.mu.Unlock()
+	// The feed that saw an update finish is the old version: it restarts the app, whose new feed says it.
+	if afterUpdate && update.Last.Result == "updated" && update.Last.To == update.Version {
+		previous = "after an update"
+	}
 	if previous == "" || previous == key {
 		return
 	}
@@ -431,6 +443,7 @@ func readTrayServer(f *trayFeed) (trayServerState, error) {
 }
 
 func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
+	base := command.Context() // readTrayServer re-sets the command's context each round; the snapshot stream keeps this one
 	return trayFeedDeps{
 		admin: adminapi.Call,
 		open:  platformOpenBrowser,
@@ -441,7 +454,7 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 		},
 		server: readTrayServer,
 		snapshots: func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error) {
-			paths, err := hostDependenciesOf(command.Context()).daemonPaths()
+			paths, err := hostDependenciesOf(base).daemonPaths()
 			var client *localapi.Client
 			if err == nil {
 				client, err = localapi.NewClient(paths.SocketPath, 5*time.Second)
