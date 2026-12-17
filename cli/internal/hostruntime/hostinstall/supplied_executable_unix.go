@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
@@ -47,43 +49,66 @@ func suppliedExecutableProblem(path string, info os.FileInfo, uid int) error {
 	return nil
 }
 
-// readSuppliedExecutable is the root step's read of the supplied pb: one descriptor opened without following a
-// link, that descriptor checked (suppliedExecutableProblem, size), and the bytes read must be exactly the ones the
-// caller verified (length and SHA-256), so a file changed after the check is refused. Root writes only these bytes.
-func readSuppliedExecutable(path string, loginUID int, source installsource.Source) (_ []byte, resultErr error) {
+// copySuppliedExecutable is the root step's copy of the supplied pb to target: one descriptor opened without following
+// a link, that descriptor checked (suppliedExecutableProblem, size), and target replaced only when the bytes copied
+// are exactly the ones the caller verified (length and SHA-256), so a file changed after the check is refused. Root
+// writes only these bytes. They stream through: the whole pb read into root's memory (io.ReadAll, ~2x the file while
+// it grew) stayed resident through the install's readiness wait and starved 512 MiB containers (canaries 2026-12-18).
+func copySuppliedExecutable(path string, loginUID int, source installsource.Source, target string) (resultErr error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return nil, ErrInvalidRequest
+		return ErrInvalidRequest
 	}
 	// O_NONBLOCK: opening a FIFO planted at path must not hang the root step; the descriptor check refuses it.
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
-		return nil, &SuppliedExecutableError{Path: path, Reason: "is not a regular file", Fix: "run the real pb file directly, not a link or directory"}
+		return &SuppliedExecutableError{Path: path, Reason: "is not a regular file", Fix: "run the real pb file directly, not a link or directory"}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("opening %s: %w", path, err)
+		return fmt.Errorf("opening %s: %w", path, err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, file.Close()) }()
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("inspecting %s: %w", path, err)
+		return fmt.Errorf("inspecting %s: %w", path, err)
 	}
 	if problem := suppliedExecutableProblem(path, info, loginUID); problem != nil {
-		return nil, problem
+		return problem
 	}
 	if info.Size() != source.Length || info.Size() < 1 || info.Size() > installsource.MaxBytes {
-		return nil, fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
+		return fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, installsource.MaxBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	sum := sha256.Sum256(data)
-	if int64(len(data)) != source.Length || hex.EncodeToString(sum[:]) != source.SHA256 {
-		return nil, fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
-	}
-	// The caller ran the same check on these bytes (same digest); this repeats it as root.
 	if err := binarytarget.Validate(path, runtime.GOOS, runtime.GOARCH); err != nil {
-		return nil, fmt.Errorf("%s is not a pb for this computer: %w", path, err)
+		return fmt.Errorf("%s is not a pb for this computer: %w", path, err)
 	}
-	return data, nil
+	verified := &verifiedReader{r: io.LimitReader(file, source.Length+1), hash: sha256.New(), source: source,
+		changed: fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)}
+	if err := atomicfile.WriteFrom(target, verified, ownedBy(0o755)); err != nil {
+		if verified.failed {
+			return verified.changed
+		}
+		return err
+	}
+	return nil
+}
+
+// verifiedReader reads the supplied pb and, at its end, fails with changed unless the bytes read were exactly the
+// verified length and SHA-256, so the copy is never published.
+type verifiedReader struct {
+	r       io.Reader
+	hash    hash.Hash
+	n       int64
+	source  installsource.Source
+	changed error
+	failed  bool
+}
+
+func (v *verifiedReader) Read(p []byte) (int, error) {
+	n, err := v.r.Read(p)
+	v.hash.Write(p[:n])
+	v.n += int64(n)
+	if errors.Is(err, io.EOF) && (v.n != v.source.Length || hex.EncodeToString(v.hash.Sum(nil)) != v.source.SHA256) {
+		v.failed = true
+		return n, v.changed
+	}
+	return n, err
 }

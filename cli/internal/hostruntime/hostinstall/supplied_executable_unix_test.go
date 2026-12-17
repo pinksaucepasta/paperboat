@@ -21,6 +21,9 @@ import (
 // source the caller would have verified for it.
 func suppliedCopy(t *testing.T) (string, []byte, installsource.Source) {
 	t.Helper()
+	oldOwner := fileOwner
+	fileOwner = -1 // the copy keeps the test's own owner (not root)
+	t.Cleanup(func() { fileOwner = oldOwner })
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -40,15 +43,38 @@ func suppliedCopy(t *testing.T) (string, []byte, installsource.Source) {
 	return path, data, installsource.Source{Version: "dev-test", Platform: runtime.GOOS, Architecture: runtime.GOARCH, Distribution: installsource.Custom, SHA256: hex.EncodeToString(sum[:]), Length: int64(len(data))}
 }
 
-func TestReadSuppliedExecutableReturnsTheVerifiedBytes(t *testing.T) {
+func TestCopySuppliedExecutableWritesTheVerifiedBytes(t *testing.T) {
 	path, data, source := suppliedCopy(t)
-	got, err := readSuppliedExecutable(path, os.Getuid(), source)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("read %d bytes, err %v", len(got), err)
+	target := filepath.Join(t.TempDir(), "pb")
+	if err := copySuppliedExecutable(path, os.Getuid(), source, target); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("target holds %d bytes, err %v", len(got), err)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("target mode %v, err %v", info, err)
 	}
 }
 
-func TestReadSuppliedExecutableRefuses(t *testing.T) {
+// 2026-12-18 canaries: the root step read the whole pb into memory (io.ReadAll, ~2x the file while it grew), which
+// stayed resident through the install's readiness wait, and two 512 MiB containers thrashed until the new service
+// missed its 90 s. The copy streams: it allocates a small fraction of the file.
+func TestCopySuppliedExecutableStreamsTheFile(t *testing.T) {
+	path, data, source := suppliedCopy(t)
+	target := filepath.Join(t.TempDir(), "pb")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if err := copySuppliedExecutable(path, os.Getuid(), source, target); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(len(data))/4 {
+		t.Fatalf("copying a %d-byte pb allocated %d bytes: the file was held in memory", len(data), allocated)
+	}
+}
+
+func TestCopySuppliedExecutableRefuses(t *testing.T) {
 	var refused *SuppliedExecutableError
 	t.Run("changed after the check", func(t *testing.T) {
 		path, data, source := suppliedCopy(t)
@@ -56,7 +82,7 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		if err := os.WriteFile(path, data, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readSuppliedExecutable(path, os.Getuid(), source); !errors.Is(err, ErrInvalidRequest) {
+		if err := copySuppliedExecutable(path, os.Getuid(), source, refusedTarget(t)); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatalf("changed bytes accepted: %v", err)
 		}
 	})
@@ -66,7 +92,7 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		if err := os.Symlink(path, link); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readSuppliedExecutable(link, os.Getuid(), source); !errors.As(err, &refused) {
+		if err := copySuppliedExecutable(link, os.Getuid(), source, refusedTarget(t)); !errors.As(err, &refused) {
 			t.Fatalf("link followed: %v", err)
 		}
 	})
@@ -77,7 +103,7 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		}
 		// Restored from 5de27f71b6 supplied_executable_unix_test.go (report §4 T2): the refusal must name
 		// its fix (`chmod go-w <path>`) and the offending 0775 mode, not just refuse by type.
-		_, err := readSuppliedExecutable(path, os.Getuid(), source)
+		err := copySuppliedExecutable(path, os.Getuid(), source, refusedTarget(t))
 		if !errors.As(err, &refused) || !strings.Contains(err.Error(), "chmod go-w "+path) || !strings.Contains(err.Error(), "0775") {
 			t.Fatalf("group-writable file accepted or refusal unnamed: %v", err)
 		}
@@ -91,7 +117,7 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 			t.Skip("root's own files are always accepted")
 		}
 		path, _, source := suppliedCopy(t)
-		if _, err := readSuppliedExecutable(path, os.Getuid()+1, source); !errors.As(err, &refused) {
+		if err := copySuppliedExecutable(path, os.Getuid()+1, source, refusedTarget(t)); !errors.As(err, &refused) {
 			t.Fatalf("another user's file accepted: %v", err)
 		}
 	})
@@ -101,7 +127,7 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		if err := syscall.Mkfifo(fifo, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readSuppliedExecutable(fifo, os.Getuid(), source); !errors.As(err, &refused) {
+		if err := copySuppliedExecutable(fifo, os.Getuid(), source, refusedTarget(t)); !errors.As(err, &refused) {
 			t.Fatalf("fifo accepted: %v", err)
 		}
 	})
@@ -116,8 +142,20 @@ func TestReadSuppliedExecutableRefuses(t *testing.T) {
 		}
 		sum := sha256.Sum256(script)
 		source := installsource.Source{SHA256: hex.EncodeToString(sum[:]), Length: int64(len(script))}
-		if _, err := readSuppliedExecutable(path, os.Getuid(), source); err == nil {
+		if err := copySuppliedExecutable(path, os.Getuid(), source, refusedTarget(t)); err == nil {
 			t.Fatal("a script was accepted as pb")
 		}
 	})
+}
+
+// refusedTarget is a target path a refused copy must never create.
+func refusedTarget(t *testing.T) string {
+	t.Helper()
+	target := filepath.Join(t.TempDir(), "pb")
+	t.Cleanup(func() {
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("a refused copy left %s: %v", target, err)
+		}
+	})
+	return target
 }

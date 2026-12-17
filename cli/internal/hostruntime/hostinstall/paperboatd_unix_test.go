@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -64,8 +65,14 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			}
 			return nil
 		},
-		// The fake source is a script: readSuppliedExecutable has its own tests.
-		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
+		// The fake source is a script: copySuppliedExecutable has its own tests.
+		copyExecutable: func(path string, _ int, _ installsource.Source, target string) error {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return atomicfile.Write(target, data, ownedBy(0o755))
+		},
 		// statedir.ReadInstall without its root-owner check (tests run unprivileged).
 		readInstall: func() (statedir.Install, error) {
 			data, err := os.ReadFile(statedir.InstallFile())
