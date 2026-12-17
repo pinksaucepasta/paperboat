@@ -10,7 +10,7 @@ import {
   recordingKinds,
   recordingPageSize,
   recordingsQuery,
-  recordingSentences,
+  recordingLoadError,
   type Recording,
   type RecordingCommandKeys,
 } from "@/lib/recordings"
@@ -147,11 +147,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       {query.isError && (
         <LoadError
           what="recordings"
-          error={
-            query.error instanceof ApiError && recordingSentences[query.error.code]
-              ? new ApiError(403, query.error.code, recordingSentences[query.error.code])
-              : query.error
-          }
+          error={recordingLoadError(query.error)}
           retry={() => query.refetch()}
         />
       )}
