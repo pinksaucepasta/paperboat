@@ -30,9 +30,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"go4.org/mem"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-derp-carrier
-	"go4.org/mem"
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authorized-derp-carrier
 	"tailscale.com/types/key"
