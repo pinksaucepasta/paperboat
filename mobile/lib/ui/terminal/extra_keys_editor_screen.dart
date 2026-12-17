@@ -72,10 +72,10 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                     : ReorderableListView.builder(
                         buildDefaultDragHandles: false,
                         itemCount: keys.length,
-                        onReorder: (from, to) {
+                        onReorderItem: (from, to) {
                           final moved = [...keys];
                           final key = moved.removeAt(from);
-                          moved.insert(to > from ? to - 1 : to, key);
+                          moved.insert(to, key);
                           prefs.setExtraKeys(moved);
                         },
                         itemBuilder: (context, i) {
@@ -88,7 +88,6 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                                 horizontal: Space.x2,
                                 vertical: Space.x1,
                               ),
-                              alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: cs.secondaryContainer,
                                 borderRadius: BorderRadius.circular(8),

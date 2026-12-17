@@ -28,13 +28,15 @@ class TerminalSettingsScreen extends StatelessWidget {
                 title: const Text('Vibrate'),
                 subtitle: const Text('When a program rings the terminal bell'),
                 value: bell.vibrate,
-                onChanged: (on) => prefs.setBell(bell.copyWith(vibrate: on)),
+                onChanged: (on) =>
+                    prefs.setBell(prefs.bell.copyWith(vibrate: on)),
               ),
               SwitchListTile(
                 contentPadding: padding,
                 title: const Text('Sound'),
                 value: bell.sound,
-                onChanged: (on) => prefs.setBell(bell.copyWith(sound: on)),
+                onChanged: (on) =>
+                    prefs.setBell(prefs.bell.copyWith(sound: on)),
               ),
               if (bell.sound)
                 ListTile(
@@ -45,7 +47,8 @@ class TerminalSettingsScreen extends StatelessWidget {
                     divisions: 20,
                     label: '${(bell.volume * 100).round()}%',
                     semanticFormatterCallback: (v) => '${(v * 100).round()}%',
-                    onChanged: (v) => prefs.setBell(bell.copyWith(volume: v)),
+                    onChanged: (v) =>
+                        prefs.setBell(prefs.bell.copyWith(volume: v)),
                   ),
                 ),
               SwitchListTile(
@@ -55,7 +58,8 @@ class TerminalSettingsScreen extends StatelessWidget {
                   'When a terminal rings its bell while it is not on screen',
                 ),
                 value: bell.notify,
-                onChanged: (on) => prefs.setBell(bell.copyWith(notify: on)),
+                onChanged: (on) =>
+                    prefs.setBell(prefs.bell.copyWith(notify: on)),
               ),
               const SectionHeader('Keys'),
               SwitchListTile(
