@@ -252,6 +252,8 @@ smoke_job() {
   export PATH=/usr/bin:$PATH # the system python3 (the image's pyenv one has no apt packages)
   apt_install sshpass python3-pexpect
   check python3 -m unittest discover -s tools/device-smoke -p 'test_*.py' -v -b
+  check python3 -m unittest discover -s e2e/selftests -t . -v -b
+  check python3 -m e2e plan --copies 1
   check python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v -b
 }
 
