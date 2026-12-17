@@ -9,6 +9,7 @@ import (
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 )
@@ -53,6 +54,26 @@ func TestVisitorRequestHasOneSupportReference(t *testing.T) {
 	}
 	if !strings.Contains(logged.String(), "edge_http_5xx") || !strings.Contains(logged.String(), sent) {
 		t.Fatalf("edge log = %q, want %s", logged.String(), sent)
+	}
+}
+
+// A control call made while serving a request is sent the request's reference (ControlTrace reads the reporter's
+// key), so the page the visitor sees and the control failure report are the same reference.
+func TestRequestReferenceReachesControlCalls(t *testing.T) {
+	producer, err := NewRequestTelemetry(RequestTelemetryConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var control string
+	handler := producer.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		control = reporting.SupportReference(r.Context())
+		writeErrorPage(w, http.StatusBadGateway, "")
+	}))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://app.example/", nil))
+	page := recorder.Header().Get(referenceHeader)
+	if !supportref.Valid(page) || control != page {
+		t.Fatalf("page reference %q, control call reference %q", page, control)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -24,16 +25,20 @@ type supportReferenceWriter interface {
 }
 
 // withRequestSupportReference returns ctx carrying a fresh reference, keeping
-// one already set by an outer edge handler.
+// one already set by an outer edge handler. The reporter reads its own key, so
+// the reference is set there too: a control call made for this request sends
+// it to the server (ControlTrace), and the page, the control failure's report
+// and the server's stored one are the same reference.
 func withRequestSupportReference(ctx context.Context) (context.Context, string) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if ref := supportref.FromContext(ctx); ref != "" {
-		return ctx, ref
+	ref := supportref.FromContext(ctx)
+	if ref == "" {
+		ref = newReference()
+		ctx = supportref.WithContext(ctx, ref)
 	}
-	ref := newReference()
-	return supportref.WithContext(ctx, ref), ref
+	return reporting.WithSupportReference(ctx, ref), ref
 }
 
 // requestSupportReference is the request's reference, or "" when the request

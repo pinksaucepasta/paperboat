@@ -59,7 +59,7 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 			Update *UpdateRequest `json:"update"`
 		} `json:"data"`
 	}
-	status, body, err := u.post(ctx, "/v1/selfhost/update/check", map[string]string{"version": version})
+	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", map[string]string{"version": version})
 	if err != nil {
 		return nil, err
 	}
@@ -71,9 +71,9 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(body, &refusal)
-		return nil, fmt.Errorf("%w: %s", ErrUpdateRequired, refusal.Error.Message)
+		return nil, fmt.Errorf("%w: %s (support reference %s)", ErrUpdateRequired, refusal.Error.Message, reference)
 	case status != http.StatusOK:
-		return nil, ResponseError{Status: status}
+		return nil, ResponseError{Status: status, SupportReference: reference}
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, errors.New("update check response is invalid")
@@ -83,32 +83,34 @@ func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest,
 
 // Report records one step of the running update, with the exact failure and its support reference.
 func (u *UpdateNode) Report(ctx context.Context, id, state, detail, supportReference string) error {
-	status, _, err := u.post(ctx, "/v1/selfhost/update/report", map[string]string{"id": id, "state": state, "detail": detail, "support_reference": supportReference})
+	status, _, reference, err := u.post(ctx, "/v1/selfhost/update/report", map[string]string{"id": id, "state": state, "detail": detail, "support_reference": supportReference})
 	if err != nil {
 		return err
 	}
 	if status != http.StatusNoContent {
-		return ResponseError{Status: status}
+		return ResponseError{Status: status, SupportReference: reference}
 	}
 	return nil
 }
 
-func (u *UpdateNode) post(ctx context.Context, path string, in any) (int, []byte, error) {
+// post returns the status, body and the support reference the server answered under.
+func (u *UpdateNode) post(ctx context.Context, path string, in any) (int, []byte, string, error) {
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.ControlURL()+path, bytes.NewReader(payload))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+u.node.credential)
 	req.Header.Set("Content-Type", "application/json")
+	sent := sendReference(ctx, req)
 	response, err := u.node.http.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
-	return response.StatusCode, body, err
+	return response.StatusCode, body, answeredReference(response, sent), err
 }
