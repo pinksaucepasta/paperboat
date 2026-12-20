@@ -185,10 +185,16 @@ class _PagedListState<T> extends State<PagedList<T>>
   Future<void> _fetch() async {
     final generation = ++_generation;
     final key = _key;
+    final scope = _cache.scope;
     try {
       final page = await widget.fetch(_q, _filter, null);
-      if (!mounted || generation != _generation || _stale(page)) return;
-      _cache.write<T>(key, page);
+      if (!mounted ||
+          generation != _generation ||
+          scope != _cache.scope ||
+          _stale(page)) {
+        return;
+      }
+      _cache.write<T>(key, page, scope: scope);
       setState(() => _show(page));
     } catch (e) {
       if (!mounted || generation != _generation) return;

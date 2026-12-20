@@ -100,10 +100,14 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     String kind,
     Future<Paged<Object?>> page,
     void Function(int) set,
-  ) => page.then((p) {
-    _pages.write<Object?>('count:$kind:${_m.id}', p);
-    if (mounted) setState(() => set(p.total));
-  }, onError: (Object _) {});
+  ) {
+    final scope = _pages.scope;
+    page.then((p) {
+      if (!mounted || scope != _pages.scope) return;
+      _pages.write<Object?>('count:$kind:${_m.id}', p, scope: scope);
+      setState(() => set(p.total));
+    }, onError: (Object _) {});
+  }
 
   @override
   void dispose() {

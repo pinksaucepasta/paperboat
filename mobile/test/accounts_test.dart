@@ -88,6 +88,7 @@ void main() {
   ) async {
     final core = twoAccounts();
     final models = await pumpApp(tester, core);
+    final cacheScope = models.pages.scope;
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
@@ -97,7 +98,7 @@ void main() {
       find.descendant(of: inSheet, matching: find.text('Add account')),
       findsOneWidget,
     );
-    // The account in use is marked and does nothing; the other one switches without a sign-in.
+    // The account in use is marked; the other one switches without a sign-in.
     await tester.tap(
       find.descendant(of: inSheet, matching: find.text('grace@example.test')),
     );
@@ -105,6 +106,8 @@ void main() {
     expect(core.calls, contains('account.switch slot-grace'));
     expect(core.calls, isNot(contains('signIn.start')));
     expect(models.session.account?.email, 'grace@example.test');
+    // The first account's list pages are gone from the cache.
+    expect(models.pages.scope, greaterThan(cacheScope));
     expect(inSheet, findsNothing);
     // Settings showed the account left, so it closes with the sheet.
     expect(find.byType(SettingsScreen), findsNothing);

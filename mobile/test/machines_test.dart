@@ -914,6 +914,8 @@ void main() {
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('work'), findsOneWidget);
     expect(find.byType(Skeleton), findsNothing);
+    // The rows are the cache's: the list was built again and its read is still pending.
+    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 2);
 
     core.listGate!.complete();
     await settle(tester);

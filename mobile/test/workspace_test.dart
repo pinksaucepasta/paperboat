@@ -131,9 +131,10 @@ void main() {
     tester,
   ) async {
     final core = coreIn(personal);
-    await pumpApp(tester, core);
+    final models = await pumpApp(tester, core);
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('Search machines'), findsNothing);
+    final cacheScope = models.pages.scope;
     final machines = count(core, 'machines.list');
     final inbox = count(core, 'inbox.list');
 
@@ -143,6 +144,8 @@ void main() {
     await choose(tester, 'Acme');
 
     expect(core.calls, contains('workspace.set w1'));
+    // The old workspace's list pages are gone from the cache.
+    expect(models.pages.scope, greaterThan(cacheScope));
     expect(count(core, 'machines.list'), machines + 1);
     expect(count(core, 'inbox.list'), inbox + 1);
     // Back at Home with nothing of the old workspace open.

@@ -11,6 +11,11 @@ class PageCache {
 
   final Map<String, Paged<Object?>> _pages = {};
 
+  /// Counts the times the cache was emptied. A fetch notes it when it starts and hands it to [write]: a reply that
+  /// crossed a workspace or account switch, or a sign-out, must not put the old scope's rows back.
+  int get scope => _scope;
+  int _scope = 0;
+
   Paged<T>? read<T>(String key) {
     final page = _pages[key];
     if (page == null) return null;
@@ -22,7 +27,8 @@ class PageCache {
     );
   }
 
-  void write<T>(String key, Paged<T> page) {
+  void write<T>(String key, Paged<T> page, {required int scope}) {
+    if (scope != _scope) return;
     _pages.remove(key); // the newest is last
     _pages[key] = Paged<Object?>(
       page.items,
@@ -35,5 +41,8 @@ class PageCache {
     }
   }
 
-  void clear() => _pages.clear();
+  void clear() {
+    _pages.clear();
+    _scope++;
+  }
 }
