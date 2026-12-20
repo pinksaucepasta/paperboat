@@ -181,6 +181,22 @@ export class InboxUploadFailed extends Error {
   }
 }
 
+/**
+ * Tells the server that the files about to go up the terminal session's connection are for this app: the server
+ * checks the app, the session and its machine, and holds the delivery the app collects. It refuses an app that is not
+ * open ("The Paperboat app is offline…") before any byte moves.
+ */
+export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: File[]) =>
+  api<{ delivery_id: string; machine_id: string }>(`apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      terminal_session_id: sessionId,
+      file_count: files.length,
+      declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
+    }),
+  })
+
 /** The file name in an Inbox path as the machine reports it (either kind of separator). It may differ from the uploaded name when the Inbox already held one. */
 export const inboxBasename = (path: string) => path.split(/[\\/]/).pop() ?? path
 
@@ -194,12 +210,14 @@ export const splitBatches = <T>(files: T[], size = FILE_TRANSFER_MAX_BATCH_FILES
  * canceled. It counts toward the plan's browser-terminal limit while it runs. More files than a batch holds go
  * in batches, one after another on the same connection, with one progress. `done` resolves with where the machine
  * published each file (its Inbox paths, in order) and rejects with an `InboxUploadFailed` whose message is safe to show.
+ * With `app` the machine holds the files for that app of the account to collect instead (no paths come back).
  */
 export function uploadToInbox(
   machine: { id: string },
   workspace: string,
   files: File[],
   onProgress: (progress: InboxUploadProgress) => void,
+  app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {
   let canceled = false
   let cancelUpload: () => unknown = () => undefined
@@ -233,6 +251,7 @@ export function uploadToInbox(
     try {
       browser = await loadBrowserTerminal()
       sessionID = (await startShell(machine.id, workspace)).id
+      if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
       await retryTransient(
         async () => {
           let ready!: { resolve: () => void; reject: (error: Error) => void }
@@ -275,7 +294,7 @@ export function uploadToInbox(
       cancelUpload = () => uploader.cancel()
       for (const batch of splitBatches(files)) {
         if (canceled) throw new FilePasteError("canceled")
-        await uploader.upload(batch)
+        await uploader.upload(batch, app?.id)
         receipts.push(...uploader.receipts)
         filesDone += batch.length
         doneBytes += batch.reduce((sum, file) => sum + file.size, 0)

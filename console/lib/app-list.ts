@@ -6,15 +6,14 @@ import { MACHINE_PRESENCE_POLL_MS, type App } from "@/lib/api"
 import { queryKeys, keepWithinWorkspace } from "@/lib/query-keys"
 
 /**
- * One page of the account's signed-in apps (phones, TVs), last seen first, searched and counted by the server.
- * Online state changes show within 3 s while the Apps tab is on screen (`poll`); behind another tab the list is
- * fetched once, for the tab's count.
+ * The first page of the account's signed-in apps (phones, TVs), last seen first, searched and counted by the
+ * server; they are rows of the Devices list. Online state changes show within 3 s while the page is visible.
  */
-export const appListQuery = (workspace: string, text: string, page: number, poll: boolean) =>
+export const appListQuery = (workspace: string, text: string) =>
   queryOptions({
-    queryKey: queryKeys.appList(workspace, text, page),
-    queryFn: ({ signal }) => cursorPage<App>("apps", { workspace, ...(text && { q: text }) }, page, signal),
+    queryKey: queryKeys.appList(workspace, text),
+    queryFn: ({ signal }) => cursorPage<App>("apps", { workspace, ...(text && { q: text }) }, 1, signal),
     placeholderData: keepWithinWorkspace(workspace),
-    refetchInterval: poll ? MACHINE_PRESENCE_POLL_MS : false,
+    refetchInterval: MACHINE_PRESENCE_POLL_MS,
     refetchIntervalInBackground: false,
   })

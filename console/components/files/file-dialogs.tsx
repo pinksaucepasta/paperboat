@@ -4,7 +4,7 @@ import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon, XIcon }
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { useMachines, useWorkspace, type App, type Machine } from "@/lib/api"
 import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import { fileKeys, sendToMachine, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
@@ -132,6 +132,73 @@ function statusLine(runs: Run[], busy: boolean) {
     : `Sent ${runs[0].uploads.length} ${runs[0].uploads.length === 1 ? "file" : "files"} to ${runs.length} machines’ Inboxes.`
 }
 
+/** Bytes sent so far, shared out over the files in order for the per-file bars. */
+function fileStates(files: File[], transferredBytes: number, filesDone: number): Partial<Upload>[] {
+  let before = 0
+  return files.map((file, index) => {
+    const progress = file.size ? Math.min(1, Math.max(0, (transferredBytes - before) / file.size)) : 0
+    before += file.size
+    return index < filesDone ? { state: "sent", progress: 1 } : { state: "sending", progress }
+  })
+}
+
+/** The drop target both send dialogs share: drop files on it or click to choose them. */
+function FileDropZone({
+  disabled,
+  title,
+  hint,
+  onFiles,
+}: {
+  disabled: boolean
+  /** Replaces "Drop files here" (files already waiting for a destination). */
+  title?: string
+  hint?: string
+  onFiles: (files: File[]) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        data-file-drop
+        disabled={disabled}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = "copy"
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setOver(false)
+          onFiles(Array.from(event.dataTransfer.files))
+        }}
+        className={cn(
+          "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
+          over && "border-ring bg-ring/5",
+        )}
+      >
+        <UploadSimpleIcon className="size-5 text-muted-foreground" />
+        <span className="font-medium">{title ?? (over ? "Drop to send" : "Drop files here")}</span>
+        <span className="text-xs text-muted-foreground">{hint ?? "or click to choose"}</span>
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          const chosen = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ""
+          onFiles(chosen)
+        }}
+      />
+    </>
+  )
+}
+
 /**
  * Drop files, they go to one or more machines' Inboxes. The destinations are one line above the
  * drop zone ("To homelab ✕ build ✕ Add machine ▾"), so dropping is the only step; each file shows
@@ -160,8 +227,6 @@ export function SendFilesDialog({
   const ids = selected.map((entry) => entry.id)
   const [runs, setRuns] = useState<Run[]>([])
   const cancels = useRef<(() => void)[]>([])
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
 
   const update = (run: number, index: number, change: Partial<Upload>) =>
     setRuns((current) =>
@@ -175,14 +240,9 @@ export function SendFilesDialog({
   const sendTo = async (run: number, target: Machine, files: File[]) => {
     // One connection per machine; it takes the files in batches, one after another, shown as one list.
     // Bytes sent so far are shared out over the files in order for the per-file bars.
-    const upload = uploadToInbox(target, workspace?.id ?? "personal", files, ({ transferredBytes, filesDone }) => {
-      let before = 0
-      files.forEach((file, index) => {
-        const progress = file.size ? Math.min(1, Math.max(0, (transferredBytes - before) / file.size)) : 0
-        before += file.size
-        update(run, index, index < filesDone ? { state: "sent", progress: 1 } : { state: "sending", progress })
-      })
-    })
+    const upload = uploadToInbox(target, workspace?.id ?? "personal", files, ({ transferredBytes, filesDone }) =>
+      fileStates(files, transferredBytes, filesDone).forEach((change, index) => update(run, index, change)),
+    )
     cancels.current.push(upload.cancel)
     files.forEach((_, index) => update(run, index, { state: "sending" }))
     try {
@@ -283,39 +343,12 @@ export function SendFilesDialog({
               onAdd={(id) => setPicked([...ids, id])}
               onRemove={(id) => setPicked(ids.filter((entry) => entry !== id))}
             />
-            <button
-              type="button"
-              data-file-drop
+            <FileDropZone
               disabled={!selected.length}
-              onClick={() => inputRef.current?.click()}
-              onDragOver={(event) => {
-                event.preventDefault()
-                event.dataTransfer.dropEffect = "copy"
-                setOver(true)
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={(event) => {
-                event.preventDefault()
-                setOver(false)
-                void start(Array.from(event.dataTransfer.files))
-              }}
-              className={cn(
-                "flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-surface text-sm transition-colors outline-none hover:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
-                over && "border-ring bg-ring/5",
-              )}
-            >
-              <UploadSimpleIcon className="size-5 text-muted-foreground" />
-              <span className="font-medium">
-                {waiting
-                  ? `${waiting} ${waiting === 1 ? "file" : "files"} waiting`
-                  : over
-                    ? "Drop to send"
-                    : "Drop files here"}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {waiting ? "They send once you choose a machine" : "or click to choose"}
-              </span>
-            </button>
+              title={waiting ? `${waiting} ${waiting === 1 ? "file" : "files"} waiting` : undefined}
+              hint={waiting ? "They send once you choose a machine" : undefined}
+              onFiles={(chosenFiles) => void start(chosenFiles)}
+            />
             <p className="text-xs text-muted-foreground">
               {selected.length
                 ? `Files land in ${plural ? "each machine’s" : `${selected[0].alias}’s`} Paperboat Inbox, in its Downloads folder.`
@@ -325,17 +358,108 @@ export function SendFilesDialog({
                     ? "Choose a machine to send to"
                     : "No machine can receive files right now. Bring a machine online to send."}
             </p>
-            <input
-              ref={inputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(event) => {
-                const chosenFiles = Array.from(event.currentTarget.files ?? [])
-                event.currentTarget.value = ""
-                void start(chosenFiles)
-              }}
-            />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * "Send files…" on a phone or TV in the Devices list. An app never listens, so a machine that receives files holds
+ * them until the app collects them while Paperboat is open on it; the upload rides that machine's encrypted terminal
+ * connection like a send to a machine.
+ */
+export function SendToAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
+  const machines = useMachines()
+  const workspace = useWorkspace()
+  const holders = (machines.data ?? []).filter((entry) => canReceive(entry) && canHostTerminal(entry))
+  const [picked, setPicked] = useState("")
+  const holder = holders.find((entry) => entry.id === picked) ?? holders[0]
+  const [uploads, setUploads] = useState<Upload[]>([])
+  const cancel = useRef<() => void>(undefined)
+  const busy = uploads.some((entry) => entry.state === "sending")
+
+  const start = async (files: File[]) => {
+    if (!holder || !files.length || uploads.length) return
+    setUploads(files.map((file) => ({ file, progress: 0, state: "sending" })))
+    const change = (states: Partial<Upload>[]) =>
+      setUploads((current) => current.map((upload, index) => ({ ...upload, ...states[index] })))
+    const upload = uploadToInbox(
+      holder,
+      workspace?.id ?? "personal",
+      files,
+      ({ transferredBytes, filesDone }) => change(fileStates(files, transferredBytes, filesDone)),
+      app,
+    )
+    cancel.current = upload.cancel
+    try {
+      await upload.done
+      change(files.map(() => ({ state: "sent", progress: 1 })))
+    } catch (error) {
+      // The files of the batches before the failed one are held already; the rest keep the reason.
+      const delivered = error instanceof InboxUploadFailed ? error.filesDone : 0
+      change(files.map((_, index) => (index < delivered ? { state: "sent", progress: 1 } : { state: "failed", error: (error as Error).message })))
+    }
+  }
+
+  const sent = uploads.filter((entry) => entry.state === "sent").length
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (next) return
+        cancel.current?.()
+        onClose()
+      }}
+    >
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Send files to {app.label}</DialogTitle>
+        </DialogHeader>
+        {uploads.length ? (
+          <div className="flex min-w-0 flex-col gap-3">
+            <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+              {uploads.map((entry, index) => (
+                <UploadRow key={index} entry={entry} />
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground" role="status">
+              {busy
+                ? `Sending to ${app.label}…`
+                : `Sent ${sent} of ${uploads.length}. ${app.label} receives them when Paperboat is open on it.`}
+            </p>
+            {!busy && (
+              <DialogFooter>
+                <Button size="lg" onClick={onClose}>
+                  Done
+                </Button>
+              </DialogFooter>
+            )}
+          </div>
+        ) : (
+          <>
+            {holder && (
+              <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+                <span>Held on</span>
+                <Choice
+                  name="files-app-holder"
+                  label={holder.alias}
+                  value={holder.id}
+                  min={2}
+                  options={holders.map((entry) => ({ value: entry.id, label: entry.alias }))}
+                  onChange={setPicked}
+                />
+              </div>
+            )}
+            <FileDropZone disabled={!holder} onFiles={(files) => void start(files)} />
+            <p className="text-xs text-muted-foreground">
+              {holder
+                ? `${app.label} receives them in its Paperboat Inbox when Paperboat is open on it.`
+                : machines.isPending
+                  ? "Files wait on a machine until the app collects them."
+                  : `No machine can hold files for ${app.label} right now. Bring a machine online to send.`}
+            </p>
           </>
         )}
       </DialogContent>

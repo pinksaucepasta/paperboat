@@ -28,7 +28,7 @@ import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
-import { AppsTable } from "@/components/app-rows"
+import { AppRow } from "@/components/app-rows"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { useMachineQuery, useMachineUrl, type MachineTab } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
@@ -60,29 +60,27 @@ export function MachineTable() {
   )
   const applied = (Object.entries(parsed.filters) as [FilterKey, string][]).filter(([key]) => keys.includes(key))
   const filtered = Boolean(parsed.text) || applied.length > 0
-  const [selected, setTab] = useTab()
-  // Apps belong to the account, so a team workspace has no Apps tab.
-  const appsHere = workspace?.kind !== "team"
-  const tab = selected === "apps" && !appsHere ? "direct" : selected
+  const [tab, setTab] = useTab()
   const pages = usePages(query, tab)
-  // Every tab is listed with the same search (machines also with the filters): the other tabs' first pages give their counts.
+  // Every tab is listed with the same search and filters: the other tab's first page gives its count.
   const filters = Object.fromEntries(applied)
   const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct")
   const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
-  const apps = useAppList(workspace?.id, parsed.text, tab === "apps" ? pages.page : 1, appsHere, tab === "apps")
   const machines = tab === "recipes" ? recipe : direct
-  const list = tab === "apps" ? apps : machines
+  const list = machines
   const recipeTab = tab === "recipes"
-  const appsTab = tab === "apps"
-  const titles = { direct: "Machines", recipes: "Recipe machines", apps: "Apps" }
-  const totals = { direct: direct.data?.total, recipes: recipe.data?.total, apps: apps.data?.total }
-  const tabs = shownTabs(
-    tab,
-    filtered,
-    Boolean(parsed.text),
-    { total: totals.recipes, isError: recipe.isError },
-    appsHere ? { total: totals.apps, isError: apps.isError } : undefined,
-  ).map((id) => ({ id, title: titles[id], count: totals[id] }))
+  // Phones and TVs signed in with the app are devices too: rows of the Devices list, after the machines. They belong
+  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
+  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
+  const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
+  const appRows = !recipeTab && lastPage ? (apps.data?.items ?? []) : []
+  const titles = { direct: "Devices", recipes: "Recipe machines" }
+  const totals = { direct: direct.data && direct.data.total + (apps.data?.total ?? 0), recipes: recipe.data?.total }
+  const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
+    id,
+    title: titles[id],
+    count: totals[id],
+  }))
   const showTabs = tabs.length > 1
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them) sizes the loading rows.
@@ -90,7 +88,7 @@ export function MachineTable() {
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, (appsTab ? apps.data?.items : shown)?.length)
+  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, shown && shown.length + appRows.length)
   const total = list.data?.total ?? 0
 
   return (
@@ -103,7 +101,7 @@ export function MachineTable() {
           </InputGroupAddon>
           <InputGroupInput
             className="md:text-sm"
-            placeholder={appsTab ? "Search apps" : "Search machines"}
+            placeholder="Search devices"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             spellCheck={false}
@@ -121,13 +119,12 @@ export function MachineTable() {
             </InputGroupAddon>
           )}
         </InputGroup>
-        {/* Apps are searched by name only: the filters are machine filters. */}
-        {!appsTab && <FilterButton query={query} keys={keys} filters={parsed.filters} onQuery={setQuery} tags={tags} />}
+        <FilterButton query={query} keys={keys} filters={parsed.filters} onQuery={setQuery} tags={tags} />
         <div className="ml-auto">
           <AddMachineDialog />
         </div>
       </div>
-      {filtered && !appsTab && list.data && (
+      {filtered && list.data && (
         <div className="flex flex-wrap items-center gap-2">
           {applied.map(([key, value]) => (
             <FilterChip key={key} name={key} value={value} query={query} onQuery={setQuery} tags={tags} />
@@ -177,10 +174,8 @@ export function MachineTable() {
         aria-labelledby={showTabs ? `machines-tab-${tab}` : undefined}
         tabIndex={showTabs ? 0 : undefined}
       >
-        {appsTab && <AppsTable apps={apps.data?.items} pending={apps.isPending} rows={lastRows ?? 3} />}
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-        {!appsTab && (
-          <table className="w-full table-fixed text-sm">
+        <table className="w-full table-fixed text-sm">
             <colgroup>
               <col />
               {recipeTab && <col className="hidden w-[16%] md:table-column" />}
@@ -241,20 +236,17 @@ export function MachineTable() {
                   running={runningFailed ? null : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))}
                 />
               ))}
+              {appRows.map((app) => (
+                <AppRow key={app.id} app={app} />
+              ))}
             </tbody>
-          </table>
-        )}
-        {isError && <LoadError what={appsTab ? "apps" : "machines"} error={error} retry={() => refetch()} />}
+        </table>
+        {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {appsTab && list.data && total === 0 && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {parsed.text ? "No apps match this search" : "Apps you sign in on a phone or TV appear here"}
-          </p>
-        )}
-        {!appsTab && list.data && total === 0 && !filtered && (
+        {list.data && total === 0 && !filtered && !apps.data?.total && (
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
-        {!appsTab && list.data && total === 0 && filtered && (
+        {list.data && total === 0 && filtered && !appRows.length && (
           <p className="py-12 text-center text-sm text-muted-foreground">
             No machines match these filters
           </p>
@@ -268,8 +260,8 @@ function useMachineList(workspace: string | undefined, text: string, filters: Fi
   return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
 }
 
-function useAppList(workspace: string | undefined, text: string, page: number, enabled: boolean, poll: boolean) {
-  return useApiQuery({ ...appListQuery(workspace ?? "", text, page, poll), enabled: enabled && Boolean(workspace) })
+function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
+  return useApiQuery({ ...appListQuery(workspace ?? "", text), enabled: enabled && Boolean(workspace) })
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
@@ -434,7 +426,7 @@ function usePages(query: string, tab: MachineTab) {
   return { page, go }
 }
 
-/** The selected tab, in the URL (?tab=recipes or ?tab=apps; the Machines tab has no parameter); switching starts at page 1. */
+/** The selected tab, in the URL (?tab=recipes; the Devices tab has no parameter); switching starts at page 1. */
 function useTab(): [MachineTab, (tab: MachineTab) => void] {
   const url = useMachineUrl()
   const [chosen, setChosen] = useState<{ tab: MachineTab; url: typeof url } | null>(null)
