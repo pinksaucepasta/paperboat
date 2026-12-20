@@ -356,14 +356,20 @@ class _KeyCellState extends State<_KeyCell> {
                   ? Border(bottom: BorderSide(color: cs.onPrimary, width: 3))
                   : null,
             ),
+            // The stack fills the key: left to shrink to the label, the swipe-up mark below sat in the corner of the
+            // label's own box and was drawn over it ("/" over "\", "-" beside "|"), which read as a broken font.
             child: Stack(
-              alignment: Alignment.center,
+              fit: StackFit.expand,
               children: [
-                Text(
-                  def.label,
-                  maxLines: 1,
-                  style: AppText.mono(weight: 500).copyWith(
-                    color: on || _down ? cs.onPrimary : cs.onSecondaryContainer,
+                Center(
+                  child: Text(
+                    def.label,
+                    maxLines: 1,
+                    style: AppText.mono(weight: 500).copyWith(
+                      color: on || _down
+                          ? cs.onPrimary
+                          : cs.onSecondaryContainer,
+                    ),
                   ),
                 ),
                 // A small mark in the corner says a swipe up does something.
