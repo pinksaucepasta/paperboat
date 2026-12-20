@@ -68,13 +68,33 @@ GROUP_MARGIN = 300  # seconds on top of the planner's estimate of a group cell: 
 
 
 def group_lease(tests, platform, data=None):
-    """Seconds of lease a group cell asks of every runner it claims: the planner's estimate of the cell (its fixture,
-    P95_FACTOR x its rows' measured steps, its cleanup) plus GROUP_MARGIN, at most what its rows would ask one by one.
+    """Seconds of lease a group cell asks of every runner it claims. A runner's lease cannot be extended (a GitHub or
+    CircleCI job ends at its hour), so the ask must cover every row to its own limit: the later of the planner's estimate
+    of the cell (fixture, P95_FACTOR x the rows' measured steps, cleanup) and the end of the row that ends last (the
+    steps before it at that pace, then its own lease_term), plus GROUP_MARGIN, at most what the rows ask one by one.
     Summing each row's own ask (setup, margin and 1.5 x p95 of a whole cell, every time) asked 5,000-12,000 s for cells
-    the plan keeps under 30 minutes (golden-20261217), which no 60-minute circlepool host can honestly serve."""
+    the plan keeps under 30 minutes (golden-20261217); the estimate alone (be50c2272a) left 53 of 61 rows asking more
+    than the cell did, so a slow day ended the host under a running row."""
     fixture, steps, cleanup = plan.cell_parts(list(tests), platform)
     rows = durations.SETUP_SECONDS + sum(lease_term(test, platform, data) for test in tests) + durations.LEASE_MARGIN
-    return min(rows, fixture + math.ceil(durations.P95_FACTOR * steps) + cleanup + GROUP_MARGIN)
+    cell = fixture + math.ceil(durations.P95_FACTOR * steps) + cleanup
+    done = fixture
+    for test in tests:
+        cell = max(cell, done + lease_term(test, platform, data) + cleanup)
+        done += math.ceil(durations.P95_FACTOR * plan.row_steps(test, platform)[0])
+    return min(rows, cell + GROUP_MARGIN)
+
+
+def row_start_problem(shared, test, data=None, now=None):
+    """Why the row must not start on this fixture, or None: a host whose lease ends before the row's own limit would be
+    taken from under it (a lease cannot be extended: runner keep). The row is SETUP-FAIL, a rerun on a fresh host."""
+    ends = [watch.lease_end for watch in shared.base._runners if watch.lease_end is not None]
+    need = lease_term(test, shared.base.platform, data) + plan.CLEANUP
+    left = int(min(ends) - (time.time() if now is None else now)) if ends else None
+    if left is not None and left < need:
+        return (f'{test.id} did not start: the cell\'s host lease ends in {max(left, 0)}s and the row may take {need}s '
+                f'(its own limit and the cleanup); rerun it on a fresh host')
+    return None
 
 
 def group_test(tests, platform, data=None, name='group'):
@@ -314,8 +334,9 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
     """One row on the shared fixture: its verdict, its evidence if it did not pass, its cleanups. -> the record."""
     base = shared.base
     row = RowT(shared, test, directory, broken)
-    if shared.broken:
-        record = skipped_record(test, base.platform, copy, run_id, shared.broken)
+    short = None if shared.broken else row_start_problem(shared, test, _measured())
+    if shared.broken or short:
+        record = skipped_record(test, base.platform, copy, run_id, shared.broken or short)
         record.update(directory=str(row.dir), started=int(row.started))
         row.write(record, True)
         row._transcript.close()

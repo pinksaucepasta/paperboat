@@ -1,15 +1,17 @@
 """Grouped mode: rows share one fixture, keep their own verdicts, and a row that breaks the fixture is not blamed on the
 rows after it. Fake accounts and machines, no devices, no network: `python3 -m unittest`."""
+import dataclasses
 import json
 import math
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 from e2e.core import group, meta, plan, platforms as P, runner, verdict as V
 from e2e.core.context import T
-from e2e.fixtures import accounts, devices, serverlogs
+from e2e.fixtures import accounts, devices, durations, serverlogs
 
 
 class FakeDevice:
@@ -189,29 +191,63 @@ class Claims(World):
     def test_the_lease_asked_is_the_planned_cell_with_a_margin(self):
         tests = [fake_test('G-90', None), fake_test('G-91', None)]
         fixture, steps, cleanup = plan.cell_parts(tests, P.LINUX)
-        self.assertEqual(group.group_test(tests, P.LINUX).lease_term,
-                         min(900 + 120 + 600, fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN))
+        self.assertGreaterEqual(group.group_test(tests, P.LINUX).lease_term,
+                                fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN)
+        self.assertLessEqual(group.group_test(tests, P.LINUX).lease_term, 900 + 120 + 600)
         self.assertEqual(group.group_test(tests, P.LINUX).needs, ('account', 'browser', 'devices:1'))
 
 
 class PlannedLeases(unittest.TestCase):
-    def test_every_planned_group_cell_fits_a_fresh_60_minute_host(self):
+    def test_every_planned_group_cell_asks_at_most_its_rows_one_by_one(self):
         """golden-20261217 asked 5,000-12,000 s for cells the plan keeps under 30 minutes (the sum of every row's own
-        ask), so a cell either waited for a long GitHub host or took a circlepool one that ended under it."""
+        ask, setup and margin each time)."""
+        data = durations.load()
         for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
             with self.subTest(cell=f'{cell.name} {cell.platform}'):
-                lease = group.group_lease(cell.tests, cell.platform)
-                self.assertLess(lease, 3600 - 600)
-                # it covers the cell (fixture, every row's steps, cleanup) with room, not each row's own one-row-cell ask:
-                # that counts a sign-up, installs and cleanup per row, which the group pays once
-                self.assertGreaterEqual(lease, sum(plan.cell_parts(list(cell.tests), cell.platform)) + group.GROUP_MARGIN)
+                fixture, steps, cleanup = plan.cell_parts(list(cell.tests), cell.platform)
+                lease = group.group_lease(cell.tests, cell.platform, data)
+                self.assertGreaterEqual(lease, fixture + math.ceil(1.5 * steps) + cleanup + group.GROUP_MARGIN)
+                self.assertLessEqual(lease, durations.SETUP_SECONDS + durations.LEASE_MARGIN
+                                     + sum(group.lease_term(t, cell.platform, data) for t in cell.tests))
 
+    def test_the_lease_asked_covers_every_row_to_its_own_limit(self):
+        """A runner's lease cannot be extended: a host that ends while a row is inside its limit fails that row for a
+        reason that is not the product's. be50c2272a asked the planner's estimate, 53 of 61 rows asked more than the cell."""
+        data = durations.load()
+        for cell in plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)[0]:
+            lease = group.group_lease(cell.tests, cell.platform, data)
+            fixture, _, cleanup = plan.cell_parts(list(cell.tests), cell.platform)
+            done = fixture
+            for test in cell.tests:
+                with self.subTest(cell=f'{cell.name} {cell.platform}', row=test.id):
+                    self.assertGreaterEqual(lease, done + group.lease_term(test, cell.platform, data) + cleanup + group.GROUP_MARGIN)
+                done += math.ceil(durations.P95_FACTOR * plan.row_steps(test, cell.platform)[0])
+
+
+class RowStart(World):
+    def test_a_row_does_not_start_on_a_host_that_ends_before_its_own_limit_and_a_shorter_row_still_runs(self):
+        ran = []
+        self.row('G-90', lambda t: ran.append('G-90'))
+        self.row('G-91', lambda t: ran.append('G-91'))
+        for test_id, seconds in (('G-90', 3000), ('G-91', 100)):
+            self.rows[test_id] = dataclasses.replace(self.rows[test_id], timeout=seconds)
+        real = group.Shared.prepare
+
+        def prepare(shared):
+            real(shared)
+            shared.base.watch_runner(mock.Mock(lease_end=time.time() + 1000))  # the host ends in 1000 s
+        with mock.patch.object(group.Shared, 'prepare', prepare):
+            code, rows, cell = self.go(['G-90', 'G-91'])
+        self.assertEqual(ran, ['G-91'], 'G-90 may take 3000 s: it never starts on a host with 1000 s left')
+        self.assertEqual(rows['G-90']['verdict'], V.SETUP_FAIL)
+        self.assertIn('did not start', rows['G-90']['reason'])
+        self.assertEqual(rows['G-91']['verdict'], V.PASS)
 
 
 class Breakage(World):
     def test_a_row_whose_assertion_failed_stays_fail_when_a_runner_is_lost_and_another_error_is_setup_fail(self):
         def lost(t):
-            t.base.watch_runner(mock.Mock(**{'gone.return_value': 'linuxpool-2 does not answer over ssh'}))
+            t.base.watch_runner(mock.Mock(lease_end=None, **{'gone.return_value': 'linuxpool-2 does not answer over ssh'}))
             if t.test.id == 'G-90':
                 with t.step('exec'):
                     t.check(False, 'the peer said no')

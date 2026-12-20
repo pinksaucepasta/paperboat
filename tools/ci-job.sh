@@ -273,6 +273,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
+  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core # the golden harness's group-lease tests (3 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links

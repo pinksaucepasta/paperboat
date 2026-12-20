@@ -250,7 +250,7 @@ def run_cells(cells, run_id, run_dir, manifest, args, broken, previous=()):
     from e2e.core import group
     from e2e.fixtures import durations
     left, sizes, table = list(cells), plans.pool_sizes(), plans.measured()
-    lease = {id(cell): group.group_lease(cell.tests, cell.platform) if isinstance(cell, plans.Group)
+    lease = {id(cell): group.group_lease(cell.tests, cell.platform, durations.load()) if isinstance(cell, plans.Group)
              else durations.lease_need(cell[0], cell[1]) for cell in cells}
 
     def needed():  # what the cells still to finish hold at once, at most what each pool can hold
