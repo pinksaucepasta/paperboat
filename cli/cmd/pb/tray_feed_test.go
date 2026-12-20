@@ -393,9 +393,15 @@ func TestTrayFeedAFailedActionNotifiesWithItsOwnTitleAndTheError(t *testing.T) {
 				}
 				return true, adminapi.Response{}, errors.New("paperboatd said no")
 			}
+			before := out.menuCount(t)
 			f.do(t.Context(), action)
 			if note := oneNotification(t, out); note.Title != title || note.Body != "paperboatd said no" || note.Action != "" {
 				t.Fatalf("notification %+v, want %q", note, title)
+			}
+			// The app's switch moved when it was clicked: a failed Connect or Disconnect sends the menu again so the
+			// switch is drawn back, though the menu itself did not change.
+			if switchAction := action == tray.ActionConnect || action == tray.ActionDisconnect; switchAction && out.menuCount(t) <= before {
+				t.Fatalf("no menu was sent after the failed %s (%d menus before and after)", action, before)
 			}
 		})
 	}

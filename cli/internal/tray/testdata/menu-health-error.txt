@@ -1,7 +1,6 @@
 [icon attention] Paperboat: Connected
-Connected  (disabled)
+[switch on] Paperboat  (Connected)  <disconnect>
 No relay is reachable from this computer  (disabled)
-[x] Connect  <disconnect>
 ----
 ana@example.test  >
     Account Settings in Console  <account>

@@ -1,6 +1,5 @@
 [icon connecting] Paperboat: Reconnecting…
-Reconnecting…  (disabled)
-[x] Connect  <disconnect>
+[switch on] Paperboat  (Reconnecting…)  <disconnect>
 ----
 ana@example.test  >
     Account Settings in Console  <account>

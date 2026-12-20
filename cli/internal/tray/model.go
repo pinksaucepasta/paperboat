@@ -83,15 +83,27 @@ type Report struct {
 
 // Item is one menu row. ID names the action the feed runs; an empty ID is a label. Separator rows have no title.
 type Item struct {
-	ID        string `json:"id,omitempty"`
-	Title     string `json:"title,omitempty"`
-	Tooltip   string `json:"tooltip,omitempty"`
-	Key       string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
-	Disabled  bool   `json:"disabled,omitempty"`
-	Checkbox  bool   `json:"checkbox,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Tooltip  string `json:"tooltip,omitempty"`
+	Key      string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
+	Disabled bool   `json:"disabled,omitempty"`
+	Checkbox bool   `json:"checkbox,omitempty"`
+	// Switch is the connection row: Title is the app, Subtitle its status, Checked on or off. macOS draws a native
+	// switch in the row; a Windows or Linux menu has no switch, so there it is a checkable row (see PlainTitle).
+	Switch    bool   `json:"switch,omitempty"`
+	Subtitle  string `json:"subtitle,omitempty"`
 	Checked   bool   `json:"checked,omitempty"`
 	Separator bool   `json:"separator,omitempty"`
 	Children  []Item `json:"children,omitempty"`
+}
+
+// PlainTitle is the row's one-line title for a menu that cannot draw a switch: "Paperboat: Connected".
+func (i Item) PlainTitle() string {
+	if i.Switch && i.Subtitle != "" {
+		return i.Title + ": " + i.Subtitle
+	}
+	return i.Title
 }
 
 // Menu is the whole tray: its icon, tooltip and rows.
@@ -137,7 +149,18 @@ func Build(s State) Menu {
 	status, icon := headline(s)
 	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
-	add(Item{Title: status, Disabled: true})
+	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
+	// or disconnects. Where there is nothing to switch the status is a plain label.
+	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
+	if switched {
+		id, on := ActionDisconnect, s.Service != ServiceOff
+		if !on {
+			id = ActionConnect
+		}
+		add(Item{ID: id, Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+	} else {
+		add(Item{Title: status, Disabled: true})
+	}
 	for _, line := range healthLines(s) {
 		add(Item{Title: line, Disabled: true})
 	}
@@ -150,13 +173,6 @@ func Build(s State) Menu {
 	case !s.SignedIn && s.Service == ServiceReady:
 		add(Item{ID: ActionSignIn, Title: "Sign In…"}, sep())
 	default:
-		if s.Controls { // one switch, as in Tailscale's menu bar app: checked is connected, a click turns it over
-			id, on := ActionDisconnect, s.Service != ServiceOff
-			if !on {
-				id = ActionConnect
-			}
-			add(Item{ID: id, Title: "Connect", Checkbox: true, Checked: on})
-		}
 		add(sep())
 		if s.SignedIn {
 			add(accountItems(s)...)
@@ -473,6 +489,12 @@ func writeItems(out *strings.Builder, items []Item, depth int) {
 			continue
 		}
 		mark := ""
+		if item.Switch {
+			mark = "[switch off] "
+			if item.Checked {
+				mark = "[switch on] "
+			}
+		}
 		if item.Checkbox {
 			mark = "[ ] "
 			if item.Checked {
@@ -489,7 +511,11 @@ func writeItems(out *strings.Builder, items []Item, depth int) {
 		if len(item.Children) > 0 {
 			suffix += "  >"
 		}
-		fmt.Fprintf(out, "%s%s%s%s\n", indent, mark, item.Title, suffix)
+		title := item.Title
+		if item.Switch {
+			title += "  (" + item.Subtitle + ")"
+		}
+		fmt.Fprintf(out, "%s%s%s%s\n", indent, mark, title, suffix)
 		writeItems(out, item.Children, depth+1)
 	}
 }

@@ -104,22 +104,23 @@ func TestMenuRules(t *testing.T) {
 			t.Errorf("%s: no Hide from Menu Bar under Settings", name)
 		}
 	}
-	// Connect is one switch: checked while connected or connecting, and a click does the opposite.
+	// Connection is one switch row (app name, status, switch): on while connected or connecting, and a click does
+	// the opposite. A menu that cannot draw a switch shows it as one checkable row "Paperboat: Connected".
 	for name, want := range map[string]struct {
-		id      string
-		checked bool
-	}{"connected": {ActionDisconnect, true}, "connecting": {ActionDisconnect, true}, "disconnected": {ActionConnect, false}} {
-		var found bool
-		for _, item := range Build(states[name]).Items {
-			if item.Checkbox && item.Title == "Connect" {
-				found = true
-				if item.ID != want.id || item.Checked != want.checked {
-					t.Errorf("%s: switch is %+v, want %s checked=%v", name, item, want.id, want.checked)
-				}
-			}
+		id, status string
+		on         bool
+	}{
+		"connected": {ActionDisconnect, "Connected", true}, "connecting": {ActionDisconnect, "Connecting…", true},
+		"disconnected": {ActionConnect, "Disconnected", false}, "reconnecting": {ActionDisconnect, "Reconnecting…", true},
+	} {
+		first := Build(states[name]).Items[0]
+		if !first.Switch || first.ID != want.id || first.Checked != want.on || first.Subtitle != want.status || first.PlainTitle() != "Paperboat: "+want.status {
+			t.Errorf("%s: first row is %+v, want a switch %s on=%v saying %q", name, first, want.id, want.on, want.status)
 		}
-		if !found {
-			t.Errorf("%s: no Connect switch", name)
+	}
+	for _, name := range []string{"not-running", "signed-out", "other-account"} {
+		if first := Build(states[name]).Items[0]; first.Switch || first.ID != "" {
+			t.Errorf("%s: %+v has nothing to switch, want a plain status label", name, first)
 		}
 	}
 	// The icon names the most urgent state.

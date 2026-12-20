@@ -95,6 +95,9 @@ func (b *systrayBackend) add(parent *systray.MenuItem, item tray.Item, stop chan
 		}
 		return
 	}
+	if item.Switch { // a Windows or Linux menu has no switch: one checkable row, "Paperboat: Connected"
+		item.Checkbox, item.Title = true, item.PlainTitle()
+	}
 	var entry *systray.MenuItem
 	switch {
 	case parent == nil && item.Checkbox:

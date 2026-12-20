@@ -45,7 +45,18 @@ func (f *trayFeed) do(ctx context.Context, action string) {
 	}()
 	if err := f.act(ctx, id, target); err != nil {
 		f.notify(trayFailureTitle(id), err.Error(), "")
+		if id == tray.ActionConnect || id == tray.ActionDisconnect {
+			f.resend() // the app's switch already moved: draw it back
+		}
 	}
+}
+
+// resend sends the menu again even though it did not change.
+func (f *trayFeed) resend() {
+	f.mu.Lock()
+	f.sentMenu = ""
+	f.mu.Unlock()
+	f.update(func(*tray.State) {})
 }
 
 func trayFailureTitle(id string) string {
