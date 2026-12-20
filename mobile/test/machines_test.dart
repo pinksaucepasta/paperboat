@@ -869,6 +869,34 @@ void main() {
     expect(find.text('Copied name'), findsOneWidget);
   });
 
+  testWidgets('a list opened again shows what it had while it refreshes', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..terminals = [
+        const TerminalRow(
+          id: 'work',
+          name: 'work',
+          machineId: 'm1',
+          machine: 'nas',
+          state: 'running',
+        ),
+      ];
+    await pumpApp(tester, core);
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('work'), findsOneWidget);
+
+    await openDrawerTo(tester, 'Previews');
+    core.listGate = Completer<void>(); // the next fetch stays open
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('work'), findsOneWidget);
+    expect(find.byType(Skeleton), findsNothing);
+
+    core.listGate!.complete();
+    await settle(tester);
+    expect(find.text('work'), findsOneWidget);
+  });
+
   group('Open in browser', () {
     Future<FakeCore> openSheet(
       WidgetTester tester, {

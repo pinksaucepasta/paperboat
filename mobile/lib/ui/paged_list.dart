@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/machines_model.dart';
+import '../state/page_cache.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/reason_card.dart';
@@ -62,6 +63,7 @@ typedef ListFilter = ({String value, String label});
 class PagedList<T> extends StatefulWidget {
   const PagedList({
     super.key,
+    required this.cacheKey,
     required this.fetch,
     required this.toItem,
     required this.noun,
@@ -73,6 +75,10 @@ class PagedList<T> extends StatefulWidget {
     this.footer,
     this.openIcon = Icons.chevron_right,
   });
+
+  /// What this list is (kind and machine), for the pages kept of it: with the filter and search it names the first
+  /// page seen, which shows at once the next time the list is opened while it refreshes.
+  final String cacheKey;
 
   /// One page: [next] is null for the first, or the previous page's `next`.
   final Future<Paged<T>> Function(String q, String filter, String? next) fetch;
@@ -112,13 +118,22 @@ class _PagedListState<T> extends State<PagedList<T>>
   var _wasLong = false;
   var _generation = 0; // a late answer to an older search or filter is dropped
   Timer? _debounce;
+  late final PageCache _cache;
+
+  /// Why the refresh behind a list shown from memory failed; the rows stay.
+  String? _refreshError;
 
   @override
   bool get wantKeepAlive => true;
 
+  String get _key => '${widget.cacheKey}|$_filter|$_q';
+
   @override
   void initState() {
     super.initState();
+    _cache = AppScope.read(context).pages;
+    final seen = _cache.read<T>(_key);
+    if (seen != null) _show(seen);
     _fetch();
   }
 
@@ -128,12 +143,37 @@ class _PagedListState<T> extends State<PagedList<T>>
     super.dispose();
   }
 
-  Future<void> _load() {
+  /// Reads the first page again. What was seen for this search and filter shows meanwhile; with nothing seen, a
+  /// skeleton, unless [keep] (a pull to refresh) leaves the rows in place.
+  Future<void> _load({bool keep = false}) {
+    final seen = _cache.read<T>(_key);
     setState(() {
-      _state = LoadState.loading;
       _moreError = null;
+      _refreshError = null;
+      if (seen != null) {
+        _show(seen);
+      } else if (!keep) {
+        _state = LoadState.loading;
+      }
     });
     return _fetch();
+  }
+
+  /// Puts [page] on screen as the list; the caller makes it a setState when the widget is built.
+  void _show(Paged<T> page) {
+    _items = [...page.items];
+    _total = page.total;
+    _next = page.next;
+    _wasLong = _wasLong || page.total > searchFrom;
+    _state = LoadState.ready;
+    _refreshError = null;
+    if (_q.isEmpty && _filter == _defaultFilter) {
+      // A parent's count is set after the frame: this can run in initState.
+      final total = page.total;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onTotal?.call(total);
+      });
+    }
   }
 
   /// A page read in another workspace than the app shows (a reply that crossed a switch) is not this list's.
@@ -144,24 +184,23 @@ class _PagedListState<T> extends State<PagedList<T>>
 
   Future<void> _fetch() async {
     final generation = ++_generation;
+    final key = _key;
     try {
       final page = await widget.fetch(_q, _filter, null);
       if (!mounted || generation != _generation || _stale(page)) return;
-      setState(() {
-        _items = [...page.items];
-        _total = page.total;
-        _next = page.next;
-        _wasLong = _wasLong || page.total > searchFrom;
-        _state = LoadState.ready;
-      });
-      if (_q.isEmpty && _filter == _defaultFilter) {
-        widget.onTotal?.call(page.total);
-      }
+      _cache.write<T>(key, page);
+      setState(() => _show(page));
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _error = errorText(e);
-        _state = LoadState.failed;
+        if (_state == LoadState.ready) {
+          _refreshError = errorText(
+            e,
+          ); // what is shown stays, and says it is not fresh
+        } else {
+          _error = errorText(e);
+          _state = LoadState.failed;
+        }
       });
     }
   }
@@ -247,6 +286,27 @@ class _PagedListState<T> extends State<PagedList<T>>
               ],
             ),
           ),
+        if (_refreshError != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.x4,
+              vertical: Space.x1,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Couldn’t refresh: $_refreshError',
+                    style: muted?.copyWith(color: cs.error),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _load(keep: true),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         if (_state == LoadState.ready && _total > 0)
           Padding(
             padding: const EdgeInsets.symmetric(
@@ -299,7 +359,7 @@ class _PagedListState<T> extends State<PagedList<T>>
     }
     final tail = (_next != null ? 1 : 0) + (widget.footer == null ? 0 : 1);
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(keep: true),
       child: ListView.builder(
         itemCount: _items.length + tail,
         itemBuilder: (context, i) {

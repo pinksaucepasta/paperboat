@@ -20,7 +20,8 @@ class CaTutorialScreen extends StatefulWidget {
 
 class _CaTutorialScreenState extends State<CaTutorialScreen>
     with WidgetsBindingObserver {
-  bool _loading = true;
+  // The certificate the app knew last shows at once; the check behind it only updates it.
+  late bool _loading = AppScope.read(context).cert.info == null;
 
   @override
   void initState() {

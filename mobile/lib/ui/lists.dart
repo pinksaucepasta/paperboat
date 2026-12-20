@@ -47,6 +47,7 @@ class TerminalsList extends StatelessWidget {
     final core = AppScope.read(context).core;
     final now = DateTime.now();
     return PagedList<TerminalRow>(
+      cacheKey: 'terminals:${machine?.id ?? ''}',
       noun: 'terminals',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load terminals',
@@ -99,6 +100,7 @@ class PreviewsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final core = AppScope.read(context).core;
     return PagedList<PreviewLink>(
+      cacheKey: 'previews:${machine?.id ?? ''}',
       noun: 'previews',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load previews',
@@ -145,6 +147,7 @@ class TunnelsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final core = AppScope.read(context).core;
     return PagedList<TunnelLink>(
+      cacheKey: 'tunnels:${machine?.id ?? ''}',
       noun: 'tunnels',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load tunnels',

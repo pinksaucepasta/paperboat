@@ -13,6 +13,7 @@ import 'cert_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
+import 'page_cache.dart';
 import 'session_model.dart';
 import 'settings.dart';
 import 'terminal_hub.dart';
@@ -58,6 +59,9 @@ class AppModels {
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
+
+  /// The lists seen so far, shown again at once while they refresh.
+  final PageCache pages = PageCache();
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -220,6 +224,7 @@ class AppModels {
     machines.clear();
     files.clear(keepDevice: switching);
     cert.clear();
+    pages.clear();
   }
 
   void _reset() {
