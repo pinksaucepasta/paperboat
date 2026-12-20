@@ -122,6 +122,9 @@ class FakeCore implements Core {
 
   /// Thrown by every list call while set.
   Object? listError;
+
+  /// While set, terminal lists wait for it: a test holds a refresh open to see what shows meanwhile.
+  Completer<void>? listGate;
   String consoleAddress = 'https://console.example.test';
   Future<List<LocalFile>> Function() onPick = () async => const [
     LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
@@ -276,6 +279,7 @@ class FakeCore implements Core {
     calls.add(
       'terminals.list ${machineId ?? '*'} ${closed ? 'closed' : 'open'} "$q" $offset',
     );
+    await listGate?.future;
     return _page(
       [
         for (final t in terminals)
@@ -572,7 +576,10 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<VpnState> vpnState() async => VpnState.off;
+  Future<VpnState> vpnState() async {
+    calls.add('vpn.state');
+    return VpnState.off;
+  }
 
   bool? caInstalled = false;
 

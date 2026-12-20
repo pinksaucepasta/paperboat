@@ -136,7 +136,14 @@ class AppModels {
   /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws,
   /// and the app stays as it is.
   Future<void> switchAccount(String id) async {
-    final state = await core.switchAccount(id);
+    final CoreState state;
+    try {
+      state = await core.switchAccount(id);
+    } catch (_) {
+      // The VPN is stopped before the core is asked, so a refused switch leaves it off: show what it is.
+      unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
+      rethrow;
+    }
     await _startOver(Future.value(state));
   }
 

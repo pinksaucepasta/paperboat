@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/session_model.dart';
+import 'package:paperboat/ui/settings_screen.dart';
 import 'package:paperboat/ui/workspace_switcher.dart';
 
 import 'fake_core.dart';
@@ -105,6 +106,8 @@ void main() {
     expect(core.calls, isNot(contains('signIn.start')));
     expect(models.session.account?.email, 'grace@example.test');
     expect(inSheet, findsNothing);
+    // Settings showed the account left, so it closes with the sheet.
+    expect(find.byType(SettingsScreen), findsNothing);
   });
 
   testWidgets('Settings: a refused switch says why and stays in the sheet', (
@@ -126,6 +129,9 @@ void main() {
     );
     expect(inSheet, findsOneWidget);
     expect(models.session.account?.email, 'ada@example.test');
+    // The VPN is stopped before the core is asked, so the state shown is read again; and the list too.
+    expect(core.calls, contains('vpn.state'));
+    expect(core.calls.where((c) => c == 'accounts.list').length, 2);
   });
 
   testWidgets('a refused switch says why and stays in the account', (

@@ -109,6 +109,7 @@ class _AccountSheetState extends State<_AccountSheet> {
         _busy = null;
         _error = errorText(e);
       });
+      unawaited(_load()); // a removed or revoked account is not listed any more
     }
   }
 
