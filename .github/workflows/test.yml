@@ -106,9 +106,9 @@ jobs:
     needs: changes
     # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
-    # macOS runs on Blacksmith: hosted macos-latest gave this repo a runner to one of two simultaneous
-    # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
-    runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
+    # macOS runs on GitHub's hosted macos-latest (free for this public repo). Blacksmith was used after a 2026-12-03 GitHub
+    # capacity cancel (runs 47134143163, 47125216259); Blacksmith macOS is paused for the org, and hosted macOS passed again 2026-12-21.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -197,7 +197,7 @@ jobs:
     needs: changes
     # Not a package shard (shared=false, which tests cli packages only) and not a reused result: the plan says.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_macos_root == 'true' }}
-    runs-on: blacksmith-6vcpu-macos-26
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
