@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/models.dart';
 import '../../state/settings.dart';
 import 'terminal_prefs.dart';
+import 'terminal_themes.dart';
 
 /// View-local calls on the native terminal (CONTRACT.md "Native terminal view").
 abstract class TerminalSurfaceController {
@@ -13,7 +14,7 @@ abstract class TerminalSurfaceController {
   Future<void> selectAll();
   Future<void> focus();
   Future<void> setFontSize(double size);
-  Future<void> setDark(bool dark);
+  Future<void> setTheme(TerminalTheme theme);
 
   /// Latched Ctrl/Alt for the next key; the view clears it after one key and says so through
   /// [TerminalViewRequest.onModifiers]. A locked one stays on until it is turned off.
@@ -42,7 +43,7 @@ class TerminalViewRequest {
   const TerminalViewRequest({
     required this.handle,
     required this.fontSize,
-    required this.dark,
+    required this.theme,
     required this.label,
     required this.bell,
     required this.volumeKeys,
@@ -53,7 +54,7 @@ class TerminalViewRequest {
 
   final String handle;
   final double fontSize;
-  final bool dark;
+  final TerminalTheme theme;
 
   /// What the bell notification calls this terminal: the machine's name.
   final String label;
@@ -91,7 +92,7 @@ class _AndroidTerminal extends StatefulWidget {
 class _AndroidTerminalState extends State<_AndroidTerminal> {
   _ChannelController? _controller;
   late double _fontSize = widget.request.fontSize;
-  late bool _dark = widget.request.dark;
+  late TerminalTheme _theme = widget.request.theme;
   late BellPrefs _bell = widget.request.bell;
   late String _label = widget.request.label;
   late bool _volumeKeys = widget.request.volumeKeys;
@@ -104,9 +105,9 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       _fontSize = r.fontSize;
       _controller?.setFontSize(_fontSize);
     }
-    if (r.dark != _dark) {
-      _dark = r.dark;
-      _controller?.setDark(_dark);
+    if (r.theme != _theme) {
+      _theme = r.theme;
+      _controller?.setTheme(_theme);
     }
     if (r.bell != _bell || r.label != _label) {
       final turnedOn = r.bell.notify && !_bell.notify;
@@ -151,7 +152,7 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
         'fontSize': r.fontSize,
         'minFontSize': Settings.minFontSize,
         'maxFontSize': Settings.maxFontSize,
-        'dark': r.dark,
+        'theme': r.theme.toChannel(),
         'bell': r.bell.toChannel(r.label),
         'volumeKeys': r.volumeKeys,
       },
@@ -185,8 +186,8 @@ class _ChannelController implements TerminalSurfaceController {
       _channel.invokeMethod<void>('setFontSize', {'size': size});
 
   @override
-  Future<void> setDark(bool dark) =>
-      _channel.invokeMethod<void>('setDark', {'dark': dark});
+  Future<void> setTheme(TerminalTheme theme) =>
+      _channel.invokeMethod<void>('setTheme', theme.toChannel());
 
   @override
   Future<void> sendKey(String key) =>

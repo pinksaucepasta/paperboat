@@ -20,7 +20,10 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openSettingsAt(tester, 'Terminal settings');
     expect(find.text('Terminal text size'), findsOneWidget);
-    expect(find.text('Bell, volume keys and extra keys'), findsOneWidget);
+    expect(
+      find.text('Theme, bell, volume keys and extra keys'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Terminal settings'));
     await settle(tester);
     expect(find.byType(TerminalSettingsScreen), findsOneWidget);

@@ -17,7 +17,7 @@ class TerminalModel internal constructor(val handle: String) {
   private var cellWidth = 1
   private var cellHeight = 1
   private var selecting = false
-  private var theme = TerminalTheme.DARK
+  private var theme = TerminalTheme.DEFAULT
 
   // Output before the first layout: the grid size is unknown, so it is replayed into the
   // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.

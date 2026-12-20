@@ -16,6 +16,7 @@ import 'extra_keys.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
 import 'terminal_settings_screen.dart';
+import 'terminal_themes.dart';
 import 'terminal_view.dart';
 
 enum _Action { selectAll, links, larger, smaller, settings, close, end }
@@ -295,8 +296,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       }
       return const Center(child: CircularProgressIndicator());
     }
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final theme = resolveTerminalTheme(
+      models.terminalPrefs.themeId,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
     // Each terminal's native view has its own latch, so a tab switch shows it cleared.
     if (_latchHandle != tab.handle) {
       _latchHandle = tab.handle;
@@ -312,7 +315,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
         Expanded(
           child: Container(
-            color: cs.surface,
+            color: Color(0xFF000000 | theme.background),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -324,7 +327,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                         TerminalViewRequest(
                           handle: tab.handle,
                           fontSize: models.settings.fontSize,
-                          dark: dark,
+                          theme: theme,
                           label:
                               models.machines.byId(widget.machineId)?.alias ??
                               '',

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/app.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -34,7 +35,8 @@ class FakeTerminalController implements TerminalSurfaceController {
   Future<void> setFontSize(double size) async => calls.add('size $size');
 
   @override
-  Future<void> setDark(bool dark) async => calls.add('dark $dark');
+  Future<void> setTheme(TerminalTheme theme) async =>
+      calls.add('theme ${theme.id}');
 
   @override
   Future<void> sendKey(String key) async => calls.add('key $key');

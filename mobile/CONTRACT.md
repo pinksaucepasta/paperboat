@@ -138,9 +138,9 @@ event with `signedIn: false` also stops a running VPN.
 
 ### Native terminal view
 
-Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, minFontSize: double, maxFontSize: double (the one range: pinch and the volume keys clamp to it), dark: bool, volumeKeys: bool, bell: {sound, vibrate, notify, volume: 0..1, label}})`.
+Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize: double, minFontSize: double, maxFontSize: double (the one range: pinch and the volume keys clamp to it), theme: {foreground, background, cursor, selection: 0xRRGGBB ints, palette: 16 ints}, volumeKeys: bool, bell: {sound, vibrate, notify, volume: 0..1, label}})`.
 Native side attaches the view to the terminal model for `handle` (model survives view recreation).
-Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setDark {dark}`,
+Method channel `paperboat/terminal/<viewId>` for view-local calls: `setFontSize {size}`, `setTheme {foreground, background, cursor, selection, palette}` (the same map as the creation param),
 `focus {}`, `copy {}` (copies selection, returns `{copied: bool}`), `paste {}` (pastes clipboard as bracketed paste
 when the app enabled it), `selectAll {}`, `setModifiers {ctrl, alt, ctrlLock, altLock}` (a latch for the next typed key; a locked one stays on until turned off),
 `sendKey {key}` (a named key: `up`, `down`, `left`, `right`, `home`, `end`, `pageUp`, `pageDown`, `esc`, `tab`, `insert`,

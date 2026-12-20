@@ -452,6 +452,18 @@ void main() {
       expect(models.terminalPrefs.volumeKeys, isFalse);
     });
 
+    testWidgets('a theme is picked in terminal settings', (tester) async {
+      final models = await openTerminal(tester);
+      await openMenu(tester, 'Terminal settings');
+      expect(find.text('Automatic: Paperboat Light'), findsOneWidget);
+      await tester.tap(find.text('Theme'));
+      await settle(tester);
+      await tester.tap(find.text('Nord'));
+      await settle(tester);
+      expect(models.terminalPrefs.themeId, 'nord');
+      expect(find.text('Nord'), findsOneWidget);
+    });
+
     testWidgets('the key height is a slider in terminal settings', (
       tester,
     ) async {

@@ -6,8 +6,9 @@ import '../../widgets/section_header.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys_editor_screen.dart';
 import 'terminal_prefs.dart';
+import 'terminal_themes.dart';
 
-/// The terminal's own settings: the bell, the volume keys and the extra-keys row. Opened from the terminal's menu;
+/// The terminal's own settings: the colour theme, the bell, the volume keys and the extra-keys row. Opened from the terminal's menu;
 /// Settings links here too, next to the text size.
 class TerminalSettingsScreen extends StatelessWidget {
   const TerminalSettingsScreen({super.key});
@@ -24,6 +25,19 @@ class TerminalSettingsScreen extends StatelessWidget {
           final bell = prefs.bell;
           return ListView(
             children: [
+              const SectionHeader('Colours'),
+              ListTile(
+                contentPadding: padding,
+                leading: _ThemeSwatch(_chosen(context, prefs)),
+                title: const Text('Theme'),
+                subtitle: Text(
+                  prefs.themeId == null
+                      ? 'Automatic: ${_chosen(context, prefs).name}'
+                      : _chosen(context, prefs).name,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _pickTheme(context, prefs),
+              ),
               const SectionHeader('Bell'),
               SwitchListTile(
                 contentPadding: padding,
@@ -104,6 +118,96 @@ class TerminalSettingsScreen extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+TerminalTheme _chosen(BuildContext context, TerminalPrefs prefs) =>
+    resolveTerminalTheme(
+      prefs.themeId,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+
+/// Automatic first (Paperboat Dark or Light to suit the app, as the console does), then the console's themes.
+Future<void> _pickTheme(BuildContext context, TerminalPrefs prefs) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) {
+        final automatic = resolveTerminalTheme(
+          null,
+          dark: Theme.of(sheet).brightness == Brightness.dark,
+        );
+        Widget row(String? id, TerminalTheme theme, String title) => ListTile(
+          leading: _ThemeSwatch(theme),
+          title: Text(title),
+          trailing: prefs.themeId == id ? const Icon(Icons.check) : null,
+          onTap: () {
+            prefs.setTheme(id);
+            Navigator.of(sheet).pop();
+          },
+        );
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              row(null, automatic, 'Automatic'),
+              for (final t in terminalThemes) row(t.id, t, t.name),
+            ],
+          ),
+        );
+      },
+    );
+
+/// A theme at a glance: its background with the text colour and the six hues.
+class _ThemeSwatch extends StatelessWidget {
+  const _ThemeSwatch(this.theme);
+
+  final TerminalTheme theme;
+
+  @override
+  Widget build(BuildContext context) {
+    Color c(int rgb) => Color(0xFF000000 | rgb);
+    return ExcludeSemantics(
+      child: Container(
+        width: 56,
+        height: 40,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: c(theme.background),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Aa',
+              style: TextStyle(
+                color: c(theme.foreground),
+                fontSize: 12,
+                height: 1,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Row(
+              children: [
+                for (var i = 1; i <= 6; i++)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    margin: const EdgeInsets.only(right: 1),
+                    color: c(theme.ansi[i]),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -37,7 +37,7 @@ internal class TerminalView(
   private val model: TerminalModel,
   fontSize: Float,
   private val fontRange: FontRange,
-  dark: Boolean,
+  theme: TerminalTheme,
   private val onFontSize: (Float) -> Unit,
   onLatchChanged: (ctrl: Boolean, alt: Boolean) -> Unit
 ) : FrameLayout(context) {
@@ -85,7 +85,7 @@ internal class TerminalView(
     configureInputView()
     addView(canvas, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     addView(inputView, LayoutParams(1, 1))
-    setDark(dark)
+    setTheme(theme)
   }
 
   override fun onAttachedToWindow() {
@@ -112,8 +112,7 @@ internal class TerminalView(
     emitResize()
   }
 
-  fun setDark(dark: Boolean) {
-    val theme = TerminalTheme.of(dark)
+  fun setTheme(theme: TerminalTheme) {
     setBackgroundColor(theme.background)
     canvas.setBackgroundColor(theme.background)
     canvas.selectionColor = theme.selection

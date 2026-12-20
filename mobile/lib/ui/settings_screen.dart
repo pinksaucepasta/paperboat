@@ -132,7 +132,7 @@ class SettingsScreen extends StatelessWidget {
               NavRow(
                 icon: Icons.keyboard_outlined,
                 title: 'Terminal settings',
-                subtitle: 'Bell, volume keys and extra keys',
+                subtitle: 'Theme, bell, volume keys and extra keys',
                 onTap: () => _push(context, const TerminalSettingsScreen()),
               ),
               SwitchListTile(
