@@ -1,6 +1,6 @@
 [icon update] Paperboat: Connected
 Connected  (disabled)
-Disconnect  <disconnect>
+[x] Connect  <disconnect>
 ----
 ana@example.test  >
     Account Settings in Console  <account>
@@ -45,6 +45,7 @@ Settings  >
     [x] Open at Login  <open-at-login>
     [x] Update Automatically  <auto-update>
     ----
+    Hide from Menu Bar  <hide>
     Report a Problem…  <report>
     ----
     Paperboat 2026.12.17.0  (disabled)

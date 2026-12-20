@@ -12,7 +12,7 @@ import (
 var DemoNames = []string{
 	"connected", "connected-team", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
 	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "connecting", "disconnected",
-	"signed-out", "not-running", "other-account",
+	"signed-out", "not-running", "other-account", "report-sending", "report-sent", "report-failed",
 }
 
 // demoNow is the clock of every demo state, so "offline for 3 h" is the same in each run.
@@ -88,7 +88,10 @@ func DemoStates() map[string]State {
 			s.SignedIn, s.Account, s.Workspace, s.Machines, s.MachinesKnown = false, "", nil, nil, false
 			s.Snapshot.DaemonState = "awaiting_enrollment"
 		}),
-		"not-running":   {Service: ServiceMissing, Version: "2026.12.17.0", OpenAtLogin: true, Controls: true, Now: demoNow},
-		"other-account": {Service: ServiceReady, Controls: false, Owner: "ana", Version: "2026.12.17.0", OpenAtLogin: true, Now: demoNow},
+		"report-sending": with(func(s *State) { s.Report = Report{Sending: true} }),
+		"report-sent":    with(func(s *State) { s.Report = Report{Reference: "PB-7Q2-M9"} }),
+		"report-failed":  with(func(s *State) { s.Report = Report{Error: "the upload was refused"} }),
+		"not-running":    {Service: ServiceMissing, Version: "2026.12.17.0", OpenAtLogin: true, Controls: true, Now: demoNow},
+		"other-account":  {Service: ServiceReady, Controls: false, Owner: "ana", Version: "2026.12.17.0", OpenAtLogin: true, Now: demoNow},
 	}
 }

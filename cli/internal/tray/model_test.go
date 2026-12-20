@@ -97,6 +97,31 @@ func TestMenuRules(t *testing.T) {
 			t.Errorf("%s: last item is %+v, want Quit", name, last)
 		}
 	}
+	// Hide from Menu Bar is under Settings in every state, including when paperboatd is not running.
+	for name, state := range states {
+		settings, _ := findTitle(Build(state).Items, "Settings")
+		if _, ok := findItem(settings.Children, ActionHide); !ok {
+			t.Errorf("%s: no Hide from Menu Bar under Settings", name)
+		}
+	}
+	// Connect is one switch: checked while connected or connecting, and a click does the opposite.
+	for name, want := range map[string]struct {
+		id      string
+		checked bool
+	}{"connected": {ActionDisconnect, true}, "connecting": {ActionDisconnect, true}, "disconnected": {ActionConnect, false}} {
+		var found bool
+		for _, item := range Build(states[name]).Items {
+			if item.Checkbox && item.Title == "Connect" {
+				found = true
+				if item.ID != want.id || item.Checked != want.checked {
+					t.Errorf("%s: switch is %+v, want %s checked=%v", name, item, want.id, want.checked)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no Connect switch", name)
+		}
+	}
 	// The icon names the most urgent state.
 	for name, want := range map[string]Icon{
 		"connected": IconConnected, "disconnected": IconOff, "connecting": IconConnecting, "reconnecting": IconConnecting,
@@ -117,4 +142,13 @@ func TestBuildIsStable(t *testing.T) {
 			t.Fatalf("%s: two builds differ", name)
 		}
 	}
+}
+
+func findTitle(items []Item, title string) (Item, bool) {
+	for _, item := range items {
+		if item.Title == title {
+			return item, true
+		}
+	}
+	return Item{}, false
 }

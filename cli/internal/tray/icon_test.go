@@ -98,6 +98,21 @@ func TestMenuBarTemplate(t *testing.T) {
 			t.Fatalf("%s: empty", state)
 		}
 	}
+	// The plain boat sits in the middle of the image: the status item centres the whole image.
+	for _, state := range []Icon{IconConnected, IconOff, IconConnecting} {
+		img := RenderMenuBar(state)
+		left, right := MenuBarWidth, -1
+		for y := 0; y < MenuBarHeight; y++ {
+			for x := 0; x < MenuBarWidth; x++ {
+				if alphaAt(img, x, y) != 0 {
+					left, right = min(left, x), max(right, x)
+				}
+			}
+		}
+		if margin := MenuBarWidth - 1 - right; left != margin {
+			t.Errorf("%s: %d px empty on the left and %d on the right, want the boat centred", state, left, margin)
+		}
+	}
 	// The update arrow and attention mark are stroked out of the disc: its centre column is clear above the middle.
 	for _, state := range []Icon{IconUpdate, IconAttention} {
 		if a := alphaAt(RenderMenuBar(state), 38, 8); a > 64 {

@@ -67,7 +67,13 @@ func RenderMenuBar(state Icon) *image.NRGBA {
 	case IconInbox:
 		b = badgeShape{cx: 41, cy: 8, r: 6, ring: 8}
 	}
-	return draw(state, MenuBarWidth, MenuBarHeight, 4, 0, 6, b, color.NRGBA{A: 255})
+	// The boat is 40 px of the 48 px image; the other 8 are the badge's. Without a badge the boat sits in the middle,
+	// otherwise the boat and badge together fill the image and are centred as one.
+	ox := float64(MenuBarWidth-40) / 2
+	if state == IconAttention || state == IconUpdate || state == IconInbox {
+		ox = 0
+	}
+	return draw(state, MenuBarWidth, MenuBarHeight, 4, ox, 6, b, color.NRGBA{A: 255})
 }
 
 func draw(state Icon, w, h int, step, ox, oy float64, b badgeShape, ink color.NRGBA) *image.NRGBA {

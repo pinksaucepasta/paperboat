@@ -68,8 +68,17 @@ type State struct {
 	// Owner is the installation's login user, named while Controls is false.
 	Owner       string
 	OpenAtLogin bool
+	Report      Report // the last "Report a Problem" run
 	Version     string // this app's version
 	Now         time.Time
+}
+
+// Report is where a problem report stands: running, sent (its support reference) or failed (why). The zero value is
+// "none yet". The menu shows it as a row, because an OS notification can be switched off.
+type Report struct {
+	Sending   bool
+	Reference string
+	Error     string
 }
 
 // Item is one menu row. ID names the action the feed runs; an empty ID is a label. Separator rows have no title.
@@ -115,6 +124,8 @@ const (
 	ActionOpenAtLogin = "open-at-login"
 	ActionAutoUpdate  = "auto-update"
 	ActionReport      = "report"
+	ActionCopyReport  = "copy-report"
+	ActionHide        = "hide"
 	ActionConsole     = "console"
 	ActionQuit        = "quit"
 )
@@ -139,12 +150,12 @@ func Build(s State) Menu {
 	case !s.SignedIn && s.Service == ServiceReady:
 		add(Item{ID: ActionSignIn, Title: "Sign In…"}, sep())
 	default:
-		if s.Controls {
-			if s.Service == ServiceOff {
-				add(Item{ID: ActionConnect, Title: "Connect"})
-			} else {
-				add(Item{ID: ActionDisconnect, Title: "Disconnect"})
+		if s.Controls { // one switch, as in Tailscale's menu bar app: checked is connected, a click turns it over
+			id, on := ActionDisconnect, s.Service != ServiceOff
+			if !on {
+				id = ActionConnect
 			}
+			add(Item{ID: id, Title: "Connect", Checkbox: true, Checked: on})
 		}
 		add(sep())
 		if s.SignedIn {
@@ -407,7 +418,28 @@ func maintenanceItems(s State) []Item {
 	if s.Service == ServiceReady && s.TrustPending {
 		items = append(items, Item{ID: ActionTrust, Title: "Set Up Browser HTTPS…", Tooltip: "Trust this computer's certificate so previews open over HTTPS"})
 	}
-	return items
+	return append(items, reportItems(s.Report)...)
+}
+
+// reportItems is the problem report's progress or result: the reference copies on a click, a failure retries.
+func reportItems(r Report) []Item {
+	switch {
+	case r.Sending:
+		return []Item{{Title: "Sending problem report…", Disabled: true}}
+	case r.Reference != "":
+		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: "Give support this reference"}}
+	case r.Error != "":
+		return []Item{{ID: ActionReport, Title: "Report failed: " + shorten(r.Error, 70) + " (click to retry)", Tooltip: r.Error}}
+	}
+	return nil
+}
+
+// shorten cuts text to at most n runes, ending in an ellipsis when it cut.
+func shorten(text string, n int) string {
+	if runes := []rune(text); len(runes) > n {
+		return string(runes[:n-1]) + "…"
+	}
+	return text
 }
 
 func settingsItem(s State) Item {
@@ -415,8 +447,13 @@ func settingsItem(s State) Item {
 	if s.Controls && s.Update != nil && s.Update.Supported {
 		children = append(children, Item{ID: ActionAutoUpdate, Title: "Update Automatically", Checkbox: true, Checked: s.Update.Automatic})
 	}
-	children = append(children, sep(), Item{ID: ActionReport, Title: "Report a Problem…"}, sep(),
-		Item{Title: "Paperboat " + s.Version, Disabled: true})
+	report := Item{ID: ActionReport, Title: "Report a Problem…"}
+	if s.Report.Sending {
+		report = Item{Title: "Sending Problem Report…", Disabled: true}
+	}
+	children = append(children, sep(),
+		Item{ID: ActionHide, Title: "Hide from Menu Bar", Tooltip: "Open the Paperboat app to bring it back"},
+		report, sep(), Item{Title: "Paperboat " + s.Version, Disabled: true})
 	return Item{Title: "Settings", Children: children}
 }
 
