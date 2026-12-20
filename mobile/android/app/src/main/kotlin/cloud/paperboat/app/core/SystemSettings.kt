@@ -28,6 +28,8 @@ object SystemSettings {
             "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             "vpn" -> Intent(Settings.ACTION_VPN_SETTINGS)
+            // Private DNS sits under Network & internet; no public intent goes deeper.
+            "network" -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
             else -> throw IllegalArgumentException("unknown settings page")
         }
         try {

@@ -265,20 +265,6 @@ class _Card extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (on && state.privateDns != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Space.x4,
-                    0,
-                    Space.x4,
-                    Space.x3,
-                  ),
-                  child: Text(
-                    'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
-                    'Use addresses, or set Private DNS to Automatic in Android settings.',
-                    style: text.bodyMedium?.copyWith(color: ink),
-                  ),
-                ),
             ],
           ),
         ),

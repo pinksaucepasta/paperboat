@@ -33,6 +33,10 @@ class VpnModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A state the app makes up while it waits for the core: Private DNS is the phone's, so it stays named.
+  VpnState _local(VpnPhase phase, {String? message}) =>
+      VpnState(phase, message: message, privateDns: state.privateDns);
+
   /// Off or failed starts it; starting or on stops it, so a tap also aborts a stuck start.
   Future<VpnFailure?> toggle() {
     switch (state.phase) {
@@ -48,7 +52,7 @@ class VpnModel extends ChangeNotifier {
   }
 
   Future<VpnFailure?> start() async {
-    set(const VpnState(VpnPhase.starting));
+    set(_local(VpnPhase.starting));
     try {
       set(await _core.vpnStart());
       return null;
@@ -56,21 +60,21 @@ class VpnModel extends ChangeNotifier {
       final failure = VpnFailure(errorCode(e), errorText(e));
       set(
         failure.denied
-            ? VpnState.off
-            : VpnState(VpnPhase.error, message: failure.message),
+            ? _local(VpnPhase.off)
+            : _local(VpnPhase.error, message: failure.message),
       );
       return failure;
     }
   }
 
   Future<VpnFailure?> stop() async {
-    set(const VpnState(VpnPhase.stopping));
+    set(_local(VpnPhase.stopping));
     try {
       set(await _core.vpnStop());
       return null;
     } catch (e) {
       final failure = VpnFailure(errorCode(e), errorText(e));
-      set(VpnState(VpnPhase.error, message: failure.message));
+      set(_local(VpnPhase.error, message: failure.message));
       return failure;
     }
   }

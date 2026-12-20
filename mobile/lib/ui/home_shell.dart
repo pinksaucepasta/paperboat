@@ -14,6 +14,7 @@ import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'lists.dart';
 import 'machines_screen.dart';
+import 'private_dns_notice.dart';
 import 'settings_screen.dart';
 import 'update_banner.dart';
 
@@ -255,6 +256,12 @@ class _HomeShellState extends State<HomeShell> {
                     : const OfflineBanner(),
               ),
               if (models.session.updateRequired) const UpdateBanner(),
+              ListenableBuilder(
+                listenable: models.vpn,
+                builder: (context, _) => models.vpn.state.privateDns == null
+                    ? const SizedBox(width: double.infinity)
+                    : PrivateDnsNotice(host: models.vpn.state.privateDns!),
+              ),
               Expanded(
                 child: Center(
                   child: ConstrainedBox(

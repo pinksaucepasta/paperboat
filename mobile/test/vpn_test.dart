@@ -46,12 +46,24 @@ void main() {
     expect(find.text('100.127.0.1'), findsNothing);
   });
 
-  testWidgets('Private DNS set to a host is named while the VPN is on', (
+  // Android sends every app's lookups, Paperboat's included, to a Private DNS host: the app is slow or fails with the VPN
+  // off too, so the notice is at the top of the app, not only on the VPN card.
+  testWidgets('Private DNS set to a host is named at the top, VPN on or off', (
     tester,
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
-    await openVpn(tester);
+    final notice = find.textContaining(
+      'Private DNS is set to dns.adguard-dns.com',
+    );
+    expect(notice, findsNothing);
+    core.emit(
+      const VpnEvent(VpnState(VpnPhase.off, privateDns: 'dns.adguard-dns.com')),
+    );
+    await settle(tester);
+    expect(notice, findsOneWidget);
+    expect(find.textContaining('load slowly or fail'), findsOneWidget);
+
     core.emit(
       const VpnEvent(
         VpnState(
@@ -62,10 +74,12 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(
-      find.textContaining('Private DNS is set to dns.adguard-dns.com'),
-      findsOneWidget,
-    );
+    expect(notice, findsOneWidget);
+
+    await tester.tap(find.text('Open network settings'));
+    await settle(tester);
+    expect(core.calls, contains('settings.open network'));
+
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(find.textContaining('Private DNS is set to'), findsNothing);
