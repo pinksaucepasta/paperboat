@@ -1,0 +1,23 @@
+appId: cloud.paperboat.app
+---
+# The server refuses every connection: Terminals shows the cached rows at once and says it could not refresh, with Retry.
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: ".*e2e-a.*", timeout: 500}
+- extendedWaitUntil: {visible: "Couldn’t refresh.*", timeout: 90000}
+- assertVisible: "Retry"
+- assertVisible: ".*e2e-a.*"
+- takeScreenshot: 17-offline-terminals
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Previews"}
+- extendedWaitUntil: {visible: ".*\\.public\\.example\\.test.*", timeout: 500}
+- extendedWaitUntil: {visible: "Couldn’t refresh.*", timeout: 90000}
+- takeScreenshot: 17-offline-previews
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: "Couldn’t refresh.*", timeout: 90000}

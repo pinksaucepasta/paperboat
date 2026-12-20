@@ -1,0 +1,8 @@
+appId: cloud.paperboat.app
+---
+# The emulator has no text viewer: the app says so (the correct outcome there).
+- launchApp:
+    stopApp: false
+- tapOn: "e2e-open.txt"
+- extendedWaitUntil: {visible: "No app on this device can open this file.*", timeout: 30000}
+- takeScreenshot: 18-no-viewer

@@ -1,0 +1,16 @@
+appId: cloud.paperboat.app
+---
+# Back to the first account through the sheet: its machines are listed again.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- tapOn: ".*e2e2@example.test.*"
+- extendedWaitUntil: {visible: "Accounts", timeout: 15000}
+- takeScreenshot: 22-sheet-two-accounts
+- tapOn: ".*e2e@example.test.*"
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {visible: "e2e-a", timeout: 120000}
+- assertVisible: "e2e-b"
+- takeScreenshot: 22-first-account-back

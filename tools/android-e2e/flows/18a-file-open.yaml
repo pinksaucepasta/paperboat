@@ -1,0 +1,23 @@
+appId: cloud.paperboat.app
+---
+# Files > Inbox of e2e-a: a tap on a text file downloads it and opens it in a viewer (a snackbar says so first).
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Files"}
+- runFlow:
+    when:
+      notVisible: "Inbox of e2e-a"
+    commands:
+      - extendedWaitUntil: {visible: "Inbox of .*", timeout: 30000}
+      - tapOn: "Inbox of .*"
+      - extendedWaitUntil: {visible: "Show the Inbox of", timeout: 15000}
+      - tapOn: "e2e-a"
+- extendedWaitUntil: {visible: "e2e-open.txt", timeout: 90000}
+- takeScreenshot: 18-remote-inbox
+- tapOn: "e2e-open.txt"
+- extendedWaitUntil: {visible: "Downloading e2e-open.txt.*", timeout: 15000}
+- takeScreenshot: 18-after-tap
+- extendedWaitUntil: {visible: "No app on this device can open this file.*", timeout: 25000, optional: true}
+- takeScreenshot: 18-after-open

@@ -1,0 +1,13 @@
+appId: cloud.paperboat.app
+---
+# Terminals loaded once (the cache is filled), then Previews: the server is blocked next (run-flows.sh).
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: ".*e2e-a.*", timeout: 60000}
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Previews"}
+- extendedWaitUntil: {visible: ".*\\.public\\.example\\.test.*", timeout: 60000}

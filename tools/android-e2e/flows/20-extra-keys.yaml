@@ -1,0 +1,10 @@
+appId: cloud.paperboat.app
+---
+# A terminal on e2e-a with its extra keys row: the swipe-up marks (~ on /, | on -) sit in the top-right corner of their keys.
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Quick terminal|New terminal"
+- extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000}
+- tapOn: {text: "Show keyboard", optional: true}
+- takeScreenshot: 20-extra-keys

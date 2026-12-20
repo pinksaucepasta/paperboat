@@ -1,0 +1,36 @@
+appId: cloud.paperboat.app
+---
+# Rows come back at once: Terminals, away to Previews, back to Terminals (and Machines > a machine page > Back). The first
+# visit loads (and is screenshotted); every return asserts the rows within 500 ms of the navigation, the cache's job.
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: ".*e2e-a.*", timeout: 60000}
+- takeScreenshot: 16-terminals-first-visit
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Previews"}
+- extendedWaitUntil: {visible: ".*\\.public\\.example\\.test.*", timeout: 60000}
+- takeScreenshot: 16-previews
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: ".*e2e-a.*", timeout: 500}
+- takeScreenshot: 16-terminals-back
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Previews"}
+- extendedWaitUntil: {visible: ".*\\.public\\.example\\.test.*", timeout: 500}
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- tapOn: "e2e-a"
+- extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
+- takeScreenshot: 16-machine-page
+- pressKey: Back
+- extendedWaitUntil: {visible: "e2e-a", timeout: 500}
+- assertVisible: "e2e-b"
+- takeScreenshot: 16-machines-back

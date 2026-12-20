@@ -1,0 +1,12 @@
+appId: cloud.paperboat.app
+---
+# The notice's button opens Android's settings (run-flows.sh reads the resumed activity afterwards).
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {visible: "Open network settings", timeout: 45000}
+- tapOn: "Open network settings"
+- extendedWaitUntil: {visible: ".*(Network|Internet|Private DNS|Wi.?Fi).*", timeout: 15000, optional: true}
+- takeScreenshot: 15-network-settings

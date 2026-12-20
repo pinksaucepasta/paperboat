@@ -1,0 +1,11 @@
+appId: cloud.paperboat.app
+---
+# Private DNS is off again (run-flows.sh): the notice leaves while the app is open, and the machines are still listed.
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {notVisible: "Private DNS is set to.*", timeout: 45000}
+- assertVisible: "e2e-a"
+- takeScreenshot: 15-banner-gone

@@ -1,0 +1,12 @@
+appId: cloud.paperboat.app
+---
+# A machine's details (the page's top line) list each address with where it opens. STATE is vpn-off or vpn-on; the
+# hints are the rows' accessibility text, the tags themselves are read from the screenshot (run-flows.sh).
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Connected|Offline|Last seen.*"
+- extendedWaitUntil: {visible: "Address.*", timeout: 20000}
+- assertVisible: ".*Address: ${HINT}"
+- assertVisible: ".*IP: ${HINT}"
+- takeScreenshot: 24-${STATE}-details

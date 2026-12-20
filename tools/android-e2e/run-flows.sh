@@ -35,11 +35,13 @@ j() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]
 if [ -n "$ready" ]; then
   host=$(j host); port=$(j port); gateway=$(j gateway); internal=$(j internal)
   ctr_a=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["containers"]["e2e-a"])' "$stack/ready.json")
-  menv=(-e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "INTERNAL=http://$internal"
+  ctr_b=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["containers"]["e2e-b"])' "$stack/ready.json")
+  menv=(-e "SESSION2=$(j session)-2" -e "CSRF2=$(j csrf)-2" -e "SERVER_URL=https://$host:$port" -e "SERVER_HOST=$host" -e "INTERNAL=http://$internal"
         -e "SESSION=$(j session)" -e "CSRF=$(j csrf)" -e "ORIGIN=https://$host:$port" -e "LOCAL_DOMAIN=$(j local_domain)")
 fi
 
 machine() { docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$ctr_a" "$@"; }
+machine_b() { docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$ctr_b" "$@"; }
 
 # ---------------------------------------------------------------- checks Maestro cannot make
 v_vpn_on()  { adb shell ip -o addr show | grep -o '100\.127\.[0-9.]*' | head -1 | sed 's/^/VPN interface /'; adb shell ip -o addr show | grep -q 100.127.; }
@@ -159,6 +161,145 @@ quiet() { # a helper flow (sign in again, a mode, sign out): no row
 
 source "$root/tools/android-e2e/reconnect.sh"
 
+# ---------------------------------------------------------------- the app-polish rows (15-24): several runs and adb steps each
+top_activity() { adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|ResumedActivity:' | head -2 | sed 's/^ *//' | cut -c1-180 | tr '\n' ' '; }
+shotpy() { python3 -I "$root/tools/android-e2e/shot.py" "$@"; }
+mf() { # FILE [KEY=VAL...]: one maestro run inside a crow row; prints why it failed, returns its status
+  local file=$1; shift; local args=() kv dir st
+  for kv in "$@"; do args+=(-e "$kv"); done
+  dir=$out/maestro/$cur/${file%.yaml}; mkdir -p "$dir"
+  maestro test "${menv[@]}" "${args[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir.log" 2>&1; st=$?
+  find "$dir" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
+  [ $st = 0 ] || echo "maestro ${file%.yaml} failed: $(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir.log" | head -2 | tr '\n' ' ' | cut -c1-220)"
+  return $st
+}
+crow() { # ID NAME FUNCTION: a row whose FUNCTION prints the evidence and returns the result
+  local id=$1 name=$2 fn=$3 status=PASS ev offset
+  if [ -z "$ready" ]; then row "$id" "$name" FAIL "" "$(cat "$stack/failed.txt" 2>/dev/null || echo 'the stack did not come up in time')"; return; fi
+  cur=$id-$name; offset=$(stat -c %s "$out/logs/logcat.txt" 2>/dev/null || echo 0)
+  ev=$($fn 2>&1) || status=FAIL
+  tail -c +"$((offset + 1))" "$out/logs/logcat.txt" 2>/dev/null | grep -E 'GoLog|flutter|AndroidRuntime|paperboat|FATAL' | tail -80 >"$out/logs/$id-$name.log"
+  grep -qE 'FATAL EXCEPTION|Fatal signal' "$out/logs/$id-$name.log" && ev="$ev; logcat shows a crash"
+  [ "$status" = PASS ] || failed=1
+  printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$status" "$(cd "$out/shots" && ls "$id"-*.png 2>/dev/null | head -1)" "$(echo "$ev" | tr '\n' ' ')" >>"$rows"
+  echo "[$status] $id $name: $ev"
+  table
+}
+
+r_dns() { # 15: the banner with the VPN off and on, its button opens Android's settings, and it goes when Private DNS is off
+  local bad=0 top
+  v_vpn_off >/dev/null || mf _vpn-off.yaml || bad=1
+  adb shell settings put global private_dns_mode hostname; adb shell settings put global private_dns_specifier dns.example.test
+  echo "settings: private_dns_mode=$(adb shell settings get global private_dns_mode | tr -d '\r') private_dns_specifier=$(adb shell settings get global private_dns_specifier | tr -d '\r')"
+  mf 15a-private-dns-banner.yaml STATE=vpn-off || { bad=1; echo "Android's own view: $(adb shell dumpsys connectivity | grep -iE 'privateDns' | head -3 | tr -s ' ' | tr '\n' ' ')"; }
+  mf _vpn-on.yaml || bad=1
+  mf 15a-private-dns-banner.yaml STATE=vpn-on || { bad=1; echo "Android's own view (VPN on): $(adb shell dumpsys connectivity | grep -iE 'privateDns' | head -3 | tr -s ' ' | tr '\n' ' ')"; }
+  mf 15b-private-dns-open-settings.yaml || bad=1
+  sleep 3; top=$(top_activity); echo "after Open network settings, resumed: $top"
+  echo "$top" | grep -qi 'settings' || { bad=1; echo "Android's settings is not in front"; }
+  adb shell settings put global private_dns_mode off
+  mf 15c-private-dns-gone.yaml || bad=1
+  echo "banner gone with private_dns_mode=$(adb shell settings get global private_dns_mode | tr -d '\r')"
+  mf _vpn-off.yaml || bad=1
+  return $bad
+}
+fw_block()   { sudo iptables -I INPUT -p tcp --dport "$port" -j REJECT --reject-with tcp-reset && echo "iptables rejects tcp/$port, the server's port"; }
+fw_unblock() { sudo iptables -D INPUT -p tcp --dport "$port" -j REJECT --reject-with tcp-reset 2>/dev/null && echo "the server is reachable again"; }
+r_offline() { # 17: the cache's rows with the server refusing every connection, and Retry after it is back
+  local bad=0
+  mf 17a-offline-warm.yaml || return 1
+  fw_block || return 1
+  mf 17b-offline-cached.yaml || bad=1
+  fw_unblock
+  mf 17c-offline-retry.yaml || bad=1
+  return $bad
+}
+put_txt() { # a small text file in e2e-a's inbox, from e2e-b
+  local i inbox found
+  machine_b bash -c "printf 'paperboat e2e open me\n' >/home/pbt/e2e-open.txt" || return 1
+  for i in $(seq 20); do machine_b /usr/local/bin/pb send /home/pbt/e2e-open.txt --to e2e-a >"$out/logs/put-txt.log" 2>&1 && break; sleep 5; done
+  inbox=$(machine /usr/local/bin/pb inbox path | tr -d '\r'); found=$(machine grep -rlF "paperboat e2e open me" "$inbox" 2>/dev/null | head -1)
+  echo "e2e-b sent e2e-open.txt; e2e-a's inbox holds it: ${found:-no}"; [ -n "$found" ]
+}
+r_open() { # 18: a tap on a .txt row downloads it and opens a viewer, or says there is none
+  local top
+  put_txt || return 1
+  mf 18a-file-open.yaml || return 1
+  sleep 4; top=$(top_activity)
+  if echo "$top" | grep -q 'cloud.paperboat.app'; then
+    if mf 18b-no-viewer-message.yaml; then echo "this emulator has no text viewer: the app says 'No app on this device can open this file.' (the correct outcome there); resumed: $top"; return 0; fi
+    echo "the app stayed in front and showed no message; resumed: $top"; return 1
+  fi
+  echo "a viewer opened, resumed: $top"
+}
+r_share() { # 19: the dialog's URL, the chooser with it, and the link fetched from the runner
+  local bad=0 top url h p code
+  mf 19-file-share.yaml || return 1
+  sleep 2; top=$(top_activity); echo "after Share, resumed: $top"
+  echo "$top" | grep -qiE 'Chooser|Resolver' || { bad=1; echo "Android's chooser is not in front"; }
+  url=$(grep -ho 'SHARE_URL [^ ]*' "$out/maestro/$cur/19-file-share.log" | head -1 | cut -d' ' -f2)
+  [ -n "$url" ] || { echo "the dialog's URL was not read"; return 1; }
+  h=$(python3 -I -c 'import sys,urllib.parse as u;print(u.urlparse(sys.argv[1]).hostname)' "$url"); p=$(python3 -I -c 'import sys,urllib.parse as u;print(u.urlparse(sys.argv[1]).port or 443)' "$url")
+  adb exec-out screencap -p >"$out/shots/19-chooser-screencap.png"
+  command -v tesseract >/dev/null && echo "chooser text mentions the link host '${h%%.*}': $(tesseract "$out/shots/19-chooser-screencap.png" - --psm 6 2>/dev/null | grep -ciF "${h%%.*}") line(s)"
+  code=$(curl -sS --max-time 30 --resolve "$h:$p:$gateway" --cacert "$stack/server-roots.pem" -o "$out/logs/share-link-body.txt" -w '%{http_code} %{content_type}' "$url" 2>&1)
+  echo "link $h: GET answered '$code'; body starts: $(head -c 80 "$out/logs/share-link-body.txt" 2>/dev/null | tr -d '\n\r')"
+  case "$code" in 2*) ;; *) bad=1 ;; esac
+  return $bad
+}
+v_extra_keys() { # 20: a zoomed crop around the "/" and "-" keys, whose swipe-up marks sit in their top-right corners
+  local fr
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$out/logs/extra-keys-ui.xml" >/dev/null 2>&1
+  adb exec-out screencap -p >"$out/shots/20-extra-keys-full.png"
+  fr=$(shotpy keys "$out/logs/extra-keys-ui.xml") || { echo "$fr"; return 1; }
+  shotpy crop "$out/shots/20-extra-keys-full.png" "$out/shots/20-extra-keys-crop.png" $fr 2
+  echo "the crop (region $fr) is for visual review: the marks (~ over /, | over -) in each key's top-right corner, clear of the labels"
+}
+r_account() { # 21 + 22: the sheet, a second account (usr_e2e2) signed in through it, and back
+  local bad=0
+  mf _vpn-on.yaml || bad=1
+  mf 22a-account-add.yaml || return 1
+  echo "VPN after switching to the second account: $(v_vpn_on 2>&1 || v_vpn_off 2>&1)"
+  v_vpn_off >/dev/null || { bad=1; echo "the VPN interface is still up under the second account"; }
+  mf 22b-account-back.yaml || bad=1
+  echo "VPN after switching back: $(v_vpn_on 2>&1 || v_vpn_off 2>&1)"
+  adb shell ip -o addr show | grep -q 100.127. && mf _vpn-off.yaml
+  return $bad
+}
+v_theme() { # SHOT EXPECTED: the terminal's background in the screenshot
+  local got; got=$(shotpy dominant "$out/shots/$1" 0.6 0.25 0.98 0.45)
+  echo "$1: background $got (want $2)"
+  [ "${got%% *}" = "$2" ]
+}
+r_theme() { # 23: Dracula, then Automatic in the system's light and dark
+  local bad=0 night
+  night=$(adb shell cmd uimode night | tr -d '\r' | sed 's/.*: *//'); echo "system night mode at the start: $night"
+  mf 23a-theme-pick.yaml TAG=dracula THEME_NAME=Dracula || bad=1
+  v_theme 23-dracula-terminal.png '#282a36' || bad=1
+  adb shell cmd uimode night no >/dev/null
+  mf 23a-theme-pick.yaml TAG=automatic-light THEME_NAME=Automatic || bad=1
+  v_theme 23-automatic-light-terminal.png '#ffffff' || bad=1
+  adb shell cmd uimode night yes >/dev/null
+  mf 23a-theme-pick.yaml TAG=automatic-dark THEME_NAME=Automatic || bad=1
+  v_theme 23-automatic-dark-terminal.png '#121212' || bad=1
+  adb shell cmd uimode night "${night:-no}" >/dev/null
+  return $bad
+}
+r_details() { # 24: the addresses' tags with the VPN off and on
+  local bad=0 text
+  mf 24-details-addresses.yaml STATE=vpn-off "HINT=Opens from this phone once the VPN is on" || bad=1
+  text=$(tesseract "$out/shots/24-vpn-off-details.png" - --psm 6 2>/dev/null)
+  echo "VPN off, screen text: Needs VPN x$(grep -c 'Needs VPN' <<<"$text"), Computer x$(grep -c 'Computer' <<<"$text")"
+  grep -q 'Needs VPN' <<<"$text" || bad=1
+  mf _vpn-on.yaml || bad=1
+  mf 24-details-addresses.yaml STATE=vpn-on "HINT=Opens from this phone" || bad=1
+  text=$(tesseract "$out/shots/24-vpn-on-details.png" - --psm 6 2>/dev/null)
+  echo "VPN on, screen text: This phone x$(grep -c 'This phone' <<<"$text"), Computer x$(grep -c 'Computer' <<<"$text")"
+  grep -q 'This phone' <<<"$text" || bad=1
+  mf _vpn-off.yaml || bad=1
+  return $bad
+}
+
 # ---------------------------------------------------------------- the flows
 extra=()
 flow 01 sign-in 01-sign-in.yaml
@@ -182,6 +323,17 @@ reconnect_matrix
 prep_file 10b
 flow 10a vpn-off-terminal 10a-vpn-off-terminal.yaml v_term 10a 2000 3456
 flow 10b vpn-off-file-send 10b-vpn-off-file-send.yaml v_send 10b
+
+# The app-polish batch (items 1-5, 8 and 13 of fix/app-polish); the signed-in app, VPN off, as 10b left it
+crow 15 private-dns r_dns
+flow 16 nav-cache 16a-nav-cache.yaml
+crow 17 offline-cache r_offline
+crow 18 file-open r_open
+crow 19 file-share-link r_share
+flow 20 extra-keys 20-extra-keys.yaml v_extra_keys
+crow 21 account-sheet-and-switch r_account
+crow 23 terminal-theme r_theme
+crow 24 details-addresses r_details
 
 # Screenshots of every screen: light, dark, then the wallpaper's colours; each mode signs out and shows the signed-out screens
 first=1

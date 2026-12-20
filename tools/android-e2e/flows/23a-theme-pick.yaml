@@ -1,0 +1,21 @@
+appId: cloud.paperboat.app
+---
+# Settings > Terminal settings > Theme > THEME_NAME, then a terminal on e2e-a, screenshotted as 23-TAG-terminal.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- scrollUntilVisible: {element: {text: "Terminal settings"}}
+- tapOn: "Terminal settings"
+- extendedWaitUntil: {visible: "Theme", timeout: 15000}
+- tapOn: "Theme"
+- extendedWaitUntil: {visible: "Automatic", timeout: 15000}
+- takeScreenshot: 23-${TAG}-theme-sheet
+- tapOn: "${THEME_NAME}"
+- extendedWaitUntil: {visible: "Theme", timeout: 15000}
+- takeScreenshot: 23-${TAG}-terminal-settings
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Quick terminal|New terminal"
+- extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000}
+- takeScreenshot: 23-${TAG}-terminal

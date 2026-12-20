@@ -1,0 +1,12 @@
+appId: cloud.paperboat.app
+---
+# Settings: the account card opens the sheet of accounts signed in on this device, with Add account.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- extendedWaitUntil: {visible: ".*e2e@example.test.*", timeout: 30000}
+- takeScreenshot: 21-settings-account-card
+- tapOn: ".*e2e@example.test.*"
+- extendedWaitUntil: {visible: "Accounts", timeout: 15000}
+- assertVisible: "Add account"
+- takeScreenshot: 21-account-sheet

@@ -1,0 +1,12 @@
+appId: cloud.paperboat.app
+---
+# Android's Private DNS is set to a host (run-flows.sh set it with adb): the notice is at the top of the home screens.
+# STATE names the screenshot (vpn-off or vpn-on).
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- extendedWaitUntil: {visible: "Private DNS is set to dns.example.test.*", timeout: 45000}
+- assertVisible: "Open network settings"
+- takeScreenshot: 15-${STATE}-banner

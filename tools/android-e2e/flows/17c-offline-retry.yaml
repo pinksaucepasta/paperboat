@@ -1,0 +1,7 @@
+appId: cloud.paperboat.app
+---
+# The server is reachable again (run-flows.sh): Retry loads, the line goes, the rows stay.
+- tapOn: "Retry"
+- extendedWaitUntil: {notVisible: "Couldn’t refresh.*", timeout: 60000}
+- assertVisible: ".*e2e-a.*"
+- takeScreenshot: 17-retry-loaded
