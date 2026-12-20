@@ -265,9 +265,10 @@ from "not yet"; the server needs to report whether a host service is present.
 The terminal is real: `lib/terminal/use-terminal-connection.ts` is paperboat-dashboard's browser
 console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 `public/terminal/`) with its protocol handling unchanged. It renders at `/terminals/{id}`
-(its own tab, outside the console sidebar: top bar, terminal, People panel, Share) and in the
-machine page's quick terminal. Next: several terminals in one tab (tabs or splits) that everyone
-in it can see. Not yet exercised
+(its own browser tab, outside the console sidebar: a strip of tabs, then each terminal's top bar,
+terminal, People panel, Share). "New terminal" on a machine opens `/terminals/new`, which starts a shell and
+lands there; the page's "+" adds another terminal of the same machine as a tab, all kept connected. Tabs live
+in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:

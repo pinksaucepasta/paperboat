@@ -58,7 +58,7 @@ import { ErrorMessage } from "@/components/error-reference"
  * A terminal on its own page, outside the console's sidebar: a top bar, the terminal and the
  * People panel. It is what every "open" leads to, and the page you share.
  */
-export function TerminalPage({ id }: { id: string }) {
+export function TerminalPage({ id, active = true }: { id: string; /** False under a tab that is not shown: it keeps its connection but leaves the tab's title alone. */ active?: boolean }) {
   const [pushed, setPushed] = useState(false)
   const query = useApiQuery(terminalQuery(id, pushed))
   if (query.isPending) {
@@ -97,11 +97,12 @@ export function TerminalPage({ id }: { id: string }) {
   // Mounted once: later polls update the panel and title without restarting the terminal.
   // Keyed by whether it can attach: a session first read as closed or not yet running (just
   // created) gets a fresh connection when a later poll shows it running, instead of staying closed.
-  return <TerminalRoom key={String(terminalCanAttach(query.data))} session={query.data} onPushed={setPushed} />
+  return <TerminalRoom key={String(terminalCanAttach(query.data))} session={query.data} onPushed={setPushed} active={active} />
 }
 
 export function Frame({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-svh min-h-0 flex-col bg-background">{children}</div>
+  // Under the terminal tabs the page is shorter by the tab strip's height (set as --terminal-tabs).
+  return <div className="flex h-[calc(100svh-var(--terminal-tabs,0px))] min-h-0 flex-col bg-background">{children}</div>
 }
 
 /**
@@ -176,11 +177,14 @@ export function TerminalRoom({
   session: polled,
   guest = false,
   onPushed,
+  active = true,
 }: {
   session: TerminalSession
   guest?: boolean
   /** Told whether the host pushes participants, so /sharing can poll less. */
   onPushed?: (pushed: boolean) => void
+  /** False under a tab that is not shown. */
+  active?: boolean
 }) {
   const router = useRouter()
   const { theme } = useTerminalTheme()
@@ -205,8 +209,8 @@ export function TerminalRoom({
   const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
-    document.title = `${session.name} · Paperboat`
-  }, [session.name])
+    if (active) document.title = `${session.name} · Paperboat`
+  }, [session.name, active])
 
   return (
     <Frame>
