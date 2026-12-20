@@ -24,6 +24,7 @@ const BrowserFileTransferChunkBytes = 32 << 10
 type browserFileTransferRequest struct {
 	Action     string              `json:"action"`
 	BatchID    string              `json:"batch_id,omitempty"`
+	AppID      string              `json:"app_id,omitempty"`
 	Files      []filetransfer.File `json:"files,omitempty"`
 	TransferID string              `json:"transfer_id,omitempty"`
 	Offset     *int64              `json:"offset,omitempty"`
@@ -35,8 +36,26 @@ func browserTransferSource(a Authorization) string {
 	hash := sha256.Sum256([]byte(a.AccountID + "\x00" + a.MachineID + "\x00" + a.SessionID + "\x00" + strconv.FormatUint(a.TerminalGeneration, 10)))
 	return "browser_" + hex.EncodeToString(hash[:])
 }
+
+// browserTransferOwned: this browser's upload into the machine's Inbox, or (DeliveryClientID set) its upload held for
+// an app of the account. Which app is only a label here: the server lists a delivery to an app only for an app it
+// authorized, and the host serves a delivery's files to that app's own session alone.
 func browserTransferOwned(a Authorization, t store.FileTransfer) bool {
-	return t.SourceMachineID == browserTransferSource(a) && t.DestinationMachineID == a.MachineID && t.InitiatingUserID == a.AccountID && t.SessionID == a.SessionID && t.DeliveryClientID == ""
+	toInbox := t.DestinationMachineID == a.MachineID && t.DeliveryClientID == ""
+	toApp := t.DeliveryClientID != "" && t.DestinationMachineID == t.DeliveryClientID
+	return t.SourceMachineID == browserTransferSource(a) && (toInbox || toApp) && t.InitiatingUserID == a.AccountID && t.SessionID == a.SessionID
+}
+
+func validBrowserAppID(id string) bool {
+	if len(id) > 128 {
+		return false
+	}
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *Dispatcher) browserTransferLive(a Authorization) error {
@@ -90,6 +109,7 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 	case "create":
 		allowed["batch_id"] = true
 		allowed["files"] = true
+		allowed["app_id"] = true
 	case "get", "complete", "cancel":
 		allowed["transfer_id"] = true
 	case "chunk":
@@ -121,7 +141,7 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 		return result(map[string]any{"policy": service.Policy()})
 	}
 	if request.Action == "create" {
-		if len(request.BatchID) < 8 || len(request.BatchID) > 128 || len(request.Files) == 0 {
+		if len(request.BatchID) < 8 || len(request.BatchID) > 128 || len(request.Files) == 0 || !validBrowserAppID(request.AppID) {
 			return failure("invalid_request")
 		}
 		for _, r := range request.BatchID {
@@ -160,7 +180,7 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 			for i, file := range request.Files {
 				found := false
 				for j, t := range transfers {
-					if !browserTransferOwned(a, t) {
+					if !browserTransferOwned(a, t) || t.DeliveryClientID != request.AppID {
 						return failure("not_found_or_forbidden")
 					}
 					if !used[j] && t.Basename == file.Basename && t.Size == file.Size && t.SHA256 == file.SHA256 {
@@ -179,7 +199,12 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 			if err := d.browserTransferLive(a); err != nil {
 				return domainResult(nil, err)
 			}
-			transfers, err = service.Create(operationCtx, filetransfer.CreateRequest{BatchID: batchID, SourceMachineID: browserTransferSource(a), DestinationMachineID: a.MachineID, InitiatingUserID: a.AccountID, SessionID: a.SessionID, Files: request.Files})
+			// An upload for an app is held in the spool for it (destination: the app), not published to the Inbox.
+			create := filetransfer.CreateRequest{BatchID: batchID, SourceMachineID: browserTransferSource(a), DestinationMachineID: a.MachineID, InitiatingUserID: a.AccountID, SessionID: a.SessionID, Files: request.Files}
+			if request.AppID != "" {
+				create.DestinationMachineID, create.DeliveryClientID = request.AppID, request.AppID
+			}
+			transfers, err = service.Create(operationCtx, create)
 		}
 		return browserTransferOutcome(operationCtx, "command", map[string]any{"transfers": transfers}, err)
 	}
@@ -231,7 +256,10 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 			if liveErr := d.browserTransferLive(a); liveErr != nil {
 				return domainResult(nil, liveErr)
 			}
-			transfer.ReceiptPath, err = service.PublishedPath(operationCtx, transfer.ID)
+			// Held for an app: nothing is published here, the app's collection moves it.
+			if transfer.DeliveryClientID == "" {
+				transfer.ReceiptPath, err = service.PublishedPath(operationCtx, transfer.ID)
+			}
 		}
 	case "cancel":
 		return browserTransferOutcome(operationCtx, "delivery", struct{}{}, service.Cancel(operationCtx, transfer.ID))

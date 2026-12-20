@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,5 +233,94 @@ func TestInboxStreamGrantsOnlyAManagedMachinesCollectionPostgres(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, test.want)
 			}
 		})
+	}
+}
+
+// The console holds a delivery for an app under its own terminal session: the delivery takes that session's id,
+// and only the account's own open session, on a machine that receives files, for the account's own open app is
+// accepted. The app lists and collects it like any other delivery, with that id as its session.
+func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	app, stale, mateApp := "app_bd_"+f.suffix, "app_bd_stale_"+f.suffix, "app_bd_mate_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, stale, f.account, "app")
+	addCLISession(t, f, mateApp, mate, "app")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions := map[string]string{"own": "term_bd_own_" + f.suffix, "closed": "term_bd_closed_" + f.suffix, "mate": "term_bd_mate_" + f.suffix, "nofiles": "term_bd_nofiles_" + f.suffix}
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.app_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate})
+		for _, id := range sessions {
+			_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, id)
+		}
+	})
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "mate": mate} {
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'work',$1,'/workspace')`, sessions[name], f.machine, owner)
+	}
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, sessions["closed"])
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'work',$1,'/workspace')`, sessions["nofiles"], source, f.account)
+
+	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
+	if err != nil || len(apps) != 2 || !slices.Equal(apps[0].Capabilities, []string{"file_receive"}) {
+		t.Fatalf("apps = %+v, %v; want each device listed with its file_receive capability", apps, err)
+	}
+	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}
+	held, err := f.service.HoldBrowserAppDelivery(ctx, f.account, app, sessions["own"], 2, intent)
+	if err != nil || held.DeliveryID != sessions["own"] || held.MachineID != f.machine {
+		t.Fatalf("hold = %+v, %v; want the delivery under the terminal session's id on its machine", held, err)
+	}
+	if again, err := f.service.HoldBrowserAppDelivery(ctx, f.account, app, sessions["own"], 2, intent); err != nil || again != held {
+		t.Fatalf("a second call moved the delivery: %+v %v", again, err)
+	}
+	deliveries, err := f.service.AppDeliveries(ctx, f.account, app)
+	if err != nil || len(deliveries) != 1 || deliveries[0].ID != sessions["own"] || deliveries[0].MachineID != f.machine || deliveries[0].FileCount != 2 || deliveries[0].TotalBytes != 10 {
+		t.Fatalf("deliveries = %+v, %v", deliveries, err)
+	}
+	collect, err := f.service.CollectAppDelivery(ctx, f.account, app, held.DeliveryID)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	pull, err := signer.VerifyCredential(collect.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || pull.MachineID != f.machine || pull.CLIClientSessionID != app || pull.SessionID != sessions["own"] || pull.TransferDirection != "receive" {
+		t.Fatalf("the app's collection is not bound to the terminal session's id: %v", err)
+	}
+
+	exec(`UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source)
+	for _, test := range []struct {
+		name, account, app, session string
+		files                       int
+		intent                      TransferIntent
+		want                        error
+	}{
+		{"an offline app", f.account, stale, sessions["own"], 1, intent, ErrAppOffline},
+		{"another account's app", f.account, mateApp, sessions["own"], 1, intent, ErrNotFound},
+		{"another account's terminal session", f.account, app, sessions["mate"], 1, intent, ErrNotFound},
+		{"a terminal session of the account's that is closed", f.account, app, sessions["closed"], 1, intent, ErrNotFound},
+		{"a terminal session that does not exist", f.account, app, "term_missing", 1, intent, ErrNotFound},
+		{"a machine that does not receive files", f.account, app, sessions["nofiles"], 1, intent, ErrMachineCapabilityUnavailable},
+		{"no files", f.account, app, sessions["own"], 0, intent, ErrInvalidTransferIntent},
+		{"no bytes", f.account, app, sessions["own"], 1, TransferIntent{Mode: "automatic"}, ErrInvalidTransferIntent},
+		{"a delivery's direction", f.account, app, sessions["own"], 1, TransferIntent{Mode: "automatic", DeclaredBytes: 1, Direction: "receive"}, ErrInvalidTransferIntent},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got, err := f.service.HoldBrowserAppDelivery(ctx, test.account, test.app, test.session, test.files, test.intent); !errors.Is(err, test.want) || got.DeliveryID != "" {
+				t.Fatalf("got %+v, %v; want %v", got, err, test.want)
+			}
+		})
+	}
+	var tooLarge *TransferTooLargeError
+	over := TransferIntent{Mode: "automatic", DeclaredBytes: f.service.fileTransferPolicy.AutomaticMaxBatchBytes + 1}
+	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, app, sessions["own"], 1, over); !errors.As(err, &tooLarge) {
+		t.Fatalf("an automatic send over the bound: %v", err)
 	}
 }
