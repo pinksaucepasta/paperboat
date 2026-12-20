@@ -19,6 +19,7 @@ import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
+import 'workspace_switcher.dart';
 
 /// Settings: account, appearance, browser HTTPS, terminal text size, Help (permissions, report a problem, about), Sign out.
 class SettingsScreen extends StatelessWidget {
@@ -227,6 +228,9 @@ class _AccountCard extends StatelessWidget {
           account.displayName.isNotEmpty ? account.displayName : account.email,
         ),
         subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
+        // The account in use, and a way to use another: the accounts signed in on this device, as the drawer lists them.
+        trailing: const Icon(Icons.unfold_more),
+        onTap: () => showAccountSheet(context),
       ),
     );
   }

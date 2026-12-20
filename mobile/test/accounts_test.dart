@@ -81,6 +81,53 @@ void main() {
     },
   );
 
+  // Switching was only in the drawer's workspace sheet; Settings showed the account and nothing to do with it.
+  testWidgets('Settings: the account card lists the accounts and switches', (
+    tester,
+  ) async {
+    final core = twoAccounts();
+    final models = await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    expect(core.calls, contains('accounts.list'));
+    expect(
+      find.descendant(of: inSheet, matching: find.text('Add account')),
+      findsOneWidget,
+    );
+    // The account in use is marked and does nothing; the other one switches without a sign-in.
+    await tester.tap(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+    );
+    await settle(tester);
+    expect(core.calls, contains('account.switch slot-grace'));
+    expect(core.calls, isNot(contains('signIn.start')));
+    expect(models.session.account?.email, 'grace@example.test');
+    expect(inSheet, findsNothing);
+  });
+
+  testWidgets('Settings: a refused switch says why and stays in the sheet', (
+    tester,
+  ) async {
+    final core = twoAccounts()..accountStates.remove('slot-grace');
+    final models = await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    await tester.tap(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+    );
+    await settle(tester);
+    expect(
+      find.text('This account is no longer signed in on this device.'),
+      findsOneWidget,
+    );
+    expect(inSheet, findsOneWidget);
+    expect(models.session.account?.email, 'ada@example.test');
+  });
+
   testWidgets('a refused switch says why and stays in the account', (
     tester,
   ) async {

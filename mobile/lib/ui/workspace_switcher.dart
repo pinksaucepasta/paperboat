@@ -53,6 +53,120 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
+/// Settings' account card: the accounts signed in on this device, to use one or add another, as the drawer's workspace
+/// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
+Future<void> showAccountSheet(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _AccountSheet(AppScope.of(context)),
+    );
+
+class _AccountSheet extends StatefulWidget {
+  const _AccountSheet(this.models);
+
+  final AppModels models;
+
+  @override
+  State<_AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends State<_AccountSheet> {
+  List<SavedAccount> _accounts = const [];
+
+  /// The id being switched to ('+' for a new sign-in); the list waits while it is set.
+  String? _busy;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await widget.models.core.accounts();
+      if (mounted) setState(() => _accounts = all);
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    }
+  }
+
+  /// Uses the account [id], or signs in one more for ''; the accounts already signed in stay.
+  Future<void> _use(String id) async {
+    setState(() {
+      _busy = id.isEmpty ? '+' : id;
+      _error = null;
+    });
+    try {
+      await widget.models.switchAccount(id);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = null;
+        _error = errorText(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                0,
+                Space.x4,
+                Space.x2,
+              ),
+              child: Text('Accounts', style: text.titleMedium),
+            ),
+            if (_busy != null) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                  vertical: Space.x2,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: text.bodyMedium?.copyWith(color: cs.error),
+                  ),
+                ),
+              ),
+            for (final a in _accounts)
+              _AccountRow(
+                a,
+                enabled: _busy == null,
+                onTap: a.current ? null : () => _use(a.id),
+              ),
+            ListTile(
+              enabled: _busy == null,
+              leading: const Icon(Icons.person_add_alt),
+              title: const Text('Add account'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
+              onTap: () => _use(''),
+            ),
+            const SizedBox(height: Space.x4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The accounts already signed in on this device, on the sign-in screen: one tap goes back to any of them, so adding
 /// an account (or a revoked one) never strands the others. Nothing when there are none.
 class SavedAccounts extends StatefulWidget {
