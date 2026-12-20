@@ -205,6 +205,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
      * so what it was moving is over: the transfer foreground and its notification end with it.
      */
     private fun reopen(): Core? = CoreHolder.reopen(activity).also {
+        NetworkWatcher.coreReopened()
         activity.runOnUiThread { Transfers.onProgress(activity.applicationContext, JSONObject().put("active", 0)) }
     }
 
