@@ -113,6 +113,7 @@ const server = http.createServer((req, res) => {
     const path = url.pathname.replace(/^\/v1\//, "").replace(/\/$/, "")
     const method = req.method
     const cookie = req.headers.cookie ?? ""
+    let m
     const send = (status, payload, headers = {}) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       res.end(JSON.stringify(payload))
@@ -154,7 +155,6 @@ const server = http.createServer((req, res) => {
       enrollment = Object.assign(synth({ $ref: "MachineEnrollmentStart" }), { id: "enr-flow", operation_id: "op-flow", state: "awaiting_bootstrap", generation: 1, expires_at: now(), created_at: now(), updated_at: now(), bootstrap_token: "mock-secret-token", bootstrap_command: "curl -fsSL https://example.test/install.sh | PB_TOKEN='mock-secret-token' sh", server_url: "https://example.test" })
       return send(200, { data: enrollment })
     }
-    let m
     if ((m = path.match(/^machines\/([^/]+)$/)) && method === "GET") {
       const found = MACHINES.find((x) => x.id === m[1])
       return found ? send(200, { data: found }) : send(404, { error: { code: "not_found", message: "Not found." } })

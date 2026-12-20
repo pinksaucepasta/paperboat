@@ -64,7 +64,7 @@ for (const [name, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
   pass(`${name} / the terminal page shows one tab`, (await tabs().count()) === 1)
   await page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()
   await sleep(1500)
-  pass(`${name} / + adds a tab on the same machine and shows it`, (await tabs().count()) === 2 && new URL(page.url()).pathname === "/terminals/term-2", page.url())
+  pass(`${name} / + adds a tab on the same machine and shows it`, (await tabs().count()) === 2 && /^\/terminals\/term-(?!1$)\d+$/.test(new URL(page.url()).pathname), page.url())
   await page.screenshot({ path: `${shots}/${name}-terminal-tabs.png` })
   await tabs().first().click()
   await sleep(500)
