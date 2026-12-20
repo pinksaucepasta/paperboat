@@ -1,0 +1,24 @@
+appId: cloud.paperboat.app
+---
+# A machine's details list its terminal sessions, previews and tunnels, each tab with its count.
+- launchApp:
+    stopApp: false
+- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
+- assertVisible: "Terminals · [1-9].*"
+- assertNotVisible: "No terminals running.*"
+# Every tab keeps its count on screen (the labels were cut to "Terminals ·" on a phone).
+- assertVisible: "Previews · [0-9]+"
+- assertVisible: "Tunnels · [0-9]+"
+- takeScreenshot: 08-machine-details-terminals
+- tapOn: "Previews.*"
+- assertVisible: "Previews · [1-9].*"
+- assertVisible: ".*\\.public\\.example\\.test.*"
+- takeScreenshot: 08-machine-details-previews
+- tapOn: "Tunnels.*"
+- assertVisible: "Tunnels · [1-9].*"
+- assertVisible: ".*\\.public\\.example\\.test.*"
+- takeScreenshot: 08-machine-details-tunnels

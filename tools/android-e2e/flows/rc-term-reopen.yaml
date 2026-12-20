@@ -1,0 +1,14 @@
+appId: cloud.paperboat.app
+---
+# Reconnect matrix, after the network change: the open terminal from Terminals (the newest e2e-a session is first), a new
+# command prints MARK and the shell's pid again. The script compares the two pids and reads the screen.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
+- tapOn: {text: "e2e-a.*", index: 0}
+- extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 120000}
+- tapOn: {text: "Show keyboard", optional: true}
+- inputText: "echo ${MARK} $$ | tee /tmp/rc-${TAG}-b.txt"
+- pressKey: Enter
+- takeScreenshot: rc-${TAG}-terminal-after

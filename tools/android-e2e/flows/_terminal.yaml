@@ -1,0 +1,14 @@
+appId: cloud.paperboat.app
+---
+# The quick terminal on e2e-a (as the console's machine-page button): a shell, then a command whose output is the sum of
+# A and B (written to a file too, which the script reads on the machine).
+- runFlow:
+    file: _machine-page.yaml
+    env: {ALIAS: "e2e-a"}
+- tapOn: "Quick terminal|New terminal"
+- extendedWaitUntil: {visible: "(.*, )?Connected", timeout: 90000}
+- takeScreenshot: ${TAG}-terminal-connected
+- tapOn: {text: "Show keyboard", optional: true}
+- inputText: "echo e2e-$((${A}+${B})) | tee /tmp/e2e-term-${TAG}.txt"
+- pressKey: Enter
+- takeScreenshot: ${TAG}-terminal

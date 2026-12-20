@@ -1,0 +1,6 @@
+appId: cloud.paperboat.app
+---
+# Reconnect matrix: the big file rc-<TAG>-send.bin (pushed to Downloads by reconnect.sh) goes to e2e-a; this returns once the app shows it is sending.
+- runFlow:
+    file: _send-file.yaml
+    env: {TAG: "rc-${TAG}", FILE: "rc-${TAG}-send.bin"}

@@ -1,0 +1,7 @@
+appId: cloud.paperboat.app
+---
+# Opens the notification shade by swiping down from the top edge.
+- swipe:
+    start: 50%, 1%
+    end: 50%, 60%
+    duration: 600

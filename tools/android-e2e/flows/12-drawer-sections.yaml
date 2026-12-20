@@ -1,0 +1,27 @@
+appId: cloud.paperboat.app
+---
+# Every section of the drawer (the console's global sidebar), one screenshot each. PREFIX names the screenshots.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- takeScreenshot: ${PREFIX}-section-machines
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Terminals"}
+- takeScreenshot: ${PREFIX}-section-terminals
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Previews"}
+- takeScreenshot: ${PREFIX}-section-previews
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Tunnels"}
+- takeScreenshot: ${PREFIX}-section-tunnels
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Files"}
+- takeScreenshot: ${PREFIX}-section-files
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- takeScreenshot: ${PREFIX}-section-settings
