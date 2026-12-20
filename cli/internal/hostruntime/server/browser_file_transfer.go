@@ -46,6 +46,7 @@ func browserTransferOwned(a Authorization, t store.FileTransfer) bool {
 	return t.SourceMachineID == browserTransferSource(a) && (toInbox || toApp) && t.InitiatingUserID == a.AccountID && t.SessionID == a.SessionID
 }
 
+// validBrowserAppID: empty (an Inbox upload) or an id's characters; a machine's own id or this browser's source name is no app.
 func validBrowserAppID(id string) bool {
 	if len(id) > 128 {
 		return false
@@ -141,7 +142,7 @@ func (d *Dispatcher) browserFileTransfer(ctx context.Context, a Authorization, p
 		return result(map[string]any{"policy": service.Policy()})
 	}
 	if request.Action == "create" {
-		if len(request.BatchID) < 8 || len(request.BatchID) > 128 || len(request.Files) == 0 || !validBrowserAppID(request.AppID) {
+		if len(request.BatchID) < 8 || len(request.BatchID) > 128 || len(request.Files) == 0 || !validBrowserAppID(request.AppID) || request.AppID == a.MachineID || request.AppID == browserTransferSource(a) {
 			return failure("invalid_request")
 		}
 		for _, r := range request.BatchID {

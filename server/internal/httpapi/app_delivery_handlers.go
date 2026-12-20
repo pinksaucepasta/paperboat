@@ -194,6 +194,8 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "source_machine_id, batch_id, a file_count within the policy, transfer_mode (automatic or unlimited) and declared_bytes are required.")
 	case errors.Is(err, usermachines.ErrAppOffline):
 		writeError(w, r, http.StatusConflict, "app_offline", "The Paperboat app is offline. Open it on that device, then send again.")
+	case errors.Is(err, usermachines.ErrAppDeliveryTaken):
+		writeError(w, r, http.StatusConflict, "terminal_session_in_use", "This terminal already holds files for another app. Send again.")
 	case errors.Is(err, usermachines.ErrAppDeliveryLimit):
 		writeError(w, r, http.StatusTooManyRequests, "app_delivery_limit", "Too many sends wait for this app. Open Paperboat on it to collect them first.")
 	case errors.Is(err, usermachines.ErrNotFound):

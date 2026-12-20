@@ -295,6 +295,25 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 		t.Fatalf("the app's collection is not bound to the terminal session's id: %v", err)
 	}
 
+	// One app per terminal session: a second app is refused while the first holds it, and takes the id once that
+	// delivery has expired.
+	other := "app_bd_other_" + f.suffix
+	addCLISession(t, f, other, f.account, "app")
+	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=$1`, other)
+	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, other, sessions["own"], 1, intent); !errors.Is(err, ErrAppDeliveryTaken) {
+		t.Fatalf("a second app took the session's delivery: %v", err)
+	}
+	exec(`UPDATE paperboat.app_deliveries SET expires_at=now()-interval '1 minute' WHERE id=$1`, sessions["own"])
+	if got, err := f.service.HoldBrowserAppDelivery(ctx, f.account, other, sessions["own"], 1, intent); err != nil || got.DeliveryID != sessions["own"] {
+		t.Fatalf("an expired delivery kept the session: %+v %v", got, err)
+	}
+	if list, err := f.service.AppDeliveries(ctx, f.account, app); err != nil || len(list) != 0 {
+		t.Fatalf("the first app still lists the session's delivery: %v %v", list, err)
+	}
+	if g, err := f.service.CollectAppDelivery(ctx, f.account, app, sessions["own"]); !errors.Is(err, ErrNotFound) || g.Descriptor.Auth.Token != "" {
+		t.Fatalf("the first app collected the other app's delivery: %v", err)
+	}
+
 	exec(`UPDATE paperboat.user_machines SET configured_capabilities='{}',observed_capabilities='{}' WHERE id=$1`, source)
 	for _, test := range []struct {
 		name, account, app, session string

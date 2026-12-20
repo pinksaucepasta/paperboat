@@ -331,6 +331,11 @@ func TestBrowserFileTransferHoldsUploadForAnApp(t *testing.T) {
 	if out := create("app/../etc"); out.ErrorCode != "invalid_request" {
 		t.Fatalf("an app id with a path was accepted: %q", out.ErrorCode)
 	}
+	for _, own := range []string{a.MachineID, browserTransferSource(a)} {
+		if out := create(own); out.ErrorCode != "invalid_request" {
+			t.Fatalf("app id %q (this machine or this browser) was accepted: %q", own, out.ErrorCode)
+		}
+	}
 	out := create("app_phone")
 	if out.ErrorCode != "" {
 		t.Fatal(out.ErrorCode)

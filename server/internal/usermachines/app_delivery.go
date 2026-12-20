@@ -24,6 +24,8 @@ import (
 var (
 	ErrAppOffline       = errors.New("app is offline")
 	ErrAppDeliveryLimit = errors.New("too many sends wait for this app")
+	// ErrAppDeliveryTaken: the terminal session already holds files for another app (a browser delivery's id is the session's).
+	ErrAppDeliveryTaken = errors.New("this terminal session holds files for another app")
 )
 
 const (
@@ -357,6 +359,18 @@ func (s *Service) holdAppDeliveryAs(ctx context.Context, wantID, userID, appID, 
 		}
 		if id = wantID; id == "" {
 			id = newID("delivery")
+		} else {
+			// A browser delivery's id is its terminal session's: one app per session. An expired row of another app frees it.
+			if _, err := tx.Exec(ctx, `DELETE FROM app_deliveries WHERE id=$1 AND expires_at<=$2`, id, now); err != nil {
+				return err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app_deliveries WHERE id=$1)`, id).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return ErrAppDeliveryTaken
+			}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO app_deliveries(id,user_id,app_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, userID, appID, machineID, batchID, fileCount, totalBytes, now, expires)
