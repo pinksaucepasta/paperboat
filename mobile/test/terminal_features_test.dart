@@ -478,6 +478,7 @@ void main() {
       final models = await openTerminal(tester);
       final prefs = models.terminalPrefs;
       await openMenu(tester, 'Terminal settings');
+      await tester.scrollUntilVisible(find.text('Extra keys'), 200);
       await tester.tap(find.text('Extra keys'));
       await settle(tester);
 

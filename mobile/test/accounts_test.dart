@@ -109,8 +109,14 @@ void main() {
     // The first account's list pages are gone from the cache.
     expect(models.pages.scope, greaterThan(cacheScope));
     expect(inSheet, findsNothing);
-    // Settings showed the account left, so it closes with the sheet.
-    expect(find.byType(SettingsScreen), findsNothing);
+    // Settings stays open, and its card now shows the account switched to.
+    expect(
+      find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.text('grace@example.test'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Settings: a refused switch says why and stays in the sheet', (
