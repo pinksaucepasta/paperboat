@@ -174,6 +174,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
+                // A share link goes to another app as text: Android's own share sheet, like a received file's Share.
+                "link.share" -> shareText(args["text"] as? String ?: "").let { null }
                 "inbox.save" -> deviceSave.save(inboxFile(args["id"] as String))
                 "files.saveFolder" -> mapOf("name" to deviceSave.folderName())
                 "files.resetSaveFolder" -> deviceSave.reset().let { mapOf("name" to null) }
@@ -366,8 +368,27 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         if (action == Intent.ACTION_VIEW && !safeToOpen(type)) throw IllegalStateException(ERROR_RISKY)
         val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (action == Intent.ACTION_SEND) intent.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else intent.setDataAndType(uri, type)
-        activity.runOnUiThread {
-            activity.startActivity(if (action == Intent.ACTION_SEND) Intent.createChooser(intent, null) else intent)
+        startOnUiThread(if (action == Intent.ACTION_SEND) Intent.createChooser(intent, null) else intent)
+    }
+
+    private fun shareText(text: String) {
+        if (text.isBlank() || text.length > MAX_SHARED_TEXT) throw IllegalStateException(ERROR_FILE_OPEN)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        startOnUiThread(Intent.createChooser(send, null))
+    }
+
+    /**
+     * Starts [intent] on the UI thread and waits for it, so a refusal (no app can open the file) comes back to the
+     * caller as its error ("No app on this device can open this file.") instead of crashing the UI thread after the
+     * call had already reported success.
+     */
+    private fun startOnUiThread(intent: Intent) {
+        val started = java.util.concurrent.FutureTask { activity.startActivity(intent) }
+        activity.runOnUiThread(started)
+        try {
+            started.get(UI_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause as? Exception) ?: e
         }
     }
 
@@ -547,6 +568,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_RISKY = "risky type"
         const val ERROR_FILE_TOO_BIG = "file too big"
         const val MAX_COPY = 2L shl 30
+        const val UI_WAIT_SECONDS = 10L
+        const val MAX_SHARED_TEXT = 4096
         fun safeToOpen(type: String): Boolean =
             type == "application/pdf" || type == "text/plain" || type.startsWith("video/") || type.startsWith("audio/") ||
                 (type.startsWith("image/") && type != "image/svg+xml")

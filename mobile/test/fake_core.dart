@@ -436,6 +436,9 @@ class FakeCore implements Core {
   Future<void> inboxOpen(String id) async => calls.add('inbox.open $id');
 
   @override
+  Future<void> shareLink(String text) async => calls.add('link.share $text');
+
+  @override
   Future<void> inboxShare(String id) async => calls.add('inbox.share $id');
 
   @override

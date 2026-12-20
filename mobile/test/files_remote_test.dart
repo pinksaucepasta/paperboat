@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
+import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/remote_inbox_model.dart';
 import 'package:paperboat/ui/files/remote_inbox.dart';
 import 'package:paperboat/widgets/skeleton.dart';
@@ -231,6 +233,56 @@ void main() {
     expect(loading, findsNothing);
   });
 
+  // A tap on a machine's file only downloaded it and said so, so "tapping a file does nothing" for the person looking
+  // for it. It now opens the copy once it is saved, under the name the Inbox gave it (a taken name gets " (2)").
+  testWidgets(
+    'a tap on a machine’s file downloads it and opens it when saved',
+    (tester) async {
+      final core = FakeCore()..remoteFiles = files;
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      await openNasInbox(tester);
+
+      await tester.tap(find.text('backup.tar'));
+      await settle(tester);
+      expect(core.calls, contains('machines.inboxDownload m1 f1'));
+      expect(core.calls, isNot(contains('inbox.open backup (2).tar')));
+
+      core.emit(
+        const TransferEvent(
+          Transfer(
+            id: 'd1',
+            machineId: 'm1',
+            name: 'backup.tar',
+            phase: TransferPhase.done,
+            incoming: true,
+            inboxId: 'backup (2).tar',
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(core.calls, contains('inbox.open backup (2).tar'));
+
+      // The menu's Download only copies it.
+      core.calls.clear();
+      await pickAction(tester, 'notes.txt', 'Download');
+      core.emit(
+        const TransferEvent(
+          Transfer(
+            id: 'd1',
+            machineId: 'm1',
+            name: 'notes.txt',
+            phase: TransferPhase.done,
+            incoming: true,
+            inboxId: 'notes.txt',
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(core.calls.where((c) => c.startsWith('inbox.open')), isEmpty);
+    },
+  );
+
   testWidgets('Share link: choose access and lifetime, then copy the link', (
     tester,
   ) async {
@@ -247,6 +299,10 @@ void main() {
     expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
     expect(find.text('https://share.example.test/f/f1'), findsOneWidget);
     expect(find.text('Copy link'), findsOneWidget);
+    // The link can go to another app, which is what "Share" a link means on a phone.
+    await tester.tap(find.text('Share'));
+    await settle(tester);
+    expect(core.calls, contains('link.share https://share.example.test/f/f1'));
   });
 
   testWidgets('Settings: the file transfer mode can be changed', (

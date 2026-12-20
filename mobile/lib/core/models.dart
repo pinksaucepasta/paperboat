@@ -546,7 +546,7 @@ class SystemPermissions {
 }
 
 /// The Android settings pages the app can open (`settings.open`).
-enum SystemSettingsPage { app, notifications, battery, vpn }
+enum SystemSettingsPage { app, notifications, battery, vpn, network }
 
 /// The console's role names (console/lib/teams.ts `roleLabels`).
 const roleLabels = {
@@ -745,6 +745,7 @@ class Transfer {
     this.message,
     this.incoming = false,
     this.path,
+    this.inboxId,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -757,6 +758,7 @@ class Transfer {
     message: asText(j['message']),
     incoming: j['incoming'] == true,
     path: ConnectionPath.parse(j['path']),
+    inboxId: asText(j['inboxId']),
   );
 
   final String id;
@@ -772,6 +774,9 @@ class Transfer {
 
   /// How a send is travelling; set on `sending` and `done`.
   final ConnectionPath? path;
+
+  /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
+  final String? inboxId;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

@@ -222,6 +222,9 @@ class ChannelCore implements Core {
   Future<void> inboxShare(String id) => _call('inbox.share', {'id': id});
 
   @override
+  Future<void> shareLink(String text) => _call('link.share', {'text': text});
+
+  @override
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override

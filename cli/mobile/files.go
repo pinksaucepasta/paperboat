@@ -129,6 +129,7 @@ type transfer struct {
 	incoming bool
 	fileID   string
 	stage    string // the download's temp file in the Inbox, kept between attempts to resume it (mu)
+	saved    string // the Inbox name the finished download got, which differs from name when that was taken (mu)
 	etag     string // the version of the machine's file its bytes belong to (mu)
 	files    []*os.File
 	sources  []filetransfer.Source
@@ -320,9 +321,12 @@ func (c *Core) forgetTransfer(t *transfer) {
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
-	size := t.size
+	size, saved := t.size, t.saved
 	t.mu.Unlock()
 	fields := map[string]any{"transferId": t.id, "machineId": t.machineID, "name": t.name, "sent": sent, "size": size, "state": state}
+	if t.incoming && state == "done" && saved != "" {
+		fields["inboxId"] = saved // the app opens a tapped file once it is saved
+	}
 	if message != "" {
 		fields["message"] = message
 	}

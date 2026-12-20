@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -394,9 +395,13 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
 	}
 	defer t.dropStage() // published or not, a complete file is not resumed
-	if _, err := inbox.Publish(dir, temp.Name(), t.name); err != nil {
+	saved, err := inbox.Publish(dir, temp.Name(), t.name)
+	if err != nil {
 		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Tap Retry.", err)
 	}
+	t.mu.Lock()
+	t.saved = filepath.Base(saved)
+	t.mu.Unlock()
 	c.emit("inbox", map[string]any{})
 	return nil
 }

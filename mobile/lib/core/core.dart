@@ -94,6 +94,9 @@ abstract class Core {
   Future<InboxList> inboxList();
   Future<void> inboxOpen(String id);
   Future<void> inboxShare(String id);
+
+  /// Offers [text] (a share link) to another app, in Android's share sheet.
+  Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
   /// Copies a received file to the device's shared storage (Downloads) and returns the name it was saved under.

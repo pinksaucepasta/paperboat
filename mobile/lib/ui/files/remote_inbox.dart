@@ -101,15 +101,36 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     }
   }
 
+  /// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
+  /// the menu's Download only copies it.
   Future<void> _download(
     BuildContext context,
     String machineId,
-    RemoteFile file,
-  ) async {
+    RemoteFile file, {
+    bool open = false,
+  }) async {
+    final files = AppScope.of(context).files;
     try {
-      await AppScope.of(context).files.download(machineId, file);
+      await files.download(
+        machineId,
+        file,
+        whenSaved: !open
+            ? null
+            : (inboxId) async {
+                try {
+                  await files.open(inboxId);
+                } catch (e) {
+                  if (context.mounted) showMessage(context, errorText(e));
+                }
+              },
+      );
       if (context.mounted) {
-        showMessage(context, 'Downloading ${file.name}');
+        showMessage(
+          context,
+          open
+              ? 'Downloading ${file.name}. It opens when it is saved.'
+              : 'Downloading ${file.name}',
+        );
       }
     } catch (e) {
       if (context.mounted) showMessage(context, errorText(e));
@@ -219,6 +240,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
               selecting: _selected.isNotEmpty,
               selected: _selected.contains(f.id),
               onToggle: () => _toggle(f.id),
+              onOpen: () => _download(context, id, f, open: true),
               onDownload: () => _download(context, id, f),
               onShare: () => showShareDialog(context, id, f),
               onDelete: () => _delete(context, alias, [f]),
@@ -328,6 +350,7 @@ class _RemoteRow extends StatelessWidget {
     required this.selecting,
     required this.selected,
     required this.onToggle,
+    required this.onOpen,
     required this.onDownload,
     required this.onShare,
     required this.onDelete,
@@ -337,6 +360,7 @@ class _RemoteRow extends StatelessWidget {
   final bool selecting;
   final bool selected;
   final VoidCallback onToggle;
+  final VoidCallback onOpen;
   final VoidCallback onDownload;
   final VoidCallback onShare;
   final VoidCallback onDelete;
@@ -351,7 +375,7 @@ class _RemoteRow extends StatelessWidget {
       if (received != null) relativeTime(received, DateTime.now()),
     ].join(' · ');
     return TapRow(
-      onTap: selecting ? onToggle : onDownload,
+      onTap: selecting ? onToggle : onOpen,
       onLongPress: onToggle,
       child: Row(
         children: [
@@ -450,6 +474,14 @@ class _ShareDialogState extends State<_ShareDialog> {
       if (mounted) setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _share(String url) async {
+    try {
+      await AppScope.of(context).core.shareLink(url);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
     }
   }
 
@@ -557,6 +589,11 @@ class _ShareDialogState extends State<_ShareDialog> {
         Wrap(
           spacing: Space.x2,
           children: [
+            FilledButton.tonalIcon(
+              onPressed: () => _share(link.url),
+              icon: const Icon(Icons.share),
+              label: const Text('Share'),
+            ),
             OutlinedButton.icon(
               onPressed: () => copyText(context, link.url, 'link'),
               icon: const Icon(Icons.content_copy),
