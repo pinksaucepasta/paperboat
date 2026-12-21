@@ -1991,6 +1991,16 @@ type MachineSshTarget struct {
 	UpdatedAt             time.Time
 }
 
+type MachineSubnetHost struct {
+	ServiceID             string
+	Ip                    netip.Addr
+	Address               netip.Addr
+	Ports                 sql.NullString
+	PortsCheckRequestedAt sql.NullTime
+	Name                  string
+	LastSeen              time.Time
+}
+
 type MachineTopicGeneration struct {
 	MachineID  string
 	Topic      string
