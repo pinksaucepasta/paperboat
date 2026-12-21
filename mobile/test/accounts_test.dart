@@ -124,6 +124,9 @@ void main() {
   ) async {
     final core = twoAccounts()..accountStates.remove('slot-grace');
     final models = await pumpApp(tester, core);
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await settle(tester);
+    expect(models.vpn.state.phase, VpnPhase.on);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
@@ -138,9 +141,13 @@ void main() {
     );
     expect(inSheet, findsOneWidget);
     expect(models.session.account?.email, 'ada@example.test');
-    // The VPN is stopped before the core is asked, so the state shown is read again; and the list too.
-    expect(core.calls, contains('vpn.state'));
-    expect(core.calls.where((c) => c == 'accounts.list').length, 2);
+    // The VPN is stopped before the core is asked, so the state shown is read again (the fake core says off); and
+    // the list too: the account the core no longer has is gone from it.
+    expect(models.vpn.state.phase, VpnPhase.off);
+    expect(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+      findsNothing,
+    );
   });
 
   testWidgets('a refused switch says why and stays in the account', (

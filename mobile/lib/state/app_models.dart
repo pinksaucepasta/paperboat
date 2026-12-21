@@ -137,19 +137,27 @@ class AppModels {
     await _startOver(core.init(serverUrl), notice: notice);
   }
 
-  /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws,
-  /// and the app stays as it is.
+  /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws:
+  /// the app keeps its account and screens, except that the VPN, which the core stops first, is shown as it is. One
+  /// switch runs at a time; a second call while one runs does nothing (a dismissed and reopened sheet can ask twice).
   Future<void> switchAccount(String id) async {
-    final CoreState state;
+    if (_switchingAccount) return;
+    _switchingAccount = true;
     try {
-      state = await core.switchAccount(id);
-    } catch (_) {
-      // The VPN is stopped before the core is asked, so a refused switch leaves it off: show what it is.
-      unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
-      rethrow;
+      final CoreState state;
+      try {
+        state = await core.switchAccount(id);
+      } catch (_) {
+        unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
+        rethrow;
+      }
+      await _startOver(Future.value(state));
+    } finally {
+      _switchingAccount = false;
     }
-    await _startOver(Future.value(state));
   }
+
+  bool _switchingAccount = false;
 
   /// Drops everything shown of the account that ended and shows [next] from the start, as at launch: the open
   /// screens close and the lists load again.

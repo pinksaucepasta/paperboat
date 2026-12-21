@@ -217,6 +217,10 @@ class FakeCore implements Core {
     calls.add('account.switch $id');
     final next = accountStates[id];
     if (next == null) {
+      savedAccounts = [
+        for (final a in savedAccounts)
+          if (a.id != id) a,
+      ];
       throw failure(
         'not_found',
         'This account is no longer signed in on this device.',

@@ -55,14 +55,16 @@ class _AccountRow extends StatelessWidget {
 
 /// Settings' account card: the accounts signed in on this device, to use one or add another, as the drawer's workspace
 /// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
-Future<void> showAccountSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => _AccountSheet(AppScope.of(context)),
-    );
+Future<void> showAccountSheet(BuildContext context) {
+  final models = AppScope.of(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => _AccountSheet(models),
+  );
+}
 
 class _AccountSheet extends StatefulWidget {
   const _AccountSheet(this.models);

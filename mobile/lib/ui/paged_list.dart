@@ -216,13 +216,19 @@ class _PagedListState<T> extends State<PagedList<T>>
 
   Future<void> _more() async {
     final generation = _generation;
+    final scope = _cache.scope;
     setState(() {
       _moreBusy = true;
       _moreError = null;
     });
     try {
       final page = await widget.fetch(_q, _filter, _next);
-      if (!mounted || generation != _generation || _stale(page)) return;
+      if (!mounted ||
+          generation != _generation ||
+          scope != _cache.scope ||
+          _stale(page)) {
+        return;
+      }
       setState(() {
         _items = [..._items, ...page.items];
         _total = page.total;
