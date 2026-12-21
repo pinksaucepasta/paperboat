@@ -65,7 +65,7 @@ function Rows({ rows, columns }: { rows: MoneyRow[]; columns: Column<MoneyRow>[]
   return (
     <table className="w-full border-collapse text-sm">
       <thead>
-        <tr className="border-b border-divider text-left text-xs text-muted-foreground">
+        <tr className="border-b border-divider text-left text-xs text-muted-foreground [&>th]:pr-3 [&>th]:last:pr-0">
           {columns.map((c) => (
             <th key={c.header} scope="col" className={`h-8 font-normal ${c.className ?? ""}`}>{c.header}</th>
           ))}
@@ -73,7 +73,7 @@ function Rows({ rows, columns }: { rows: MoneyRow[]; columns: Column<MoneyRow>[]
       </thead>
       <tbody className="divide-y divide-divider">
         {rows.map((row, i) => (
-          <tr key={`${row.customer}-${i}`} className="[&>td]:h-11 [&>td]:pr-3">
+          <tr key={`${row.customer}-${i}`} className="[&>td]:h-11 [&>td]:pr-3 [&>td]:last:pr-0">
             {columns.map((c) => (
               <td key={c.header} className={c.className}>{c.cell(row)}</td>
             ))}

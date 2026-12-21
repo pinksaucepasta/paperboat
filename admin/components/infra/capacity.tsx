@@ -46,10 +46,10 @@ export function Capacity() {
             <Stat label="Edge CPU warning" value={`${data.thresholds.edge_cpu_warn_percent}%`} note={`For ${Math.round(data.thresholds.cpu_sustained_seconds / 60)} min · relay memory ${memory(data.thresholds.relay_rss_warn_bytes)}`} />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[64rem] border-collapse text-sm" data-table="capacity" data-state={data.items.length === 0 ? "empty" : "ready"}>
+            <table className="w-full min-w-[56rem] border-collapse text-sm" data-table="capacity" data-state={data.items.length === 0 ? "empty" : "ready"}>
               <thead>
                 <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                  {["Node", "Where", "Version", "CPU", "Memory", "Connections", "Today", "Month", "Seen"].map((h) => (
+                  {["Node", "Where", "CPU", "Memory", "Connections", "Today", "Month", "Seen"].map((h) => (
                     <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>
                   ))}
                 </tr>
@@ -58,10 +58,11 @@ export function Capacity() {
                 {data.items.map((n) => {
                   const level = worst(n)
                   return (
-                    <tr key={n.id} data-node={n.id} data-level={level ?? "ok"} className={cn("align-top [&>td]:px-3 [&>td]:py-3", level === "critical" && "bg-destructive/10", level === "warning" && "bg-amber-500/10")}>
+                    <tr key={n.id} data-node={n.id} data-level={level ?? "ok"} className={cn("align-top [&>td]:px-3 [&>td]:py-3 [&>td:not(:first-child)]:whitespace-nowrap", level === "critical" && "bg-destructive/10", level === "warning" && "bg-amber-500/10")}>
                       <td>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex max-w-64 flex-col gap-1">
                           <span className="flex items-baseline gap-2"><span className="font-medium">{n.id}</span><span className="text-xs text-muted-foreground">{n.kind}</span></span>
+                          {n.version && <Mono>{n.version}</Mono>}
                           {n.warnings.map((w) => (
                             <span key={w.code} data-warning={w.code} className={cn("text-xs", w.severity === "critical" ? "text-destructive" : w.severity === "warning" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
                               {w.message}
@@ -70,7 +71,6 @@ export function Capacity() {
                         </div>
                       </td>
                       <td>{[n.site, n.region].filter(Boolean).join(" · ") || "—"}</td>
-                      <td>{n.version ? <Mono>{n.version}</Mono> : "—"}</td>
                       <td className="tabular-nums">{percent(n.cpu_percent)} / {percent(n.cpu_sustained_percent)}</td>
                       <td className="tabular-nums">{n.rss_bytes === undefined ? "—" : memory(n.rss_bytes)}</td>
                       <td className="tabular-nums">{n.connections === undefined ? "—" : n.connections}</td>

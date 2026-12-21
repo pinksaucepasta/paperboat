@@ -35,7 +35,7 @@ export default function UsersPage() {
           empty="No users match."
           columns={[
             { header: "Email", cell: (a) => <RecordLink href={userHref(a.id)}>{a.primary_email}</RecordLink> },
-            { header: "Name", className: "hidden md:table-cell", cell: (a) => a.display_name },
+            { header: "Name", className: "hidden max-w-56 md:table-cell", cell: (a) => a.display_name },
             { header: "Status", cell: (a) => <BanState banned={a.status === "suspended"} state={a.status} reason={a.ban_reason} /> },
             { header: "ID", className: "hidden lg:table-cell", cell: (a) => <Mono>{a.id}</Mono> },
             { header: "Joined", className: "hidden md:table-cell", cell: (a) => <Time iso={a.created_at} relative /> },

@@ -34,13 +34,13 @@ function Cells({ head, rows, empty, tag }: { head: string[]; rows: React.ReactNo
         <thead>
           <tr className="border-b border-divider text-left text-xs text-muted-foreground">
             {head.map((h, i) => (
-              <th key={h} scope="col" className={cn("h-9 px-3 font-normal", i > 1 && "text-right")}>{h}</th>
+              <th key={h} scope="col" className={cn("h-9 px-3 font-normal first:pl-0 last:pr-0", i > 1 && "text-right")}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-divider">
           {rows.map((r, i) => (
-            <tr key={i} className="hover:bg-muted/40 [&>td]:h-11 [&>td]:px-3">
+            <tr key={i} className="hover:bg-muted/40 [&>td]:h-11 [&>td]:px-3 [&>td]:first:pl-0 [&>td]:last:pr-0">
               {r.map((c, j) => (
                 <td key={j} className={cn("tabular-nums", j > 1 && "text-right")}>{c}</td>
               ))}

@@ -48,15 +48,15 @@ export function HostHealth() {
             <table className="w-full min-w-[32rem] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                  {["Host", "Resource", "Used", "Level"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>)}
+                  {["Host", "Resource", "Used", "Level"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal first:pl-0 last:pr-0">{h}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
                 {Object.entries(hosts.payload.hosts).flatMap(([host, h]) =>
                   h.unreachable
-                    ? [<tr key={host} className="[&>td]:h-10 [&>td]:px-3" data-host={host}><td className="font-medium">{host}</td><td colSpan={3}><StatusBadge state="failed" /> cannot be sampled</td></tr>]
+                    ? [<tr key={host} className="[&>td]:h-10 [&>td]:px-3 [&>td]:first:pl-0 [&>td]:last:pr-0" data-host={host}><td className="font-medium">{host}</td><td colSpan={3}><StatusBadge state="failed" /> cannot be sampled</td></tr>]
                     : Object.entries(h.resources).map(([name, r]) => (
-                        <tr key={`${host}:${name}`} className="[&>td]:h-10 [&>td]:px-3" data-host={host} data-resource={name} data-level={r.level}>
+                        <tr key={`${host}:${name}`} className="[&>td]:h-10 [&>td]:px-3 [&>td]:first:pl-0 [&>td]:last:pr-0" data-host={host} data-resource={name} data-level={r.level}>
                           <td className="font-medium">{host}</td>
                           <td className="first-letter:uppercase">{name}</td>
                           <td>

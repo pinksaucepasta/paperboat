@@ -99,12 +99,12 @@ function Nodes({ kind, period }: { kind: "relay" | "edge"; period: Period }) {
             <table className="w-full min-w-[32rem] border-collapse text-sm" data-table={`traffic-${kind}`} data-state={data.items.length === 0 ? "empty" : "ready"}>
               <thead>
                 <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                  {["Node", "Region", "Received", "Sent", "Total"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>)}
+                  {["Node", "Region", "Received", "Sent", "Total"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal first:pl-0 last:pr-0">{h}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
                 {data.items.map((n) => (
-                  <tr key={n.node_id} data-node={n.node_id} className="[&>td]:px-3 [&>td]:py-2.5">
+                  <tr key={n.node_id} data-node={n.node_id} className="[&>td]:px-3 [&>td]:py-2.5 [&>td]:first:pl-0 [&>td]:last:pr-0">
                     <td><Mono>{n.node_id}</Mono>{!n.reporting && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">no report in this period</span>}</td>
                     <td>{n.region || "—"}</td>
                     <td className="tabular-nums">{formatBytes(n.upload_bytes)}</td>
