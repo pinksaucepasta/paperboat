@@ -124,6 +124,11 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await page.keyboard.type("flow-t")
   pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search previews/))) && (await shows(option(page, /^flow-token/))))
   failing = []
+  await page.route("**/api/v1/search?*", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "stub" } } }), { times: 5 })
+  await input(page).fill("network")
+  pass("a search that failed says so beside the pages it found", (await shows(option(page, /^Couldn’t search\. Try again/))) && (await shows(option(page, /^Network/))))
+  await page.unroute("**/api/v1/search?*").catch(() => {})
+  await page.route("**/api/v1/search?*", (route) => route.fulfill({ json: answer(new URL(route.request().url())) }))
   await input(page).fill("nothing-has-this-name")
   await settled(page)
   pass("no match says so", await shows(page.getByText("Nothing found")))

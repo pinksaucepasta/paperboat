@@ -1,7 +1,7 @@
 "use client"
 
 import {
-  ArrowSquareOutIcon,
+  ArrowClockwiseIcon,
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
@@ -372,7 +372,7 @@ function Palette({
             <span className="inline-flex items-center gap-2">
               <CircleNotchIcon className="size-3.5 animate-spin" /> Searching…
             </span>
-          ) : found.isError || hosts.isError ? (
+          ) : hosts.isError ? (
             "Couldn’t search. Check your connection and try again."
           ) : (
             "Nothing found"
@@ -474,11 +474,13 @@ function Palette({
             {!typed && <CommandGroup heading="Pages">{shownPages.map(pageRow)}</CommandGroup>}
           </>
         )}
-        {failed.length > 0 && !searching && (
+        {(failed.length > 0 || (searchable && found.isError)) && !searching && (
           <CommandGroup>
-            <Row value="retry" icon={ArrowSquareOutIcon} onSelect={() => found.refetch()}>
+            <Row value="retry" icon={ArrowClockwiseIcon} onSelect={() => found.refetch()}>
               <span className="text-muted-foreground">
-                Couldn’t search {failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again
+                {found.isError
+                  ? "Couldn’t search. Try again"
+                  : `Couldn’t search ${failed.map((type) => types[type].title.toLowerCase()).join(", ")}. Try again`}
               </span>
             </Row>
           </CommandGroup>
