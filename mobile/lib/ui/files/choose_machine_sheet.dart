@@ -9,6 +9,7 @@ import '../../widgets/copy.dart';
 import '../../widgets/device_icon.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_row.dart';
+import '../format.dart';
 import '../machine_row.dart';
 import 'machine_order.dart';
 
