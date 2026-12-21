@@ -1,0 +1,172 @@
+// Browser check of two console details against a stub control plane (no real server, nothing is changed):
+// 1. a signed-in phone app is a first-class row of the machines list: its own device icon, "Connected" or its last-seen time,
+//    its platform, and no "Paperboat app" placeholder;
+// 2. a machine's Network section shows only the two edges it uses, labelled Primary and Backup (its stored placement);
+// 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
+//    and an Address that is plain text with a copy button when there is one address.
+// usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
+// SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
+import { createServer } from "node:http"
+import { readFileSync, mkdirSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { createServer as net } from "node:net"
+
+const playwright = await import(process.env.PW_MODULE ?? "playwright-core")
+const chromium = playwright.chromium ?? playwright.default.chromium
+const freePort = () => new Promise((resolve) => { const s = net().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+
+// A valid object for a schema of the API description: required fields only, the first enum value, empty lists.
+const doc = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
+const synth = (schema) => {
+  if (schema.$ref) return synth(doc.components.schemas[schema.$ref.split("/").pop()])
+  if ("const" in schema) return schema.const
+  if (schema.enum) return schema.enum[0]
+  if (schema.oneOf || schema.anyOf) return synth((schema.oneOf ?? schema.anyOf)[0])
+  const own = Object.fromEntries((schema.required ?? []).map((key) => [key, synth(schema.properties?.[key] ?? {})]))
+  if (schema.allOf) return Object.assign({}, ...schema.allOf.map(synth), own)
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type
+  if (type === "object" || schema.properties) return own
+  if (type === "array") return []
+  if (type === "integer" || type === "number") return schema.minimum ?? 1
+  if (type === "boolean") return false
+  return schema.format === "date-time" ? new Date().toISOString() : "x"
+}
+const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
+
+const machines = [
+  make("Machine", { id: "mach_0", alias: "apple", state: "active", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", tags: ["tag:prod"] }),
+  make("Machine", { id: "mach_1", alias: "victus", state: "active", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64" }),
+]
+const apps = [{ id: "app_1", label: "Pixel 6a", platform: "android", online: false, last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), capabilities: ["file_receive"] }]
+const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
+const fromSpec = (path) => {
+  const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
+  const body = schema && synth(schema)
+  return body && "data" in body ? body.data : body
+}
+// What the machine measured: india is its primary, us its backup; europe is not in its workspace pair, so it was never probed.
+const latency = [
+  { region: "india", name: "India", role: "edge", rtt_ms: 38, placement: "primary" },
+  { region: "us", name: "US", role: "edge", rtt_ms: 340, placement: "backup" },
+  { region: "india", name: "India", role: "relay", rtt_ms: 35 },
+]
+const renames = []
+const answers = (path, method, body) => {
+  if (path === "apps/app_1") {
+    if (method === "PATCH") {
+      renames.push(JSON.parse(body).label)
+      apps[0].label = JSON.parse(body).label.trim()
+    }
+    return apps[0]
+  }
+  const found = machines.find((m) => path === `machines/${m.id}`)
+  return found ?? ({
+    me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] },
+    announcements: { banner: null, notices: [], unread: 0 },
+    "auth/csrf": { csrf_token: "stub" },
+    machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
+    apps: { items: apps, total: apps.length },
+    edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
+    "machines/mach_0/network-latency": { items: latency },
+    "machines/mach_0/front-desk": { port: 8080, scheme: "http" },
+  })[path] ?? fromSpec(path)
+}
+const api = createServer((request, response) => {
+  let body = ""
+  request.on("data", (chunk) => (body += chunk))
+  request.on("end", () => {
+    const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
+    const data = answers(path, request.method, body)
+    response.writeHead(data ? 200 : 404, { "content-type": "application/json" })
+    response.end(JSON.stringify(data ? { data } : { error: { code: "not_found", message: "stub" } }))
+  })
+})
+await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve))
+const apiPort = api.address().port
+const port = await freePort()
+const next = spawn("node", ["node_modules/next/dist/bin/next", "dev", "-p", String(port)], {
+  env: { ...process.env, PAPERBOAT_SERVER_URL: `http://127.0.0.1:${apiPort}`, WORKOS_REDIRECT_URI: `http://127.0.0.1:${port}/auth/callback`, NEXT_TELEMETRY_DISABLED: "1" },
+  stdio: "ignore",
+})
+let failed = 0
+const check = (step, ok, detail = "") => {
+  if (!ok) failed++
+  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
+}
+const shots = process.env.SHOTS
+if (shots) mkdirSync(shots, { recursive: true })
+let browser
+try {
+  const origin = `http://127.0.0.1:${port}`
+  for (let i = 0; i < 120; i++) { if (await fetch(origin + "/auth/sign-in").then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 1000)) }
+  browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
+  for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+    for (const scheme of ["dark", "light"]) {
+      const tag = `${size}-${scheme}`
+      const context = await browser.newContext({ viewport, colorScheme: scheme })
+      await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
+      const page = await context.newPage()
+      page.setDefaultTimeout(15_000)
+      try {
+        await page.goto(origin + "/", { timeout: 120_000 })
+        await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
+        const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" })
+        await phone.waitFor()
+        const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
+        const text = (await phone.innerText()).replace(/\s+/g, " ")
+        check(`${tag}: the phone row has the Android icon`, icon === "android", icon)
+        check(`${tag}: the phone row has no "Paperboat app" placeholder and no address`, !text.includes("Paperboat app") && !/\d+\.\d+\.\d+\.\d+/.test(text), text)
+        if (size === "desktop") check(`${tag}: the phone row says Android and when it was last seen`, text.includes("Android") && /hour/.test(text), text)
+        if (shots) await page.screenshot({ path: `${shots}/machines-list-${tag}.png`, fullPage: true })
+
+        await phone.getByRole("link", { name: "Pixel 6a" }).click()
+        await page.waitForURL(/\/apps\/app_1/)
+        await page.locator("main:visible").last().getByRole("heading", { name: "Pixel 6a" }).waitFor()
+        const deviceText = (await page.locator("main:visible").last().innerText()).replace(/\s+/g, " ")
+        check(`${tag}: the phone page has its Details and sign out, and nothing a phone does not have`, /Platform Android/.test(deviceText) && /Sign out/.test(deviceText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(deviceText), deviceText)
+        if (shots) await page.screenshot({ path: `${shots}/phone-page-${tag}.png` })
+        await page.getByRole("button", { name: "Rename" }).click()
+        await page.getByLabel("Name").fill("  Kitchen phone ")
+        if (shots) await page.screenshot({ path: `${shots}/phone-rename-${tag}.png` })
+        await page.getByLabel("Name").press("Enter")
+        await page.getByRole("heading", { name: "Kitchen phone" }).waitFor()
+        check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
+        apps[0].label = "Pixel 6a"
+
+        await page.goto(origin + "/machines/mach_0", { timeout: 120_000 })
+        await page.waitForURL(/\/machines\/mach_0/)
+        await page.getByRole("heading", { name: "apple" }).waitFor()
+        await page.getByText("Front desk").first().waitFor()
+        const body = (await page.locator("main, body").first().innerText()).replace(/\s+/g, " ")
+        check(`${tag}: no "No tags" text and no meta line under the name`, !body.includes("No tags") && !/Connected\s+macOS/.test(body), "")
+        check(`${tag}: the status is a dot beside the name`, (await page.locator("h1 ~ span[aria-label]").count()) === 1, "")
+        check(`${tag}: tags show once`, (await page.locator('a[href*="tag%3Aprod"]').count()) === 1, "")
+        check(`${tag}: Details has Front desk and no Workspace row`, (await page.locator("dt", { hasText: "Front desk" }).count()) === 1 && (await page.locator("dt", { hasText: /^Workspace$/ }).count()) === 0, "")
+        const address = page.locator("dt", { hasText: "Address" }).locator("xpath=following-sibling::dd[1]")
+        check(`${tag}: one address is plain text with a copy button, not a menu`, (await address.locator("button[aria-haspopup]").count()) === 0 && (await address.getByRole("button").count()) >= 1, "")
+        const tiles = page.locator("h3:has-text('Edge regions') + div > div")
+        await page.locator("h3:has-text('Edge regions') + div", { hasText: "Primary" }).waitFor()
+        await page.getByText("http on 8080").first().waitFor().catch(() => {})
+        await page.evaluate(() => window.scrollTo(0, 0))
+        if (shots) await page.screenshot({ path: `${shots}/machine-top-${tag}.png` })
+        const words = await tiles.evaluateAll((nodes) => nodes.map((node) => node.innerText.replace(/\s+/g, " ")))
+        check(`${tag}: only the two edges in use, primary then backup`, words.length === 2 && /India.*Primary.*38 ms/.test(words[0]) && /US.*Backup.*340 ms/.test(words[1]) && !words.join().includes("Europe"), words.join(" | "))
+        if (shots) {
+          await page.getByRole("heading", { name: "Network" }).scrollIntoViewIfNeeded()
+          await page.screenshot({ path: `${shots}/machine-network-${tag}.png` })
+        }
+      } catch (error) {
+        check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])
+        if (shots) await page.screenshot({ path: `${shots}/failed-${tag}.png` }).catch(() => {})
+      }
+      await context.close()
+    }
+  }
+} finally {
+  await browser?.close()
+  next.kill("SIGTERM")
+  api.close()
+}
+console.log(failed ? `${failed} failed` : "all passed")
+process.exit(failed ? 1 : 0)

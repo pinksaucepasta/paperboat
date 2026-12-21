@@ -9,14 +9,14 @@ import { Input } from "@/components/ui/input"
 import { DeviceIcon } from "@/components/device-icon"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
-import { TagChips } from "@/components/machine-tags"
+import { MachineDot } from "@/components/machine-status"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { DangerZone as DangerZonePanel } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * The machine's name and tags. Hovering shows a pencil; editing happens in the title
+ * The machine's name with its status dot. Hovering shows a pencil; editing happens in the title
  * itself (same type, a faint underline), with Enter to save and Escape to cancel.
  */
 export function MachineTitle({ machine }: { machine: Machine }) {
@@ -27,6 +27,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
         <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{machine.alias}</h1>
+        <MachineDot machine={machine} className="ml-1.5" />
         {machine.can_manage && (
           <Button
             variant="ghost"
@@ -39,7 +40,6 @@ export function MachineTitle({ machine }: { machine: Machine }) {
           </Button>
         )}
       </div>
-      <TagChips tags={machine.tags} />
     </div>
   )
 }

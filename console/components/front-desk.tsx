@@ -6,7 +6,6 @@ import { useApiQuery, type Machine } from "@/lib/api"
 import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/port-names"
 import { Choice } from "@/components/choice"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
-import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -19,27 +18,24 @@ const schemes = [
 ]
 
 /**
- * Where a name that matches no port name goes on this machine (a reverse proxy such as Traefik or
- * Caddy). Those who manage the machine change it; others see it.
+ * The Details' "Front desk" value: where a name that matches no port name goes on this machine (a reverse proxy such as
+ * Traefik or Caddy). Those who manage the machine change it; others see it.
  */
 export function FrontDesk() {
   const machine = useCurrentMachine()
   const loading = useMachineLoading()
   const desk = useApiQuery({ ...frontDeskQuery(machine.id), enabled: !loading })
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading title="Front desk" />
-      <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 border-y border-divider py-1 text-sm">
-        <span className="min-w-0 flex-1 text-muted-foreground">Addresses that match no name go here.</span>
-        {desk.isError ? (
-          <span className="text-destructive">Couldn’t load the front desk.</span>
-        ) : desk.data ? (
-          <Editor key={`${desk.data.port}-${desk.data.scheme}`} machine={machine} current={desk.data} />
-        ) : (
-          <Skeleton className="my-1 h-8 w-48" />
-        )}
-      </div>
-    </section>
+    <div className="flex min-w-0 flex-col gap-0.5 py-1">
+      {desk.isError ? (
+        <span className="text-destructive">Couldn’t load the front desk.</span>
+      ) : desk.data ? (
+        <Editor key={`${desk.data.port}-${desk.data.scheme}`} machine={machine} current={desk.data} />
+      ) : (
+        <Skeleton className="my-1 h-8 w-48" />
+      )}
+      <span className="text-xs text-muted-foreground">Addresses that match no name go here.</span>
+    </div>
   )
 }
 

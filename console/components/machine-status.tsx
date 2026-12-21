@@ -30,16 +30,6 @@ function useMachineStatusLabel(machine: Machine): string {
   return machine.last_seen_at && time.now ? `Last seen ${time.relative(machine.last_seen_at)}` : "Offline"
 }
 
-export function MachineStatus({ machine }: { machine: Machine }) {
-  const label = useMachineStatusLabel(machine)
-  return (
-    <span className="inline-flex items-center gap-2 text-muted-foreground">
-      <StatusDot online={machine.online} />
-      <span className={cn("trim-cap", machine.online && "text-foreground")}>{label}</span>
-    </span>
-  )
-}
-
 export function machineVersion(machine: Machine): string | undefined {
   const versions = machine.runtime_versions ?? {}
   return versions.paperboatd ?? versions.pb ?? Object.values(versions)[0]
