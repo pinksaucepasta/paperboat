@@ -47,9 +47,23 @@ const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
   schema: item.get?.responses?.["200"]?.content?.["application/json"]?.schema,
 }))
+const schemaOf = (path) => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema)?.schema
+/** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
+function complete(schema, value) {
+  schema = deref(schema)
+  if (!schema || value === null || typeof value !== "object") return value
+  if (Array.isArray(value)) return value.map((item) => complete(schema.items, item))
+  const parts = [schema, ...(schema.allOf ?? []).map(deref)]
+  const out = { ...value }
+  for (const part of parts) {
+    for (const name of part.required ?? []) out[name] ??= sample(part.properties?.[name])
+    for (const [name, child] of Object.entries(part.properties ?? {})) if (out[name]) out[name] = complete(child, out[name])
+  }
+  return out
+}
 const answerFor = (path) => {
-  const hit = templates.find((t) => t.re.test(`/v1/${path}`) && t.schema)
-  const body = hit && sample(hit.schema)
+  const schema = schemaOf(path)
+  const body = schema && sample(schema)
   return body && "data" in body ? body.data : body
 }
 
@@ -372,6 +386,10 @@ function paged(rows, url, field = "items") {
   return { [field]: rows.slice(offset, offset + limit), total: rows.length, next_cursor: next === null ? "" : String(next), pagination: { limit, offset, total: rows.length, next_offset: next, next_cursor: next === null ? "" : String(next) } }
 }
 
+const defaultPolicy = '{"version":1,"rules":[{"src":["*"],"dst":["tag:prod"],"allow":["record"]},{"src":["role:admin"],"dst":["machine:*"],"allow":["recording_view"]}]}'
+const policyView = (workspace, policy = defaultPolicy) =>
+  named("PolicyView", { workspace, version: 1, policy, digest: "x", updated_at: ago(day), updated_by: me.id, can_edit: "all", names: { users: emails.map((e) => `user:${e}`), groups: ["group:platform"], tags: ["tag:prod"], machines: machines.map((row) => `machine:${row.alias}`) } })
+
 function answer(path, url, scenario, wrote) {
   const empty = scenario === "empty"
   const many = scenario === "many"
@@ -380,6 +398,9 @@ function answer(path, url, scenario, wrote) {
   const pick = (rows, large, machineOf = () => undefined, text = JSON.stringify) =>
     (empty ? [] : many ? large : rows).filter((row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)))
   const own = empty ? [] : machines
+  // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
+  const gate = (row) => row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
+  const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [] }
   let m
   switch (path) {
     case "auth/csrf":
@@ -401,11 +422,13 @@ function answer(path, url, scenario, wrote) {
     case "apps":
       return { total: 0, items: [] }
     case "previews": {
-      const ended = url.searchParams.get("state") === "ended"
-      return paged(ended ? pick(endedPreviews, endedPreviews, (row) => row.owner_machine_id) : pick(state.previews, manyPreviews, (row) => row.owner_machine_id), url)
+      const wanted = url.searchParams.get("state")
+      const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))
+      const rows = wanted === "ended" ? [...own, ...endedPreviews] : own
+      return paged(pick(rows, wanted === "ended" ? endedPreviews : manyPreviews, (row) => row.owner_machine_id).map(gate), url)
     }
     case "tunnels":
-      return paged(pick(tunnels, manyTunnels, (row) => row.created_by_host_id), url)
+      return paged(pick(tunnels, manyTunnels, (row) => row.created_by_host_id).map(gate), url)
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
       return paged(closed ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id) : pick(openTerminals, manyTerminals, (row) => row.target.machine_id), url, "sessions")
@@ -452,14 +475,16 @@ function answer(path, url, scenario, wrote) {
       return { items: invitations }
     case "teams/acme/recording-key":
     case "teams/personal/recording-key":
-      return { key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day) }), manual_start: "anyone", viewers: [{ account_id: me.id, sharing_public_key: "cGs=", has_grant: true }, ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : [])] }
+      return { key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day) }), manual_start: state.manualStart, viewers: [{ account_id: me.id, sharing_public_key: "cGs=", has_grant: true }, ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : [])] }
+    case "teams/acme/config-default":
+      return named("ConfigTeamDefault", { provider: "github", external_repository_id: "gh_acme", display_name: "acme/dotfiles", branch: "main", version: 1 })
     case "teams/acme/bucket":
       return null
     case "teams/acme/identity":
       return named("TeamIdentityStatus", { organization: true, can_manage: true, sso_addon: true, scim_addon: true, sso: { required: false, jit: true, session_seconds: 86400, session_min_seconds: 3600, session_max_seconds: 2592000, exempt: [me.id], exempt_max: 3, connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }], domains: [{ domain: "example.test", state: "verified" }, { domain: "acme.test", state: "pending" }] }, directory: { directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" }, users: 42, groups: [{ id: "g1", name: "Engineering", role: "member" }, { id: "g2", name: "Platform", role: "admin" }], mapped_only: false, synced_at: ago(hour) } })
     case "workspaces/acme/policy":
     case "workspaces/personal/policy":
-      return named("PolicyView", { workspace: path.split("/")[1], version: 1, policy: '{"version":1,"rules":[{"src":["*"],"dst":["tag:prod"],"allow":["record"]},{"src":["role:admin"],"dst":["machine:*"],"allow":["recording_view"]}]}', digest: "x", updated_at: ago(day), updated_by: me.id, can_edit: "all", names: { users: emails.map((e) => `user:${e}`), groups: ["group:platform"], tags: ["tag:prod"], machines: machines.map((row) => `machine:${row.alias}`) } })
+      return policyView(path.split("/")[1], state.policy[path.split("/")[1]])
   }
   if ((m = path.match(/^machines\/([^/]+)$/))) return own.find((row) => row.id === m[1])
   if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : many ? manyFiles : files, total: empty ? 0 : many ? 60 : files.length }
@@ -469,12 +494,13 @@ function answer(path, url, scenario, wrote) {
     const rows = pick(recordings, manyRecordings, (row) => row.machine_id).filter((row) => !kind || row.kind === kind)
     return { recordings: paged(rows, url).items, total: rows.length }
   }
-  if ((m = path.match(/^previews\/([^/]+)$/))) return [...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1])
-  if ((m = path.match(/^tunnels\/([^/]+)$/))) return [...tunnels, ...manyTunnels].find((row) => row.id === m[1])
+  if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
+  if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
-  if (path.endsWith("/ip-rules")) return { ...answerFor(path), allow: [], deny: [] }
+  if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
+  if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [] }
   if (path.startsWith("browser-access/policies/")) return named("BrowserViewerPolicy", { configured: false, generation: 0, audience: "owner", allowed_emails: [], allowed_domains: [] })
   if ((m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
     const found = [...openTerminals, ...closedTerminals].find((row) => row.id === m[1])
@@ -483,11 +509,53 @@ function answer(path, url, scenario, wrote) {
   if (path.match(/^terminal-sessions\/[^/]+\/browser-access-policy$/)) return named("TerminalBrowserAccessPolicy", { audience: "owner", allowed_emails: [], interactive_emails: [], generation: 1 })
   if (path.match(/^terminal-sessions\/[^/]+\/code-access$/)) return named("TerminalCodeAccess", { enabled: true, role: "viewer", generation: 1, expires_at: ahead(7 * hour), guests: [], code: "481 902" })
   if ((m = path.match(/^auth\/device\/requests\/([^/]+)(\/(approve|deny))?$/)))
-    return m[1] === "EXPIRED" ? { refused: 410 } : { user_code: m[1], state: m[3] === "approve" ? "approved" : m[3] === "deny" ? "denied" : "pending", client_label: "homelab", os: "Linux", enroll: true, workspace_id: "personal", requested_workspace: "personal", admission: "active", enrolled_machine: null, account: { id: me.id, email: me.email }, expires_at: ahead(9 * minute), created_at: ago(minute) }
+    return m[1] === "EXPIRED" ? { refused: 410 } : { user_code: m[1], state: m[3] === "approve" ? "approved" : m[3] === "deny" ? "denied" : "pending", client_label: "homelab", os: "Linux", enroll: true, workspace_id: "personal", requested_workspace: "personal", admission: "active", account: { id: me.id, email: me.email }, expires_at: ahead(9 * minute), created_at: ago(minute) }
   return wrote ? {} : answerFor(path)
 }
 
-const state = { previews: [...previews] }
+const state = { previews: [...previews], rules: {}, manualStart: "anyone", policy: {} }
+const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
+
+/** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
+function change(method, path, body) {
+  let m
+  if (method === "POST" && path === "previews") {
+    const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
+    state.previews = [created, ...state.previews]
+    state.lastPreview = body
+    return { kind: "preview", id: created.id }
+  }
+  if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))
+    return Object.assign(state.previews.find((row) => row.id === m[1]), { state: "stopped", endpoint_state: "ended" })
+  if ((m = path.match(/^tunnels\/([^/]+?)(?:\/(pause|resume))?$/))) {
+    const row = tunnels.find((each) => each.id === m[1])
+    if (method === "PATCH") return Object.assign(row, body)
+    if (method === "POST") return Object.assign(row, { desired_state: m[2] === "pause" ? "paused" : "active" })
+  }
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes(?:\/([^/]+))?$/))) {
+    const at = routes.findIndex((row) => row.id === m[2])
+    if (method === "POST") {
+      routes.push(route(`r${Date.now()}`, body.host_match, { ...body, tunnel_id: m[1] }))
+      return { kind: "route", id: routes.at(-1).id }
+    }
+    if (method === "PATCH") return Object.assign(routes[at], body)
+    if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "PUT" && path.endsWith("/ip-rules")) {
+    const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))
+    if (bad) return { refused: 400, code: "invalid_argument", message: `“${bad}” is not an IP address or range.` }
+    return (state.rules[path] = { allow: body.allow.map(cidr), deny: body.deny.map(cidr) })
+  }
+  if (method === "PUT" && path.endsWith("/recording-settings")) return { manual_start: (state.manualStart = body.manual_start) }
+  if ((m = path.match(/^workspaces\/([^/]+)\/policy$/)) && method === "PUT") return policyView(m[1], (state.policy[m[1]] = body.policy))
+  if (method === "POST" && path === "teams/acme/actions") {
+    const { action, name, approve_new_machines, allow_private_access } = body
+    if (action === "rename") team.display_name = team.name = name
+    if (action === "machine_approval") team.approve_new_machines = approve_new_machines
+    if (action === "private_access") team.allow_private_access = allow_private_access
+    return team
+  }
+}
 const essential = /^(me|workspaces|auth\/csrf|client-configuration|announcements|billing\/)/
 
 export const server = createServer((request, response) => {
@@ -504,22 +572,16 @@ export const server = createServer((request, response) => {
     const wrote = request.method !== "GET"
     if (scenario === "slow" && !essential.test(path)) return
     if (scenario === "failing" && !essential.test(path)) return send(503, { error: { code: "internal_error", message: "Paperboat hit a problem. Try again in a moment." } })
-    if (request.method === "POST" && path === "previews") {
-      const body = JSON.parse(raw)
-      const created = preview(`new${state.previews.length}`, "fresh-breeze-12", { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
-      state.previews = [created, ...state.previews]
-      state.lastPreview = body
-      return send(201, { data: { kind: "preview", id: created.id } })
-    }
-    if (request.method === "DELETE" && path.startsWith("previews/")) {
-      state.previews = state.previews.filter((row) => row.id !== path.slice(9))
-      return send(200, { data: null })
+    if (wrote) {
+      const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
+      if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
+      if (changed) return send(200, { data: changed })
     }
     if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
     const data = answer(path, url, scenario, wrote)
     if (data?.refused) return send(data.refused, { error: { code: "expired", message: "This code expired." } })
     if (data === undefined || data === null) return send(404, { error: { code: "not_found", message: "Not found." } })
-    send(200, { data }, { etag: '"1"' })
+    send(200, wrote ? { data } : complete(schemaOf(path), { data }), { etag: '"1"' })
   })
 })
 if (process.argv[1]?.endsWith("pages-stub.mjs")) server.listen(Number(process.env.STUB_PORT ?? 4171), "127.0.0.1", () => console.log("pages stub ready"))

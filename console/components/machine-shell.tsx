@@ -36,7 +36,7 @@ export function useCurrentMachine(): Machine {
 export function MachineShell({ machineId, children }: { machineId: string; children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { data: machine, isPending, isError, refetch } = useMachine(machineId)
+  const { data: machine, isPending, isError, refetch } = useMachine(machineId, true)
   // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
   const me = useApiQuery(meQuery).data

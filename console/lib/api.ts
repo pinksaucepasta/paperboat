@@ -355,10 +355,9 @@ export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
     queryFn: async ({ signal }) => (await fetchAllPages(machinePage, { workspace }, signal))!,
-    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
-    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
-    refetchInterval: MACHINE_PRESENCE_POLL_MS,
-    refetchIntervalInBackground: false,
+    // Every page reads this list (the header's picker, names in rows), so it is not the 3 s presence poll: the machines
+    // table and a machine's own page read what they show at that rate (machine-list.ts, `useMachine(id, true)`).
+    refetchInterval: 15_000,
   })
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
@@ -550,13 +549,13 @@ export function useMachines() {
   })
 }
 
-/** One machine: from the loaded page when it is there, otherwise fetched on its own. */
-export function useMachine(id: string | null | undefined) {
+/** One machine: from the loaded page when it is there, otherwise fetched on its own. `live`: its presence within 3 s. */
+export function useMachine(id: string | null | undefined, live = false) {
   const machines = useMachines()
   const listed = id ? machines.data?.find((machine) => machine.id === id) : undefined
-  const single = useApiQuery({ ...machineQuery(id ?? ""), enabled: Boolean(id) && machines.isSuccess && !listed })
+  const single = useApiQuery({ ...machineQuery(id ?? ""), enabled: Boolean(id) && (live || (machines.isSuccess && !listed)) })
   // The machine page's server read seeds this machine alone; show it until the list has it.
-  if (id && !listed && single.data) return single
+  if (id && (live || !listed) && single.data) return single
   if (!id || listed || machines.isPending || machines.isError) return { ...machines, data: listed }
   return single
 }
