@@ -26,10 +26,11 @@ const synth = (schema) => {
   if (schema.oneOf || schema.anyOf) return synth((schema.oneOf ?? schema.anyOf)[0])
   const own = Object.fromEntries((schema.required ?? []).map((key) => [key, synth(schema.properties?.[key] ?? {})]))
   if (schema.allOf) return Object.assign({}, ...schema.allOf.map(synth), own)
-  if (schema.type === "object" || schema.properties) return own
-  if (schema.type === "array") return []
-  if (schema.type === "integer" || schema.type === "number") return schema.minimum ?? 1
-  if (schema.type === "boolean") return false
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type
+  if (type === "object" || schema.properties) return own
+  if (type === "array") return []
+  if (type === "integer" || type === "number") return schema.minimum ?? 1
+  if (type === "boolean") return false
   return schema.format === "date-time" ? new Date().toISOString() : "x"
 }
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
@@ -39,6 +40,14 @@ const machines = ids.map((id, i) => make("Machine", {
   id: `mach_${i}`, alias: `box-${id}`, state: "active", online: true, can_manage: true,
   device_type: id, device_type_detected: id, device_type_override: null,
 }))
+// The list answers as the real endpoint does (a page with its pagination); every other read the pages make gets
+// a valid empty answer built from the API description.
+const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
+const fromSpec = (path) => {
+  const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
+  const body = schema && synth(schema)
+  return body && "data" in body ? body.data : body
+}
 const patches = []
 const answers = (path, method, body) => {
   const found = machines.find((m) => path === `machines/${m.id}`)
@@ -52,8 +61,8 @@ const answers = (path, method, body) => {
     me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
     workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] },
     announcements: { banner: null, notices: [], unread: 0 },
-    machines: { items: machines, total: machines.length },
-  })[path]
+    machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
+  })[path] ?? fromSpec(path)
 }
 const api = createServer((request, response) => {
   let body = ""
@@ -87,12 +96,20 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } })
   await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
   const page = await context.newPage()
-  await page.goto(origin + "/", { timeout: 120_000 })
-  await page.waitForSelector("#machines-table tbody tr", { timeout: 60_000 })
-  const shown = await page.$$eval("#machines-table [data-device-type]", (icons) => icons.map((icon) => icon.getAttribute("data-device-type")))
-  check("the list shows each machine's own device icon", JSON.stringify(shown) === JSON.stringify(ids), shown.join(","))
-  if (shots) await page.screenshot({ path: `${shots}/console-devices-list.png` })
-
+  page.setDefaultTimeout(15_000)
+  // Every step runs whatever the one before it did: a failure is recorded with its reason and the rest still report.
+  const step = async (name, run) => {
+    try {
+      await run()
+    } catch (error) {
+      check(name, false, String(error.message ?? error).split("\n")[0])
+    }
+  }
+  // Loading rows are table rows too: wait for the rows with an icon.
+  const open = async () => {
+    await page.goto(origin + "/", { timeout: 120_000 })
+    await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
+  }
   const edit = async (id) => {
     await page.getByRole("button", { name: `Actions for box-${id}` }).click()
     await page.getByRole("menuitem", { name: "Edit…" }).click()
@@ -105,22 +122,41 @@ try {
     await dialog.getByRole("button", { name: "Save" }).click()
     await dialog.waitFor({ state: "detached", timeout: 15_000 })
   }
+  const sent = (body) => JSON.stringify(patches.at(-1)) === JSON.stringify(body)
 
-  let dialog = await edit("laptop")
-  const trigger = await dialog.getByRole("button", { name: "Device type" }).innerText()
-  check("the picker starts on Automatic with the detected type", trigger.trim() === "Automatic (Laptop)", trigger)
-  await choose(dialog, "Mac Studio", "console-devices-picker.png")
-  check("choosing a type sends PATCH {device_type: id} and nothing else", JSON.stringify(patches.at(-1)) === JSON.stringify({ device_type: "mac-studio" }), JSON.stringify(patches.at(-1)))
-  await page.waitForFunction(() => document.querySelector('#machines-table [data-device-type="mac-studio"]') && !document.querySelector('#machines-table [data-device-type="laptop"]'), null, { timeout: 15_000 }).then(
-    () => check("the list shows the new icon", true),
-    () => check("the list shows the new icon", false),
-  )
+  await step("the list shows each machine's own device icon", async () => {
+    await open()
+    const shown = await page.$$eval("#machines-table tbody tr", (rows) =>
+      rows.map((row) => [row.querySelector('a[href^="/machines/"]')?.getAttribute("href")?.split("/").pop(), row.querySelector("[data-device-type]")?.getAttribute("data-device-type")]),
+    )
+    const expected = ids.map((id, i) => [`mach_${i}`, id])
+    const sorted = (pairs) => JSON.stringify([...pairs].sort())
+    check("the list shows each machine's own device icon", sorted(shown) === sorted(expected), shown.map((pair) => pair.join("=")).join(","))
+    if (shots) await page.screenshot({ path: `${shots}/console-devices-list.png` })
+  })
 
-  dialog = await edit("laptop")
-  const chosen = await dialog.getByRole("button", { name: "Device type" }).innerText()
-  check("the picker shows the saved override", chosen.trim() === "Mac Studio", chosen)
-  await choose(dialog, "Automatic (Laptop)")
-  check("choosing Automatic sends an empty device_type", JSON.stringify(patches.at(-1)) === JSON.stringify({ device_type: "" }), JSON.stringify(patches.at(-1)))
+  await step("the picker starts on Automatic with the detected type", async () => {
+    await open()
+    const dialog = await edit("laptop")
+    const trigger = await dialog.getByRole("button", { name: "Device type" }).innerText()
+    check("the picker starts on Automatic with the detected type", trigger.trim() === "Automatic (Laptop)", trigger)
+    await choose(dialog, "Mac Studio", "console-devices-picker.png")
+    check("choosing a type sends PATCH {device_type: id} and nothing else", sent({ device_type: "mac-studio" }), JSON.stringify(patches.at(-1)))
+  })
+
+  await step("the list shows the new icon", async () => {
+    await page.waitForFunction(() => document.querySelector('#machines-table [data-device-type="mac-studio"]') && !document.querySelector('#machines-table [data-device-type="laptop"]'))
+    check("the list shows the new icon", true)
+  })
+
+  await step("the picker shows the saved override", async () => {
+    await open()
+    const dialog = await edit("laptop")
+    const chosen = await dialog.getByRole("button", { name: "Device type" }).innerText()
+    check("the picker shows the saved override", chosen.trim() === "Mac Studio", chosen)
+    await choose(dialog, "Automatic (Laptop)")
+    check("choosing Automatic sends an empty device_type", sent({ device_type: "" }), JSON.stringify(patches.at(-1)))
+  })
 } finally {
   await browser?.close()
   next.kill("SIGTERM")
