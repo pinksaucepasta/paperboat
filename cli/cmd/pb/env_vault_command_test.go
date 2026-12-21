@@ -508,7 +508,7 @@ func TestPasswordVaultRemoveDeletesOnlyLocalCustodyAfterTypedConfirmation(t *tes
 	}
 	local.Clear()
 	stdout, _, err := executePasswordVaultCommand(t, ctx, "remove", "--confirm", "REMOVE LOCAL ENV "+commandVaultAccount)
-	if err != nil || !strings.Contains(stdout, "cloud personal and team ciphertext was not changed") {
+	if err != nil || !strings.Contains(stdout, "The variables themselves were not changed") {
 		t.Fatalf("remove output=%q err=%v", stdout, err)
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
@@ -550,7 +550,7 @@ func TestPasswordVaultUnlockRefreshesRecipientsAndKeepsPendingRecovery(t *testin
 	}
 	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Environment password": {password}})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "unlock")
-	if err != nil || fixture.control.hostRefreshes != 1 || !strings.Contains(stdout, "completed") {
+	if err != nil || fixture.control.hostRefreshes != 1 || !strings.Contains(stdout, "unlocked on this machine") {
 		t.Fatalf("refreshes=%d err=%v stdout=%q stderr=%q", fixture.control.hostRefreshes, err, stdout, stderr)
 	}
 	private := errors.New("PRIVATE_REFRESH_TRANSPORT")

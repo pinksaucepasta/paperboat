@@ -500,7 +500,7 @@ func TestENVSafeFailureKeepsRecoveryAndCauseInRealFormatter(t *testing.T) {
 		{environmentmanager.ErrVaultLocked, "pb env unlock"},
 		{environmentmanager.ErrVaultPending, "pb env resume"},
 		{&api.APIError{Status: 403, Code: "team_entitlement_required", Message: "PRIVATE_PROVIDER_VALUE"}, "Team Billing"},
-		{&api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}, "retry"},
+		{&api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}, "Run the command again"},
 	} {
 		err := safeEnvironmentVariableCommandError(t.Context(), scenario.cause)
 		if !errors.Is(err, scenario.cause) {
@@ -557,7 +557,7 @@ func TestENVSourceConflictRecoveryKeepsExactMachineOutcome(t *testing.T) {
 	cause := &environmentmanager.ScopeRefreshConflict{Cause: &api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}}
 	err := safeEnvironmentVariableCommandError(t.Context(), errors.Join(cause, nil))
 	result := classifyCLIJSONError(err)
-	if result.Code != "env_source_conflict" || result.StateChanged != false || result.OutcomeUncertain || !strings.Contains(result.Message, "submit the intended edit again") || strings.Contains(result.Message, "PRIVATE") {
+	if result.Code != "env_source_conflict" || result.StateChanged != false || result.OutcomeUncertain || !strings.Contains(result.Message, "nothing was overwritten. Check `pb env list`, then make the change again") || strings.Contains(result.Message, "PRIVATE") {
 		t.Fatalf("conflict result lost: %#v", result)
 	}
 }
@@ -659,7 +659,7 @@ func TestEnvironmentPermissionDeniedFromRealClientKeepsRecoveryText(t *testing.T
 
 func TestRotationCancelWithNothingToCancelIsExplained(t *testing.T) {
 	err := safeEnvironmentVariableCommandError(t.Context(), environmentmanager.ErrNoRotationInProgress)
-	if !strings.Contains(err.Error(), "No personal ENV key rotation is in progress") || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "pending") {
+	if !strings.Contains(err.Error(), "No key replacement is in progress") || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "pending") {
 		t.Fatalf("message=%q", err.Error())
 	}
 }
