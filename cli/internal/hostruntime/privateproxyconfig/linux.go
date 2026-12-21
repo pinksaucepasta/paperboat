@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 const gsettings = "/usr/bin/gsettings"
@@ -84,18 +86,21 @@ func (a *LinuxAdapter) gsettings(ctx context.Context, bus string, args ...string
 	return a.runner.Run(ctx, envCommand, append([]string{"DBUS_SESSION_BUS_ADDRESS=" + bus, gsettings}, args...)...)
 }
 
-// supported finds the session bus and checks the GNOME proxy setting is there and writable on it.
-func (a *LinuxAdapter) supported(ctx context.Context) (string, error) {
+// supported finds the session bus and checks the GNOME proxy setting is there and writable on it. A new setting also
+// needs a desktop session; undoing one does not (uninstall over ssh after the user logged out of the desktop).
+func (a *LinuxAdapter) supported(ctx context.Context, needDesktop bool) (string, error) {
 	bus, dir := a.sessionBus()
 	if bus == "" || strings.ContainsAny(bus+dir, "\x00\n") {
 		return "", fmt.Errorf("%w: no desktop session bus for this user", ErrUnsupported)
 	}
-	desktop, err := a.desktop(ctx, bus, dir)
-	if err != nil {
-		return "", err
-	}
-	if desktop == "" {
-		return "", fmt.Errorf("%w: this user has no desktop session", ErrUnsupported)
+	if needDesktop {
+		desktop, err := a.desktop(ctx, bus, dir)
+		if err != nil {
+			return "", err
+		}
+		if desktop == "" {
+			return "", fmt.Errorf("%w: this user has no desktop session", ErrUnsupported)
+		}
 	}
 	writable, err := a.gsettings(ctx, bus, "writable", gnomeProxySchema, "mode")
 	if ctxErr := proxyContextError(ctx); ctxErr != nil {
@@ -108,7 +113,11 @@ func (a *LinuxAdapter) supported(ctx context.Context) (string, error) {
 }
 func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessage, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	bus, err := a.supported(ctx)
+	return a.read(ctx, true)
+}
+
+func (a *LinuxAdapter) read(ctx context.Context, needDesktop bool) (json.RawMessage, error) {
+	bus, err := a.supported(ctx, needDesktop)
 	if err != nil {
 		return nil, err
 	}
@@ -122,9 +131,19 @@ func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessag
 	}
 	return json.Marshal(linuxState{Mode: strings.TrimSpace(string(mode)), URL: strings.TrimSpace(string(url))})
 }
+
+// Other: a manual proxy, or an automatic one that is not Paperboat's (with no URL it is WPAD).
+func (a *LinuxAdapter) Other(raw json.RawMessage) (bool, error) {
+	var s linuxState
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return false, err
+	}
+	return s.Mode == "'manual'" || s.Mode == "'auto'" && !httptransport.IsOwnPAC(strings.Trim(s.URL, `'"`)), nil
+}
+
 func (a *LinuxAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
-	bus, err := a.supported(ctx)
+	bus, err := a.supported(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -136,7 +155,7 @@ func (a *LinuxAdapter) Install(ctx context.Context, _ json.RawMessage, pac strin
 }
 func (a *LinuxAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	raw, err := a.Snapshot(ctx)
+	raw, err := a.read(ctx, false)
 	if err != nil {
 		return false, err
 	}
@@ -149,7 +168,7 @@ func (a *LinuxAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) 
 
 func (a *LinuxAdapter) Matches(ctx context.Context, want json.RawMessage) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	got, err := a.Snapshot(ctx)
+	got, err := a.read(ctx, false)
 	if err != nil {
 		return false, err
 	}
@@ -164,7 +183,7 @@ func (a *LinuxAdapter) Restore(ctx context.Context, raw json.RawMessage) (result
 	if s.Mode == "" || s.URL == "" {
 		return fmt.Errorf("invalid GNOME proxy snapshot")
 	}
-	bus, err := a.supported(ctx)
+	bus, err := a.supported(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -186,7 +205,7 @@ func (a *LinuxAdapter) OwnsTransition(ctx context.Context, _ json.RawMessage, ol
 
 func (a *LinuxAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	raw, err := a.Snapshot(ctx)
+	raw, err := a.read(ctx, false)
 	if err != nil {
 		return false, err
 	}

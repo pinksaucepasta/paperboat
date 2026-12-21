@@ -268,7 +268,7 @@ else {
     if ($record.child_exit_code -ne 0 -or -not $record.child_pid) { $failures.Add('the child did not run and exit 0') }
     if ($record.child_ran_as_system -or $child.user_sid -ne $sid) { $failures.Add('the child did not run as exactly the owner') }
     if ($child.username -ne $user -or $child.userprofile -notlike "*\$user") { $failures.Add('the child is not in the owner profile and environment') }
-    $expectedChecks = 'dpapi', 'dpapi_second', 'file_secret_store', 'efs', 'git', 'network', 'service_binary_protected', 'job_descendant'
+    $expectedChecks = 'dpapi', 'dpapi_second', 'file_secret_store', 'efs', 'git', 'network', 'proxy_setting', 'service_binary_protected', 'job_descendant'
     foreach ($name in $expectedChecks) {
         $property = $child.checks.PSObject.Properties[$name]
         if (-not $property) { $failures.Add("the child did not run check $name") }

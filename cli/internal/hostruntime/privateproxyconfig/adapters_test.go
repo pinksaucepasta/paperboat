@@ -130,9 +130,11 @@ type fakeRegistry struct {
 	interactive bool
 	value       RegistryValue
 	broadcasts  int
+	other       bool
 }
 
-func (r *fakeRegistry) InteractiveUser(context.Context) (bool, error)           { return r.interactive, nil }
+func (r *fakeRegistry) OtherProxy(context.Context) (bool, error)                { return r.other, nil }
+func (r *fakeRegistry) PersonalUser(context.Context) (bool, error)              { return r.interactive, nil }
 func (r *fakeRegistry) GetAutoConfigURL(context.Context) (RegistryValue, error) { return r.value, nil }
 func (r *fakeRegistry) SetAutoConfigURL(_ context.Context, v RegistryValue) error {
 	r.value = v
@@ -227,6 +229,10 @@ func (r *macMutationRunner) Run(_ context.Context, _ string, args ...string) ([]
 				delete(r.flip, s.Name)
 			}
 			return out, nil
+		case "-getwebproxy":
+			if s.Static {
+				return []byte("Enabled: Yes\nServer: proxy.example.test\nPort: 3128\nAuthenticated Proxy Enabled: 0\n"), nil
+			}
 		case "-setautoproxyurl":
 			if s.Name == "Ethernet" && args[2] == r.failURL {
 				if r.external {

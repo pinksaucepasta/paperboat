@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
@@ -35,7 +37,7 @@ const (
 	s4uEFSValue         = "paperboat-s4u-efs-v1"
 )
 
-var s4uCheckNames = []string{"dpapi", "dpapi_second", "file_secret_store", "efs", "git", "network", "service_binary_protected"}
+var s4uCheckNames = []string{"dpapi", "dpapi_second", "file_secret_store", "efs", "git", "network", "proxy_setting", "service_binary_protected"}
 
 func s4uDPAPIRef(fixtures string, second bool) string {
 	if second {
@@ -163,6 +165,7 @@ func runS4UChildChecks(fixtures, networkAddress, protectedBinary string) (descen
 	record("efs", s4uReadEFS(filepath.Join(fixtures, "efs.txt")))
 	record("git", s4uRunGit(filepath.Join(fixtures, "repository")))
 	record("network", s4uDial(networkAddress))
+	record("proxy_setting", s4uProxySetting(filepath.Join(fixtures, "file-secrets", "proxy")))
 	record("service_binary_protected", s4uCannotMutate(protectedBinary))
 	executable, err := os.Executable()
 	if err != nil {
@@ -205,6 +208,31 @@ func s4uFileSecretRoundTrip(directory string) error {
 		return errors.New("the reopened value did not match")
 	}
 	return reopened.Delete(ref)
+}
+
+// s4uProxySetting makes and undoes the owner's own browser proxy setting while nobody is signed in: hostd started at
+// boot does this before the owner signs in.
+func s4uProxySetting(state string) error {
+	if err := os.MkdirAll(filepath.Join(state, "private-access"), 0o700); err != nil {
+		return err
+	}
+	manager, err := privateproxyconfig.NewPlatformManager(state)
+	if err != nil {
+		return err
+	}
+	pac := "http://127.0.0.1:17392/proxy-" + strings.Repeat("a", 64) + ".pac"
+	if err := manager.Install(context.Background(), pac); err != nil {
+		return fmt.Errorf("install: %w (%v)", err, errors.Unwrap(err))
+	}
+	browser, err := privateproxyconfig.BrowserProxy(context.Background())
+	if err := privateproxyconfig.Restore(context.Background(), state); err != nil {
+		return fmt.Errorf("restore: %w (%v)", err, errors.Unwrap(err))
+	}
+	after, afterErr := privateproxyconfig.BrowserProxy(context.Background())
+	if err != nil || afterErr != nil || browser != privateproxyconfig.BrowserPaperboat || after != privateproxyconfig.BrowserUnset {
+		return fmt.Errorf("setting %q then %q (%v, %v)", browser, after, err, afterErr)
+	}
+	return nil
 }
 
 func s4uEncrypted(path string) bool {

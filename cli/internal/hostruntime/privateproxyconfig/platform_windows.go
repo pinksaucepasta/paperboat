@@ -18,41 +18,59 @@ import (
 const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
 var (
-	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
-	advapi32                     = windows.NewLazySystemDLL("advapi32.dll")
-	wininet                      = windows.NewLazySystemDLL("wininet.dll")
-	processIDToSessionID         = kernel32.NewProc("ProcessIdToSessionId")
-	wtsGetActiveConsoleSessionID = kernel32.NewProc("WTSGetActiveConsoleSessionId")
-	regSetValueExW               = advapi32.NewProc("RegSetValueExW")
-	internetSetOptionW           = wininet.NewProc("InternetSetOptionW")
+	advapi32           = windows.NewLazySystemDLL("advapi32.dll")
+	wininet            = windows.NewLazySystemDLL("wininet.dll")
+	regSetValueExW     = advapi32.NewProc("RegSetValueExW")
+	internetSetOptionW = wininet.NewProc("InternetSetOptionW")
 )
 
 type currentUserRegistry struct{}
 
-func (currentUserRegistry) InteractiveUser(context.Context) (bool, error) {
-	var processSession uint32
-	result, _, callErr := processIDToSessionID.Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&processSession)))
-	if result == 0 {
-		return false, callErr
-	}
-	activeSession, _, _ := wtsGetActiveConsoleSessionID.Call()
-	if uint32(activeSession) == ^uint32(0) || processSession == 0 || processSession != uint32(activeSession) {
-		return false, nil
-	}
-	token := windows.GetCurrentThreadEffectiveToken()
-	user, err := token.GetTokenUser()
+// PersonalUser: HKCU is the hive of this process's own user, so the setting always is the account's that runs hostd and
+// never another user's. The session does not matter: a hostd started at boot runs before the user signs in.
+func (currentUserRegistry) PersonalUser(context.Context) (bool, error) {
+	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
 	if err != nil {
 		return false, err
 	}
-	systemSID, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
-		return false, err
+	for _, service := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinLocalServiceSid, windows.WinNetworkServiceSid} {
+		if user.User.Sid.IsWellKnown(service) {
+			return false, nil
+		}
 	}
-	return !user.User.Sid.Equals(systemSID), nil
+	return true, nil
+}
+
+func (currentUserRegistry) OtherProxy(context.Context) (bool, error) {
+	// Computer policy "Make proxy settings per-machine": Windows then ignores every user's own settings.
+	if perUser, ok, err := registryNumber(registry.LOCAL_MACHINE, `Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings`, "ProxySettingsPerUser"); err != nil || ok && perUser == 0 {
+		return true, err
+	}
+	enabled, _, err := registryNumber(registry.CURRENT_USER, internetSettingsKey, "ProxyEnable")
+	return enabled != 0, err
+}
+
+func registryNumber(root registry.Key, path, name string) (value uint64, ok bool, resultErr error) {
+	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, key.Close()) }()
+	value, _, err = key.GetIntegerValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return 0, false, nil
+	}
+	return value, err == nil, err
 }
 
 func (currentUserRegistry) GetAutoConfigURL(context.Context) (valueResult RegistryValue, resultErr error) {
 	key, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsKey, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) { // a profile nobody has signed in to yet
+		return RegistryValue{}, nil
+	}
 	if err != nil {
 		return RegistryValue{}, err
 	}
@@ -89,7 +107,7 @@ func (currentUserRegistry) GetAutoConfigURL(context.Context) (valueResult Regist
 }
 
 func (currentUserRegistry) SetAutoConfigURL(_ context.Context, value RegistryValue) (resultErr error) {
-	key, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsKey, registry.SET_VALUE)
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, internetSettingsKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
@@ -122,6 +140,8 @@ func (currentUserRegistry) SetAutoConfigURL(_ context.Context, value RegistryVal
 	return nil
 }
 
+// BroadcastInternetSettingsChanged tells WinINET programs of this session; Chrome and Edge watch the registry key itself,
+// in every session (chromium net/proxy_resolution/win/proxy_config_service_win.cc).
 func (currentUserRegistry) BroadcastInternetSettingsChanged(context.Context) error {
 	const (
 		internetOptionRefresh         = 37
@@ -138,6 +158,11 @@ func (currentUserRegistry) BroadcastInternetSettingsChanged(context.Context) err
 
 func NewPlatformManager(stateRoot string) (*Manager, error) {
 	return New(JournalPath(stateRoot), NewWindowsAdapter(currentUserRegistry{}))
+}
+
+// BrowserProxy reads what this user's Internet Settings do now.
+func BrowserProxy(ctx context.Context) (Browser, error) {
+	return adapterBrowser(ctx, NewWindowsAdapter(currentUserRegistry{}), windowsHasPAC)
 }
 
 func validateProxyJournal(file *os.File, _ os.FileInfo) error {

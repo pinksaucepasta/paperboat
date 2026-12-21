@@ -3,6 +3,7 @@
 package privateproxyconfig
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,43 +14,68 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// Query-only qualification never installs, removes or broadcasts real proxy
-// settings. SSH may be headless; that must remain an unsupported capability.
-func TestWindowsInteractiveUserReadOnlyCurrentToken(t *testing.T) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		t.Fatal("current-process token query failed")
+// The real registry of the account that runs the tests: install, what Windows then hands to browsers, and the undo of a
+// new process after a crash. The account's own value is put back whatever happens. In CI only: it changes the setting.
+func TestWindowsRealRegistryInstallAndCrashRecovery(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("changes this account's proxy setting: runs on CI machines only")
 	}
-	var session uint32
-	result, _, callErr := processIDToSessionID.Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&session)))
-	if result == 0 {
-		t.Fatalf("session query failed: %T", callErr)
+	real := currentUserRegistry{}
+	if ok, err := real.PersonalUser(t.Context()); err != nil || !ok {
+		t.Fatalf("this account is refused: %v %v", ok, err)
 	}
-	active, _, _ := wtsGetActiveConsoleSessionID.Call()
-	expected := session != 0 && session == uint32(active) && uint32(active) != ^uint32(0) && !user.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
-	interactive, err := (currentUserRegistry{}).InteractiveUser(t.Context())
-	if err != nil || interactive != expected {
-		t.Fatal("interactive-session policy/query failed")
+	before, err := real.GetAutoConfigURL(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !interactive {
-		t.Log("headless session rejected; current-process pseudo-token query succeeded")
+	t.Cleanup(func() { _ = real.SetAutoConfigURL(context.Background(), before) })
+	if err := real.SetAutoConfigURL(t.Context(), RegistryValue{}); err != nil {
+		t.Fatal(err)
 	}
-	_, err = NewWindowsAdapter(currentUserRegistry{}).Snapshot(t.Context())
-	if !interactive {
-		if !UnsupportedOnly(err) {
-			t.Fatal("headless snapshot did not preserve unsupported ownership")
-		}
-	} else if err != nil {
-		t.Fatal("interactive snapshot read failed")
+	path := filepath.Join(t.TempDir(), "journal.json")
+	manager, _ := New(path, NewWindowsAdapter(real))
+	if err := manager.Install(t.Context(), ownPAC); err != nil {
+		t.Fatalf("install: %v (%v)", err, errors.Unwrap(err))
 	}
-	// The direct backend query exercises real key acquisition and owned Close.
-	// Some Windows profiles do not yet have this key; retain that native cause.
-	for range 2 {
-		_, err := (currentUserRegistry{}).GetAutoConfigURL(t.Context())
-		if err != nil && !errors.Is(err, registry.ErrNotExist) {
-			t.Fatalf("registry read failed: %T", err)
-		}
+	if browser, err := BrowserProxy(t.Context()); err != nil || browser != BrowserPaperboat {
+		t.Fatalf("browser setting %q %v", browser, err)
 	}
+	if got := internetExplorerPAC(t); got != ownPAC {
+		t.Fatalf("Windows gives browsers the PAC %q", got)
+	}
+	crashed, _ := New(path, NewWindowsAdapter(real)) // no Remove ran
+	if err := crashed.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := real.GetAutoConfigURL(t.Context()); err != nil || value.Exists {
+		t.Fatalf("the setting stayed: %+v %v", value, err)
+	}
+	if got := internetExplorerPAC(t); got != "" {
+		t.Fatalf("Windows still gives browsers the PAC %q", got)
+	}
+	if err := real.SetAutoConfigURL(t.Context(), RegistryValue{Exists: true, Kind: registry.SZ, Data: []byte("http://wpad.example.test/p.pac")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := crashed.Install(t.Context(), ownPAC); !errors.Is(err, ErrOtherProxy) {
+		t.Fatalf("a company PAC was replaced: %v", err)
+	}
+	if browser, err := BrowserProxy(t.Context()); err != nil || browser != BrowserOther {
+		t.Fatalf("browser setting %q %v", browser, err)
+	}
+}
+
+// internetExplorerPAC is WinHttpGetIEProxyConfigForCurrentUser's PAC URL: what Chrome and Edge read.
+func internetExplorerPAC(t *testing.T) string {
+	t.Helper()
+	var config struct {
+		autoDetect                   int32
+		autoConfigURL, proxy, bypass *uint16
+	}
+	call := windows.NewLazySystemDLL("winhttp.dll").NewProc("WinHttpGetIEProxyConfigForCurrentUser")
+	if ok, _, err := call.Call(uintptr(unsafe.Pointer(&config))); ok == 0 {
+		t.Fatalf("read the Internet Settings: %v", err)
+	}
+	return windows.UTF16PtrToString(config.autoConfigURL)
 }
 
 func TestWindowsManagerRejectsUnprotectedJournalAndRecovers(t *testing.T) {
