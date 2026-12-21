@@ -1,0 +1,50 @@
+.nh
+.TH "PB-EXIT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-exit - Send browser traffic through one of your machines
+
+
+.SH SYNOPSIS
+\fBpb exit [flags]\fP
+
+
+.SH DESCRIPTION
+Use a machine as an exit node: browsers and proxy-aware apps on this computer then reach
+the internet through that machine, through Paperboat's local proxy. Other apps keep using
+your own network, and this is not a kill switch: when the exit node is offline nothing goes
+through it. Machine managers offer a machine; the policy action exit_node decides who may
+use it (its owner always may).
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for exit
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-exit-off(1)\fP, \fBpb-exit-status(1)\fP, \fBpb-exit-use(1)\fP

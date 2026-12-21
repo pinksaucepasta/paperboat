@@ -1,0 +1,157 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+)
+
+// exitFake is the server as pb exit sees it: one machine, its presence, and whether the viewer snapshot
+// offers it as an exit node this user may use.
+type exitFake struct {
+	mu       sync.Mutex
+	exitNode bool
+	listed   bool
+	online   bool
+}
+
+func newExitFake(t *testing.T) (*exitFake, string) {
+	t.Helper()
+	fake := &exitFake{listed: true, online: true}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		machine := api.UserMachine{ID: "mch_exit1", Alias: "exit-box", Online: fake.online, State: "active"}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines":
+			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_exit1":
+			writeAPIData(t, w, machine)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
+			items := []map[string]any{}
+			if fake.listed {
+				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode})
+			}
+			writeAPIData(t, w, map[string]any{"items": items})
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return fake, server.URL
+}
+
+func (f *exitFake) set(exitNode, listed, online bool) {
+	f.mu.Lock()
+	f.exitNode, f.listed, f.online = exitNode, listed, online
+	f.mu.Unlock()
+}
+
+func runExitCLI(t *testing.T, serverURL, stateRoot string, args ...string) (int, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	configPath := filepath.Join(root, "config.json")
+	writeTestProfile(t, root, configPath, serverURL)
+	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) {
+			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: filepath.Join(stateRoot, "pb.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
+		}
+	})
+	var stdout, stderr bytes.Buffer
+	code := run(ctx, append([]string{"--config", configPath}, args...), &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+const exitScopeLine = "Browsers and proxy-aware apps go through exit-box. Other apps use your network. Not a kill switch.\n"
+
+func TestExitUseRefusesAMachineTheSnapshotDoesNotOffer(t *testing.T) {
+	fake, serverURL := newExitFake(t)
+	state := t.TempDir()
+	for _, listed := range []bool{true, false} {
+		fake.set(false, listed, true)
+		code, stdout, stderr := runExitCLI(t, serverURL, state, "exit", "use", "exit-box")
+		if code == 0 || strings.Contains(stdout, "go through") {
+			t.Fatalf("listed=%v: refused machine was used: code=%d stdout=%q", listed, code, stdout)
+		}
+		if !strings.Contains(stderr, "exit_node") || !strings.Contains(stderr, "pb exit offer exit-box") || !strings.Contains(stderr, "owner") {
+			t.Fatalf("listed=%v: refusal does not name the policy action and who can allow it: %q", listed, stderr)
+		}
+		if _, err := os.Stat(exitnode.Path(state)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("listed=%v: a refused machine was saved as the exit node: %v", listed, err)
+		}
+	}
+}
+
+func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
+	fake, serverURL := newExitFake(t)
+	fake.set(true, true, true)
+	state := t.TempDir()
+
+	code, stdout, stderr := runExitCLI(t, serverURL, state, "exit", "use", "exit-box")
+	if code != 0 || stdout != exitScopeLine {
+		t.Fatalf("use: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	selection, ok, err := exitnode.Load(exitnode.Path(state))
+	if err != nil || !ok || selection.MachineID != "mch_exit1" || selection.Alias != "exit-box" {
+		t.Fatalf("saved selection = %+v %v %v", selection, ok, err)
+	}
+	if code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status"); code != 0 || stdout != exitScopeLine {
+		t.Fatalf("status: code=%d stdout=%q", code, stdout)
+	}
+
+	fake.set(true, true, false)
+	code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status")
+	if code != 0 || strings.Contains(stdout, "go through exit-box") || !strings.Contains(stdout, "exit-box is offline") || !strings.Contains(stdout, "all apps use your network") {
+		t.Fatalf("offline status claims the exit: %q", stdout)
+	}
+	fake.set(false, false, true)
+	code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status", "--json")
+	var status exitnode.Status
+	if code != 0 || json.Unmarshal([]byte(stdout), &status) != nil || status.State != exitnode.NotAllowed || status.MachineID != "mch_exit1" || !strings.Contains(status.Line, "exit_node") {
+		t.Fatalf("withdrawn status: code=%d %q", code, stdout)
+	}
+
+	if code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "off"); code != 0 || stdout != "No exit node. All apps use your network.\n" {
+		t.Fatalf("off: code=%d stdout=%q", code, stdout)
+	}
+	if _, ok, _ := exitnode.Load(exitnode.Path(state)); ok {
+		t.Fatal("off kept the selection")
+	}
+	if code, stdout, _ = runExitCLI(t, "http://127.0.0.1:1", state, "exit", "status"); code != 0 || stdout != "No exit node. All apps use your network.\n" {
+		t.Fatalf("status with no selection needs the server: code=%d stdout=%q", code, stdout)
+	}
+	if code, _, _ = runExitCLI(t, serverURL, state, "exit", "off"); code != 0 {
+		t.Fatalf("a second off failed: %d", code)
+	}
+}
+
+func TestDoctorExitNodeLine(t *testing.T) {
+	selection := exitnode.Selection{MachineID: "mch_1", Alias: "exit-box"}
+	if check := doctorExitNodeCheck(exitnode.Evaluate(selection, true, true, true), nil); check.Status != doctorpkg.StatusPass || check.Summary != strings.TrimSuffix(exitScopeLine, "\n") {
+		t.Fatalf("active: %+v", check)
+	}
+	for _, status := range []exitnode.Status{exitnode.Evaluate(selection, true, true, false), exitnode.Evaluate(selection, true, false, true)} {
+		check := doctorExitNodeCheck(status, nil)
+		if check.Status != doctorpkg.StatusWarning || check.Fix != "pb exit off" || strings.Contains(check.Summary, "go through exit-box") {
+			t.Fatalf("%s: %+v", status.State, check)
+		}
+	}
+	check := doctorExitNodeCheck(exitnode.Status{}, errors.New(strings.Repeat("x", 2000)))
+	if check.Status != doctorpkg.StatusWarning || len(check.Summary) > 512 {
+		t.Fatalf("failure: %+v", check)
+	}
+}

@@ -79,6 +79,7 @@ pb [environment] [new] [flags]
 * [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
 * [pb environments](pb_environments.md)	 - List enrolled machines available to this account
 * [pb exec](pb_exec.md)	 - Execute an exact command on a machine
+* [pb exit](pb_exit.md)	 - Send browser traffic through one of your machines
 * [pb inbox](pb_inbox.md)	 - Manage the Paperboat Inbox
 * [pb install](pb_install.md)	 - Install this executable and its local service
 * [pb login](pb_login.md)	 - Add this computer to your account, or sign in again, through browser approval

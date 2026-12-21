@@ -564,6 +564,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
 	root.AddCommand(portCobraCommand())
+	root.AddCommand(exitCobraCommand())
 	access := &cobra.Command{Use: "access", Short: "Open authenticated private access", Args: commandArgs(cobra.NoArgs)}
 	access.AddCommand(accessTunnelCobraCommandV1())
 	access.AddCommand(accessMachineCobraCommandV1())

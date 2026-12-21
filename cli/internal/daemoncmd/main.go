@@ -370,6 +370,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return routes.Subnets
 		}
 	}
+	exitRule := newExitRule(paths.StateRoot, lan)
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
@@ -445,7 +446,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return err
 		}
 		defer events.stop(context.WithoutCancel(ctx))
-		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
+		go refreshMachineServices(ctx, steps, exitObservingServices{coordinator, exitRule}, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.
 		if _, isRecipe, _ := recipekey.Load(cfg.Path()); isRecipe && source.SourceMachineID != "" {
 			fetchRecipe, reportRecipe := recipeClients(cfg.ServerURL, authSource, controlTransport)
@@ -531,8 +532,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				if workspaceErr != nil {
 					workspaceProblem = workspaceErr.Error()
 				}
-				if err := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own)); err != nil {
-					return localAccessStepped(err)
+				applyErr := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own))
+				exitRule.Observe(machines, services, coordinator.localDomain())
+				if applyErr != nil {
+					return localAccessStepped(applyErr)
 				}
 				if workspaceErr != nil {
 					return localdaemon.LocalAccessPendingError{Step: "workspace_preference", Detail: workspaceProblem}

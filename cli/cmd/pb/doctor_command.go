@@ -381,6 +381,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
+	probes = append(probes, doctorExitNodeProbe(command)...)
 	if _, err := envHookSystemEnv().ReadRecord(); err == nil || isRecipeMachine(command) {
 		probes = append(probes, doctorpkg.Probe{Code: "env_system_hook", Run: func(ctx context.Context) doctorpkg.Check {
 			return doctorSystemEnvHookCheck(ctx, envHookSystemEnv())

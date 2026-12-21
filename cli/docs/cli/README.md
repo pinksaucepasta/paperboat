@@ -122,6 +122,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's named ENV vaults |
 | [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Execute an exact command on a machine |
+| [pb exit](pb_exit.md) | Send browser traffic through one of your machines |
+| [pb exit off](pb_exit_off.md) | Stop sending browser traffic through an exit node |
+| [pb exit status](pb_exit_status.md) | Show whether traffic goes through an exit node |
+| [pb exit use](pb_exit_use.md) | Send browser traffic through a machine |
 | [pb inbox](pb_inbox.md) | Manage the Paperboat Inbox |
 | [pb inbox approve](pb_inbox_approve.md) | Approve an exact team file request |
 | [pb inbox decline](pb_inbox_decline.md) | Decline an exact team file request |
