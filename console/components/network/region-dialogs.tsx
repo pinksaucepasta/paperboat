@@ -88,11 +88,13 @@ export function RemoveRegionAction({
   region,
   open,
   onOpenChange,
+  onRemoved,
 }: {
   scope: Scope
   region: Region
   open: boolean
   onOpenChange: (open: boolean) => void
+  onRemoved?: () => void
 }) {
   const queryClient = useQueryClient()
   return (
@@ -109,6 +111,7 @@ export function RemoveRegionAction({
         onSuccess: async () => {
           await refreshNetwork(queryClient)
           toast.success(`${region.name} removed`)
+          onRemoved?.()
         },
       }}
     />

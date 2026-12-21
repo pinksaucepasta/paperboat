@@ -84,7 +84,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
   return (
     <Link
-      href="/network#domains"
+      href="/network/addresses#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
       className="rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
@@ -135,8 +135,8 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
       </dl>
       {record.type === "ANAME" && (
         <p data-dns-apex-note className="text-sm text-muted-foreground">
-          A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value};
-          without one, add A and AAAA records with the addresses {record.value} resolves to.
+          A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value}
+          ; without one, add A and AAAA records with the addresses {record.value} resolves to.
         </p>
       )}
       {note && (

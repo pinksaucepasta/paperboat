@@ -5,13 +5,14 @@ import { cn } from "@/lib/utils"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
 
-export function StatusDot({ online, className }: { online: boolean; className?: string }) {
+/** Green when online, amber when `warn` (partly working), grey otherwise. */
+export function StatusDot({ online, warn, className }: { online: boolean; warn?: boolean; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn(
         "inline-block size-2 shrink-0 rounded-full",
-        online ? "bg-success" : "bg-muted-foreground/35",
+        online ? "bg-success" : warn ? "bg-warning" : "bg-muted-foreground/35",
         className,
       )}
     />

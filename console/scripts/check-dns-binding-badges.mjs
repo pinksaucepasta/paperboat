@@ -56,7 +56,7 @@ if (live.liveMode()) {
           verdict(`live/${kind} ${path}: every badge is a known DNS health with its label`, badges.every(([h, t]) => live.HEALTHS.includes(h) && t === live.LABELS[h]), badges.map((b) => b.join(":")).join(","))
           verdict(`live/${kind} ${path}: a badge says ${r.health}, like the Domains list`, badges.some(([h]) => h === r.health), badges.map((b) => b[0]).join(","))
           const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
-          verdict(`live/${kind} ${path}: the badge opens the Domains list`, href === "/network#domains", String(href))
+          verdict(`live/${kind} ${path}: the badge opens the Domains list`, href === "/network/addresses#domains", String(href))
         }
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-live-${kind}.png` })
         await page.close()
@@ -157,7 +157,7 @@ try {
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
-        check(`${s}/${kind}: the badge opens the Domains list`, href === "/network#domains", String(href))
+        check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/addresses#domains", String(href))
       }
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-${s}-${kind}.png` })
       await context.close()

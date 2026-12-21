@@ -1,4 +1,4 @@
-// Browser check against the real server for Network > Port names and the machine page's Front desk: add a name per scope
+// Browser check against the real server for Network > Port names (its own tab, /network/port-names) and the machine page's Front desk: add a name per scope
 // (the row shows the full address it opens, its scope and port), remove it, change the front desk and see it persist.
 // Needs an account with one machine it manages (the check restores the front desk and removes its names at the end).
 //   STATE=<storage state of that account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-port-names.mjs
@@ -24,9 +24,9 @@ const call = (method, path, body) =>
     [method, path, body && JSON.stringify(body)],
   )
 const names = ["c8pnmachine", "c8pnall", "c8pntop", "c8pnshadow"]
-const row = (text) => page.locator("section#port-names div.min-h-14", { hasText: text })
+const row = (text) => page.locator("section#port-names tbody tr", { hasText: text })
 
-await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
+await page.goto(`${origin}/network/port-names`, { waitUntil: "networkidle" })
 const machine = (await call("GET", "machines?limit=1")).data.items[0]
 if (!machine?.can_manage) throw new Error("the account needs one machine it manages")
 const originalDesk = (await call("GET", `machines/${machine.id}/front-desk`)).data
@@ -65,12 +65,23 @@ try {
   log(names.slice(0, 3).every((n) => listed.some((i) => i.name === n)), "the three scopes were added", listed.map((i) => `${i.scope}`).join(","))
 
   const machineRow = row(`${names[0]}.${machine.alias}.`)
-  log(await machineRow.getByText(/One machine · /).isVisible(), "machine name: full address, scope and machine", await machineRow.innerText().catch(() => "no row"))
+  log(await machineRow.locator("td").nth(1).getByText(/One machine · /).isVisible(), "machine name: full address, scope and machine", await machineRow.innerText().catch(() => "no row"))
   log(await machineRow.getByText("8124", { exact: true }).isVisible(), "machine name shows its port")
   log(await row(`${names[1]}.`).getByText("All machines", { exact: true }).isVisible(), "all-machines name shows its scope")
   const top = row(names[2]).first()
   const topAddress = (await top.innerText()).split("\n")[0]
   log(/^c8pntop\.[^.<]+\.[^.<]+/.test(topAddress) && !topAddress.includes("<machine>"), "top-level name is <name>.<domain>", topAddress)
+
+  // Change a name's port through the row menu: the same name now opens the new port.
+  await page.getByRole("button", { name: new RegExp(`^Actions for ${names[1]}\\.`) }).click()
+  await page.getByRole("menuitem", { name: "Change port" }).click()
+  const change = page.getByRole("dialog")
+  await change.getByLabel("Port", { exact: true }).fill("8199")
+  await change.getByRole("button", { name: "Save" }).click()
+  await change.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {})
+  const changed = (await call("GET", "port-names?workspace=personal")).data.items.filter((i) => i.name === names[1])
+  log(changed.length === 1 && changed[0].port === 8199, "Change port points the same name at the new port", JSON.stringify(changed.map((i) => i.port)))
+  log(await row(`${names[1]}.`).getByText("8199", { exact: true }).isVisible(), "the row shows the new port")
 
   // Remove one through the row menu.
   await page.getByRole("button", { name: new RegExp(`^Actions for ${names[0]}\\.`) }).click()
@@ -115,7 +126,7 @@ try {
       real.data.items = real.data.items.map((w) => (w.id === team.id ? { ...w, role: "member" } : w))
       return route.fulfill({ contentType: "application/json", body: JSON.stringify(real) })
     })
-    await member.goto(`${origin}/network`, { waitUntil: "networkidle" })
+    await member.goto(`${origin}/network/port-names`, { waitUntil: "networkidle" })
     await member.locator("section#port-names").getByText(`${names[1]}.`).first().waitFor({ timeout: 20000 })
     log((await member.getByRole("button", { name: /^Actions for c8pnall\./ }).count()) === 0, "a member sees an all-machines name without a remove menu")
     await member.getByRole("button", { name: "Add name" }).first().click()

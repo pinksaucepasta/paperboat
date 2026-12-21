@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { useApiQuery, useWorkspace } from "@/lib/api"
 import { cleanDomain, domainPattern } from "@/lib/domains"
 import {
   addWorkspaceDomain,
@@ -28,15 +28,15 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { TableRowsSkeleton } from "@/components/skeletons"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains): verified by
  * one _acme-challenge CNAME, then any name under them serves tunnels and previews with HTTPS from
- * the domain's certificate. Paperboat's own machine domain is the only Private one; preview and
- * tunnel addresses and custom domains are Public.
+ * the domain's certificate. Custom domains are Public.
  */
 
 export function State({ tone, label }: { tone: Tone; label: string }) {
@@ -82,7 +82,7 @@ function Access({ kind }: { kind: "Private" | "Public" }) {
 const columns = (
   <>
     <colgroup>
-      <col className="w-[30%]" />
+      <col className="w-[44%] sm:w-[30%]" />
       <col className="hidden w-[10%] sm:table-column" />
       <col className="hidden md:table-column" />
       <col className="w-[24%]" />
@@ -100,24 +100,20 @@ const columns = (
   </>
 )
 
-/** Domains and addresses, as part of the Network page: Private ones first, then Public ones. */
+/** The domains you added, as part of the Network page (the default addresses are listed above it). */
 export function DomainList() {
   const workspace = useWorkspace()
   const ws = workspace?.id ?? ""
   const list = useApiQuery({ ...workspaceDomainsQuery(ws), enabled: Boolean(workspace) })
-  const config = useApiQuery(clientConfigQuery).data
   const [adding, setAdding] = useShellState("domains/domain-list.tsx:adding", false)
   const [open, setOpen] = useShellState<string>("domains/domain-list.tsx:open")
+  const lastRows = useLastCount("network/domains", list.data?.length)
   const selected = list.data?.find((domain) => domain.id === open)
-  const edgeDomains = [
-    config && { domain: config.preview_base_domain, use: "Preview addresses" },
-    config && { domain: config.tunnel_base_domain, use: "Tunnel addresses" },
-  ].filter((row) => row && row.domain) as { domain: string; use: string }[]
 
   return (
     <section id="domains" className="flex flex-col gap-3">
       <SectionHeading
-        title="Domains"
+        title="Your domains"
         action={
           <Button size="lg" onClick={() => setAdding(true)}>
             <PlusIcon data-icon="inline-start" />
@@ -126,60 +122,29 @@ export function DomainList() {
         }
       />
 
-      <div className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">
-          Private: open only on your signed-in computers, end-to-end encrypted.
-        </p>
+      {(list.isPending || (list.data && list.data.length > 0)) && (
         <table className="w-full table-fixed text-sm">
           {columns}
           <tbody className="divide-y divide-divider border-y border-divider">
-            {config?.local_access_base_domain && (
-              <tr className="[&>td]:h-14 [&>td]:px-3">
-                <td className="truncate font-mono text-code font-medium">{config.local_access_base_domain}</td>
-                <td className="hidden sm:table-cell">
-                  <Access kind="Private" />
-                </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell">
-                  Machine addresses, like{" "}
-                  <span className="font-mono text-code">homelab.{config.local_access_base_domain}</span>
-                </td>
-                <td>
-                  <State tone="ok" label="Ready" />
-                </td>
-                <td />
-              </tr>
+            {list.isPending ? (
+              <TableRowsSkeleton
+                rows={lastRows || 1}
+                columns={[
+                  { bar: "w-40" },
+                  { className: "hidden sm:table-cell", bar: "w-12" },
+                  { className: "hidden md:table-cell", bar: "w-28" },
+                  { bar: "w-24" },
+                  { empty: true },
+                ]}
+              />
+            ) : (
+              list.data?.map((domain) => (
+                <DomainRow key={domain.id} domain={domain} onOpen={() => setOpen(domain.id)} />
+              ))
             )}
           </tbody>
         </table>
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">
-          Public: anyone with the link can open these. HTTPS ends at Paperboat’s edge.
-        </p>
-        <table className="w-full table-fixed text-sm">
-          {columns}
-          <tbody className="divide-y divide-divider border-y border-divider">
-            {edgeDomains.map(({ domain, use }) => (
-              <tr key={use} className="[&>td]:h-14 [&>td]:px-3">
-                <td className="truncate font-mono text-code font-medium">{domain}</td>
-                <td className="hidden sm:table-cell">
-                  <Access kind="Public" />
-                </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell">{use}</td>
-                <td>
-                  <State tone="ok" label="Ready" />
-                </td>
-                <td />
-              </tr>
-            ))}
-            {list.data?.map((domain) => (
-              <DomainRow key={domain.id} domain={domain} onOpen={() => setOpen(domain.id)} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {list.isPending && <Skeleton className="h-4 w-1/3" />}
+      )}
       {list.isError && (
         <p className="py-3 text-sm text-muted-foreground">
           Couldn’t load domains. <ErrorMessage error={list.error} />

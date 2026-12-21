@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -15,18 +15,20 @@ import {
   type PortName,
   type PortNameScope,
 } from "@/lib/port-names"
+import { CopyText } from "@/components/copy-button"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { MachinePicker } from "@/components/machine-picker"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { SectionHeading } from "@/components/section"
+import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 
 const scopeLabels: Record<PortNameScope, string> = {
@@ -35,12 +37,32 @@ const scopeLabels: Record<PortNameScope, string> = {
   top_level: "Top level",
 }
 
+const columns = (
+  <>
+    <colgroup>
+      <col />
+      <col className="hidden w-[28%] sm:table-column" />
+      <col className="hidden w-20 sm:table-column" />
+      <col className="w-12" />
+    </colgroup>
+    <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+      <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+        <th>Address</th>
+        <th className="hidden sm:table-cell">Applies to</th>
+        <th className="hidden text-right sm:table-cell">Port</th>
+        <th aria-label="Actions" />
+      </tr>
+    </thead>
+  </>
+)
+
 /** Names for ports, as part of the Network page: each row is the address it opens in a browser. */
 export function PortNames() {
   const workspace = useWorkspace()
   const ws = workspace?.id ?? ""
   const list = useApiQuery({ ...portNamesQuery(ws), enabled: Boolean(workspace) })
   const domain = useApiQuery(clientConfigQuery).data?.local_access_base_domain ?? ""
+  const lastRows = useLastCount("network/port-names", list.data?.length)
   const [adding, setAdding] = useShellState("network/port-names.tsx:adding", false)
   // Owners and admins (everyone in a personal workspace) set names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
@@ -58,22 +80,29 @@ export function PortNames() {
       />
       {list.isError ? (
         <LoadError what="port names" error={list.error} retry={() => list.refetch()} />
-      ) : list.isPending ? (
-        <div className="flex flex-col border-y border-divider">
-          <div className="flex min-h-14 items-center gap-3 border-b border-divider py-2">
-            <Skeleton className="my-0.5 h-4 w-56" />
-          </div>
-        </div>
-      ) : list.data.length === 0 ? (
+      ) : list.isSuccess && list.data.length === 0 ? (
         <p className="border-y border-divider py-3 text-sm text-muted-foreground">
           None. Add a name to open a port in a browser, like jellyfin.{domain || "example.com"}.
         </p>
       ) : (
-        <div className="flex flex-col divide-y divide-divider border-y border-divider">
-          {list.data.map((name) => (
-            <NameRow key={name.id} name={name} domain={domain} wide={wide} />
-          ))}
-        </div>
+        <table className="w-full table-fixed text-sm">
+          {columns}
+          <tbody className="divide-y divide-divider border-b border-divider">
+            {list.isPending ? (
+              <TableRowsSkeleton
+                rows={lastRows || 3}
+                columns={[
+                  { bar: "w-48" },
+                  { className: "hidden sm:table-cell", bar: "w-28" },
+                  { className: "hidden text-right sm:table-cell", bar: "w-10" },
+                  { empty: true },
+                ]}
+              />
+            ) : (
+              list.data.map((name) => <NameRow key={name.id} name={name} domain={domain} wide={wide} />)
+            )}
+          </tbody>
+        </table>
       )}
       {adding && <AddNameDialog wide={wide} domain={domain} onClose={() => setAdding(false)} />}
     </section>
@@ -83,66 +112,141 @@ export function PortNames() {
 const target = (name: PortName) =>
   name.scope === "all_machines" ? "every machine" : (name.machine_alias ?? "a machine")
 
+const appliesTo = (name: PortName) =>
+  name.scope === "all_machines" ? scopeLabels.all_machines : `${scopeLabels[name.scope]} · ${target(name)}`
+
 function NameRow({ name, domain, wide }: { name: PortName; domain: string; wide: boolean }) {
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const [removing, setRemoving] = useState(false)
+  const [editing, setEditing] = useState(false)
   const address = portNameAddress(name, domain)
   const machineScoped = name.scope === "machine"
   // Machine names are managed by whoever manages that machine; wide names by owners and admins.
   const machine = useMachine(machineScoped && !wide ? name.machine_id : undefined).data
-  const canRemove = machineScoped ? wide || machine?.can_manage === true : wide
+  const canChange = machineScoped ? wide || machine?.can_manage === true : wide
   const entries: Entry[] = [
+    { kind: "item", label: "Change port", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },
     { kind: "item", label: "Remove name", icon: TrashIcon, destructive: true, onSelect: () => setRemoving(true) },
   ]
-  const line = (
-    <div className="flex min-h-14 min-w-0 items-center gap-4 px-3 py-2 text-sm">
-      <div className="flex min-w-0 flex-1 flex-col justify-center">
-        <span className="truncate font-mono text-code font-medium">{address}</span>
-        {name.shadowed && (
-          <span className="truncate text-xs text-muted-foreground">
-            A machine named {name.name} now uses this address.
+  const row = (actions?: React.ReactNode) => (
+    <tr className="transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+      <td>
+        <div className="flex min-w-0 flex-col items-start">
+          <CopyText value={address} className="font-mono text-code font-medium" />
+          <span className="max-w-full truncate text-xs text-muted-foreground sm:hidden">
+            {appliesTo(name)} · port {name.port}
           </span>
-        )}
-      </div>
-      <span className="hidden w-40 shrink-0 truncate text-muted-foreground sm:block">
-        {scopeLabels[name.scope]}
-        {name.scope !== "all_machines" && <> · {target(name)}</>}
-      </span>
-      <span className="w-16 shrink-0 text-right font-mono text-code">{name.port}</span>
-      <span className="flex w-8 shrink-0 justify-end" />
-    </div>
+          {name.shadowed && (
+            <span className="max-w-full truncate text-xs text-muted-foreground">
+              A machine named {name.name} now uses this address.
+            </span>
+          )}
+        </div>
+      </td>
+      <td className="hidden truncate text-muted-foreground sm:table-cell">{appliesTo(name)}</td>
+      <td className="hidden text-right font-mono text-code sm:table-cell">{name.port}</td>
+      <td className="text-right">{actions}</td>
+    </tr>
   )
-  const dialog = (
-    <ConfirmAction
-      open={removing}
-      onOpenChange={setRemoving}
-      title={`Remove ${address}?`}
-      description="The address stops opening this port. The port itself keeps running."
-      action="Remove name"
-      pending="Removing…"
-      mutation={{
-        mutationFn: () => removePortName(workspace?.id ?? "", name.id),
-        onSuccess: async () => {
-          await queryClient.invalidateQueries({ queryKey: ["port-names"] })
-          toast.success(`${address} removed`)
-        },
-      }}
-    />
-  )
-  if (!canRemove) return line
+  if (!canChange) return row()
   return (
     <RowMenus
       label={`Actions for ${address}`}
       entries={entries}
-      dialogs={dialog}
-      row={(actions) => (
-        <div className="flex items-center transition-colors hover:bg-surface data-popup-open:bg-surface">
-          <div className="min-w-0 flex-1">{line}</div>
-          <div className="w-12 shrink-0">{actions}</div>
-        </div>
-      )}
+      row={row}
+      dialogs={
+        <>
+          {editing && <ChangePortDialog name={name} address={address} onClose={() => setEditing(false)} />}
+          <ConfirmAction
+            open={removing}
+            onOpenChange={setRemoving}
+            title={`Remove ${address}?`}
+            description="The address stops opening this port. The port itself keeps running."
+            action="Remove name"
+            pending="Removing…"
+            mutation={{
+              mutationFn: () => removePortName(workspace?.id ?? "", name.id),
+              onSuccess: async () => {
+                await queryClient.invalidateQueries({ queryKey: ["port-names"] })
+                toast.success(`${address} removed`)
+              },
+            }}
+          />
+        </>
+      }
     />
+  )
+}
+
+/** A name's port is the one thing to change: saving the same name again points it at the new port. */
+function ChangePortDialog({ name, address, onClose }: { name: PortName; address: string; onClose: () => void }) {
+  const workspace = useWorkspace()
+  const queryClient = useQueryClient()
+  const [portText, setPortText] = useState(String(name.port))
+  const port = Number(portText)
+  const problem = portText && !validPort(port) ? "A port is a number from 1 to 65535." : undefined
+  const save = useMutation({
+    mutationFn: () =>
+      setPortName(workspace?.id ?? "", {
+        scope: name.scope,
+        name: name.name,
+        port,
+        ...(name.scope !== "all_machines" && name.machine_id ? { machine_id: name.machine_id } : {}),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["port-names"] })
+      toast.success(`${address} now opens port ${port}`)
+      onClose()
+    },
+  })
+  return (
+    <Dialog open onOpenChange={(next) => !next && !save.isPending && onClose()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="truncate font-mono text-base">{address}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (portText && !problem && port !== name.port) save.mutate()
+          }}
+        >
+          <Field data-invalid={Boolean(problem || save.isError)} className="gap-1.5">
+            <FieldLabel htmlFor="port-name-edit-port">Port</FieldLabel>
+            <Input
+              id="port-name-edit-port"
+              autoFocus
+              inputMode="numeric"
+              value={portText}
+              onChange={(event) => {
+                save.reset()
+                setPortText(event.target.value)
+              }}
+              aria-invalid={Boolean(problem)}
+              autoComplete="off"
+              className="font-mono"
+            />
+            {(problem || save.isError) && (
+              <FieldError>{problem ?? (save.error ? <ErrorMessage error={save.error} /> : undefined)}</FieldError>
+            )}
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={save.isPending}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={!portText || Boolean(problem) || port === name.port || save.isPending}
+            >
+              {save.isPending ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

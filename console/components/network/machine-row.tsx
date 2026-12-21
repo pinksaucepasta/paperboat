@@ -22,7 +22,6 @@ import {
   roleLabel,
   updating,
   verifyIngress,
-  type Capability,
   type Node,
 } from "@/lib/network"
 import { useNow } from "@/lib/use-now"
@@ -31,7 +30,6 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
-import { Badge } from "@/components/ui/badge"
 import { errorToast } from "@/components/error-reference"
 
 const updateSteps: Record<string, string> = {
@@ -84,11 +82,7 @@ function nodeState(
   return { ok: false, label: `${roleLabel(notReady[0].capability)} not ready` }
 }
 
-/** The machine's roles: Relay, Edge (capability tunnel), or both. */
-const rolesOf = (node: Node) =>
-  [...new Set(node.installations.map((installation) => installation.capability))].sort() as Capability[]
-
-/** One machine of a region: name and status dot, roles, version, status, last seen, and its menu. */
+/** One machine of a region: name and status dot, version, status, last seen, and its menu. */
 export function MachineRow({ node }: { node: Node }) {
   const queryClient = useQueryClient()
   const [removing, setRemoving] = useState(false)
@@ -179,15 +173,6 @@ export function MachineRow({ node }: { node: Node }) {
             <span className="flex items-center gap-2">
               <span className="truncate font-medium">{node.name}</span>
               <StatusDot online={state.ok} />
-            </span>
-          </td>
-          <td className="hidden md:table-cell">
-            <span className="flex items-center gap-1.5">
-              {rolesOf(node).map((role) => (
-                <Badge key={role} variant="outline" className="font-normal text-muted-foreground">
-                  {roleLabel(role)}
-                </Badge>
-              ))}
             </span>
           </td>
           <td className="hidden truncate font-mono text-code text-muted-foreground sm:table-cell">

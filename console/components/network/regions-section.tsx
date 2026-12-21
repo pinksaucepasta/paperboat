@@ -1,86 +1,43 @@
 "use client"
 
-import { GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
-import { useDeferredValue } from "react"
+import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
+import Link from "next/link"
 import { useApiQuery, type Workspace } from "@/lib/api"
-import { cursorPageSize } from "@/lib/cursor-pages"
-import { groupNodes, installationsQuery, regionsQuery, scopeOf, updating, type Region } from "@/lib/network"
-import { usePageParam } from "@/lib/use-page-param"
+import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } from "@/lib/network"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
-import { AddMachineToRegionDialog, type Role } from "@/components/network/add-machine-to-region-dialog"
-import { RegionCard, RegionCardSkeleton } from "@/components/network/region-card"
-import { RegionNameDialog, RemoveRegionAction } from "@/components/network/region-dialogs"
-import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { RegionNameDialog } from "@/components/network/region-dialogs"
+import { StatusDot } from "@/components/machine-status"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
+import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
-type Dialog =
-  | { kind: "create" }
-  | { kind: "rename"; region: Region }
-  | { kind: "remove"; region: Region }
-  | { kind: "add"; region: Region; role: Role }
+const count = (machines: number) => (machines === 1 ? "1 machine" : `${machines} machines`)
 
 /**
- * Your own regions: each one a card with the machines inside it (grouped by node), a way to add a relay or an edge,
- * and Rename / Remove. Regions come from the regions list (empty ones too); machines come from the paged, searchable
- * installations list. A machine whose region the list does not have yet (still pairing) gets its region shown too.
+ * Your own regions, one row each; a row opens the region, where its edges and relays are. Paperboat's regions
+ * are not listed here.
  */
 export function RegionsSection({ workspace }: { workspace: Workspace | undefined }) {
   const scope = scopeOf(workspace)
   const team = workspace?.kind === "team"
-  const [search, setSearch] = useShellState("network/regions-section.tsx:search", "")
-  const q = useDeferredValue(search.trim())
-  const pages = usePageParam(q)
-  const [dialog, setDialog] = useShellState<Dialog | undefined>("network/regions-section.tsx:dialog")
+  const [creating, setCreating] = useShellState("network/regions-section.tsx:creating", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
-  const installations = useApiQuery({
-    ...installationsQuery(scope, q, pages.page),
-    enabled: Boolean(workspace),
-    // Live progress while a node updates.
-    refetchInterval: (query) => (query.state.data?.items.some(updating) ? 5000 : 10_000),
-  })
-  const nodes = groupNodes(installations.data?.items ?? [])
-  const known = new Set((regions.data ?? []).map((region) => region.id))
-  const pending: Region[] = [...new Set(nodes.map((node) => node.region))]
-    .filter((id) => !known.has(id))
-    .map((id) => ({ id, name: id, machines: 0, ready: 0 }))
-  const all = [...(regions.data ?? []), ...pending]
-  const needle = q.toLowerCase()
-  const shown = q
-    ? all.filter(
-        (region) =>
-          nodes.some((node) => node.region === region.id) ||
-          region.name.toLowerCase().includes(needle) ||
-          region.id.includes(needle),
-      )
-    : all
-  const loading = regions.isPending || installations.isPending
-  const none = regions.isSuccess && installations.isSuccess && all.length === 0 && !q
+  const lastRows = useLastCount("network/regions", regions.data?.length)
+  const none = regions.isSuccess && regions.data.length === 0
+  const create = (
+    <Button size="lg" onClick={() => setCreating(true)}>
+      <PlusIcon data-icon="inline-start" />
+      New region
+    </Button>
+  )
 
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeading
-        title={team ? `${workspace?.name ?? "Team"} regions` : "Your regions"}
-        action={
-          <div className="flex items-center gap-2">
-            {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
-              <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
-            )}
-            <Button size="lg" onClick={() => setDialog({ kind: "create" })}>
-              <PlusIcon data-icon="inline-start" />
-              New region
-            </Button>
-          </div>
-        }
-      />
-      {loading && !regions.isError && !installations.isError && <RegionCardSkeleton />}
+      <SectionHeading title={team ? `${workspace?.name ?? "Team"} regions` : "Your regions"} action={!none && create} />
       {regions.isError && <LoadError what="your regions" error={regions.error} retry={() => regions.refetch()} />}
-      {installations.isError && !regions.isError && (
-        <LoadError what="your machines" error={installations.error} retry={() => installations.refetch()} />
-      )}
       {none && (
         <Empty className="py-16">
           <EmptyHeader>
@@ -90,51 +47,74 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             <EmptyTitle>Run your own servers in a region you name</EmptyTitle>
             <EmptyDescription>Create a region, then add a relay or an edge to it.</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Button size="lg" onClick={() => setDialog({ kind: "create" })}>
-              <PlusIcon data-icon="inline-start" />
-              New region
-            </Button>
-          </EmptyContent>
+          <EmptyContent>{create}</EmptyContent>
         </Empty>
       )}
-      {shown.map((region) => (
-        <RegionCard
-          key={region.id}
-          region={region}
-          nodes={nodes.filter((node) => node.region === region.id)}
-          onAdd={(role) => setDialog({ kind: "add", region, role })}
-          onRename={() => setDialog({ kind: "rename", region })}
-          onRemove={() => setDialog({ kind: "remove", region })}
-        />
-      ))}
-      {regions.isSuccess && installations.isSuccess && shown.length === 0 && q && (
-        <p className="py-12 text-center text-sm text-muted-foreground">No machines match “{q}”</p>
+      {!regions.isError && !none && (
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            <col />
+            <col className="w-[40%] sm:w-[26%]" />
+            <col className="hidden w-[20%] sm:table-column" />
+            <col className="w-10" />
+          </colgroup>
+          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <th>Region</th>
+              <th>Status</th>
+              <th className="hidden sm:table-cell">Machines</th>
+              <th aria-label="Open" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-divider border-b border-divider">
+            {regions.isPending ? (
+              <TableRowsSkeleton
+                rows={lastRows || 2}
+                columns={[
+                  { bar: "w-28", second: "w-16" },
+                  { bar: "w-16", dot: true },
+                  { className: "hidden sm:table-cell", bar: "w-16" },
+                  { empty: true },
+                ]}
+              />
+            ) : (
+              regions.data.map((region) => (
+                <tr
+                  key={region.id}
+                  data-region={region.id}
+                  className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
+                >
+                  <td>
+                    <Link
+                      href={`/network/regions/${encodeURIComponent(region.id)}`}
+                      className="flex min-w-0 flex-col outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                    >
+                      <span className="truncate font-medium">{region.name}</span>
+                      {region.name !== region.id && (
+                        <span className="truncate font-mono text-xs text-muted-foreground">{region.id}</span>
+                      )}
+                    </Link>
+                  </td>
+                  <td>
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <StatusDot
+                        online={regionState(region, []) === "ready"}
+                        warn={regionWarns(regionState(region, []))}
+                      />
+                      <span data-region-status>{regionStateLabel[regionState(region, [])]}</span>
+                    </span>
+                  </td>
+                  <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
+                  <td className="text-right text-muted-foreground">
+                    <CaretRightIcon className="ml-auto size-4" />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       )}
-      {installations.data && regions.isSuccess && (
-        <ListPager page={pages.page} size={cursorPageSize} total={installations.data.total} go={pages.go} />
-      )}
-
-      {dialog?.kind === "create" && <RegionNameDialog scope={scope} onClose={() => setDialog(undefined)} />}
-      {dialog?.kind === "rename" && (
-        <RegionNameDialog scope={scope} region={dialog.region} onClose={() => setDialog(undefined)} />
-      )}
-      {dialog?.kind === "add" && (
-        <AddMachineToRegionDialog
-          scope={scope}
-          region={dialog.region}
-          role={dialog.role}
-          onClose={() => setDialog(undefined)}
-        />
-      )}
-      {dialog?.kind === "remove" && (
-        <RemoveRegionAction
-          scope={scope}
-          region={dialog.region}
-          open
-          onOpenChange={(open) => !open && setDialog(undefined)}
-        />
-      )}
+      {creating && <RegionNameDialog scope={scope} onClose={() => setCreating(false)} />}
     </section>
   )
 }

@@ -39,6 +39,7 @@
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-divider: var(--divider);
   --color-surface: var(--surface);
   --color-brand: var(--brand);
@@ -88,6 +89,7 @@
   --accent-foreground: oklch(0.21 0 0);
   --destructive: oklch(0.577 0.215 27);
   --success: oklch(0.66 0.16 155);
+  --warning: oklch(0.72 0.15 65);
   /* Traffic paths on the bandwidth chart: direct (peer-to-peer), relayed, via an edge. */
   --path-direct: var(--success);
   --path-relay: var(--brand);
@@ -140,6 +142,7 @@
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.68 0.19 24);
   --success: oklch(0.72 0.17 155);
+  --warning: oklch(0.8 0.14 70);
   --path-direct: var(--success);
   --path-relay: oklch(0.65 0.19 264);
   --path-edge: oklch(0.8 0.14 70);

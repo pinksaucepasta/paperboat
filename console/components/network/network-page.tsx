@@ -1,36 +1,40 @@
 "use client"
 
 import { useWorkspace } from "@/lib/api"
+import { networkTabs } from "@/lib/sections"
+import { Addresses } from "@/components/network/addresses"
 import { DomainList } from "@/components/domains/domain-list"
-import { EdgesSection } from "@/components/network/edges-section"
+import { MachineTabs } from "@/components/machine-shell"
 import { PortNames } from "@/components/network/port-names"
 import { RegionsSection } from "@/components/network/regions-section"
-import { RelaysSection } from "@/components/network/relays-section"
-import { scopeOf } from "@/lib/network"
+import { RoutingSection } from "@/components/network/routing-section"
 
 /*
- * Paperboat's regions and your own regions, and which regions your traffic uses. Users see regions, never
- * Paperboat's nodes; your own machines keep their names and addresses, grouped under the region you named
- * (machines of one region back each other up). Machines connect directly whenever they can; a relay carries
- * what can't go directly (it never sees inside the encryption); an edge is where your tunnels and previews meet
- * the internet (browser HTTPS ends there).
+ * The Network page's tabs, like the machine page's (a route each): Regions (your own regions, each opening to its
+ * edges and relays, and how your traffic uses them), Addresses (the default addresses and your own domains) and
+ * Port names. Users see regions, never Paperboat's nodes, so Paperboat's own regions are not listed anywhere here.
+ * A relay carries what can't go directly (it never sees inside the encryption); an edge is where your tunnels and
+ * previews meet the internet (browser HTTPS ends there).
  */
-export function NetworkPage() {
+export function NetworkPage({ tab }: { tab: "" | "addresses" | "port-names" }) {
   const workspace = useWorkspace()
 
   return (
     <div className="flex flex-col gap-8">
-      <RelaysSection scope={scopeOf(workspace)} />
-      <EdgesSection
-        workspace={workspace?.id ?? ""}
-        manage={workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"}
-      />
-
-      <DomainList />
-
-      <PortNames />
-
-      <RegionsSection workspace={workspace} />
+      <MachineTabs base="/network" tab={tab} tabs={networkTabs} />
+      {tab === "" && (
+        <>
+          <RegionsSection workspace={workspace} />
+          <RoutingSection workspace={workspace} />
+        </>
+      )}
+      {tab === "addresses" && (
+        <>
+          <Addresses />
+          <DomainList />
+        </>
+      )}
+      {tab === "port-names" && <PortNames />}
     </div>
   )
 }
