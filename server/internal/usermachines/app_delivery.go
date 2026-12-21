@@ -345,6 +345,12 @@ func (s *Service) holdAppDeliveryAs(ctx context.Context, wantID, userID, appID, 
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery:'||$1))`, appID); err != nil {
 			return err
 		}
+		if wantID != "" {
+			// Two apps racing for one terminal session's id: the second waits, then sees it taken (409, not a key violation).
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery_id:'||$1))`, wantID); err != nil {
+				return err
+			}
+		}
 		err := tx.QueryRow(ctx, `UPDATE app_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
  WHERE app_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, appID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
 		if err == nil || !errors.Is(err, sql.ErrNoRows) {

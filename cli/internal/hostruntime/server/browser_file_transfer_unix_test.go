@@ -373,3 +373,29 @@ func TestBrowserFileTransferHoldsUploadForAnApp(t *testing.T) {
 		t.Fatalf("the app's own session does not list its file: %v %v", held, err)
 	}
 }
+
+// A batch belongs to the path it was created for: an Inbox batch is not resumed as an app's, nor an app's as the Inbox's.
+func TestBrowserFileTransferBatchKeepsItsPath(t *testing.T) {
+	d, a := browserTransferFixture(t)
+	data := []byte("one file")
+	files := []filetransfer.File{{Basename: "one.txt", Size: int64(len(data)), SHA256: browserTransferHash(data)}}
+	create := func(batch, app string) string {
+		payload := map[string]any{"action": "create", "batch_id": batch, "files": files}
+		if app != "" {
+			payload["app_id"] = app
+		}
+		return browserTransferCall(t, d, a, payload).ErrorCode
+	}
+	if code := create("browser_inbox_path", ""); code != "" {
+		t.Fatal(code)
+	}
+	if code := create("browser_inbox_path", "app_phone"); code != "not_found_or_forbidden" {
+		t.Fatalf("an Inbox batch resumed as an app's: %q", code)
+	}
+	if code := create("browser_app_path", "app_phone"); code != "" {
+		t.Fatal(code)
+	}
+	if code := create("browser_app_path", ""); code != "not_found_or_forbidden" {
+		t.Fatalf("an app's batch resumed as the Inbox's: %q", code)
+	}
+}
