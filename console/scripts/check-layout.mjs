@@ -25,18 +25,18 @@ const hrefs = await nav.evaluateAll((els) => els.map((a) => new URL(a.href).path
 log(hrefs.includes("/network"), "the sidebar has Network")
 log(!hrefs.includes("/domains") && !hrefs.includes("/recordings"), "the sidebar has no Domains or Recordings entry")
 
-// Network has tabs, like a machine page: Regions, Addresses, Services (each a route).
+// Network has tabs, like a machine page: Services, Domains, Regions (each a route).
 const tabLinks = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-log(JSON.stringify(tabLinks) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Services", "/network/services"]]), "Network has the tabs Regions, Addresses and Services", JSON.stringify(tabLinks))
+log(JSON.stringify(tabLinks) === JSON.stringify([["Services", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Services, Domains and Regions", JSON.stringify(tabLinks))
 
-// The default addresses name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
-await open("/network/addresses")
-const addresses = page.locator("section").filter({ has: page.getByRole("heading", { name: "Default addresses" }) })
+// The default domains name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
+await open("/network/domains")
+const addresses = page.locator("section").filter({ has: page.getByRole("heading", { name: "Default domains" }) })
 await addresses.waitFor({ timeout: 30000 }).catch(() => {})
 const kinds = await addresses.locator("div.min-h-14").evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ")))
-log(kinds.length > 0 && kinds.every((k) => /(Private|Public): /.test(k)), "every default address is marked Private or Public", kinds.join(" | "))
-log(kinds.some((k) => /Private: /.test(k)) && kinds.some((k) => /Public: /.test(k)), "the default addresses group Private and Public")
-log(kinds.some((k) => /Machine names Private: /.test(k)), "the machine domain is marked Private")
+log(kinds.length > 0 && kinds.every((k) => /(Private|Public): /.test(k)), "every default domain is marked Private or Public", kinds.join(" | "))
+log(kinds.some((k) => /Private: /.test(k)) && kinds.some((k) => /Public: /.test(k)), "the default domains group Private and Public")
+log(kinds.some((k) => /Machines Private: /.test(k)), "the machine domain is marked Private")
 
 const domains = page.locator("section#domains")
 await domains.waitFor({ timeout: 30000 }).catch(() => {})
@@ -47,7 +47,7 @@ const heading = domains.locator("h2, h3").filter({ hasText: /Your domains/ }).fi
 log((await heading.count()) === 1, "the section is headed Your domains")
 
 await open("/domains")
-log(path() === "/network/addresses#domains", "/domains redirects to Network, Domains section", path())
+log(path() === "/network/domains#domains", "/domains redirects to Network, Domains section", path())
 await page.waitForTimeout(1500)
 log((await page.locator("section#domains").count()) === 1, "the redirect lands on the Domains section")
 
@@ -56,7 +56,7 @@ const recordings = page.getByRole("radio", { name: "Recordings" }).or(page.getBy
 log((await recordings.count()) >= 1, "Terminals has a Recordings view next to Open and Closed")
 await recordings.first().click()
 await page.waitForTimeout(1500)
-const pressed = () => recordings.first().getAttribute("aria-pressed")
+const pressed = () => recordings.first().getAttribute("aria-selected")
 log((await pressed()) === "true" && path().startsWith("/terminals"), "choosing it shows recordings inside Terminals", path())
 
 await open("/recordings")

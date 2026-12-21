@@ -1,7 +1,8 @@
 // A stateful stub control plane for the Network browser checks, and the console started against it.
 // Exports startNetworkStub(): { origin, apiOrigin, state, stop }. Nothing real is read or sent.
+//   - Services: ports, hosts and a subnet with its hosts, a scan, wake, the exit node (state.services, .hosts, .scan).
 //   - Network: your regions (home-lab with 2 edges and 2 relays, office empty), Paperboat's regions (so a check can
-//     see they are not shown), the workspace's pair, pools, domains, port names, one managed machine with its front desk.
+//     see they are not shown), the workspace's pair, pools, domains, one managed machine with its front desk.
 //   - Everything else a page reads is answered from the OpenAPI response schemas (required fields filled with samples).
 // usage: see run-network-checks.mjs. PW_CHROMIUM is not needed here; the console is `next dev` from this checkout.
 import { createServer } from "node:http"
@@ -51,8 +52,40 @@ const answerFor = (path) => {
 /** The sample for a schema with the given fields laid over it. */
 const filled = (path, fields) => ({ ...answerFor(path), ...fields })
 
-/** A port name as the API returns it: without the workspace the stub files it under. */
-const inWorkspace = (name) => Object.fromEntries(Object.entries(name).filter(([key]) => key !== "workspace"))
+const domain = "boats.example.test"
+const ana = { id: "usr_1", display_name: "Ana" }
+const service = (id, name, kind, over = {}) => ({
+  workspace: "personal",
+  id,
+  machine_id: "m1",
+  machine_alias: "homelab",
+  name,
+  kind,
+  scope: "machine",
+  ports_checking: false,
+  created_by: ana,
+  created_at: iso(86_400_000),
+  shadowed: false,
+  can_manage: true,
+  reachable_by_you: true,
+  ...over,
+})
+const subnetHost = (n, name, ports) => ({
+  ip: `192.168.1.${n}`,
+  address: `127.100.128.${n}`,
+  ports,
+  ...(name && { name }),
+  ports_checking: false,
+})
+const neighbor = (n, names, vendor, mdns = []) => ({
+  ip: `192.168.1.${n}`,
+  mac: `00:11:22:33:44:${String(n).padStart(2, "0")}`,
+  ...(vendor && { vendor }),
+  names,
+  sources: mdns.length ? ["arp", "mdns"] : ["arp"],
+  mdns_services: mdns.map(([type, port]) => ({ type, port })),
+  last_seen: iso(30_000),
+})
 
 const page = (total = 0) => ({ limit: 50, offset: 0, total, next_offset: null })
 const managed = [
@@ -85,28 +118,32 @@ export async function startNetworkStub() {
       installation("i3", "n3", "relay-fra", "relay", "home-lab"),
       installation("i4", "n4", "relay-ams", "relay", "home-lab"),
     ],
-    // Seeded names (the port-names check only touches its own c8pn* names); each carries its workspace.
-    portNames: [
-      {
-        workspace: "personal",
-        id: "seed1",
-        scope: "machine",
-        name: "jellyfin",
-        port: 8096,
-        machine_id: "m1",
-        machine_alias: "homelab",
-      },
-      { workspace: "personal", id: "seed2", scope: "all_machines", name: "grafana", port: 3000 },
-      {
-        workspace: "personal",
-        id: "seed3",
-        scope: "top_level",
-        name: "notes",
-        port: 8080,
-        machine_id: "m1",
-        machine_alias: "homelab",
-      },
+    services: [
+      service("svc1", "jellyfin", "port", { port: 8096 }),
+      service("svc2", "nas", "host", { target: "192.168.1.20", ports: "22,80,445,5432", address: "127.100.128.7", mac: "00:11:22:33:44:20" }),
+      service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: "" }),
+      service("svc4", "grafana", "port", { port: 3000, scope: "all_machines", machine_id: undefined, machine_alias: undefined, reachable_by_you: false }),
+      service("svc5", "notes", "port", { port: 8080, scope: "top_level" }),
+      service("svc6", "db", "host", { workspace: "acme", target: "10.0.0.5", ports: "5432", address: "127.100.129.2", created_by: { id: "usr_2", display_name: "Bo" }, reachable_by_you: false }),
     ],
+    hosts: [
+      subnetHost(20, "nas", "22,80,445"),
+      subnetHost(31, "Office Printer", "631,9100"),
+      subnetHost(50, "", "22"),
+      subnetHost(64, "raspberrypi", "22,8123"),
+    ],
+    neighbors: [
+      neighbor(20, ["nas.local"], "Synology", [["_ssh._tcp", 22], ["_smb._tcp", 445]]),
+      neighbor(31, ["Office Printer.local"], "Brother", [["_ipp._tcp", 631]]),
+      neighbor(50, [], "Raspberry Pi"),
+      neighbor(77, []),
+    ],
+    scan: { state: "idle" },
+    online: true,
+    exit: false,
+    policy: '{\n  // Who can use what.\n  "allow_private_access": true,\n  "rules": [\n    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal"]},\n  ],\n}\n',
+    // What the browser asked for, to count requests per screen.
+    requests: [],
     alias: "homelab",
     desk: { port: 8080, scheme: "http" },
     counter: 0,
@@ -120,11 +157,39 @@ export async function startNetworkStub() {
       alias: state.alias,
       name: state.alias,
       state: "active",
-      online: true,
+      online: state.online,
       can_manage: true,
-      assigned_ip: "100.64.0.9",
+      assigned_ip: "127.100.1.9",
+      exit_node_offered: state.exit,
       last_seen_at: iso(5_000),
     })
+  /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
+  const listed = ({ workspace: _, checking, ...s }) => {
+    const alias = s.machine_id && state.alias
+    if (checking && checking < Date.now()) s.ports = "22,80"
+    return {
+      ...s,
+      ...(alias && { machine_alias: alias }),
+      ports_checking: Boolean(checking && checking > Date.now()),
+      fqdn: [s.name, ...(s.scope === "top_level" ? [] : [alias || "*"]), domain].join("."),
+      shadowed: s.scope === "top_level" && s.name === state.alias,
+      ...(s.kind === "subnet" && { host_count: state.hosts.length }),
+    }
+  }
+  const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
+  const discovery = () => {
+    if (state.scan.state === "pending" && Date.now() > state.scan.until) state.scan = { state: "done", finished_at: iso() }
+    const found = state.scan.finished_at ? state.neighbors : []
+    return {
+      state: state.scan.state,
+      warm: true,
+      ...(state.scan.finished_at && { finished_at: state.scan.finished_at }),
+      items: found.map((n) => {
+        const published = state.services.find((s) => s.kind === "host" && s.target === n.ip)
+        return { ...n, ...(published && { published_service_id: published.id }) }
+      }),
+    }
+  }
   const regions = () =>
     state.noRegions
       ? []
@@ -153,6 +218,7 @@ export async function startNetworkStub() {
     const path = url.pathname.replace(/^\/v1\//, "")
     const method = request.method
     const workspace = url.searchParams.get("workspace") ?? "personal"
+    state.requests.push(`${method} ${path}${url.search}`)
     if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
     if (method === "GET") {
       if (path === "me")
@@ -176,7 +242,7 @@ export async function startNetworkStub() {
         return ok(response, {
           ...answerFor(path),
           installer_base_url: "https://get.example.test",
-          local_access_base_domain: "boats.example.test",
+          local_access_base_domain: domain,
           preview_base_domain: "preview.example.test",
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
@@ -199,7 +265,7 @@ export async function startNetworkStub() {
       if (path === "selfhost/regions") return ok(response, regions())
       if (path === "selfhost/installations") {
         const capability = url.searchParams.get("capability")
-        const items = state.noRegions ? [] : state.installs.filter((i) => !capability || i.capability === capability)
+        const items = state.noRegions ? [] : state.installs.filter((i) => (!capability || i.capability === capability) && (!url.searchParams.get("region") || i.region === url.searchParams.get("region")))
         return ok(response, {
           installations: items,
           pagination: page(items.length),
@@ -213,16 +279,22 @@ export async function startNetworkStub() {
           ),
           pagination: page(1),
         })
-      // A top-level name equal to the machine's alias is used by the machine: the name is shadowed.
-      if (path === "port-names")
-        return ok(response, {
-          items: state.portNames
-            .filter((n) => n.workspace === workspace)
-            .map((n) => ({
-              ...inWorkspace(n),
-              shadowed: n.scope === "top_level" && n.name === state.alias,
-            })),
-        })
+      if (path === "services") {
+        const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
+        const items = state.services
+          .filter((n) => n.workspace === workspace && (!only || n.machine_id === only))
+          .map(listed)
+          .filter((n) => `${n.fqdn} ${n.target ?? ""}`.toLowerCase().includes(q))
+        return ok(response, { items, total: items.length, pagination: page(items.length) })
+      }
+      if (/^services\/[^/]+\/hosts$/.test(path)) {
+        const q = url.searchParams.get("q")?.toLowerCase() ?? ""
+        const items = state.hosts.filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
+        return ok(response, { items, total: items.length, pagination: page(items.length) })
+      }
+      if (path === "machines/m1/discovered") return ok(response, discovery())
+      if (/^workspaces\/[^/]+\/policy$/.test(path))
+        return ok(response, { ...answerFor(path), policy: state.policy, version: 3, can_edit: "all", updated_at: iso(60_000) })
       if (path === "machines")
         return ok(response, { items: [machine()], pagination: page(1), total: 1, next_cursor: "" })
       if (path === "machines/m1") return ok(response, machine())
@@ -235,30 +307,50 @@ export async function startNetworkStub() {
           ],
         })
     }
-    if (method === "POST" && path === "port-names") {
+    if (method === "POST" && path === "services") {
       const body = await read(request)
       const same = (n) =>
-        n.workspace === workspace &&
-        n.scope === body.scope &&
-        n.name === body.name &&
-        (body.scope !== "machine" || n.machine_id === body.machine_id)
-      const found = state.portNames.find(same)
-      const record = found ?? {
-        workspace,
-        id: `pn${++state.counter}`,
-        scope: body.scope,
-        name: body.name,
-        machine_id: body.machine_id,
-        machine_alias: body.machine_id ? state.alias : undefined,
-      }
-      record.port = body.port
-      if (!found) state.portNames.push(record)
-      return ok(response, { ...inWorkspace(record), shadowed: false }, 201)
+        n.workspace === workspace && n.scope === (body.scope ?? "machine") && n.name === body.name && n.machine_id === body.machine_id
+      const found = state.services.find(same)
+      if (found && (found.kind !== body.kind || found.target !== body.target))
+        return refuse(response, 409, "name_taken", `The name ${body.name} is already used by the ${found.kind} ${found.target ?? found.port} service. Choose another name, or unpublish that service first.`)
+      const made = found ?? service(`new${++state.counter}`, body.name, body.kind, { workspace, scope: body.scope ?? "machine", created_at: iso() })
+      Object.assign(made, { machine_id: body.machine_id, port: body.port, target: body.target })
+      if (body.kind === "host")
+        Object.assign(made, { ports: body.ports ?? "", address: `127.100.128.${200 + state.counter}`, checking: Date.now() + 3_000 })
+      if (!found) state.services.push(made)
+      return ok(response, listed(made))
     }
-    const removal = path.match(/^port-names\/([^/]+)$/)
-    if (method === "DELETE" && removal) {
-      state.portNames = state.portNames.filter((n) => n.id !== removal[1])
-      return ok(response, null)
+    const hosts = path.match(/^services\/([^/]+)\/hosts$/)
+    if (method === "POST" && hosts) {
+      const { ip } = await read(request)
+      if (!ip.startsWith("192.168.1."))
+        return refuse(response, 422, "not_in_subnet", "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.")
+      const made = subnetHost(Number(ip.split(".")[3]), "", "")
+      state.hosts.push(made)
+      return ok(response, made)
+    }
+    if (method === "POST" && /^services\/[^/]+\/wake$/.test(path)) return ok(response, { state: "pending" }, 202)
+    const one = state.services.find((n) => path === `services/${n.id}`)
+    if (method === "PATCH" && one) {
+      const { name, add_ports = [], remove_ports = [] } = await read(request)
+      if (name) one.name = name
+      const kept = (one.ports ?? "").split(",").filter((port) => port && !remove_ports.includes(port))
+      if (one.kind !== "port") one.ports = [...new Set([...kept, ...add_ports])].sort((a, b) => parseInt(a) - parseInt(b)).join(",")
+      return ok(response, listed(one))
+    }
+    if (method === "DELETE" && one) {
+      state.services = state.services.filter((n) => n !== one)
+      response.writeHead(204)
+      return response.end()
+    }
+    if (method === "POST" && path === "machines/m1/discover") {
+      state.scan = { ...state.scan, state: "pending", until: Date.now() + 2_500 }
+      return ok(response, { state: "pending" }, 202)
+    }
+    if (method === "PUT" && path === "machines/m1/exit-node") {
+      state.exit = (await read(request)).offered
+      return ok(response, { offered: state.exit })
     }
     if (method === "PATCH" && path === "machines/m1") {
       Object.assign(state, { alias: (await read(request)).alias ?? state.alias })

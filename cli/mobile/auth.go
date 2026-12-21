@@ -183,22 +183,41 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 	}
 	// Register with the peer network in the background, as the daemon does (daemoncmd/main.go:317-323); the first
 	// terminal or connection builds it on demand anyway.
-	go func() {
-		for delay := time.Second; c.lifetime.Err() == nil; delay = min(2*delay, 5*time.Minute) {
-			ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
-			err := peer.RegisterNetwork(ctx)
-			cancel()
-			if err == nil {
-				return
-			}
-			select {
-			case <-c.lifetime.Done():
-				return
-			case <-time.After(delay):
-			}
-		}
-	}()
+	go c.untilDone(peer.RegisterNetwork)
+	if device := c.device.Load(); device != nil {
+		go c.untilDone(func(ctx context.Context) error { return c.reportDevice(ctx, s, *device) })
+	}
 	return s, nil
+}
+
+// untilDone runs call until it succeeds or the core closes, a minute at most each time.
+func (c *Core) untilDone(call func(context.Context) error) {
+	for delay := time.Second; c.lifetime.Err() == nil; delay = min(2*delay, 5*time.Minute) {
+		ctx, cancel := context.WithTimeout(c.lifetime, time.Minute)
+		err := call(ctx)
+		cancel()
+		if err == nil {
+			return
+		}
+		select {
+		case <-c.lifetime.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+// reportDevice tells the server what this app runs on. An answer that refuses it is final until the next start.
+func (c *Core) reportDevice(ctx context.Context, s *session, device api.AppDevice) error {
+	client, err := c.client(s)
+	if err != nil {
+		return err
+	}
+	err = client.SetAppDevice(ctx, s.profile.CLIClientSessionID, device)
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Status < 500 {
+		return nil
+	}
+	return err
 }
 
 type grantIssuer struct {

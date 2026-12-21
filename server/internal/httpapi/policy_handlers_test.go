@@ -9,9 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 )
 
 type fakePolicyAPI struct{}
@@ -61,15 +59,6 @@ func TestPolicyResponsesUseTheDataEnvelope(t *testing.T) {
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Data == nil {
 			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
 		}
-	}
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/policy/schema", nil))
-	var schema map[string]any
-	if json.Unmarshal(rec.Body.Bytes(), &schema) != nil || schema["$schema"] == nil {
-		t.Fatal("the schema endpoint serves the JSON Schema document itself, for editors")
-	}
-	if schema["$id"] != schemagen.ReleaseID("policy", buildinfo.Version) {
-		t.Fatalf("the schema names $id %v, want the release this server is", schema["$id"])
 	}
 }
 

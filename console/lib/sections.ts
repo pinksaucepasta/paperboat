@@ -58,12 +58,12 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
 ]
 
-/** Network tabs: each is a route under /network (Regions is /network itself). */
-export const networkTabs: { slug: string; title: string }[] = [
-  { slug: "", title: "Regions" },
-  { slug: "addresses", title: "Addresses" },
-  { slug: "services", title: "Services" },
-]
+/** Network tabs: each is a route under /network (Services is /network itself). */
+export const networkTabs = [
+  { slug: "", title: "Services" },
+  { slug: "domains", title: "Domains" },
+  { slug: "regions", title: "Regions" },
+] as const
 
 /** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */
 export const machineTabs: { slug: string; title: string }[] = [

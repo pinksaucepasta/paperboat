@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { AnnouncementLink } from "@/components/announcement-banner"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
@@ -106,7 +106,6 @@ function RequestList({
             <BellIcon />
           </EmptyMedia>
           <EmptyTitle>Nothing waiting</EmptyTitle>
-          <EmptyDescription>Requests and news from Paperboat show up here.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )

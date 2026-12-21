@@ -161,6 +161,7 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 		return Page{}, ErrInvalidPage
 	}
 	var page Page
+	q := workspace.InventoryFiltersFromContext(ctx).Q
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
@@ -169,11 +170,11 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 		if err != nil {
 			return err
 		}
-		const visible = ` FROM api_tokens t JOIN users u ON u.id=t.account_id WHERE coalesce(t.team_id,'')=$1 AND ($2 OR t.account_id=$3)`
+		const visible = ` FROM api_tokens t JOIN users u ON u.id=t.account_id WHERE coalesce(t.team_id,'')=$1 AND ($2 OR t.account_id=$3) AND ($4='' OR position(lower($4) in lower(t.name))>0)`
 		now := s.now().UTC()
-		const live = `(t.revoked_at IS NULL AND t.expires_at>$4)`
+		const live = `(t.revoked_at IS NULL AND t.expires_at>$5)`
 		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+live+`), count(*) FILTER (WHERE NOT `+live+`)`+visible,
-			ws.TeamID, admin, actor, now).Scan(&page.Active, &page.Ended); err != nil {
+			ws.TeamID, admin, actor, q, now).Scan(&page.Active, &page.Ended); err != nil {
 			return err
 		}
 		page.Total = page.Active + page.Ended
@@ -183,9 +184,9 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 			page.Total = page.Ended
 		}
 		rows, err := tx.Query(ctx, `SELECT `+tokenColumns+visible+`
-		 AND ($5='' OR ($5='active')=`+live+`)
-		 AND ($6::timestamptz IS NULL OR (t.created_at, t.id) < ($6, $7)) ORDER BY t.created_at DESC, t.id DESC LIMIT $8`,
-			ws.TeamID, admin, actor, now, state, after.at, after.id, limit+1)
+		 AND ($6='' OR ($6='active')=`+live+`)
+		 AND ($7::timestamptz IS NULL OR (t.created_at, t.id) < ($7, $8)) ORDER BY t.created_at DESC, t.id DESC LIMIT $9`,
+			ws.TeamID, admin, actor, q, now, state, after.at, after.id, limit+1)
 		if err != nil {
 			return err
 		}

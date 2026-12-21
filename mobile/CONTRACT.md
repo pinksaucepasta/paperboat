@@ -179,6 +179,7 @@ type Platform interface {          // implemented in Kotlin
 }
 func StartErrorReporting(dsn, release, dataDir string) // once, before New; obeys reporting.set, and reports the Go crash the last run left in dataDir
 func New(dataDir, serverURL, deviceName string, p Platform) (*Core, error)
+func (c *Core) SetDevice(model, osVersion, appVersion string) // once, right after New: what the console's device page shows (PUT /v1/apps/{id}/device with each session)
 func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON methods of §1 handled in Go
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error

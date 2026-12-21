@@ -57,7 +57,7 @@ func (s *Store) CreateFileTransfersWithinLimits(ctx context.Context, transfers [
 	defer retainRollback(tx, &resultErr)
 	if maxActiveBatches > 0 {
 		var active int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT batch_id) FROM file_transfers WHERE state IN ('created','uploading','pending')`).Scan(&active); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT batch_id) FROM file_transfers WHERE state IN ('created','uploading')`).Scan(&active); err != nil {
 			return err
 		}
 		if active >= maxActiveBatches {
@@ -66,7 +66,7 @@ func (s *Store) CreateFileTransfersWithinLimits(ctx context.Context, transfers [
 	}
 	if maxSpoolBytes > 0 {
 		var used int64
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(size),0) FROM file_transfers WHERE state IN ('created','uploading','pending')`).Scan(&used); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(size),0) FROM file_transfers WHERE destination_machine_id=? AND state IN ('created','uploading','pending')`, transfers[0].DestinationMachineID).Scan(&used); err != nil {
 			return err
 		}
 		var incoming int64
@@ -254,7 +254,7 @@ func (s *Store) CompleteFileTransferBatch(ctx context.Context, batchID, localMac
 		}
 		return ErrConflict
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=CASE destination_machine_id WHEN ? THEN ? ELSE expires_at END WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
+	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=? WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
 	if err != nil {
 		return err
 	}

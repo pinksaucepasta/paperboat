@@ -232,6 +232,25 @@ func (s *Service) List(ctx context.Context, account string) ([]View, error) {
 	return s.views(ctx, rows)
 }
 
+// Search is the workspace's domains whose hostname contains q, without their DNS records and uses.
+func (s *Service) Search(ctx context.Context, account, q string) ([]View, error) {
+	ws := scopeOf(ctx)
+	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: account, TeamID: teamArg(ws)})
+	if err != nil {
+		return nil, err
+	}
+	out := []View{}
+	for _, row := range rows {
+		if strings.Contains(strings.ToLower(row.Hostname), strings.ToLower(q)) {
+			out = append(out, viewOf(row, nil))
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) get(ctx context.Context, account, id string) (dbsqlc.WorkspaceDomain, workspace.Scope, error) {
 	ws := scopeOf(ctx)
 	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {

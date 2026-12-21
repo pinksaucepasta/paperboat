@@ -456,6 +456,7 @@ var credentialPolicies = map[string]struct {
 	"inbox_read":                  {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
 	"inbox_list":                  {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
+	"inbox_hold":                  {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
 	"private_access":              {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
 	"native_private":              {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
 	"file_transfer":               {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
@@ -779,7 +780,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.AssignmentID != "" {
 			claims["assignment_id"] = input.AssignmentID
 		}
-	case "inbox_read", "inbox_delete", "inbox_list":
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
 		if err := validateInboxInput(input.CredentialClass, input.AccountID, input.MachineID, input.UserID, input.ActorID, input.Subject, input.OperationID, input.ResourceKind, input.ResourceID, input.IdempotencyKey, input.RequestID, input.CorrelationID); err != nil {
 			return "", errors.New("inbox bindings are required")
 		}
@@ -788,6 +789,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["request_id"], claims["correlation_id"] = input.RequestID, input.CorrelationID
 		if input.CredentialClass == "inbox_delete" {
 			claims["idempotency_key"] = input.IdempotencyKey
+		}
+		if input.CredentialClass == "inbox_hold" {
+			if !validInboxHold(input.SessionID, input.DeliveryClientID) {
+				return "", errors.New("inbox hold bindings are required")
+			}
+			claims["session_id"], claims["delivery_client_id"] = input.SessionID, input.DeliveryClientID
 		}
 	case "preview_launch":
 		if err := validatePreviewLaunchInput(input); err != nil {
@@ -1006,8 +1013,8 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if claims.MachineID == "" || claims.SourceMachineID == "" || claims.UserID == "" || claims.CLIClientSessionID == "" || !ValidOperationID(claims.OperationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "inbox_read", "inbox_delete", "inbox_list":
-		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil {
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
+		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "preview_launch":
@@ -1113,14 +1120,20 @@ func validatePreviewLaunchInput(input CredentialInput) error {
 	return nil
 }
 
-// InboxResourceKind is the resource_kind claim of the credentials that read or delete one Inbox file;
+// InboxResourceKind is the resource_kind claim of the credentials that read, delete or hold one Inbox file;
 // InboxListResourceKind is the one of a listing, whose resource_id is the machine.
 const (
 	InboxResourceKind     = "inbox_file"
 	InboxListResourceKind = "inbox"
 )
 
-// validateInboxInput checks the bindings of an inbox_read, inbox_delete or inbox_list credential: one
+// validInboxHold: an inbox_hold credential names the delivery the machine keeps the file under and the one app that may
+// collect it.
+func validInboxHold(deliveryID, appID string) bool {
+	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID)
+}
+
+// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_hold): one
 // machine, one actor on one account, one operation, one file (the machine itself for a listing);
 // deletes also carry the caller's idempotency key.
 func validateInboxInput(class, accountID, machineID, userID, actorID, subject, operationID, resourceKind, resourceID, idempotencyKey, requestID, correlationID string) error {

@@ -11,6 +11,15 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { roleLabels } from "@/lib/teams"
 import { useShellState } from "@/lib/use-shell-state"
 
+export function useSwitchWorkspace() {
+  const router = useRouter()
+  return (id: string) => {
+    setWorkspace(id)
+    // A machine page belongs to the workspace it was opened from.
+    if (window.location.pathname.startsWith("/machines/")) router.push("/")
+  }
+}
+
 /**
  * First breadcrumb on every page: which workspace everything to its right belongs to. Built
  * like the machine picker (same trigger, search and rows) so the two crumbs behave alike.
@@ -18,7 +27,7 @@ import { useShellState } from "@/lib/use-shell-state"
 export function WorkspaceSwitcher() {
   const { data: workspaces } = useApiQuery(workspacesQuery)
   const current = useWorkspace()
-  const router = useRouter()
+  const switchTo = useSwitchWorkspace()
   const [open, setOpen] = useShellState("workspace-switcher.tsx:open", false)
   const [search, setSearch] = useShellState("workspace-switcher.tsx:search", "")
 
@@ -30,10 +39,7 @@ export function WorkspaceSwitcher() {
   const choose = (id: string) => {
     setOpen(false)
     setSearch("")
-    if (id === current.id) return
-    setWorkspace(id)
-    // A machine page belongs to the workspace it was opened from.
-    if (window.location.pathname.startsWith("/machines/")) router.push("/")
+    if (id !== current.id) switchTo(id)
   }
 
   return (
@@ -48,7 +54,7 @@ export function WorkspaceSwitcher() {
         <WorkspaceAvatar name={current.name} />
         <span className="hidden max-w-40 truncate-x trim-cap sm:inline">{current.name}</span>
       </CrumbPickerTrigger>
-      <PopoverContent align="start" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
         <Command shouldFilter={false} defaultValue={current.id}>
           <CommandInput placeholder="Search workspaces" value={search} onValueChange={setSearch} />
           <CommandList>
@@ -64,7 +70,7 @@ export function WorkspaceSwitcher() {
                   >
                     <WorkspaceAvatar name={workspace.name} />
                     <span className="min-w-0 flex-1 truncate-x trim-cap">{workspace.name}</span>
-                    <span className="text-xs font-normal text-muted-foreground">
+                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
                       {needsSso(workspace) ? "Needs SSO sign-in" : roleLabels[workspace.role]}
                     </span>
                   </CommandItem>

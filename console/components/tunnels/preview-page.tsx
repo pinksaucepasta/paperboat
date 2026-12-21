@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useApiQuery, useMachines } from "@/lib/api"
+import { useApiQuery, useMachine } from "@/lib/api"
 import { hostOf, isRouting, originLabel, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
 import { BindingDns } from "@/components/domains/dns-records"
@@ -16,6 +16,7 @@ import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { ViewerAccess } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useRemember } from "@/lib/recents"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
 import { GatedNote, isGated, publicLabel, upgradeHref } from "@/components/tunnels/free-browser-gate"
@@ -24,6 +25,14 @@ import { GatedNote, isGated, publicLabel, upgradeHref } from "@/components/tunne
 export function PreviewPage({ id }: { id: string }) {
   const query = useApiQuery({ ...previewQuery(id), refetchInterval: previewPoll(10_000) })
   const preview = query.data
+  useRemember(
+    preview && {
+      type: "preview",
+      id: preview.id,
+      name: hostOf(preview.endpoint) || "Preview",
+      href: `/previews/${preview.id}`,
+    },
+  )
   return (
     <>
       <PageHeader>
@@ -59,8 +68,7 @@ const domainStates: Record<string, string> = {
 
 function Loaded({ preview }: { preview: Preview }) {
   const now = useNow(30_000)
-  const machines = useMachines()
-  const machine = machines.data?.find((entry) => entry.id === preview.owner_machine_id)
+  const machine = useMachine(preview.owner_machine_id).data
   const over = ended(preview, now)
   const host = hostOf(preview.endpoint)
   return (
@@ -68,9 +76,7 @@ function Loaded({ preview }: { preview: Preview }) {
       <div className="flex flex-wrap items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h1 className="truncate font-mono text-xl font-semibold">{host || "Preview"}</h1>
-          <div className="text-sm text-muted-foreground">
-            {over ? "Ended" : <PreviewStatus preview={preview} />}
-          </div>
+          <div className="text-sm text-muted-foreground">{over ? "Ended" : <PreviewStatus preview={preview} />}</div>
         </div>
         {!over && (
           <>
@@ -83,7 +89,11 @@ function Loaded({ preview }: { preview: Preview }) {
               <MagnifyingGlassIcon data-icon="inline-start" />
               Inspect
             </Button>
-            <Button size="lg" render={<a href={preview.endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
+            <Button
+              size="lg"
+              render={<a href={preview.endpoint} target="_blank" rel="noopener" />}
+              nativeButton={false}
+            >
               <ArrowSquareOutIcon data-icon="inline-start" />
               Open
             </Button>

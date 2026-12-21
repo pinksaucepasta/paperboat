@@ -63,9 +63,9 @@
   const retention = await until(() => document.querySelector("[data-logs-retention]"))
   const days = Number(retention?.getAttribute("data-logs-retention"))
   pass(
-    "the retention line says how long events are kept",
-    Number.isInteger(days) && days > 0 && /Kept for \d+ days/.test(retention.textContent),
-    retention?.textContent ?? "missing",
+    "the Time column's ⓘ says how long events are kept",
+    Number.isInteger(days) && days > 0 && Boolean(await until(() => new RegExp(`Kept for ${days} days`).test(document.body.textContent))),
+    retention ? `${days} days` : "missing",
   )
   if (!loaded) return steps
 
