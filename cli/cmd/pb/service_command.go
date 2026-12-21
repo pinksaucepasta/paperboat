@@ -102,23 +102,17 @@ func runServicePublish(command *cobra.Command, args []string) error {
 	return printPublished(command.OutOrStdout(), published, machine.Alias)
 }
 
-// How long pb waits for the machine's check of a new host's common ports, and how often it asks. Variables so
-// tests run fast.
-var (
-	portCheckWait = 10 * time.Second
-	portCheckPoll = 500 * time.Millisecond
-)
-
-// waitForPortCheck follows a published host until its port check ends, at most portCheckWait; the service it
+// waitForPortCheck follows a published host until its port check ends, at most commandTimings.portCheckWait; the service it
 // returns may still be checking (PortsChecking), and a failed read just ends the wait.
 func waitForPortCheck(ctx context.Context, client *api.Client, s api.Service) api.Service {
-	ctx, cancel := context.WithTimeout(ctx, portCheckWait)
+	timings := timingsOf(ctx)
+	ctx, cancel := context.WithTimeout(ctx, timings.portCheckWait)
 	defer cancel()
 	for s.PortsChecking {
 		select {
 		case <-ctx.Done():
 			return s
-		case <-time.After(portCheckPoll):
+		case <-time.After(timings.portCheckPoll):
 		}
 		services, err := client.ListServices(ctx, s.MachineID)
 		if err != nil {

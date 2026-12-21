@@ -36,7 +36,7 @@ JSON_USES = {c: [] for c in (
     'api-token list', 'auth status', 'config conflict list', 'config path', 'config repository list', 'config show',
     'config status', 'config status-bar show', 'config customize show', 'config customize path', 'config local-access show',
     'config sync path', 'domain list', 'edge list', 'env list', 'env names', 'env host show', 'environments',
-    'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'service ls',
+    'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'service ls', 'exit status',
     'preview list', 'recordings list', 'relay list', 'session list', 'session shared', 'status',
     'team list', 'team invitations', 'tunnel list', 'tunnel policy list', 'update status', 'update settings', 'version',
     'doctor', 'service status', 'send destination')}
@@ -71,6 +71,9 @@ MISSING = {
     'recordings play': [NOPE], 'recordings export': [NOPE], 'api-token revoke': [NOPE],
     'config conflict show': [NOPE], 'config repository credentials remove': [NOPE],
     'switch': [NOPE], 'auth switch': [NOPE], 'service unpublish': [NOPE],
+    'service publish': [NOPE, '192.0.2.1'], 'service rename': [NOPE, 'pbsweep-new'], 'service hosts': [NOPE],
+    'service ports add': [NOPE, '80'], 'service ports remove': [NOPE, '80'], 'discover': [NOPE], 'wake': [NOPE],
+    'exit use': [NOPE], 'exit offer': [NOPE], 'exit stop': [NOPE],
 }
 
 # commands whose signed-out use must say how to sign in

@@ -73,11 +73,16 @@ func (f *serviceFake) sent(key string) []map[string]any {
 
 func runServiceCLI(t *testing.T, serverURL string, args ...string) (int, string, string) {
 	t.Helper()
+	return runServiceCLIIn(context.Background(), t, serverURL, args...)
+}
+
+func runServiceCLIIn(ctx context.Context, t *testing.T, serverURL string, args ...string) (int, string, string) {
+	t.Helper()
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, serverURL)
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), append([]string{"--config", configPath}, args...), &stdout, &stderr)
+	code := run(ctx, append([]string{"--config", configPath}, args...), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
 }
 
@@ -287,8 +292,7 @@ func TestDiscoverWaitsForTheScanAndPrintsPublishHints(t *testing.T) {
 		{"ip":"192.168.1.20","mac":"aa:bb:cc:dd:ee:ff","vendor":"Acme","names":["nas.local."],"sources":["arp","mdns"],"mdns_services":[{"type":"_ssh._tcp","port":22},{"type":"_http._tcp","port":80}],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.31","names":[],"sources":["arp"],"mdns_services":[],"last_seen":"2026-12-15T10:00:04Z"},
 		{"ip":"192.168.1.40","names":["tv"],"sources":["mdns"],"mdns_services":[],"published_service_id":"svc_1","last_seen":"2026-12-15T10:00:04Z"}]}}`)
-	setDiscoverTimings(t, 2*time.Second, time.Millisecond)
-	code, out, errOut := runServiceCLI(t, url, "discover", "homelab", "--warm")
+	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab", "--warm")
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -309,8 +313,7 @@ func TestDiscoverTimeoutAndFailureSayWhatToDo(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"pending","warm":false,"items":[]}}`)
-	setDiscoverTimings(t, 60*time.Millisecond, 5*time.Millisecond)
-	code, _, errOut := runServiceCLI(t, url, "discover", "homelab", "--json")
+	code, _, errOut := runServiceCLIIn(withDiscover(60*time.Millisecond, 5*time.Millisecond), t, url, "discover", "homelab", "--json")
 	if code == 0 || !strings.Contains(errOut, "did not finish scanning") || !strings.Contains(errOut, "pb discover homelab again") {
 		t.Fatalf("timeout: code=%d err=%s", code, errOut)
 	}
@@ -318,23 +321,15 @@ func TestDiscoverTimeoutAndFailureSayWhatToDo(t *testing.T) {
 	fake, url = newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"failed","warm":false,"error":"no network interface","items":[]}}`)
-	setDiscoverTimings(t, 2*time.Second, time.Millisecond)
-	if code, _, errOut = runServiceCLI(t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "no network interface") || !strings.Contains(errOut, "pb discover") {
+	if code, _, errOut = runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "no network interface") || !strings.Contains(errOut, "pb discover") {
 		t.Fatalf("failure: code=%d err=%s", code, errOut)
 	}
 
 	fake, url = newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 429, `{"error":{"code":"rate_limited","message":"one scan per 30 s"}}`)
-	if code, _, errOut = runServiceCLI(t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "rate limit") {
+	if code, _, errOut = runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "rate limit") {
 		t.Fatalf("rate limit: code=%d err=%s", code, errOut)
 	}
-}
-
-func setDiscoverTimings(t *testing.T, wait, poll time.Duration) {
-	t.Helper()
-	oldWait, oldInitial, oldMaximum := discoverWait, discoverPollInitial, discoverPollMaximum
-	discoverWait, discoverPollInitial, discoverPollMaximum = wait, poll, poll
-	t.Cleanup(func() { discoverWait, discoverPollInitial, discoverPollMaximum = oldWait, oldInitial, oldMaximum })
 }
 
 func TestExitOfferAndStop(t *testing.T) {
@@ -380,7 +375,6 @@ func TestServiceGroupSeparatesTheUnitFromServices(t *testing.T) {
 // A new host is checked for common ports by its machine: pb waits for it (up to 10 s), prints what was found,
 // and with no ports says what to do. pb service ports add/remove change the list.
 func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing.T) {
-	setPortCheckTimings(t, 2*time.Second, time.Millisecond)
 	checking := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"","ports_checking":true`, 1)
 	found := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"22,5000"`, 1)
 	fake, url := newServiceFake(t)
@@ -388,7 +382,7 @@ func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing
 	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+checking+`]}}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+found+`]}}`)
-	code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
+	code, out, errOut := runServiceCLIIn(withPortCheck(2*time.Second, time.Millisecond), t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
 	if code != 0 || !strings.Contains(out, "ports 22,5000") || !strings.Contains(out, "ssh user@127.100.128.7") || !strings.Contains(errOut, "Checking ports") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -401,27 +395,19 @@ func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
 	fake.on("POST /v1/services", 200, `{"data":`+strings.Replace(empty, `"ports":""`, `"ports":"","ports_checking":true`, 1)+`}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+empty+`]}}`)
-	code, out, errOut = runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
+	code, out, errOut = runServiceCLIIn(withPortCheck(2*time.Second, time.Millisecond), t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
 	if code != 0 || !strings.Contains(out, "No open port found. Add the one it uses: pb service ports add nas.homelab <port>\n") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
 
 	// the check outlasting the wait is said, not hidden
-	setPortCheckTimings(t, 30*time.Millisecond, 5*time.Millisecond)
 	fake, url = newServiceFake(t)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
 	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+checking+`]}}`)
-	if code, out, errOut = runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "Still checking its ports") {
+	if code, out, errOut = runServiceCLIIn(withPortCheck(30*time.Millisecond, 5*time.Millisecond), t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas"); code != 0 || !strings.Contains(out, "Still checking its ports") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-}
-
-func setPortCheckTimings(t *testing.T, wait, poll time.Duration) {
-	t.Helper()
-	oldWait, oldPoll := portCheckWait, portCheckPoll
-	portCheckWait, portCheckPoll = wait, poll
-	t.Cleanup(func() { portCheckWait, portCheckPoll = oldWait, oldPoll })
 }
 
 func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
@@ -473,4 +459,14 @@ func TestServiceHostsListsAndAdds(t *testing.T) {
 	if code, _, errOut := runServiceCLI(t, url, "service", "hosts", "nas.homelab"); code == 0 || !strings.Contains(errOut, "not a subnet") {
 		t.Fatalf("a host is no subnet: code=%d err=%s", code, errOut)
 	}
+}
+
+func withDiscover(wait, poll time.Duration) context.Context {
+	return withTimings(context.Background(), func(timings *commandTimings) {
+		timings.discoverWait, timings.discoverPollInitial, timings.discoverPollMaximum = wait, poll, poll
+	})
+}
+
+func withPortCheck(wait, poll time.Duration) context.Context {
+	return withTimings(context.Background(), func(timings *commandTimings) { timings.portCheckWait, timings.portCheckPoll = wait, poll })
 }

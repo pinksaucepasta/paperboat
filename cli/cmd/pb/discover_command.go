@@ -17,13 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// How long pb discover waits for the machine's scan, and how often it asks. Variables so tests run fast.
-var (
-	discoverWait         = 30 * time.Second
-	discoverPollInitial  = 500 * time.Millisecond
-	discoverPollMaximum  = 3 * time.Second
-	errDiscoverStillBusy = errors.New("the scan is still running")
-)
+var errDiscoverStillBusy = errors.New("the scan is still running")
 
 func discoverCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "discover <machine>", Short: "Find hosts on a machine's network to publish", Long: `Ask a machine to look at its local network and list what it sees: the neighbour
@@ -46,7 +40,7 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 			}
 			found, err := waitForDiscovery(command.Context(), client, machine.ID)
 			if errors.Is(err, errDiscoverStillBusy) {
-				return refusalError(fmt.Sprintf("%s did not finish scanning within %s; run pb discover %s again in a minute (results stay for 24 hours)", machine.Alias, discoverWait, machine.Alias))
+				return refusalError(fmt.Sprintf("%s did not finish scanning within %s; run pb discover %s again in a minute (results stay for 24 hours)", machine.Alias, timingsOf(command.Context()).discoverWait, machine.Alias))
 			}
 			if err != nil {
 				return friendlyCommandError(err)
@@ -63,9 +57,10 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 
 // waitForDiscovery polls the scan result with growing pauses until it is done or failed, or the wait ends.
 func waitForDiscovery(ctx context.Context, client *api.Client, machineID string) (api.Discovered, error) {
-	ctx, cancel := context.WithTimeout(ctx, discoverWait)
+	timings := timingsOf(ctx)
+	ctx, cancel := context.WithTimeout(ctx, timings.discoverWait)
 	defer cancel()
-	pause := discoverPollInitial
+	pause := timings.discoverPollInitial
 	for {
 		found, err := client.Discovered(ctx, machineID)
 		switch {
@@ -85,7 +80,7 @@ func waitForDiscovery(ctx context.Context, client *api.Client, machineID string)
 			return found, errDiscoverStillBusy
 		case <-timer.C:
 		}
-		pause = min(pause*2, discoverPollMaximum)
+		pause = min(pause*2, timings.discoverPollMaximum)
 	}
 }
 
