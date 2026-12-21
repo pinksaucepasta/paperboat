@@ -248,3 +248,25 @@ func TestBroadcast(t *testing.T) {
 		}
 	}
 }
+
+// One device's odd announcement never costs the whole scan: the report built from it still passes the server's check.
+func TestMergeDropsOnlyTheHintsTheServerRefuses(t *testing.T) {
+	services := []wire.MDNSService{{Type: "_my_app._tcp", Port: 80}, {Type: "_ssh._tcp", Port: 22}}
+	for port := 1000; port < 1040; port++ {
+		services = append(services, wire.MDNSService{Type: "_http._tcp", Port: port})
+	}
+	host := netip.MustParseAddr("192.168.1.20")
+	hints := map[netip.Addr]*mdnsHint{host: {names: []string{"living\u00a0room", "tv"}, services: services}, netip.AddrFrom16(host.As16()): {names: []string{"tv"}}}
+	now := time.Now().UTC()
+	got := merge(nil, hints, []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}, now)
+	if len(got) != 1 || len(got[0].Names) != 1 || got[0].Names[0] != "tv" || len(got[0].MDNSServices) != wire.MaxMDNSServices || got[0].MDNSServices[0].Port != 22 {
+		t.Fatalf("merged %+v", got)
+	}
+	if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Items: got}); err != nil {
+		t.Fatalf("the server refuses the report: %v", err)
+	}
+	text := wire.ReportText("resolve nas: no such host\n" + strings.Repeat("é", 400))
+	if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Error: text}); err != nil {
+		t.Fatalf("the server refuses the error text %q: %v", text, err)
+	}
+}

@@ -180,7 +180,7 @@ func (s *Service) RecordDiscovery(ctx context.Context, machine string, report wi
 		}
 		added := false
 		for _, id := range subnets {
-			more, e := addSubnetHostsTx(ctx, tx, id, report.Items)
+			more, e := addSubnetHostsTx(ctx, tx, id, report.Items, true)
 			if e != nil {
 				return e
 			}

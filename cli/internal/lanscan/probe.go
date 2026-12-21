@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 )
 
@@ -28,9 +30,10 @@ const (
 var ErrRefusedTarget = errors.New("target refused on this machine")
 
 // Refused names why addr may never be reached from this machine for a LAN service (loopback, link-local, metadata,
-// multicast, broadcast, unspecified, this machine's own address or its network's broadcast), or returns "".
+// multicast, broadcast, unspecified, this machine's own address or its network's broadcast), or returns "". An IPv4-mapped,
+// NAT64 or 6to4 address is judged as the IPv4 address it reaches.
 func Refused(addr netip.Addr, own []netip.Prefix) string {
-	addr = addr.Unmap()
+	addr = lanaddr.Reached(addr)
 	if refused(addr) {
 		return "loopback, link-local, metadata, multicast, broadcast or unspecified"
 	}
@@ -113,4 +116,9 @@ func (p Prober) Probe(ctx context.Context, host string) ([]int, error) {
 	wg.Wait()
 	slices.Sort(open)
 	return open, nil
+}
+
+// OnOwnNetwork reports whether addr, or the IPv4 address it reaches, is on a network this machine is attached to.
+func OnOwnNetwork(addr netip.Addr, own []netip.Prefix) bool {
+	return onOwnSubnet(lanaddr.Reached(addr), own)
 }

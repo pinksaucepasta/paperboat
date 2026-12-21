@@ -25,7 +25,7 @@ import (
 const (
 	lanResolveTimeout = 5 * time.Second
 	lanDialTimeout    = 8 * time.Second // resolve and connect, all addresses together: under the client's 10 s wait, so its answer arrives
-	lanScopeLimit     = 4096            // live LAN admissions remembered between validation and dial
+	lanScopeLimit     = 4096            // LAN admissions waiting for their dial
 	lanScopesPerGrant = 64              // per access session, so one viewer cannot fill the machine's table
 	lanDialAddresses  = 4               // resolved addresses tried per flow
 )
@@ -61,6 +61,7 @@ type lanScope struct {
 	host   string // host: the published IP or DNS name
 	subnet netip.Prefix
 	until  time.Time
+	dialed bool // a flow used it: it is renewed for as long as the flow runs and no longer counts as an admission
 }
 
 func newLANDialer(authorize func(context.Context, nativeprivate.Binding) (nativePrivateAuthority, error), machineID, bootID string, installationGeneration int64) *lanDialer {
@@ -108,14 +109,19 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 		if known.until.After(scope.until) {
 			scope.until = known.until
 		}
+		scope.dialed = known.dialed
 	} else {
-		sameGrant := 0
-		for other := range d.scopes {
+		waiting, sameGrant := 0, 0
+		for other, known := range d.scopes {
+			if known.dialed {
+				continue // bounded by the running flows, which are limited where they are accepted
+			}
+			waiting++
 			if other.access == key.access {
 				sameGrant++
 			}
 		}
-		if sameGrant >= lanScopesPerGrant || len(d.scopes) >= lanScopeLimit {
+		if sameGrant >= lanScopesPerGrant || waiting >= lanScopeLimit {
 			return errors.New("too many LAN flows are being admitted for this access; retry shortly")
 		}
 	}
@@ -190,8 +196,13 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 
 // checkedTargets resolves the binding's host on this machine and returns its addresses only when every one passes.
 func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Binding) ([]netip.Addr, uint16, error) {
+	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
 	d.mu.Lock()
-	scope, ok := d.scopes[lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}]
+	scope, ok := d.scopes[key]
+	if ok {
+		scope.dialed = true
+		d.scopes[key] = scope
+	}
 	d.mu.Unlock()
 	if !ok || !scope.until.After(serverclock.Now().UTC()) {
 		return nil, 0, errors.Join(server.ErrNativePrivateBinding, errors.New("LAN binding was not admitted here"))
@@ -238,6 +249,11 @@ func refusedLANTarget(addr netip.Addr, scope lanScope, own []netip.Prefix) strin
 	}
 	if _, refused := lanaddr.PublicOnly(addr); scope.kind == "exit" && refused {
 		return "a private address, which an exit node never reaches"
+	}
+	// A host on this machine's own network can have a public address (IPv6): it is a LAN host all the same, behind the
+	// router's firewall, and only publishing it lets others in (tailscale's shrinkDefaultRoute leaves these out too).
+	if scope.kind == "exit" && lanscan.OnOwnNetwork(addr, own) {
+		return "on this machine's own network, which an exit node never reaches"
 	}
 	return ""
 }

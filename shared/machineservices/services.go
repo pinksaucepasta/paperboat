@@ -32,7 +32,7 @@ const (
 	MaxNeighborNames = 8
 	maxNameHint      = 253
 	maxVendor        = 64
-	maxMDNSServices  = 16
+	MaxMDNSServices  = 16
 	MaxDiscoveryBody = 256 << 10
 	// MaxSubnetHosts bounds the hosts of one published subnet that hold an address.
 	MaxSubnetHosts = 1024
@@ -538,11 +538,11 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 			}
 			n.MAC = mac.String()
 		}
-		if len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > maxMDNSServices {
+		if len(n.Vendor) > maxVendor || !printable(n.Vendor) || len(n.Names) > MaxNeighborNames || len(n.MDNSServices) > MaxMDNSServices {
 			return in, ErrInvalid
 		}
 		for _, name := range n.Names {
-			if name == "" || len(name) > maxNameHint || !printable(name) {
+			if !NameHint(name) {
 				return in, ErrInvalid
 			}
 		}
@@ -555,7 +555,7 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 			}
 		}
 		for _, m := range n.MDNSServices {
-			if !mdnsType.MatchString(m.Type) || m.Port < 1 || m.Port > 65535 {
+			if !MDNSHint(m) {
 				return in, ErrInvalid
 			}
 		}
@@ -569,6 +569,25 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	}
 	in.Items = out
 	return in, nil
+}
+
+// NameHint and MDNSHint report whether a report may carry this name or service: one hint that fails is left out by the
+// scanner, because the server refuses the whole report.
+func NameHint(name string) bool { return name != "" && len(name) <= maxNameHint && printable(name) }
+
+func MDNSHint(s MDNSService) bool {
+	return mdnsType.MatchString(s.Type) && s.Port >= 1 && s.Port <= 65535
+}
+
+// ReportText makes an error text one the server takes: one printable line, bounded.
+func ReportText(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) && r != utf8.RuneError {
+			return r
+		}
+		return ' '
+	}, text)
+	return strings.ToValidUTF8(text[:min(len(text), maxReportError)], "")
 }
 
 func printable(s string) bool {

@@ -15,8 +15,11 @@ type prefix struct {
 
 // Checked before link-local, so a metadata address is named as such rather than as link-local.
 var blocked = []prefix{
-	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::254/128")},
+	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::/48")}, // AWS
 	{"metadata", netip.MustParsePrefix("100.100.100.200/32")}, {"metadata", netip.MustParsePrefix("168.63.129.16/32")}, // Alibaba, Azure WireServer
+	// GCP, Oracle, Scaleway, Linode: whole prefixes, as tailscale net/routelimits/routelimits.go lists them.
+	{"metadata", netip.MustParsePrefix("fd20:ce::/48")}, {"metadata", netip.MustParsePrefix("fd00:c1::/48")},
+	{"metadata", netip.MustParsePrefix("fd00:42::/48")}, {"metadata", netip.MustParsePrefix("fd00:a9fe:a9fe::/48")},
 	{"this_network", netip.MustParsePrefix("0.0.0.0/8")}, {"broadcast", netip.MustParsePrefix("255.255.255.255/32")},
 	{"reserved", netip.MustParsePrefix("240.0.0.0/4")},
 	// Local-use NAT64 (the embedded IPv4 position varies) and the unspecified, loopback and IPv4-compatible forms.
@@ -29,9 +32,9 @@ var (
 	sixToFour = netip.MustParsePrefix("2002::/16")
 )
 
-// reached returns the IPv4 address an IPv4-mapped, NAT64 or 6to4 address ends at, else ip: a blocked IPv4 address
+// Reached returns the IPv4 address an IPv4-mapped, NAT64 or 6to4 address ends at, else ip: a blocked IPv4 address
 // could hide inside one.
-func reached(ip netip.Addr) netip.Addr {
+func Reached(ip netip.Addr) netip.Addr {
 	ip = ip.Unmap()
 	raw := ip.As16()
 	switch {
@@ -50,7 +53,7 @@ func Blocked(ip netip.Addr) (reason string, refused bool) {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return "invalid", true
 	}
-	ip = reached(ip)
+	ip = Reached(ip)
 	switch {
 	case ip.IsLoopback():
 		return "loopback", true
@@ -85,7 +88,7 @@ func PublicOnly(ip netip.Addr) (reason string, blocked bool) {
 	if reason, blocked := Blocked(ip); blocked {
 		return reason, true
 	}
-	if ip = reached(ip); ip.IsPrivate() || cgnat.Contains(ip) {
+	if ip = Reached(ip); ip.IsPrivate() || cgnat.Contains(ip) {
 		return "private", true
 	}
 	return "", false

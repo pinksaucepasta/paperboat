@@ -50,7 +50,7 @@ func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *
 		return addrs, nil
 	}
 	d.interfaces = func() ([]netip.Prefix, error) {
-		return []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("fd12::10/64")}, nil
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("fd12::10/64"), netip.MustParsePrefix("2001:db8:1::10/64")}, nil
 	}
 	d.dial = func(_ context.Context, network, address string) (net.Conn, error) {
 		*dialed = append(*dialed, address)
@@ -93,23 +93,25 @@ func TestLANDialHostNameResolvesOnThisMachineAndDialsTheCheckedLiteral(t *testin
 
 func TestLANDialRefusesNamesResolvingToBlockedAddresses(t *testing.T) {
 	for name, answers := range map[string][]string{
-		"loopback":         {"127.0.0.1"},
-		"loopback v6":      {"::1"},
-		"metadata":         {"169.254.169.254"},
-		"metadata v6":      {"fd00:ec2::254"},
-		"alibaba metadata": {"100.100.100.200"},
-		"link-local":       {"169.254.10.1"},
-		"link-local v6":    {"fe80::1"},
-		"own address":      {"192.168.1.10"},
-		"own address v6":   {"fd12::10"},
-		"own broadcast":    {"192.168.1.255"},
-		"broadcast":        {"255.255.255.255"},
-		"unspecified":      {"0.0.0.0"},
-		"multicast":        {"224.0.0.251"},
-		"mapped loopback":  {"::ffff:127.0.0.1"},
-		"nat64 metadata":   {"64:ff9b::a9fe:a9fe"},
-		"mixed answers":    {"192.168.1.20", "127.0.0.1"},
-		"mixed metadata":   {"169.254.169.254", "192.168.1.20"},
+		"loopback":          {"127.0.0.1"},
+		"loopback v6":       {"::1"},
+		"metadata":          {"169.254.169.254"},
+		"metadata v6":       {"fd00:ec2::254"},
+		"alibaba metadata":  {"100.100.100.200"},
+		"link-local":        {"169.254.10.1"},
+		"link-local v6":     {"fe80::1"},
+		"own address":       {"192.168.1.10"},
+		"own address v6":    {"fd12::10"},
+		"own address nat64": {"64:ff9b::c0a8:10a"},
+		"own address 6to4":  {"2002:c0a8:10a::1"},
+		"own broadcast":     {"192.168.1.255"},
+		"broadcast":         {"255.255.255.255"},
+		"unspecified":       {"0.0.0.0"},
+		"multicast":         {"224.0.0.251"},
+		"mapped loopback":   {"::ffff:127.0.0.1"},
+		"nat64 metadata":    {"64:ff9b::a9fe:a9fe"},
+		"mixed answers":     {"192.168.1.20", "127.0.0.1"},
+		"mixed metadata":    {"169.254.169.254", "192.168.1.20"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var dialed []string
@@ -193,7 +195,7 @@ func TestLANDialExitRefusesPrivateAddresses(t *testing.T) {
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "www.example.test:443")); err != nil || len(dialed) != 1 || dialed[0] != "203.0.113.5:443" {
 		t.Fatalf("public exit target: err=%v dialed=%v", err, dialed)
 	}
-	for _, target := range []string{"10.0.0.8:443", "172.16.0.1:443", "192.168.1.20:443", "100.64.0.1:443", "[fd00::1]:443", "intranet.example.test:443"} {
+	for _, target := range []string{"10.0.0.8:443", "172.16.0.1:443", "192.168.1.20:443", "100.64.0.1:443", "[fd00::1]:443", "intranet.example.test:443", "[2001:db8:1::20]:443"} {
 		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, target)); !errors.Is(err, errLANTargetRefused) {
 			t.Errorf("exit to %s: err=%v, want refused", target, err)
 		}
@@ -237,6 +239,19 @@ func TestLANDialScopesAreBoundedPerAccessSession(t *testing.T) {
 	}
 	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")); err == nil || errors.Is(err, admission.ErrRevoked) {
 		t.Fatalf("admission past the per-session bound: %v", err)
+	}
+	// Flows that dialed no longer count: a browser through an exit node keeps more than this many open.
+	for index := range lanScopesPerGrant {
+		target := netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 168, 2, byte(index + 1)}), 22).String()
+		if _, err := d.Dial(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); err != nil {
+			t.Fatalf("dial %d: %v", index, err)
+		}
+		if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); err != nil { // the running flow's renewal
+			t.Fatalf("renewal %d: %v", index, err)
+		}
+	}
+	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")); err != nil {
+		t.Fatalf("admission while %d flows run: %v", lanScopesPerGrant, err)
 	}
 	other := lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")
 	other.AccessSessionID = "access_b"

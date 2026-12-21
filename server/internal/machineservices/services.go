@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -62,7 +63,7 @@ const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WH
 // machine's lan_requests topic).
 const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,created_by,kind,target,ports,address,ports_check_requested_at,mac)
  VALUES ('machine',$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
- CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.free_service_addresses($3,1) f) END,CASE WHEN $5='host' THEN now() END,
+ CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.take_service_addresses($3,1) f) END,CASE WHEN $5='host' THEN now() END,
  CASE WHEN $5='host' THEN (SELECT (i->>'mac')::macaddr FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i
   WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END)`
 
@@ -299,6 +300,9 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 			in.Ports = unionPorts(in.Ports, hinted)
 		}
 		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports).Scan(&id)
+		if refused := (*pgconn.PgError)(nil); errors.As(e, &refused) && refused.ConstraintName == "machine_port_names_address_check" {
+			e = ErrServiceLimit // every address of the workspace is in use
+		}
 	}
 	if e == nil && in.Kind == wire.KindSubnet {
 		e = scanSubnetTx(ctx, tx, actor, in.MachineID, id)

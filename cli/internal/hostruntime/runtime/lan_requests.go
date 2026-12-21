@@ -25,10 +25,9 @@ import (
 )
 
 const (
-	lanRequestPoll     = 30 * time.Second // while the machine-events loop is unhealthy
-	lanWakesPerPull    = 16
-	lanProbesAtOnce    = 4
-	lanFailureMaxBytes = 512
+	lanRequestPoll  = 30 * time.Second // while the machine-events loop is unhealthy
+	lanWakesPerPull = 16
+	lanProbesAtOnce = 4
 )
 
 // lanRequestService runs the LAN work the server queues for this machine (topic lan_requests): discovery (neighbour
@@ -196,9 +195,5 @@ func failureText(err error) string {
 	if err == nil {
 		return ""
 	}
-	text := err.Error()
-	if len(text) > lanFailureMaxBytes {
-		text = text[:lanFailureMaxBytes]
-	}
-	return text
+	return wire.ReportText(err.Error())
 }

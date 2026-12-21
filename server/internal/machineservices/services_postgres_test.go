@@ -557,12 +557,23 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if item, ok := f.item(f.member); ok && len(item.LANServices) != 0 {
 		t.Fatalf("a team member sees a subnet no rule allows: %+v", item.LANServices)
 	}
-	// The bound: a full subnet replaces the host not seen for longest.
+	// The bound: using or adding a host never replaces one of a full subnet; a scan replaces the host not seen for longest,
+	// and the new host does not take over its address.
 	f.exec(`UPDATE paperboat.machine_subnet_hosts SET last_seen=now()-interval '1 day' WHERE ip='10.0.0.30'`)
-	f.exec(`SELECT paperboat.add_subnet_hosts($1,'[{"ip":"10.0.0.50","ports":"","name":""}]'::jsonb,3)`, lab.ID)
-	if got := hosts(); len(got) != 3 || got["10.0.0.30"].IP != "" || got["10.0.0.50"].Address != "127.100.128.3" {
-		t.Fatalf("full subnet %+v", got)
+	for _, evict := range []bool{false, true} {
+		f.exec(`SELECT paperboat.add_subnet_hosts($1,'[{"ip":"10.0.0.50","ports":"","name":""}]'::jsonb,3,$2)`, lab.ID, evict)
+		if got := hosts(); len(got) != 3 || (got["10.0.0.30"].IP == "") != evict || (got["10.0.0.50"].Address == "127.100.128.5") != evict {
+			t.Fatalf("full subnet, evict %v: %+v", evict, got)
+		}
 	}
+	// A machine that moves to a team takes that team's addresses.
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	var moved, distinct int
+	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*),count(DISTINCT a) FROM (SELECT address AS a FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'
+ UNION ALL SELECT address FROM paperboat.machine_subnet_hosts) x WHERE a>=inet '127.100.192.0'`, f.machine).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
+		t.Fatalf("after the move %d addresses, %d distinct: %v", moved, distinct, e)
+	}
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
 	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, lab.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -581,5 +592,34 @@ func TestOnlyThePublisherReachesANewServiceOnPostgres(t *testing.T) {
 		if item, _ := f.item(actor); len(item.LANServices) != want {
 			t.Errorf("%s sees %d services, want %d", actor, len(item.LANServices), want)
 		}
+	}
+}
+
+// A publish that started before another one gave an address out must not give out the same one: it retries.
+func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	lab := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	first, e := f.store.SQL().BeginTx(f.ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer first.Rollback()
+	if e = machineservices.UseSubnetHostTx(f.ctx, first, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 22); e != nil {
+		t.Fatal(e)
+	}
+	published := make(chan wire.Service, 1)
+	failed := make(chan error, 1)
+	go func() {
+		service, e := f.s.PublishService(f.ctx, f.owner, f.personal, wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeMachine, Name: "nas", Target: "10.0.0.5", MachineID: f.machine})
+		published <- service
+		failed <- e
+	}()
+	time.Sleep(300 * time.Millisecond) // the publish has its snapshot and waits for the first transaction
+	if e = first.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	service, e := <-published, <-failed
+	if e != nil || service.Address != "127.100.128.2" {
+		t.Fatalf("concurrent publish got %q (%v), want the next address", service.Address, e)
 	}
 }

@@ -25,8 +25,9 @@ type subnetHostRow struct {
 }
 
 // addSubnetHostsTx gives the neighbours inside a published subnet a client address (add_subnet_hosts), with the ports
-// and name mDNS told. It reports whether any is new.
-func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []wire.Neighbor) (bool, error) {
+// and name mDNS told. Only a scan (evict) may replace hosts of a full subnet: someone who may use one must not be able to
+// push out the others. It reports whether any is new.
+func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []wire.Neighbor, evict bool) (bool, error) {
 	hosts := []subnetHostRow{}
 	for _, n := range found {
 		ip, e := netip.ParseAddr(n.IP)
@@ -53,7 +54,7 @@ func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []w
 		return false, e
 	}
 	var added int
-	e = tx.QueryRowContext(ctx, `SELECT paperboat.add_subnet_hosts($1,$2::jsonb,$3)`, service, encoded, wire.MaxSubnetHosts).Scan(&added)
+	e = tx.QueryRowContext(ctx, `SELECT paperboat.add_subnet_hosts($1,$2::jsonb,$3,$4)`, service, encoded, wire.MaxSubnetHosts, evict).Scan(&added)
 	return added > 0, e
 }
 
@@ -66,14 +67,21 @@ func publishSubnetHostsTx(ctx context.Context, tx *sql.Tx, machine string) error
 }
 
 // UseSubnetHostTx gives a subnet's host an address the first time someone allowed to reach it opens a stream to it
-// (nativeprivateaccess). A known host costs one read.
+// (nativeprivateaccess). A known host costs one read, and one write an hour that keeps a host in use from being replaced.
 func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, ip netip.Addr, port int) error {
-	var known bool
-	if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.machine_subnet_hosts WHERE service_id=$1 AND ip=$2::inet)
- OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2)`, service, ip.String(), machine).Scan(&known); e != nil || known {
+	var known, stale bool
+	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2),
+ coalesce(h.last_seen<now()-interval '1 hour',false) FROM (SELECT 1) one LEFT JOIN paperboat.machine_subnet_hosts h ON h.service_id=$1 AND h.ip=$2::inet`, service, ip.String(), machine).Scan(&known, &stale); e != nil {
 		return e
 	}
-	added, e := addSubnetHostsTx(ctx, tx, service, []wire.Neighbor{{IP: ip.String(), MDNSServices: []wire.MDNSService{{Port: port}}}})
+	if stale {
+		_, e := tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts SET last_seen=now() WHERE service_id=$1 AND ip=$2::inet`, service, ip.String())
+		return e
+	}
+	if known {
+		return nil
+	}
+	added, e := addSubnetHostsTx(ctx, tx, service, []wire.Neighbor{{IP: ip.String(), MDNSServices: []wire.MDNSService{{Port: port}}}}, false)
 	if e != nil || !added {
 		return e
 	}
@@ -106,7 +114,7 @@ func scanSubnetTx(ctx context.Context, tx *sql.Tx, actor, machine, service strin
 		if e = json.Unmarshal(items, &found); e != nil {
 			return e
 		}
-		if _, e = addSubnetHostsTx(ctx, tx, service, found); e != nil {
+		if _, e = addSubnetHostsTx(ctx, tx, service, found, true); e != nil {
 			return e
 		}
 	} else if !machineServiceRowMissing(e) {
@@ -179,7 +187,7 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		if prefix, e := netip.ParsePrefix(c.target); e != nil || !prefix.Contains(host) {
 			return ErrNotInSubnet
 		}
-		added, e := addSubnetHostsTx(ctx, tx, id, []wire.Neighbor{{IP: host.String()}})
+		added, e := addSubnetHostsTx(ctx, tx, id, []wire.Neighbor{{IP: host.String()}}, false)
 		if e != nil {
 			return e
 		}

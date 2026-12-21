@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '5s';
 -- the one name list per machine; LAN kinds are machine scope only. ports is the canonical set of a LAN service
 -- ("22,80,8000-8100"; NULL until known, never "all"); ports_check_requested_at is set while the publishing machine
 -- checks a host's common ports (probe_host); address is the server's preferred client address of a host service
--- (127.100.128.1 to 127.100.255.254, unique per workspace, free_service_addresses in 603); mac comes from discovery.
+-- (127.100.128.1 to 127.100.255.254, unique per workspace, take_service_addresses in 603); mac comes from discovery.
 -- The checks are added NOT VALID and validated by 589.
 ALTER TABLE paperboat.machine_port_names
  ADD COLUMN kind text NOT NULL DEFAULT 'port',
@@ -25,7 +25,7 @@ ALTER TABLE paperboat.machine_port_names
  ADD CONSTRAINT machine_port_names_address_check CHECK ((kind = 'host') = (address IS NOT NULL) AND (address IS NULL
   OR (address << inet '127.100.128.0/17' AND address NOT IN (inet '127.100.128.0', inet '127.100.255.255')))) NOT VALID,
  ADD CONSTRAINT machine_port_names_target_check CHECK (target IS NULL OR length(target) BETWEEN 1 AND 253) NOT VALID,
- ADD CONSTRAINT machine_port_names_ports_check CHECK (ports IS NULL OR ports ~ '^[0-9][0-9,-]{0,1023}$') NOT VALID,
+ ADD CONSTRAINT machine_port_names_ports_check CHECK (ports IS NULL OR ports ~ '^[0-9][0-9,-]*$' AND length(ports) <= 1024) NOT VALID,
  ADD CONSTRAINT machine_port_names_mac_check CHECK (mac IS NULL OR kind = 'host') NOT VALID;
 
 -- +goose Down

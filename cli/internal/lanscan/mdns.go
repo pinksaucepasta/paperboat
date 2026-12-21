@@ -8,15 +8,12 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/ipv4"
 )
-
-const maxServices = 32 // mDNS services kept per neighbour
 
 // mdnsTypes are the service types asked for in one query. Answers carry PTR → instance, and as additionals the
 // instance's SRV (host, port) and the host's A/AAAA records.
@@ -279,7 +276,7 @@ func (a *mdnsAnswers) hints() map[netip.Addr]*mdnsHint {
 			h := hint(addr)
 			addName(h, hostLabel(srv.host))
 			service := wire.MDNSService{Type: kind, Port: srv.port}
-			if len(h.services) < maxServices && !slices.Contains(h.services, service) {
+			if len(h.services) < wire.MaxMDNSServices && wire.MDNSHint(service) && !slices.Contains(h.services, service) {
 				h.services = append(h.services, service)
 			}
 		}
@@ -288,8 +285,7 @@ func (a *mdnsAnswers) hints() map[netip.Addr]*mdnsHint {
 }
 
 func addName(h *mdnsHint, name string) {
-	printable := utf8.ValidString(name) && strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) < 0
-	if name != "" && printable && len(name) <= maxNameLength && len(h.names) < MaxNames && !slices.Contains(h.names, name) {
+	if wire.NameHint(name) && len(h.names) < MaxNames && !slices.Contains(h.names, name) {
 		h.names = append(h.names, name)
 	}
 }

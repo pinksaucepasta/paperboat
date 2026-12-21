@@ -18,15 +18,14 @@ import (
 )
 
 const (
-	MaxItems      = 1024             // neighbours in one result (POST /v1/runtime-discoveries)
-	MaxNames      = 8                // name hints per neighbour
-	maxNameLength = 253              // bytes per name hint
-	MaxDuration   = 20 * time.Second // one whole scan
-	MaxReport     = 240 << 10        // JSON bytes of the items, under the server's 256 KiB body limit
-	warmBudget    = 5 * time.Second  // of MaxDuration; a slow warm still leaves time to read the table
-	mdnsWait      = 3 * time.Second  // how long mDNS answers are collected
-	warmSettle    = time.Second      // after a warm, for ARP replies to land in the table
-	warmInterval  = 2 * time.Millisecond
+	MaxItems     = 1024             // neighbours in one result (POST /v1/runtime-discoveries)
+	MaxNames     = 8                // name hints per neighbour
+	MaxDuration  = 20 * time.Second // one whole scan
+	MaxReport    = 240 << 10        // JSON bytes of the items, under the server's 256 KiB body limit
+	warmBudget   = 5 * time.Second  // of MaxDuration; a slow warm still leaves time to read the table
+	mdnsWait     = 3 * time.Second  // how long mDNS answers are collected
+	warmSettle   = time.Second      // after a warm, for ARP replies to land in the table
+	warmInterval = 2 * time.Millisecond
 )
 
 // neighbor is one row of the OS neighbour table.
@@ -102,13 +101,19 @@ func merge(table []neighbor, hints map[netip.Addr]*mdnsHint, own []netip.Prefix,
 		if n == nil {
 			continue
 		}
-		n.Sources = append(n.Sources, "mdns")
+		if !slices.Contains(n.Sources, "mdns") { // an IPv4-mapped AAAA record is the same host again
+			n.Sources = append(n.Sources, "mdns")
+		}
 		for _, name := range hint.names {
-			if len(n.Names) < MaxNames && len(name) <= maxNameLength && !slices.Contains(n.Names, name) {
+			if len(n.Names) < MaxNames && wire.NameHint(name) && !slices.Contains(n.Names, name) {
 				n.Names = append(n.Names, name)
 			}
 		}
-		n.MDNSServices = append(n.MDNSServices, hint.services...)
+		for _, service := range hint.services {
+			if len(n.MDNSServices) < wire.MaxMDNSServices && wire.MDNSHint(service) && !slices.Contains(n.MDNSServices, service) {
+				n.MDNSServices = append(n.MDNSServices, service)
+			}
+		}
 	}
 	out := make([]wire.Neighbor, 0, len(byIP))
 	for _, n := range byIP {
