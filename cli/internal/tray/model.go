@@ -89,8 +89,8 @@ type Item struct {
 	Key      string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
 	Disabled bool   `json:"disabled,omitempty"`
 	Checkbox bool   `json:"checkbox,omitempty"`
-	// Switch is the connection row: Title is the app, Subtitle its status, Checked on or off. macOS draws a native
-	// switch in the row; a Windows or Linux menu has no switch, so there it is a checkable row (see PlainTitle).
+	// Switch is the connection row: Title is the app, Subtitle its status, Checked on or off. macOS draws a switch in
+	// the row; a Windows or Linux menu has no switch, so there it is a checkable row (see PlainTitle).
 	Switch    bool   `json:"switch,omitempty"`
 	Subtitle  string `json:"subtitle,omitempty"`
 	Checked   bool   `json:"checked,omitempty"`

@@ -143,6 +143,24 @@ jobs:
               swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log" || echo "real click: swift failed" >>"$out/app.log"
               sleep 2
               screencapture -x "$out/connected-realclick-$theme.png"
+              # The same click with the app not active, as on a user's Mac: another app frontmost, then that app full
+              # screen. The switch must still be in the accent colour.
+              osascript -e 'tell application "System Events" to key code 53' 2>>"$out/app.log" || true
+              open -a TextEdit; sleep 3
+              osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' 2>>"$out/app.log" || true
+              sleep 2
+              swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log"; sleep 2
+              screencapture -x "$out/connected-inactive-$theme.png"
+              osascript -e 'tell application "System Events" to key code 53' -e 'tell application "TextEdit" to activate' -e 'delay 1' \
+                -e 'tell application "System Events" to keystroke "f" using {control down, command down}' 2>>"$out/app.log" || true
+              sleep 4
+              # Full screen hides the menu bar: the pointer at the top edge shows it, then the click.
+              printf 'import CoreGraphics\nimport Foundation\nCGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: %s, y: 0), mouseButton: .left)!.post(tap: .cghidEventTap)\nsleep(2)\n' "$x" >"$RUNNER_TEMP/reveal.swift"
+              swift "$RUNNER_TEMP/reveal.swift" 2>>"$out/app.log"
+              swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log"; sleep 2
+              screencapture -x "$out/connected-fullscreen-$theme.png"
+              osascript -e 'tell application "System Events" to key code 53' -e 'tell application "TextEdit" to quit saving no' 2>>"$out/app.log" || true
+              sleep 3
             fi
             kill $pid; wait $pid 2>/dev/null || true
             # Notifications as installed: the app in /Applications, registered with Launch Services, started directly (the
@@ -167,6 +185,77 @@ jobs:
         if: always()
         with:
           name: tray-macos
+          path: ${{ runner.temp }}/shots
+
+  # The app across an update while it runs, as a user has it: pb installs the app (the "builds" build), the next build is
+  # installed over it, the app starts its new version, and that must answer: Accessibility finds its status item and a
+  # real click opens its menu. The app that restarted itself by exec hung for good on a real Mac (Go's exec waited forever
+  # for a preemption signal).
+  macos-update:
+    needs: builds
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tray-builds
+          path: ${{ runner.temp }}/builds
+      - name: Install, update while the app runs, use the app
+        run: |
+          out="$RUNNER_TEMP/shots/macos-update"; mkdir -p "$out"
+          builds="$RUNNER_TEMP/builds"; chmod +x "$builds/pb-darwin-arm64" "$builds/next/pb-darwin-arm64"
+          bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          where() { # the status item's {x, y, w, h} through Accessibility: only an app whose main thread runs its event loop
+            # answers. The extras bar is the second menu bar of an app with one, otherwise the first.
+            for bar in 2 1; do
+              bounded 15 osascript -e "tell application \"System Events\" to tell process \"Paperboat\" to get {position, size} of menu bar item 1 of menu bar $bar" 2>>"$out/app.log" && return 0
+            done
+            return 1
+          }
+          click() { # a real mouse click on the status item (CGEvent pair), as in the macos job
+            pos=$(where) || return 1
+            x=$(echo "$pos" | awk -F', *' '{printf "%d", $1 + $3 / 2}'); y=$(echo "$pos" | awk -F', *' '{printf "%d", $2 + $4 / 2}')
+            [ -n "$x" ] && [ "$x" != 0 ] || return 1
+            printf 'import CoreGraphics\nimport Foundation\nlet p = CGPoint(x: %s, y: %s)\nfor t in [CGEventType.leftMouseDown, .leftMouseUp] {\n  CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)\n  usleep(150000)\n}\n' "$x" "$y" >"$RUNNER_TEMP/click.swift"
+            bounded 90 swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log"
+          }
+          answers() { # $1: name of the shot. The app answers with its status item in the menu bar, a real click opens its
+            # menu, Escape closes it. (An app that restarted by exec answered with its item off screen, at -1, 756.)
+            local pos; pos=$(where) || return 1
+            echo "$1: status item at $pos" >>"$out/app.log"
+            echo "$pos" | awk -F', *' '{exit !($1 >= 0 && $2 >= 0 && $2 < 40)}' || return 1
+            click || return 1
+            sleep 2; screencapture -x "$out/$1.png"
+            bounded 10 osascript -e 'tell application "System Events" to key code 53' >/dev/null 2>&1 || true
+          }
+          failed() {
+            echo "FAIL: $1" | tee -a "$out/app.log"
+            for pid in $(pgrep -x Paperboat); do sample "$pid" 3 -file "$out/sample-$pid.txt" >/dev/null 2>&1; done
+            screencapture -x "$out/failed.png"; ps -axo pid,ppid,lstart,command | grep -i paperboat | grep -v grep >>"$out/app.log"
+            cp ~/Library/Caches/Paperboat/menu.log "$out/" 2>/dev/null; exit 1
+          }
+          "$builds/pb-darwin-arm64" install --json >"$out/install.json" 2>>"$out/app.log" || failed "pb install"
+          for i in $(seq 1 30); do pgrep -x Paperboat >/dev/null && break; sleep 2; done
+          before=$(pgrep -x Paperboat) || failed "the app did not start after pb install"
+          sleep 5
+          answers before-update || failed "the app does not answer before the update"
+          # A test build has no release source: it updates by installing the next build over it (as the builds job says).
+          bounded 300 "$builds/next/pb-darwin-arm64" install --json >"$out/update.json" 2>>"$out/app.log" || failed "installing the next build"
+          log=~/Library/Caches/Paperboat/menu.log
+          for i in $(seq 1 60); do # the app sees paperboatd's new version within its 10 s poll and starts the new app
+            grep -q 'a new version is installed' "$log" 2>/dev/null && break
+            sleep 2
+          done
+          grep -q 'a new version is installed' "$log" 2>/dev/null || failed "the app did not see the update"
+          sleep 10
+          echo "app before the update: $before, after: $(pgrep -x Paperboat | tr '\n' ' ')" >>"$out/app.log"
+          sleep 5
+          answers after-update || failed "the app does not answer after the update"
+          cat "$out/app.log"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: tray-macos-update
           path: ${{ runner.temp }}/shots
 
   windows:
