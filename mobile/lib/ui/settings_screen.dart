@@ -110,19 +110,25 @@ class SettingsScreen extends StatelessWidget {
               _ThemePicker(settings: settings, models: models),
               if (models.files.transferMode != null) ...[
                 const SectionHeader('File transfers'),
-                for (final mode in TransferMode.values)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: Space.x4,
-                    ),
-                    title: Text(mode.label),
-                    subtitle: Text(mode.detail),
-                    trailing: models.files.transferMode == mode
-                        ? const Icon(Icons.check)
-                        : null,
-                    selected: models.files.transferMode == mode,
-                    onTap: () => _setMode(context, mode),
+                RadioGroup<TransferMode>(
+                  groupValue: models.files.transferMode,
+                  onChanged: (mode) {
+                    if (mode != null) unawaited(_setMode(context, mode));
+                  },
+                  child: Column(
+                    children: [
+                      for (final mode in TransferMode.values)
+                        RadioListTile<TransferMode>(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: Space.x4,
+                          ),
+                          value: mode,
+                          title: Text(mode.label),
+                          subtitle: Text(mode.detail),
+                        ),
+                    ],
                   ),
+                ),
               ],
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),

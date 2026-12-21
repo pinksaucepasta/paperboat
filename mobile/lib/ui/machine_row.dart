@@ -40,7 +40,7 @@ class _MachineRowState extends State<MachineRow> {
     final machine = widget.machine;
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final ready = machine.terminalReady;
     final name = machine.dnsName ?? machine.address;
     final why = machine.online ? blockedWord(machine.terminalWhy) : null;
@@ -105,7 +105,7 @@ class _MachineRowState extends State<MachineRow> {
                       widget.openTerminals == 1
                           ? '1 terminal open'
                           : '${widget.openTerminals} terminals open',
-                      style: text.bodySmall?.copyWith(color: cs.primary),
+                      style: text.bodyMedium?.copyWith(color: cs.primary),
                     )
                   else if (why != null)
                     Text(why, style: muted?.copyWith(color: cs.warning))

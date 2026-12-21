@@ -119,6 +119,26 @@ void main() {
     );
   });
 
+  // ListTile.selected paints the row's text in the primary colour; the check marks the account, the text stays normal.
+  testWidgets('Settings: the account in use has a check and normal text', (
+    tester,
+  ) async {
+    await pumpApp(tester, twoAccounts());
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    final ada = find.descendant(of: inSheet, matching: find.text('Ada'));
+    expect(
+      find.descendant(of: inSheet, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(ada).text.style?.color,
+      Theme.of(tester.element(ada)).colorScheme.onSurface,
+    );
+  });
+
   testWidgets('Settings: a refused switch says why and stays in the sheet', (
     tester,
   ) async {

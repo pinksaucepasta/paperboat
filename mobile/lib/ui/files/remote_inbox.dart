@@ -493,17 +493,28 @@ class _ShareDialogState extends State<_ShareDialog> {
       content: SingleChildScrollView(
         child: link == null ? _form(context) : _done(context, link, cs),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(link == null ? 'Cancel' : 'Done'),
-        ),
-        if (link == null)
-          FilledButton(
-            onPressed: _busy ? null : _create,
-            child: Text(_busy ? 'Creating…' : 'Create link'),
-          ),
-      ],
+      // Once the link exists the dialog has no Done: tapping outside or Back closes it.
+      actions: link == null
+          ? [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _create,
+                child: Text(_busy ? 'Creating…' : 'Create link'),
+              ),
+            ]
+          : [
+              TextButton(
+                onPressed: () => _open(link.url),
+                child: const Text('Open'),
+              ),
+              FilledButton(
+                onPressed: () => _share(link.url),
+                child: const Text('Share'),
+              ),
+            ],
     );
   }
 
@@ -566,35 +577,28 @@ class _ShareDialogState extends State<_ShareDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SelectableText(link.url, style: AppText.mono()),
-        if (expires != null)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.x1),
-            child: Text(
-              'Expires ${untilText(expires, DateTime.now())} · ${link.accessMode == 'private' ? 'only you can open it' : 'anyone with the link can open it'}',
-              style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        TextFormField(
+          initialValue: link.url,
+          readOnly: true,
+          maxLines: 1,
+          style: AppText.mono().copyWith(color: cs.onSurface),
+          decoration: InputDecoration(
+            suffixIcon: IconButton(
+              tooltip: 'Copy link',
+              onPressed: () => copyText(context, link.url, 'link'),
+              icon: const Icon(Icons.content_copy, size: 20),
             ),
           ),
-        const SizedBox(height: Space.x3),
-        Wrap(
-          spacing: Space.x2,
-          children: [
-            FilledButton.tonalIcon(
-              onPressed: () => _share(link.url),
-              icon: const Icon(Icons.share),
-              label: const Text('Share'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => copyText(context, link.url, 'link'),
-              icon: const Icon(Icons.content_copy),
-              label: const Text('Copy link'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _open(link.url),
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('Open'),
-            ),
-          ],
+        ),
+        const SizedBox(height: Space.x2),
+        Text(
+          [
+            link.accessMode == 'private'
+                ? 'Only you can open it'
+                : 'Anyone with the link can open it',
+            if (expires != null) expiryText(expires, DateTime.now()),
+          ].join(' · '),
+          style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
       ],
     );

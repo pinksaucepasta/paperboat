@@ -378,7 +378,7 @@ class _KeyCellState extends State<_KeyCell> {
                     child: ExcludeSemantics(
                       child: Text(
                         popup.label,
-                        style: AppText.mono(size: 9).copyWith(
+                        style: AppText.mono(size: 12).copyWith(
                           color:
                               (on || _down ? cs.onPrimary : cs.onSurfaceVariant)
                                   .withValues(alpha: 0.6),

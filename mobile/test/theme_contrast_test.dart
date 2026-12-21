@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/theme/app_theme.dart';
@@ -104,6 +106,30 @@ void main() {
             cs.errorContainer,
             4.5,
           ),
+          (
+            'onErrorContainer icon and button outline on errorContainer',
+            cs.onErrorContainer,
+            cs.errorContainer,
+            3,
+          ),
+          (
+            'onTertiaryContainer icon on tertiaryContainer (warning notice)',
+            cs.onTertiaryContainer,
+            cs.tertiaryContainer,
+            3,
+          ),
+          (
+            'onPrimaryContainer icon on primaryContainer (success card)',
+            cs.onPrimaryContainer,
+            cs.primaryContainer,
+            3,
+          ),
+          (
+            'onSurface on surface (app bar, selected row text)',
+            cs.onSurface,
+            cs.surface,
+            4.5,
+          ),
           ('onError on error', cs.onError, cs.error, 4.5),
           (
             'onInverseSurface on inverseSurface (snackbars)',
@@ -162,6 +188,34 @@ void main() {
       },
     );
   }
+
+  test(
+    'the app bar is one plain surface and a selected row keeps its text',
+    () {
+      for (final b in Brightness.values) {
+        final cs = brandScheme(b);
+        final theme = buildTheme(cs);
+        // AppBar paints surfaceContainer once a list scrolls under it unless the theme names a background.
+        expect(theme.appBarTheme.backgroundColor, cs.surface);
+        expect(theme.appBarTheme.scrolledUnderElevation, 0);
+        // ListTile paints selected text and icons primary unless the theme says otherwise.
+        expect(theme.listTileTheme.selectedColor, cs.onSurface);
+      }
+    },
+  );
+
+  test('no text in lib/ui is set below 12sp', () {
+    final small = RegExp(r'(fontSize:|mono\(size:)\s*(\d+(\.\d+)?)');
+    final found = <String>[];
+    for (final f in Directory('lib/ui').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      for (final m in small.allMatches(f.readAsStringSync())) {
+        if (double.parse(m.group(2)!) < 12)
+          found.add('${f.path}: ${m.group(0)}');
+      }
+    }
+    expect(found, isEmpty);
+  });
 
   test('a selected row is told from the ground it sits on', () {
     // Selection is a pale wash plus the label's weight and icon; the wash alone is subtle by design (M3), but visible.

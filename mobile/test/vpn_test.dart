@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/theme/app_theme.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -63,6 +64,13 @@ void main() {
     await settle(tester);
     expect(notice, findsOneWidget);
     expect(find.textContaining('load slowly or fail'), findsOneWidget);
+    // The same rounded warning card as the other notices, inset from the screen's edges, not a full-width block.
+    final card = find.ancestor(of: notice, matching: find.byType(Card));
+    expect(
+      tester.widget<Card>(card).color,
+      brandScheme(Brightness.light).tertiaryContainer,
+    );
+    expect(tester.getTopLeft(card).dx, greaterThan(0));
 
     core.emit(
       const VpnEvent(

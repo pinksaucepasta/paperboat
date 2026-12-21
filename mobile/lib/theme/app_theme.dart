@@ -122,6 +122,13 @@ ThemeData buildTheme(ColorScheme scheme) {
     outlinedButtonTheme: const OutlinedButtonThemeData(variant: expressive),
     textButtonTheme: const TextButtonThemeData(variant: expressive),
     iconButtonTheme: const IconButtonThemeData(variant: expressive),
+    // One plain bar on every screen: AppBar tints itself with surfaceContainer once a list scrolls under it.
+    appBarTheme: AppBarThemeData(
+      backgroundColor: scheme.surface,
+      scrolledUnderElevation: 0,
+    ),
+    // A selected row keeps its normal text; the check says it is chosen (ListTile paints selected text primary).
+    listTileTheme: ListTileThemeData(selectedColor: scheme.onSurface),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
   );

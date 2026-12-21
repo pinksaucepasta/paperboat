@@ -224,7 +224,7 @@ class _ServiceRow extends StatelessWidget {
                       n,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
+                      style: text.bodyMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
                     ),

@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/reason_card.dart';
 
 /// Across the top of the app while Android's Private DNS is set to a host (strict mode). Android then sends every
 /// lookup of every app to that host over TLS, Paperboat's own included: when the host is slow, blocks our names or the
@@ -27,58 +28,35 @@ class PrivateDnsNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     return Semantics(
       liveRegion: true,
       container: true,
-      child: Container(
-        width: double.infinity,
-        color: cs.tertiaryContainer,
+      child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: Space.x4,
           vertical: Space.x2,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                Icons.dns_outlined,
-                size: 18,
-                color: cs.onTertiaryContainer,
+        child: ReasonCard(
+          icon: Icons.dns_outlined,
+          title: 'Private DNS is set to $host',
+          fix:
+              'Android sends every lookup, Paperboat’s too, to that server, '
+              'so the app can load slowly or fail and machine names won’t '
+              'resolve. Set Private DNS to Automatic or Off (Settings, '
+              'Network & internet, Private DNS).',
+          tone: ReasonTone.warning,
+          action: Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => _open(context),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context)
+                    .colorScheme
+                    .onTertiaryContainer,
               ),
+              child: const Text('Open network settings'),
             ),
-            const SizedBox(width: Space.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Private DNS is set to $host. Android sends every lookup, '
-                    'Paperboat’s too, to that server, so the app can load '
-                    'slowly or fail and machine names won’t resolve. Set '
-                    'Private DNS to Automatic or Off (Settings, Network & '
-                    'internet, Private DNS).',
-                    style: text.bodySmall?.copyWith(
-                      color: cs.onTertiaryContainer,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _open(context),
-                    style: TextButton.styleFrom(
-                      foregroundColor: cs.onTertiaryContainer,
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(48, 36),
-                      alignment: Alignment.centerLeft,
-                    ),
-                    child: const Text('Open network settings'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
