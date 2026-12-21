@@ -235,6 +235,27 @@ class FakeCore implements Core {
     errorReports = on;
   }
 
+  /// What the device kept of each list's first page from an earlier run.
+  Paged<TerminalRow>? keptTerminalPage;
+  Paged<PreviewLink>? keptPreviewPage;
+  Paged<TunnelLink>? keptTunnelPage;
+
+  @override
+  Future<Paged<TerminalRow>?> keptTerminals({
+    String? machineId,
+    bool closed = false,
+  }) async => keptTerminalPage;
+
+  @override
+  Future<Paged<PreviewLink>?> keptPreviews({
+    String? machineId,
+    String state = 'active',
+  }) async => keptPreviewPage;
+
+  @override
+  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) async =>
+      keptTunnelPage;
+
   /// What the device kept of the machine list from an earlier run.
   MachineList? kept;
 

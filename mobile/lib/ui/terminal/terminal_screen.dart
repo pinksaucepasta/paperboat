@@ -539,7 +539,7 @@ class _Title extends StatelessWidget {
         Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         Text(
           '${path!.label} · end-to-end encrypted',
-          style: text.labelSmall?.copyWith(
+          style: text.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),

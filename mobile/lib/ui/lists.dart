@@ -61,6 +61,10 @@ class TerminalsList extends StatelessWidget {
           : machine == null
           ? 'No terminals yet. Open one from a machine.'
           : 'No terminals running. Start one with New terminal.',
+      kept: (filter) => core.keptTerminals(
+        machineId: machine?.id,
+        closed: filter == 'closed',
+      ),
       fetch: (q, filter, next) => core.terminalsList(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -113,6 +117,8 @@ class PreviewsList extends StatelessWidget {
       empty: (filter) => filter == 'ended'
           ? 'No ended previews'
           : 'Nothing is live. Start a preview from a computer or the console.',
+      kept: (filter) =>
+          core.keptPreviews(machineId: machine?.id, state: filter),
       fetch: (q, filter, next) => core.previewsList(
         machineId: machine?.id,
         state: filter,
@@ -156,6 +162,7 @@ class TunnelsList extends StatelessWidget {
       empty: (_) => machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
           : 'This machine has no tunnels.',
+      kept: (_) => core.keptTunnels(machineId: machine?.id),
       fetch: (q, filter, next) =>
           core.tunnelsList(machineId: machine?.id, q: q, cursor: next),
       toItem: (t) {

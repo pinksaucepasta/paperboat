@@ -70,6 +70,18 @@ abstract class Core {
     String? cursor,
   });
 
+  /// The first page of each list as it was when last read (no search), kept on the device like [cachedMachines]; null
+  /// when nothing is kept.
+  Future<Paged<TerminalRow>?> keptTerminals({
+    String? machineId,
+    bool closed = false,
+  });
+  Future<Paged<PreviewLink>?> keptPreviews({
+    String? machineId,
+    String state = 'active',
+  });
+  Future<Paged<TunnelLink>?> keptTunnels({String? machineId});
+
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();
 

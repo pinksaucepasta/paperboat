@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/machines_model.dart' show LoadState;
 import 'package:paperboat/theme/motion.dart';
@@ -109,9 +109,40 @@ void main() {
       await settle(tester);
       expect(find.text('work'), findsOneWidget);
     });
+  });
 
+  group('lists kept on the device', () {
+    testWidgets('a cold start shows the kept first page while the read runs', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..keptTerminalPage = const Paged(
+          [
+            TerminalRow(
+              id: 'kept',
+              name: 'kept session',
+              machineId: 'm1',
+              state: 'running',
+            ),
+          ],
+          1,
+          null,
+        )
+        ..listGate = Completer<void>();
+      await pumpApp(tester, core);
+      await openDrawerTo(tester, 'Terminals');
+      expect(find.text('kept session'), findsOneWidget);
+      expect(find.byType(Skeleton), findsNothing);
+      core.listGate!.complete();
+      await settle(tester);
+      // The read's answer replaces what was kept.
+      expect(find.text('kept session'), findsNothing);
+    });
+  });
+
+  group('live updates from the core', () {
     testWidgets(
-      'the core saying terminals moved reads the terminal lists again',
+      'terminals moved: the terminal lists read again, the others do not',
       (tester) async {
         final core = FakeCore();
         await pumpApp(tester, core);
@@ -128,9 +159,7 @@ void main() {
       },
     );
 
-    testWidgets('the core saying machines moved reads the machines again', (
-      tester,
-    ) async {
+    testWidgets('machines moved: the machine list reads again', (tester) async {
       final core = FakeCore();
       await pumpApp(tester, core);
       final before = core.calls.where((c) => c == 'machines.list').length;

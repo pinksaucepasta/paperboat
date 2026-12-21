@@ -33,7 +33,7 @@ class Strips {
     }
   }
 
-  Future<AppModels> boot(FakeCore core) async {
+  Future<AppModels> boot(FakeCore core, {bool settleFirst = true}) async {
     final models = AppModels(
       core: core,
       settings: await Settings.load(
@@ -55,7 +55,7 @@ class Strips {
         child: PaperboatApp(key: UniqueKey(), models: models),
       ),
     );
-    await settle();
+    if (settleFirst) await settle();
     return models;
   }
 
@@ -137,9 +137,21 @@ FakeCore _home() => FakeCore()
     ),
   ];
 
-/// The flows: Home to a machine's terminal and to its page, the drawer and a tab switch, a sheet, and a list's first
+/// The flows: a cold start, Home to a machine's terminal and to its page, the drawer and a tab switch, a sheet, and a list's first
 /// load against its cached one.
 Future<void> motionStrips(Strips s) async {
+  // A cold start with the machines the device kept and a server that has not answered: the rows are there from the
+  // first frames, with no skeleton; then the answer arrives and nothing moves.
+  final slow = Completer<MachineList>();
+  final cold = _home()
+    ..kept = MachineList([nas, laptop])
+    ..onMachines = () => slow.future;
+  await s.boot(cold, settleFirst: false);
+  await s.strip('cold-start-kept', [16, 100, 200, 350, 600]);
+  slow.complete(MachineList([nas, laptop]));
+  await s.strip('cold-start-answer', [16, 100, 200]);
+  await s.settle();
+
   // Home -> terminal (a tap on the machine opens it).
   await s.boot(_home());
   await s.tap(find.text('nas'));

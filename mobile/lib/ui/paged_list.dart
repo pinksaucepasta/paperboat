@@ -67,6 +67,7 @@ class PagedList<T> extends StatefulWidget {
     super.key,
     required this.cacheKey,
     required this.fetch,
+    this.kept,
     required this.toItem,
     required this.noun,
     required this.empty,
@@ -84,6 +85,10 @@ class PagedList<T> extends StatefulWidget {
 
   /// One page: [next] is null for the first, or the previous page's `next`.
   final Future<Paged<T>> Function(String q, String filter, String? next) fetch;
+
+  /// What the device kept of this list's first page (no search) from an earlier run: shown at a cold start while the
+  /// first read runs.
+  final Future<Paged<T>?> Function(String filter)? kept;
   final ListItem Function(T item) toItem;
 
   /// Plural, lower case: "terminals" for "Search terminals" and "No terminals match “x”".
@@ -143,6 +148,10 @@ class _PagedListState<T> extends State<PagedList<T>>
     final seen = _cache.read<T>(_key);
     if (seen != null) _show(seen);
     _fetch();
+    if (seen == null)
+      unawaited(
+        _showKept(),
+      ); // after _fetch: it names the read this one waits behind
   }
 
   /// The app asks for a quiet read: it came back to the front, or the core says this kind of list moved. A list the
@@ -195,6 +204,27 @@ class _PagedListState<T> extends State<PagedList<T>>
         if (mounted) widget.onTotal?.call(total);
       });
     }
+  }
+
+  /// Shows what the device kept while the first read is out; the read replaces it (and a failure leaves it).
+  Future<void> _showKept() async {
+    final read = widget.kept;
+    if (read == null || _q.isNotEmpty) return;
+    final generation = _generation;
+    final Paged<T>? page;
+    try {
+      page = await read(_filter);
+    } catch (_) {
+      return;
+    }
+    if (page == null ||
+        !mounted ||
+        generation != _generation ||
+        _state != LoadState.loading ||
+        _stale(page)) {
+      return;
+    }
+    setState(() => _show(page));
   }
 
   /// A page read in another workspace than the app shows (a reply that crossed a switch) is not this list's.

@@ -214,8 +214,9 @@ class AppModels {
       case final NetworkEvent e:
         session.setOnline(e.online);
       case final DataChangedEvent e:
-        if (e.kinds.contains('machines'))
+        if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
+        }
         if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }

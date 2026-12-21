@@ -1,9 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 /// Tells the lists that were opened to read their first page again, quietly (the rows stay while it runs): when the
-/// app comes back to the front, a page is chosen again, or the core says what changed on the server (Tailscale's
-/// screens do the same: they read one held state and a push from the core moves it). [kinds] names what changed
-/// ('terminals', 'previews', 'tunnels'); null means all of them.
+/// app comes back to the front, or a page is chosen again. [kinds] names which lists ('terminals', 'previews',
+/// 'tunnels'); null means all of them. The core's `data.changed` event (the server's account long poll) calls it too.
 class ListRefresh extends ChangeNotifier {
   Set<String>? kinds;
 
