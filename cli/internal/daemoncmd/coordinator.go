@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -282,6 +283,13 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 			byID[service.MachineID] = service
 		}
 	}
+	for _, service := range byID { // a published LAN host service holds a claim like a machine
+		for _, lan := range service.LANServices {
+			if lan.Kind == "host" && lan.ID != "" {
+				claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
+			}
+		}
+	}
 	machineAliases := make(map[string]int, len(machines))
 	for _, m := range machines {
 		if m.State != "revoked" && m.State != "deleted" { // as the phone's inventory: a gone machine shares no name
@@ -306,8 +314,14 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 				}
 			}
 		}
+		var lan []daemonrpc.ServiceUpdate
+		for _, item := range service.LANServices { // subnets go through the proxy, not a local address
+			if item.Kind == "host" {
+				lan = append(lan, daemonrpc.ServiceUpdate{ID: item.ID, Name: item.Name, Address: item.Address, Ports: item.Ports})
+			}
+		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: lan})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision

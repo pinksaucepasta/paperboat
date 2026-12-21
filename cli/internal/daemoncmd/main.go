@@ -366,6 +366,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
+		coordinatorConfig.DialService = access.DialService
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}

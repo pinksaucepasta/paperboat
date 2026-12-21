@@ -3,14 +3,15 @@ package daemoncmd
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"maps"
 	"net"
 	"slices"
 	"sync"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
@@ -55,6 +56,12 @@ func (c *Coordinator) serveRoute(route *guardedRoute) {
 			defer safego.Report()
 			defer route.finishForward()
 			defer func() { <-c.connections }()
+			if route.serviceID != "" {
+				c.forwardDial(route.ctx, local, func(ctx context.Context) (net.Conn, error) {
+					return c.cfg.DialService(ctx, route.machineID, route.serviceID, route.port)
+				})
+				return
+			}
 			c.forward(route.ctx, local, route.machineID, route.port)
 		}()
 	}
@@ -115,6 +122,11 @@ func (c *Coordinator) retireFailedRoute(route *guardedRoute, cause error) {
 }
 
 func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID string, port int) {
+	c.forwardDial(ctx, local, func(ctx context.Context) (net.Conn, error) { return c.cfg.DialMachine(ctx, machineID, port) })
+}
+
+// forwardDial copies between local and the stream dial opens, both ways with half-close.
+func (c *Coordinator) forwardDial(ctx context.Context, local net.Conn, dial func(context.Context) (net.Conn, error)) {
 	var causes []error
 	var remote net.Conn
 	stage := "target_connect"
@@ -143,7 +155,7 @@ func (c *Coordinator) forward(ctx context.Context, local net.Conn, machineID str
 		}
 	}()
 	var err error
-	remote, err = c.cfg.DialMachine(ctx, machineID, port)
+	remote, err = dial(ctx)
 	if err != nil {
 		causes = append(causes, err)
 		if ctx.Err() == nil {

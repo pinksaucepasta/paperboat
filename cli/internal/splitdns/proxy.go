@@ -159,9 +159,9 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 		denied[host] = true
 	}
 	machines := make(map[string][]string)
-	for host := range routes {
-		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" {
-			continue // a top-level name is no machine's service
+	for host, route := range routes {
+		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" || route.ServiceID != "" {
+			continue // a top-level name is no machine's service; a LAN service is no port of its machine
 		}
 		_, base, _ := strings.Cut(host, ".")
 		machines[base] = append(machines[base], host)
@@ -172,14 +172,14 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	return routes, denied, machines, nil
 }
 
-type routeMachineKey struct{}
+type matchedRouteKey struct{}
 
-// RouteMachine is the machine of the route a proxied request matched. DialContext dials that machine, never the one
+// MatchedRoute is the route a proxied request matched. DialContext dials its machine or service, never the one
 // an address leads to at dial time: routes and the caller's own state change independently, and a dial that looked the
 // address up again could carry a request to the machine the address leads to after the change.
-func RouteMachine(ctx context.Context) (string, bool) {
-	machine, ok := ctx.Value(routeMachineKey{}).(string)
-	return machine, ok && machine != ""
+func MatchedRoute(ctx context.Context) (BrowserRoute, bool) {
+	route, ok := ctx.Value(matchedRouteKey{}).(BrowserRoute)
+	return route, ok && route.MachineID != ""
 }
 
 func newPlainTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
@@ -356,7 +356,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	targetIP, targetPort := route.Address, route.Port
 	reference := supportref.New()
-	r = r.WithContext(context.WithValue(supportref.WithContext(r.Context(), reference), routeMachineKey{}, route.MachineID))
+	r = r.WithContext(context.WithValue(supportref.WithContext(r.Context(), reference), matchedRouteKey{}, route))
 	w.Header().Set(supportref.Header, reference)
 
 	targetURL := &url.URL{Scheme: "http", Host: net.JoinHostPort(targetIP.String(), strconv.Itoa(targetPort))}
@@ -404,7 +404,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
-		WriteError(w, http.StatusBadGateway, "This app isn't responding", gatewayFailureMessage(fault.Stage), true)
+		title, message := "This app isn't responding", gatewayFailureMessage(fault.Stage)
+		if route.ServiceID != "" && fault.Stage == "target_connect" {
+			title, message = "Nothing is answering", serviceNotAnsweringMessage(host, p.domain, targetPort)
+		}
+		WriteError(w, http.StatusBadGateway, title, message, true)
 	}
 
 	proxy.ErrorLog = log.New(gatewayServerLog{}, "", 0) // a response cut off after its headers
@@ -460,6 +464,15 @@ func gatewayFailureMessage(stage string) string {
 	default:
 		return "Paperboat could not complete the service request. Retry; if this continues, run `pb doctor`."
 	}
+}
+
+// serviceNotAnsweringMessage names the port and the service (<service>.<machine>) nothing answered on.
+func serviceNotAnsweringMessage(host, domain string, port int) string {
+	if base, _, ok := ParseServicePortHostname(host, domain); ok {
+		host = base
+	}
+	service, machine, _ := strings.Cut(strings.TrimSuffix(host, "."+domain), ".")
+	return "Nothing is answering on port " + strconv.Itoa(port) + " of " + service + " (through " + machine + "). Check that the service listens on this port, then retry."
 }
 
 // GetCertificate serves a locally trusted certificate only for an active route.

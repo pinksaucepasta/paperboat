@@ -1,6 +1,7 @@
 package splitdns
 
 import (
+	"crypto/sha256"
 	"errors"
 	"net/netip"
 	"strconv"
@@ -24,6 +25,18 @@ type BrowserRoute struct {
 	// it sends the browser's hostname as SNI and skips certificate verification, because the hop
 	// is inside Paperboat's encrypted connection (as tunnel origins do).
 	HTTPS bool
+	// ServiceID marks a published LAN service (<service>.<machine>): <port>.<service>.<machine> reaches any port
+	// of it through its machine; Address is ServiceDialKey(ServiceID).
+	ServiceID string
+}
+
+// ServiceDialKey stands in for a LAN service's address in its route: connection pools are keyed by address and port, and
+// the server's preferred addresses are unique per workspace only, so two workspaces' services can share one. The key is
+// never dialed.
+func ServiceDialKey(serviceID string) netip.Addr {
+	sum := sha256.Sum256([]byte(serviceID))
+	sum[0] = 0xfd
+	return netip.AddrFrom16([16]byte(sum[:16]))
 }
 
 // BrowserHostname identifies an explicit browser service as <port>.<alias>.<suffix>.
@@ -74,6 +87,14 @@ func BrowserWildcardPattern(machine, domain string) (string, error) {
 // ResolveBrowserRoute keeps numeric services and exact named aliases authoritative, including a top-level
 // name (<name>.<domain>, no service label). A machine proxy accepts only a single nonnumeric application label.
 func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (BrowserRoute, bool) {
+	if base, port, ok := ParseServicePortHostname(host, domain); ok {
+		route, found := routes[base]
+		if !found || route.ServiceID == "" {
+			return BrowserRoute{}, false
+		}
+		route.Port, route.HTTPS = port, port == 443
+		return route, true
+	}
 	machine, label, err := ParseBrowserHostname(host, domain)
 	if err != nil {
 		return BrowserRoute{}, false
@@ -86,6 +107,23 @@ func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (B
 	}
 	route, ok := routes["*."+machine+"."+domain]
 	return route, ok
+}
+
+// ParseServicePortHostname splits <port>.<service>.<machine>.<domain> (a canonical port above a non-numeric
+// service label) into the service's name and the port.
+func ParseServicePortHostname(host, domain string) (service string, port int, ok bool) {
+	label, base, found := strings.Cut(host, ".")
+	if !found || !NumericBrowserLabel(label) {
+		return "", 0, false
+	}
+	port, err := strconv.Atoi(label)
+	if err != nil || port < 1 || port > 65535 || label != strconv.Itoa(port) {
+		return "", 0, false
+	}
+	if _, name, err := ParseBrowserHostname(base, domain); err != nil || name == "" || NumericBrowserLabel(name) {
+		return "", 0, false
+	}
+	return base, port, true
 }
 
 func NumericBrowserLabel(label string) bool {

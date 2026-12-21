@@ -4,11 +4,12 @@ package machineguard
 
 import (
 	"errors"
-	"golang.org/x/sys/windows"
 	"net"
 	"os"
 	"strconv"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsProtectedListenerClassifiesOccupiedPort(t *testing.T) {
@@ -65,5 +66,17 @@ func TestWindowsProtectedListenerReservedPort(t *testing.T) {
 	}
 	if !errors.Is(err, ErrPortInUse) {
 		t.Fatalf("reserved native port aborted independent browser routing: %v", err)
+	}
+}
+
+// Services listeners: a host service's address in the reserved /17 and the local DNS server's TCP port bind as plain
+// specific-address sockets, like machine addresses (no loopback alias on Windows).
+func TestWindowsProtectedListenerBindsServiceAndDNSAddresses(t *testing.T) {
+	for _, address := range []string{"127.100.128.7:0", "127.100.255.254:0", "127.100.0.53:53"} {
+		listener, err := listenProtected(t.Context(), address, "127.100.0.0/16")
+		if err != nil {
+			t.Fatalf("bind %s: %v", address, err)
+		}
+		listener.Close()
 	}
 }

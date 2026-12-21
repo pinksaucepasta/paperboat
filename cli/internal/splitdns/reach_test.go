@@ -34,8 +34,8 @@ func reachProxy(t *testing.T, dial func(ctx context.Context) (net.Conn, error)) 
 	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain,
 		Routes: map[string]BrowserRoute{"3000.laptop." + testBrowserDomain: {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000, MachineID: "mch_1"}},
 		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			if machine, _ := RouteMachine(ctx); machine != "mch_1" || address != "127.100.1.2:3000" {
-				t.Errorf("dial of %q for machine %q", address, machine)
+			if route, _ := MatchedRoute(ctx); route.MachineID != "mch_1" || address != "127.100.1.2:3000" {
+				t.Errorf("dial of %q for machine %q", address, route.MachineID)
 			}
 			dials.Add(1)
 			return dial(ctx)

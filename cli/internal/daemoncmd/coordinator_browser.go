@@ -117,7 +117,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	}, AwaitRoute: func(ctx context.Context, hostname string) bool {
 		return c.awaitBrowserRoute(ctx, state, hostname)
 	}, DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-		machineID, ok := splitdns.RouteMachine(ctx)
+		route, ok := splitdns.MatchedRoute(ctx)
 		if !ok {
 			return nil, errors.New("browser service dial without a matched route")
 		}
@@ -129,7 +129,10 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 		if err != nil {
 			return nil, err
 		}
-		return c.cfg.DialMachine(ctx, machineID, port)
+		if route.ServiceID != "" {
+			return c.cfg.DialService(ctx, route.MachineID, route.ServiceID, port)
+		}
+		return c.cfg.DialMachine(ctx, route.MachineID, port)
 	}})
 	if err == nil {
 		var plain net.Listener // nil while another program owns :80

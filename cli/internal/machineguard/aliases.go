@@ -42,6 +42,9 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 		return ""
 	}
 	target, explicit := aliases[name]
+	if !wildcard && explicit && target == splitdns.BrowserGatewayHostname && !splitdns.NumericBrowserLabel(label) {
+		return name // a published LAN service (<service>.<machine>): served by the gateway itself, at any port
+	}
 	if !wildcard && numericBrowserLabel(label) {
 		if target == splitdns.BrowserGatewayHostname {
 			return name
@@ -68,7 +71,7 @@ func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid 
 	}
 	leaseNames, gateway := map[string]bool{}, false
 	for _, lease := range g.leases {
-		if !gatewayRouting || lease.uid == uid {
+		if (!gatewayRouting || lease.uid == uid) && !validServiceName(lease.hostname, domain) { // a service's name is also its browser alias
 			leaseNames[lease.hostname] = true
 		}
 		if lease.owner == conn && lease.hostname == splitdns.BrowserGatewayHostname && lease.ip == splitdns.BrowserGatewayIP && lease.port == 443 {

@@ -243,6 +243,36 @@ func (a *NativePrivateTCPAccess) DialMachine(ctx context.Context, machineID stri
 	return a.openGrant(ctx, operation, grant)
 }
 
+// DialService obtains a fresh grant for one port of a published LAN host service and opens a stream through the
+// service's machine, which dials the LAN target (CONTRACT §4: resource kind machine_lan_service).
+func (a *NativePrivateTCPAccess) DialService(ctx context.Context, machineID, serviceID string, port int) (net.Conn, error) {
+	if a == nil || ctx == nil || machineID == "" || serviceID == "" || port < 1 || port > 65535 {
+		return nil, ErrPrivateTCPClientInvalid
+	}
+	operation := nativePrivateOperationID()
+	route := "tcp:" + strconv.Itoa(port)
+	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: "machine_lan_service", ResourceID: machineID, RouteID: route, Protocol: "tcp", ServiceID: serviceID}
+	grant, err := a.issue(ctx, request)
+	if err != nil {
+		return nil, nativePrivateTCPFailed(ctx, "grant_issue", err)
+	}
+	raw, err := grant.Binding()
+	if err != nil {
+		return nil, nativePrivateTCPFailed(ctx, "grant_issue", err)
+	}
+	binding, err := nativeprivate.Decode(raw, a.config.Now())
+	if err == nil {
+		_, target, splitErr := net.SplitHostPort(binding.TargetAddress)
+		if splitErr != nil || target != strconv.Itoa(port) {
+			err = errors.Join(errors.New("grant names another target port"), splitErr)
+		}
+	}
+	if err != nil || binding.ResourceKind != "machine_lan_service" || binding.ResourceID != machineID || binding.OwnerEndpointID != machineID || binding.RouteID != route || grant.Credential == "" {
+		return nil, &nativePrivateTCPFailure{stage: "grant_issue", public: ErrPrivateTCPAccessForbidden, cause: errors.Join(ErrPrivateTCPAccessForbidden, err)}
+	}
+	return a.openGrant(ctx, operation, grant)
+}
+
 func (c *nativePrivateTCPConnection) CloseWrite() error {
 	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return half.CloseWrite()

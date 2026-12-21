@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"golang.org/x/sys/windows"
 )
 
@@ -143,6 +144,9 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 				return fmt.Errorf("browser outbound permit: %w", err)
 			}
 		}
+		if err = addDNSRules(engine, app, &systemBlob); err != nil {
+			return err
+		}
 		runtime.KeepAlive(systemSD)
 		runtime.KeepAlive(systemBlob)
 		for _, blockedPrefix := range protectedPrefixes {
@@ -192,6 +196,43 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 		runtime.KeepAlive(app)
 		return nil
 	}, nil
+}
+
+// dnsAddress is the guard's local DNS server for Services names (localdns, port 53 over UDP and TCP).
+var dnsAddress = machineloopback.LocalDNS.Addr()
+
+// addDNSRules lets every local user (the DNS Client service sends NRPT queries as NETWORK SERVICE) query the guard's
+// DNS server, and only the guard serve it:
+//   - TCP connect to the server's port is permitted for anyone (the range's TCP block would refuse it);
+//   - only the guard program as SYSTEM may bind the server's address, over UDP or TCP, so nobody else can answer from
+//     it (also before the guard binds, or while it is stopped and the NRPT rule is still in place);
+//   - only the guard receives UDP on the server's port, so a wildcard 0.0.0.0:53 socket gets no queries. The block
+//     names port 53: replies to a client's ephemeral port pass whatever source address Windows chose for it.
+func addDNSRules(engine uintptr, app *wtFwpByteBlob, system *wtFwpByteBlob) error {
+	b := dnsAddress.As4()
+	address, port := binary.BigEndian.Uint32(b[:]), machineloopback.LocalDNS.Port()
+	udp := uint8Condition(cFWPM_CONDITION_IP_PROTOCOL, uint8(cIPPROTO_UDP))
+	guard := []wtFwpmFilterCondition0{blobCondition(cFWPM_CONDITION_ALE_APP_ID, cFWP_BYTE_BLOB_TYPE, unsafe.Pointer(app)), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(system))}
+	local, remote := uint32Condition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, address), uint32Condition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, address)
+	rules := []struct {
+		name       string
+		layer      windows.GUID
+		action     wtFwpActionType
+		weight     uint8
+		conditions []wtFwpmFilterCondition0
+	}{
+		{"paperboat-dns-out-permit-tcp", cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{protocol(), remote, uint16Condition(cFWPM_CONDITION_IP_REMOTE_PORT, port)}},
+		{"paperboat-dns-bind-permit", cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, cFWP_ACTION_PERMIT, 14, append([]wtFwpmFilterCondition0{local}, guard...)},
+		{"paperboat-dns-bind-block", cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{local}},
+		{"paperboat-dns-in-permit-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, append([]wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, port)}, guard...)},
+		{"paperboat-dns-in-block-udp", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{udp, local, uint16Condition(cFWPM_CONDITION_IP_LOCAL_PORT, port)}},
+	}
+	for _, rule := range rules {
+		if err := addRule(engine, rule.name, rule.layer, rule.action, rule.weight, rule.conditions); err != nil {
+			return fmt.Errorf("DNS server rule %s: %w", rule.name, err)
+		}
+	}
+	return nil
 }
 
 func ensureBase(engine uintptr) error {

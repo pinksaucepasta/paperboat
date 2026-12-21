@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -133,7 +134,9 @@ type CoordinatorConfig struct {
 	AccountLabel      string
 	ConnectNameClient func(context.Context) (guardedNameClient, error)
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
-	ApprovePeer       func(context.Context, string, bool) error
+	// DialService opens a stream to a published LAN service through its machine (machine, service, target port).
+	DialService func(ctx context.Context, machineID, serviceID string, port int) (net.Conn, error)
+	ApprovePeer func(context.Context, string, bool) error
 	// ConsoleURL returns the console address from server discovery for the local access page; nil means none.
 	ConsoleURL       func(context.Context) string
 	ReconcileTimeout time.Duration
@@ -149,6 +152,7 @@ type guardedRoute struct {
 	address   netip.Addr // the local address the guard assigned to this machine for this user
 	machineID string
 	port      int
+	serviceID string // a published LAN service's listener (coordinator_services.go)
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -179,6 +183,14 @@ func (r *guardedRoute) isDraining() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.draining
+}
+
+// authorization is what a snapshot must still list for this route's forwards to keep running.
+func (r *guardedRoute) authorization() string {
+	if r.serviceID != "" {
+		return "service\x00" + r.machineID + "\x00" + r.serviceID
+	}
+	return r.machineID + "\x00" + strconv.Itoa(r.port)
 }
 
 func (r *guardedRoute) idle() bool {
@@ -233,7 +245,7 @@ type guardedWebRoute struct {
 
 // browserGatewayState is the running browser gateway's current routes, read by its certificate
 // and revocation callbacks; a route change swaps it without restarting the gateway. Dials take the machine of the
-// route the request matched (splitdns.RouteMachine), not this state.
+// route the request matched (splitdns.MatchedRoute), not this state.
 type browserGatewayState struct {
 	mu     sync.RWMutex
 	routes map[string]splitdns.BrowserRoute

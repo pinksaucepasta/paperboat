@@ -63,6 +63,7 @@ type guardServer struct {
 	storedNames     int    // sum of the leases' storedName
 	persisted       []byte // last reservations written; an unchanged state is not rewritten
 	claims          *claimBook
+	dns             *localDNS
 	leases          map[string]*guardedLease
 	gateways        map[int]*sharedGateway
 	names           map[controlConn]map[string]string
@@ -177,6 +178,8 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	// After the rules, which admit the DNS address: names work as soon as daemons publish them.
+	defer g.startLocalDNS(ctx)()
 	defer func() {
 		// Only paperboatd stopping (ctx ended: a restart or an update) hands the sockets to the next process; a guard
 		// that failed inside a running paperboatd closes them, and the next guard binds its own.
@@ -487,7 +490,11 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 			}
 		}
 	}
-	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	localDNS := ""
+	if g.dns != nil {
+		localDNS = g.dns.state()
+	}
+	return &RuntimeStatus{LocalDNS: localDNS, BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -514,7 +521,7 @@ func validProtectedBindAddress(address, cidr string) bool {
 	}
 	number, _ := strconv.Atoi(port)
 	// Port 0 is the guard's own free-port bind behind its redirect (portRedirects).
-	return validAddressInCIDR(host, cidr) || host == splitdns.BrowserGatewayIP && (number == 0 || gatewayPortAllowed(number))
+	return validAddressInCIDR(host, cidr) || validServiceAddressText(host) || host == splitdns.BrowserGatewayIP && (number == 0 || gatewayPortAllowed(number))
 }
 
 // gatewayPortAllowed is the set of ports the browser gateway address may serve: 80 and 443 for the web
@@ -572,12 +579,13 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err != nil && !gateway {
 			return nil, err
 		}
-		if !gateway && (!validName(in.Hostname, domain) || !validAddressInCIDR(in.IP, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
+		service := validServiceName(in.Hostname, domain) // a published LAN service: a /17 address, its browser alias may exist
+		if !gateway && (!validLeaseName(in.Hostname, in.IP, domain, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
 			return nil, errors.New("invalid protected machine listener")
 		}
 
 		for other, aliases := range g.aliases {
-			if _, exists := aliases[in.Hostname]; exists && g.sameNamespace(other, uid) {
+			if _, exists := aliases[in.Hostname]; exists && !service && g.sameNamespace(other, uid) {
 				return nil, errors.New("machine name conflicts with an active browser alias")
 			}
 		}
@@ -659,9 +667,10 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "preview_pac":
 		return nil, g.setPreviewPAC(conn, in.PAC)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines {
+		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
 			return nil, errors.New("too many machine names")
 		}
+		defer g.publishDNS()
 		domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
 		if err != nil && len(in.Names) > 0 {
 			return nil, err
@@ -671,7 +680,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if (!validName(name, domain) && !validSubdomainName(name, domain)) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR) {
+			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -758,6 +767,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 		}
 	}
 	delete(g.names, conn)
+	g.publishDNS()
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
 	delete(g.previewPAC, conn)
@@ -796,7 +806,9 @@ func (g *guardServer) releaseLeases(ctx context.Context, conn controlConn, lease
 		g.forget(lease)
 		retired = append(retired, lease.listener)
 	}
-	g.removeUnservedNames(conn)
+	if g.removeUnservedNames(conn) {
+		g.publishDNS()
+	}
 	if closeAfterRules {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

@@ -127,6 +127,14 @@ const (
 	cFWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT wtFwpmFilterFlags = 0x00000008
 )
 
+// FWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 (1247d66d-0b60-4a15-8d44-7155d0f53a0c) defined in fwpmu.h: bind.
+var cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4 = windows.GUID{
+	Data1: 0x1247d66d,
+	Data2: 0x0b60,
+	Data3: 0x4a15,
+	Data4: [8]byte{0x8d, 0x44, 0x71, 0x55, 0xd0, 0xf5, 0x3a, 0x0c},
+}
+
 // FWPM_LAYER_ALE_AUTH_CONNECT_V4 (c38d57d1-05a7-4c33-904f-7fbceee60e82) defined in fwpmu.h
 var cFWPM_LAYER_ALE_AUTH_CONNECT_V4 = windows.GUID{
 	Data1: 0xc38d57d1,
@@ -250,6 +258,7 @@ type wtIPProto uint32
 
 const (
 	cIPPROTO_TCP wtIPProto = 6
+	cIPPROTO_UDP wtIPProto = 17
 )
 
 const (
