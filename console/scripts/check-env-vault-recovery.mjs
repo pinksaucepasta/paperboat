@@ -45,11 +45,13 @@ async function confirmSaved(label) {
   await page.getByRole("checkbox").check()
   await button(label).click()
 }
-const refused = () => page.getByText("ENV unlock failed").first().waitFor(long)
+const refused = () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long)
 const unlocked = () => button("Add variable").waitFor(long)
-const lockedCard = () => page.getByLabel("Vault password").waitFor(long)
+const lockedCard = () => page.getByLabel("Environment password").waitFor(long)
+/** Opens one of the page's tabs without a page load, which would lock the variables. */
+const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 async function unlockWith(secret) {
-  await page.getByLabel("Vault password").fill(secret)
+  await page.getByLabel("Environment password").fill(secret)
   await button("Unlock").click()
 }
 async function fillPasswords(secret) {
@@ -64,7 +66,7 @@ try {
   let first = password()
   let code = ""
   await step("a fresh account is offered setting up the vault in the browser", async () => {
-    await page.getByText("Create your vault", { exact: true }).waitFor(long)
+    await page.getByText("Choose an environment password", { exact: true }).waitFor(long)
     if (await page.getByText("pb env init").count()) throw new Error("still sends people to the CLI")
   })
   await step("mismatched passwords are refused before anything is made", async () => {
@@ -80,15 +82,17 @@ try {
     code = await shownCode()
     secrets.push(code)
     if (!/^pbvr1-[A-Z2-7]{58}$/.test(code)) throw new Error("not a recovery code")
-    if (await button("Create vault").isEnabled()) throw new Error("Create vault is enabled before the code is saved")
+    if (await button("Finish").isEnabled()) throw new Error("Finish is enabled before the code is saved")
     if ((await page.locator("#vault-new-password").count()) !== 0) throw new Error("password still on the page")
   })
   await step("the vault is created and open, with the recovery code on", async () => {
-    await confirmSaved("Create vault")
+    await confirmSaved("Finish")
     await unlocked()
+    await tab("Settings")
     await page.getByText("Recovery code", { exact: true }).waitFor(long)
     await recoveryReplace().waitFor(long)
     if ((await body()).includes(code)) throw new Error("the code is still on the page")
+    await tab("Variables")
   })
 
   await step("a variable can be set and listed", async () => {
@@ -96,7 +100,7 @@ try {
     await page.locator("#env-name").fill("PB_VAULT_RECOVERY_CHECK")
     await page.locator("#env-value").fill(`value-${randomBytes(6).toString("hex")}`)
     await button("Save").click()
-    await page.locator("code", { hasText: "PB_VAULT_RECOVERY_CHECK" }).waitFor(long)
+    await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor(long)
   })
 
   await step("locking brings back the unlock card with the recovery link", async () => {
@@ -135,7 +139,7 @@ try {
   await step("finishing recovery opens the vault with the same variables", async () => {
     await confirmSaved("Finish")
     await unlocked()
-    await page.locator("code", { hasText: "PB_VAULT_RECOVERY_CHECK" }).waitFor(long)
+    await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor(long)
     const text = await body()
     if (text.includes(next) || text.includes(code) || text.includes(second)) throw new Error("a secret is on the page")
   })
@@ -160,11 +164,13 @@ try {
 
   const third = password()
   secrets.push(third)
-  await step("the password is changed from the vault settings", async () => {
+  await step("the password is changed on the Settings tab", async () => {
+    await tab("Settings")
     await button("Change…").click()
     await fillPasswords(third)
     await page.getByRole("dialog").getByRole("button", { name: "Change password", exact: true }).click()
     await page.getByRole("dialog").waitFor({ state: "detached", ...long })
+    await tab("Variables")
     await button("Lock").click()
     await lockedCard()
     await unlockWith(second)
@@ -174,12 +180,14 @@ try {
   })
 
   await step("the recovery code is replaced: the new code is shown first, the old one stops working", async () => {
+    await tab("Settings")
     await recoveryReplace().click()
     const replacement = await shownCode()
     secrets.push(replacement)
     await page.getByRole("dialog").getByRole("checkbox").check()
     await page.getByRole("dialog").getByRole("button", { name: "Replace", exact: true }).click()
     await page.getByRole("dialog").waitFor({ state: "detached", ...long })
+    await tab("Variables")
     await button("Lock").click()
     await lockedCard()
     await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
@@ -194,6 +202,7 @@ try {
   })
 
   await step("turning the recovery code off asks first and leaves no recovery path", async () => {
+    await tab("Settings")
     await page.getByRole("button", { name: "Turn off…" }).click()
     await page.getByRole("alertdialog").getByText("can’t be recovered").waitFor()
     await page.getByRole("alertdialog").getByRole("button", { name: "Turn off", exact: true }).click()
@@ -210,10 +219,12 @@ try {
   })
 
   await step("the variable is still there and can be removed", async () => {
-    await page.locator("code", { hasText: "PB_VAULT_RECOVERY_CHECK" }).waitFor(long)
-    await page.getByRole("button", { name: "Remove PB_VAULT_RECOVERY_CHECK" }).click()
+    await tab("Variables")
+    await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor(long)
+    await page.getByRole("button", { name: /^Actions for PB_VAULT_RECOVERY_CHECK/ }).click()
+    await page.getByRole("menuitem", { name: "Remove…" }).click()
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click()
-    await page.locator("code", { hasText: "PB_VAULT_RECOVERY_CHECK" }).waitFor({ state: "detached", ...long })
+    await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor({ state: "detached", ...long })
   })
 
   await step("no password or recovery code was in any request the page sent", async () => {

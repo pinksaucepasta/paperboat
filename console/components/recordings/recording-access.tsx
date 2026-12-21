@@ -42,7 +42,7 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
         </Button>
         {grant.isError && <p className="w-full text-destructive">{<ErrorMessage error={grant.error} message={recordingMessage(grant.error)} />}</p>}
       </div>
-      {asked && !unlocked && <EnvUnlock title="Unlock your vault to give them access." />}
+      {asked && !unlocked && <EnvUnlock title="Enter your environment password to give them access." />}
     </div>
   )
 }

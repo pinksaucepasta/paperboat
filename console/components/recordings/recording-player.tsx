@@ -35,7 +35,7 @@ export function RecordingPlayer({ id }: { id: string }) {
         data-recording-phase={unlocked ? load.phase : "locked"}
       >
         {!unlocked ? (
-          <EnvUnlock title="Recordings are encrypted. Unlock your vault to play this one." />
+          <EnvUnlock title="Recordings are encrypted. Enter your environment password to play this one." />
         ) : load.phase === "failed" ? (
           <ReplayError error={load.error} retry={() => setAttempt(attempt + 1)} />
         ) : load.phase === "loading" ? (

@@ -29,6 +29,8 @@ const browser = await chromium.launch({ executablePath })
 const context = await browser.newContext({ storageState: state, viewport: { width: 1280, height: 1000 } })
 const page = await context.newPage()
 const button = (name) => page.getByRole("button", { name, exact: true })
+/** Opens one of the page's tabs without a page load, which would lock the variables. */
+const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 const notFound = { status: 404, json: { error: { code: "not_found", message: "none" } } }
 
 try {
@@ -46,7 +48,7 @@ try {
     const cdp = await context.newCDPSession(page)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
     await page.goto(`${origin}/environment`)
-    await page.getByText("Create your vault", { exact: true }).waitFor(long)
+    await page.getByText("Choose an environment password", { exact: true }).waitFor(long)
     const password = page.locator("#vault-new-password")
     const confirm = page.locator("#vault-confirm-password")
     await password.fill(secret)
@@ -58,8 +60,7 @@ try {
     }
     if (answers < 3) throw new Error(`only ${answers} vault answers: the refetches did not happen`)
     if ((await password.inputValue()) !== secret || (await confirm.inputValue()) !== secret) throw new Error("the typed text was cleared by the page")
-    // (The Vault settings row below may name the refused refetch; only the form itself must stay.)
-    if (!(await page.getByText("Create your vault", { exact: true }).isVisible())) throw new Error("the refetch error replaced the form")
+    if (!(await page.getByText("Choose an environment password", { exact: true }).isVisible())) throw new Error("the refetch error replaced the form")
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
     await page.unroute("**/api/v1/environment-vault*")
     return `${answers} vault answers`
@@ -67,13 +68,13 @@ try {
 
   await step("the vault is created in the browser", async () => {
     await page.goto(`${origin}/environment`)
-    await page.getByText("Create your vault", { exact: true }).waitFor(long)
+    await page.getByText("Choose an environment password", { exact: true }).waitFor(long)
     await page.locator("#vault-new-password").fill(secret)
     await page.locator("#vault-confirm-password").fill(secret)
     await button("Continue").click()
     await page.locator("code", { hasText: /^pbvr1-/ }).first().waitFor(long)
     await page.getByRole("checkbox").check()
-    await button("Create vault").click()
+    await button("Finish").click()
     await button("Add variable").waitFor(long)
   })
 
@@ -83,7 +84,8 @@ try {
         ? route.fulfill({ status: 400, json: { error: { code: "invalid_request", message: "stub: rotation refused" } } })
         : route.continue(),
     )
-    await page.getByText("Personal key", { exact: true }).locator("xpath=ancestor::div[contains(@class,'border-b')][1]").getByRole("button", { name: "Replace…" }).click()
+    await tab("Settings")
+    await page.getByText("Encryption key", { exact: true }).locator("xpath=ancestor::div[contains(@class,'border-b')][1]").getByRole("button", { name: "Replace…" }).click()
     const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"))
     await page.locator("#confirm-name").fill("ROTATE ENV")
     await dialog.getByRole("button", { name: "Replace key", exact: true }).click()
@@ -91,10 +93,12 @@ try {
     await page.waitForTimeout(1500)
     if (!(await dialog.getByText("stub: rotation refused").isVisible())) throw new Error("the dialog went away")
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
-    await page.getByLabel("Vault password").waitFor(long) // locked behind the dialog
+    await page.getByLabel("Environment password").waitFor(long) // locked behind the dialog
     await page.unroute("**/api/v1/environment/rotate-personal*")
-    await page.getByLabel("Vault password").fill(secret)
+    await page.getByLabel("Environment password").fill(secret)
     await button("Unlock").click()
+    await page.getByText("Encryption key", { exact: true }).waitFor(long)
+    await tab("Variables")
     await button("Add variable").waitFor(long)
   })
 } catch (error) {

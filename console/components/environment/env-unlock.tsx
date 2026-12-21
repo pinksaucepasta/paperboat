@@ -11,16 +11,16 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * An inline card at the top of the variables: the password opens the vault inside this browser and
- * is cleared as soon as it is submitted. The rest of the page stays visible below it. `loading`: the
+ * An inline card in place of what is encrypted: the password opens it inside this browser and is
+ * cleared as soon as it is submitted. The rest of the page stays visible. `loading`: the
  * vault is still being read; typing works, unlocking waits.
  */
 export function EnvUnlock({
   loading,
-  title = "Variables are encrypted. Unlock to see and edit them.",
+  title = "Your variables are encrypted. Unlock them to see and change them.",
 }: {
   loading?: boolean
-  /** What unlocking is for, on pages other than ENV. */
+  /** What unlocking is for, elsewhere than on the variables. */
   title?: string
 }) {
   const [password, setPassword] = useShellState("environment/env-unlock.tsx:password", "")
@@ -38,7 +38,7 @@ export function EnvUnlock({
           <LockSimpleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="flex flex-col gap-0.5">
             <span>{title}</span>
-            <span className="text-muted-foreground">Your vault password never leaves this browser.</span>
+            <span className="text-muted-foreground">Your environment password never leaves this browser.</span>
           </div>
         </div>
         <form
@@ -54,8 +54,8 @@ export function EnvUnlock({
             type="password"
             name="vault-password"
             autoComplete="off"
-            aria-label="Vault password"
-            placeholder="Vault password"
+            aria-label="Environment password"
+            placeholder="Environment password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             className="h-8 flex-1"
