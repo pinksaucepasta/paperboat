@@ -35,7 +35,7 @@ Future<List<String>> screensFlow(
   }) async {
     // A phone is in touch mode: no keyboard focus highlight (the tests default to traditional mode, which draws it).
     // flutter_test paints every elevation shadow (the FAB's, the menu's) as a solid black block; a device draws them soft.
-    debugDisableShadows = false;
+    tester.binding.shadowsEnabled = true;
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch;
     final models = AppModels(

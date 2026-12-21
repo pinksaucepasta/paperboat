@@ -54,7 +54,7 @@ void main() {
         [Icons.desktop_mac_outlined, Icons.computer_outlined],
         ['mac-mini', 'mac-studio'],
       ),
-    ])
+    ]) {
       testWidgets('device kinds $types show their icons', (tester) async {
         final core = FakeCore()
           ..onMachines = () async =>
@@ -64,6 +64,7 @@ void main() {
           expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
         }
       });
+    }
 
     testWidgets('an unknown or missing type shows a computer', (tester) async {
       final core = FakeCore()
@@ -172,11 +173,11 @@ void main() {
 
     testWidgets('a refusal is said and the icon stays', (tester) async {
       final core = FakeCore()
-        ..onMachines = () async => MachineList([nas])
-          ..deviceTypeError = failure(
-            'forbidden',
-            'Only an owner can change this machine.',
-          );
+        ..deviceTypeError = failure(
+          'forbidden',
+          'Only an owner can change this machine.',
+        )
+        ..onMachines = () async => MachineList([nas]);
       await pumpApp(tester, core);
       await openPicker(tester, 'nas');
       await tester.tap(find.text('Laptop'));
