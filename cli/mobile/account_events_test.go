@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -306,4 +307,96 @@ func TestAccountEventsStopLeavesNothingRunning(t *testing.T) {
 	s.none(t)
 	e.stop() // a second stop, and a session without a loop, are fine
 	(*accountEvents)(nil).stop()
+}
+
+// Errors no retry cures end the loop (it idles until the session closes); a busy server (429) and a failing one (503)
+// keep it retrying.
+func TestAccountEventsStopRetryingWhatNoRetryCures(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       int
+		code         string
+		wantUpdate   bool
+		wantStopping bool
+	}{
+		{"app version refused", http.StatusUpgradeRequired, "update_required", true, true},
+		{"forbidden", http.StatusForbidden, "device_session_required", false, true},
+		{"too many waits", http.StatusTooManyRequests, "account_events_limit", false, false},
+		{"server error", http.StatusServiceUnavailable, "events_unavailable", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, p, s, delays := eventsCore(t)
+			e := startEvents(c)
+			s.next(t)
+			s.reply(tc.status, `{"error":{"code":"`+tc.code+`","message":"refused"}}`)
+			if tc.wantStopping {
+				s.none(t)
+				select {
+				case d := <-delays:
+					t.Fatalf("the loop slept %v after a refusal no retry cures", d)
+				default:
+				}
+			} else {
+				<-delays
+				s.next(t) // asked again
+			}
+			if tc.wantUpdate {
+				if event := waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "update" }); event == nil {
+					t.Fatal("no update event")
+				}
+			}
+			e.stop() // an idle loop still ends with its session
+		})
+	}
+}
+
+func TestAccountEventsStopWhenTheSignInIsGoneFromSecureStorage(t *testing.T) {
+	c, p, s, delays := eventsCore(t)
+	p.mu.Lock()
+	clear(p.secrets)
+	p.mu.Unlock()
+	e := startEvents(c)
+	s.none(t) // no credential, so no request
+	select {
+	case d := <-delays:
+		t.Fatalf("the loop slept %v instead of stopping", d)
+	default:
+	}
+	e.stop()
+}
+
+// An answer that lands after the session signed out announces nothing.
+func TestAccountEventsDoNotAnnounceAfterSignOut(t *testing.T) {
+	c, p, s, _ := eventsCore(t)
+	startEvents(c)
+	learn(t, s)
+	s.next(t) // held
+	c.mu.Lock()
+	signedOut := c.session
+	c.session = nil
+	c.mu.Unlock()
+	s.reply(200, `{"topics":{"tunnels":1}}`)
+	s.next(t) // it asked again: the answer was read, and dropped
+	if len(p.events) != 0 {
+		t.Fatalf("%d events after sign-out", len(p.events))
+	}
+	c.mu.Lock()
+	c.session = signedOut // so Close ends the loop
+	c.mu.Unlock()
+}
+
+// The token that says "the app came back" is spent by the wait that serves it: a stale one must not skip a later sleep.
+func TestAccountEventsBeginSpendsAStaleWakeToken(t *testing.T) {
+	c, _, _, _ := eventsCore(t)
+	_, scope := c.session.selected()
+	e := &accountEvents{core: c, s: c.session, wake: make(chan struct{}, 1)}
+	e.wake <- struct{}{}
+	request, end := e.begin(context.Background(), scope)
+	if request == nil {
+		t.Fatal("begin refused while the app is in front")
+	}
+	end()
+	if len(e.wake) != 0 {
+		t.Fatal("the stale wake token is still there: the next sleep would be skipped")
+	}
 }

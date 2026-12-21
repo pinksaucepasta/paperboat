@@ -7,9 +7,13 @@ import (
 	"errors"
 	"maps"
 	"math/rand/v2"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
 // The signed-in session holds one long poll on the server's account events (POST /v1/account/events/wait), as
@@ -27,6 +31,9 @@ const (
 // topicKinds is what the app reads again when an account topic moves. stored_files and team_inbox are not waited on:
 // the app's Inbox screens read them when opened. The server has no terminals topic; the terminal list changes with a
 // machine's state and access, so those say "terminals" too.
+// shortcut: the server's wait covers the account's own personal machines only: a teammate's or a team's machine (their
+// previews, tunnels, files and access) does not wake it (migration 470 publishes per machine), so the app also reads its
+// lists when it comes to the foreground; upgrade when the server's wait follows team machines.
 var topicKinds = map[string][]string{
 	"inventory":        {"machines", "terminals"},
 	"machine_services": {"machines"},
@@ -114,6 +121,10 @@ func (e *accountEvents) begin(ctx context.Context, scope uint64) (context.Contex
 	if e.paused {
 		return nil, nil
 	}
+	select { // a return that came while the last wait was still ending is served by this one: it must not skip a later sleep
+	case <-e.wake:
+	default:
+	}
 	request, cancel := context.WithCancelCause(ctx)
 	timed, stopTimer := context.WithTimeout(request, waitRequestTimeout)
 	e.request = cancel
@@ -176,6 +187,10 @@ func (e *accountEvents) run(ctx context.Context) {
 		}
 		if err != nil {
 			e.core.observe(apiFailure("Paperboat could not follow changes to your account", err))
+			if eventsRefused(err) { // no retry cures it: idle until the session ends
+				<-ctx.Done()
+				return
+			}
 			backoff = min(max(2*backoff, eventsMinBackoff), eventsMaxBackoff)
 			if !e.sleep(ctx, backoff+time.Duration(rand.Int64N(int64(backoff/2)+1))) {
 				return
@@ -202,11 +217,21 @@ func (e *accountEvents) run(ctx context.Context) {
 		switch {
 		case learning:
 		case len(kinds) > 0:
-			e.core.emit("data.changed", map[string]any{"kinds": slices.Sorted(maps.Keys(kinds))})
+			if e.core.signedIn(e.s) { // the answer may land after the session signed out
+				e.core.emit("data.changed", map[string]any{"kinds": slices.Sorted(maps.Keys(kinds))})
+			}
 		case !e.sleep(ctx, eventsEmptyGap):
 			return
 		}
 	}
+}
+
+// eventsRefused is an error that retrying cannot cure: this app version is refused, the server refuses the account's
+// events (403), or the secure storage no longer holds the sign-in. Network errors, 5xx and 429 are retried with backoff.
+func eventsRefused(err error) bool {
+	var refused *api.APIError
+	return versionFailure("", err) != nil || errors.Is(err, config.ErrSecretNotFound) ||
+		errors.As(err, &refused) && refused.Status == http.StatusForbidden
 }
 
 // waitAccount is one wait of the account's events, with the credential and client every other call of the core uses
