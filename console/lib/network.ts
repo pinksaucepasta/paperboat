@@ -217,6 +217,14 @@ export const roleLabel = (capability: Capability) => (capability === "tunnel" ? 
 /** What a region needs, in order: its machines are all ready, some are, none are, it is being drained, or it has none. */
 export type RegionState = "ready" | "degraded" | "draining" | "not_ready" | "empty"
 
+export const regionStateLabel: Record<RegionState, string> = {
+  ready: "Ready",
+  degraded: "Degraded",
+  draining: "Draining",
+  not_ready: "Not ready",
+  empty: "Empty",
+}
+
 export function regionState(region: Region, nodes: Node[]): RegionState {
   if (region.machines === 0 && nodes.length === 0) return "empty"
   if (nodes.length > 0 && nodes.every((node) => node.draining)) return "draining"
