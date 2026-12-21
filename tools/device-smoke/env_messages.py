@@ -47,7 +47,7 @@ def main():
     if code:
         raise RuntimeError('exec with no ENV assigned failed')
     # Read-only Team write: definitive, plain denial.
-    code, out, err = run('env', 'set', name, '--team', args.team, '--workspace', args.team,
+    code, out, err = run('env', 'set', name, '--team', '--workspace', args.team,
                          '--value-stdin', stdin='denied-value')
     message = out + err
     if code == 0:

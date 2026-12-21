@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 )
 
@@ -52,105 +54,168 @@ func (e *engine) recordRoot(kind, owner string) ([]byte, uint64, error) {
 				return key.Key, key.Epoch, nil
 			}
 		}
-		return nil, 0, errors.New("The current Team ENV key is not in this vault. Refresh Team key access before retrying.")
+		return nil, 0, errors.New("You don’t have this team’s current key. Ask an owner or admin for it.")
 	}
 	return nil, 0, env.ErrInvalid
 }
 
-func (e *engine) recordOperation(ctx context.Context, r request) (any, error) {
+// recordKey is the key of one place's records, and the epoch it belongs to.
+func (e *engine) recordKey(workspace, kind, owner, machine string) ([]byte, uint64, error) {
+	root, epoch, err := e.recordRoot(kind, owner)
+	if err != nil {
+		return nil, 0, err
+	}
+	key, err := env.VaultRecordKey(root, workspace, kind, owner, machine, epoch)
+	return key, epoch, err
+}
+
+// openRecord decrypts one record; the caller clears the value, which never leaves the engine.
+func (e *engine) openRecord(ctx context.Context, s recordState) (string, []byte, error) {
+	key, epoch, err := e.recordKey(s.WorkspaceID, s.Kind, s.Owner, s.Machine)
+	if err != nil {
+		return "", nil, err
+	}
+	defer clear(key)
+	record, err := recordDocument(s)
+	if err != nil || record.Claims.Issuer != e.head.Issuer || s.Epoch != epoch {
+		return "", nil, env.ErrInvalid
+	}
+	return env.OpenVaultRecord(ctx, record, key)
+}
+
+type recordName struct {
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
+}
+
+// recordNames opens every record and returns their names in the same order, never a value. A team's records come
+// back without a name while this vault does not hold the team's current key.
+func (e *engine) recordNames(ctx context.Context, r request) (any, error) {
 	if err := e.current(r.Vault); err != nil {
 		return nil, err
 	}
-	if r.Action == "record-id" || r.Action == "record-write" {
-		if err := env.ValidateVariableName(r.Name); err != nil {
+	names := make([]recordName, len(r.Records))
+	for i, record := range r.Records {
+		if record.Kind == "team" {
+			if _, epoch, err := e.recordRoot(record.Kind, record.Owner); err != nil || epoch != record.Epoch {
+				continue
+			}
+		}
+		name, value, err := e.openRecord(ctx, record)
+		clear(value)
+		if err != nil {
 			return nil, err
 		}
+		names[i] = recordName{Name: name, Deleted: record.Deleted}
 	}
-	workspace, kind, owner, machine := r.WorkspaceID, r.Kind, r.Owner, r.Machine
-	if r.Action == "record-name" {
-		if r.Record == nil {
-			return nil, env.ErrInvalid
-		}
-		workspace, kind, owner, machine = r.Record.WorkspaceID, r.Record.Kind, r.Record.Owner, r.Record.Machine
+	return map[string]any{"names": names}, nil
+}
+
+func (e *engine) createScope(ctx context.Context, r request) (any, error) {
+	if err := e.current(r.Vault); err != nil {
+		return nil, err
 	}
-	root, epoch, err := e.recordRoot(kind, owner)
+	root, epoch, err := e.recordRoot(r.Kind, r.Owner)
 	if err != nil {
 		return nil, err
 	}
-	key, err := env.VaultRecordKey(root, workspace, kind, owner, machine, epoch)
+	if r.Scope != nil {
+		return nil, env.ErrInvalid
+	}
+	anchor, err := env.SealVaultScope(ctx, env.VaultScopeClaims{Issuer: e.head.Issuer, WorkspaceID: r.WorkspaceID, OwnerKind: r.Kind, OwnerID: r.Owner, MachineID: r.Machine, KeyEpoch: epoch, Revision: 1, Previous: make([]byte, 32), WriterAccount: e.head.AccountID, WriterVaultGeneration: e.head.Generation}, root, e.keys.WriterSeed, map[string][]byte{})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"envelope": encoded(anchor.Raw)}, nil
+}
+
+// writeRecords seals the next revision of every variable in the request for one place. `records` are the place's
+// records now, deleted ones too: a name keeps its record.
+func (e *engine) writeRecords(ctx context.Context, r request) (any, error) {
+	if err := e.current(r.Vault); err != nil {
+		return nil, err
+	}
+	key, epoch, err := e.recordKey(r.WorkspaceID, r.Kind, r.Owner, r.Machine)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(key)
-	switch r.Action {
-	case "record-id":
-		id, err := env.VaultRecordIdentifier(key, r.Name)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]string{"record_id": id}, nil
-	case "record-name":
-		if r.Record.Epoch != epoch {
+	if r.Scope == nil {
+		return nil, env.ErrInvalid
+	}
+	anchor, err := scopeDocument(*r.Scope)
+	if err != nil {
+		return nil, err
+	}
+	c := anchor.Claims
+	if c.Issuer != e.head.Issuer || c.WorkspaceID != r.WorkspaceID || c.OwnerKind != r.Kind || c.OwnerID != r.Owner || c.MachineID != r.Machine || c.KeyEpoch != epoch {
+		return nil, env.ErrInvalid
+	}
+	variables, err := e.requestValues(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	current := make(map[string]recordState, len(r.Records))
+	for _, record := range r.Records {
+		if record.WorkspaceID != r.WorkspaceID || record.Kind != r.Kind || record.Owner != r.Owner || record.Machine != r.Machine || record.Epoch != epoch {
 			return nil, env.ErrInvalid
 		}
-		record, err := recordDocument(*r.Record)
+		current[record.RecordID] = record
+	}
+	if r.WindowsNames && !r.Deleted {
+		if err := e.refuseWindowsCollision(ctx, r.Records, variables); err != nil {
+			return nil, err
+		}
+	}
+	type mutation struct {
+		Expected uint64 `json:"expected_revision"`
+		Envelope string `json:"envelope"`
+	}
+	mutations := make([]mutation, 0, len(variables))
+	for _, variable := range variables {
+		id, err := env.VaultRecordIdentifier(key, variable.Name)
 		if err != nil {
 			return nil, err
 		}
-		if record.Claims.Issuer != e.head.Issuer {
-			return nil, env.ErrInvalid
+		old, exists := current[id]
+		if r.Deleted && (!exists || old.Deleted) {
+			return nil, errors.New(variable.Name + " is not set there.")
 		}
-		// The decrypted value is cleared here and never returned: the console only lists names.
-		name, value, err := env.OpenVaultRecord(ctx, record, key)
-		if err != nil {
-			return nil, err
-		}
-		clear(value)
-		return map[string]any{"name": name, "deleted": record.Claims.Deleted}, nil
-	case "scope-create":
-		if r.Scope != nil {
-			return nil, env.ErrInvalid
-		}
-		anchor, err := env.SealVaultScope(ctx, env.VaultScopeClaims{Issuer: e.head.Issuer, WorkspaceID: workspace, OwnerKind: kind, OwnerID: owner, MachineID: machine, KeyEpoch: epoch, Revision: 1, Previous: make([]byte, 32), WriterAccount: e.head.AccountID, WriterVaultGeneration: e.head.Generation}, root, e.keys.WriterSeed, map[string][]byte{})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]string{"envelope": encoded(anchor.Raw)}, nil
-	case "record-write":
-		if r.Scope == nil {
-			return nil, env.ErrInvalid
-		}
-		anchor, err := scopeDocument(*r.Scope)
-		if err != nil {
-			return nil, err
-		}
-		c := anchor.Claims
-		if c.Issuer != e.head.Issuer || c.WorkspaceID != workspace || c.OwnerKind != kind || c.OwnerID != owner || c.MachineID != machine || c.KeyEpoch != epoch {
-			return nil, env.ErrInvalid
-		}
-		id, err := env.VaultRecordIdentifier(key, r.Name)
-		if err != nil {
-			return nil, err
-		}
-		var previous uint64
-		if r.Record != nil {
-			old, err := recordDocument(*r.Record)
-			if err != nil {
-				return nil, err
-			}
-			o := old.Claims
-			if o.Issuer != e.head.Issuer || o.WorkspaceID != workspace || o.OwnerKind != kind || o.OwnerID != owner || o.MachineID != machine || o.KeyEpoch != epoch || o.RecordID != id {
+		if exists {
+			if document, err := recordDocument(old); err != nil || document.Claims.Issuer != e.head.Issuer {
 				return nil, env.ErrInvalid
 			}
-			previous = o.Revision
 		}
-		value := []byte(r.Value)
-		defer clear(value)
-		record, err := env.SealVaultRecord(ctx, env.VaultRecordClaims{Issuer: e.head.Issuer, WorkspaceID: workspace, OwnerKind: kind, OwnerID: owner, MachineID: machine, KeyEpoch: epoch, RecordID: id, Revision: previous + 1, Deleted: r.Deleted, WriterAccount: e.head.AccountID, WriterVaultGeneration: e.head.Generation}, key, e.keys.WriterSeed, r.Name, value)
+		value := []byte(variable.Value)
+		record, err := env.SealVaultRecord(ctx, env.VaultRecordClaims{Issuer: e.head.Issuer, WorkspaceID: r.WorkspaceID, OwnerKind: r.Kind, OwnerID: r.Owner, MachineID: r.Machine, KeyEpoch: epoch, RecordID: id, Revision: old.Revision + 1, Deleted: r.Deleted, WriterAccount: e.head.AccountID, WriterVaultGeneration: e.head.Generation}, key, e.keys.WriterSeed, variable.Name, value)
+		clear(value)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"expected_revision": previous, "envelope": encoded(record.Raw)}, nil
+		mutations = append(mutations, mutation{old.Revision, encoded(record.Raw)})
 	}
-	return nil, env.ErrInvalid
+	return map[string]any{"records": mutations, "names": variableNames(variables)}, nil
+}
+
+func (e *engine) refuseWindowsCollision(ctx context.Context, records []recordState, variables []dotenv.Variable) error {
+	byFold := map[string]string{}
+	for _, record := range records {
+		if record.Deleted {
+			continue
+		}
+		name, value, err := e.openRecord(ctx, record)
+		clear(value)
+		if err != nil {
+			return err
+		}
+		byFold[strings.ToUpper(name)] = name
+	}
+	for _, variable := range variables {
+		fold := strings.ToUpper(variable.Name)
+		if existing, ok := byFold[fold]; ok && existing != variable.Name {
+			return errors.New("Windows treats " + variable.Name + " and " + existing + " as the same variable, so both cannot be set for the same machines.")
+		}
+		byFold[fold] = variable.Name
+	}
+	return nil
 }

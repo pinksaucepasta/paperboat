@@ -95,8 +95,8 @@ func TestBuiltWasmInteroperatesWithNativeCode(t *testing.T) {
 	c := anchorDoc.Claims
 	anchor := scopeState{WorkspaceID: c.WorkspaceID, WriterPublic: encoded(protection.WriterPublic), OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, MachineID: c.MachineID, KeyEpoch: c.KeyEpoch, Revision: c.Revision, DocumentID: digest(anchorDoc.ID), Envelope: anchorRaw}
 	scope := map[string]any{"workspace_id": anchor.WorkspaceID, "writer_public": anchor.WriterPublic, "owner_kind": anchor.OwnerKind, "owner_id": anchor.OwnerID, "machine_id": anchor.MachineID, "key_epoch": anchor.KeyEpoch, "revision": anchor.Revision, "document_id": anchor.DocumentID, "envelope": anchor.Envelope}
-	written := peer.call(map[string]any{"action": "record-write", "vault": vault, "scope": scope, "workspace_id": "personal", "kind": "personal", "owner": v.Account, "machine": "", "name": "WASM_NAME", "value": "wasm value"})
-	recordRaw, _ := decode(written["envelope"].(string))
+	written := peer.call(map[string]any{"action": "records-write", "vault": vault, "scope": scope, "workspace_id": "personal", "kind": "personal", "owner": v.Account, "machine": "", "values": []map[string]any{{"name": "WASM_NAME", "value": "wasm value"}}})
+	recordRaw, _ := decode(written["records"].([]any)[0].(map[string]any)["envelope"].(string))
 	record, err := env.ParseVaultRecord(recordRaw, protection.WriterPublic)
 	if err != nil {
 		t.Fatalf("native code rejected the wasm record: %v", err)
@@ -120,12 +120,13 @@ func TestBuiltWasmInteroperatesWithNativeCode(t *testing.T) {
 	if err != nil || string(opened) != string(key) {
 		t.Fatalf("native open of wasm layer failed: %v", err)
 	}
-	// Native record -> wasm record-name (and the reply holds no value).
+	// Native record -> wasm record-names (and the reply holds no value).
 	nativeAnchor := createAnchor(t, e, v, "personal", "personal", v.Account, "")
 	nativeRecord := writeRecord(t, e, v, nativeAnchor, "NATIVE_NAME", "native value", nil)
-	named := peer.call(map[string]any{"action": "record-name", "vault": vault, "record": nativeRecord})
-	if named["name"] != "NATIVE_NAME" || named["deleted"] != false || len(named) != 2 {
-		t.Fatalf("wasm record-name reply: %v", named)
+	named := peer.call(map[string]any{"action": "record-names", "vault": vault, "records": []recordState{nativeRecord}})
+	name0 := named["names"].([]any)[0].(map[string]any)
+	if name0["name"] != "NATIVE_NAME" || name0["deleted"] != false || len(name0) != 2 || len(named) != 1 {
+		t.Fatalf("wasm record-names reply: %v", named)
 	}
 	interopRecording(t, peer, e)
 	// Wasm-initialized vault -> native unlock.

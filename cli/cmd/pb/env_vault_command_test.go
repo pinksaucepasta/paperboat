@@ -312,8 +312,8 @@ func TestPasswordVaultCommandSavesRecoveryBeforePublicationAndHidesCode(t *testi
 		return nil
 	}
 	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-		"Master password":         [][]byte{password},
-		"Confirm master password": [][]byte{password},
+		"Environment password":         [][]byte{password},
+		"Confirm environment password": [][]byte{password},
 	})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "init", "--recovery-file", path)
 	if err != nil {
@@ -323,7 +323,7 @@ func TestPasswordVaultCommandSavesRecoveryBeforePublicationAndHidesCode(t *testi
 		t.Fatal("initialization did not refresh already registered recipients after publication")
 	}
 	defer clear(code)
-	if len(code) == 0 || !publicationSawFile || !strings.Contains(stdout, "ENV vault operation completed.") {
+	if len(code) == 0 || !publicationSawFile || !strings.Contains(stdout, "Variables are set up and unlocked") {
 		t.Fatalf("publicationSawFile=%t code=%q stdout=%q", publicationSawFile, code, stdout)
 	}
 	if strings.Contains(stdout, string(code)) || strings.Contains(stderr, string(code)) {
@@ -344,8 +344,8 @@ func TestPasswordVaultCommandCommitErrorRetainsCodeAndResumeRetriesExactBytes(t 
 	defer clear(password)
 	fixture.control.failAfterCommit = true
 	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-		"Master password":         [][]byte{password},
-		"Confirm master password": [][]byte{password},
+		"Environment password":         [][]byte{password},
+		"Confirm environment password": [][]byte{password},
 	})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "init", "--recovery-file", path)
 	if err == nil || !strings.Contains(err.Error(), "retain the new recovery file") || !strings.Contains(err.Error(), "pb env resume") {
@@ -433,9 +433,9 @@ func TestPasswordVaultCommandBadRecoveryLeavesVaultCustodyUnchanged(t *testing.T
 		newPassword := []byte("replacement master password")
 		defer clear(newPassword)
 		ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-			"Recovery code":               [][]byte{badCode},
-			"New master password":         [][]byte{newPassword},
-			"Confirm new master password": [][]byte{newPassword},
+			"Recovery code":                    [][]byte{badCode},
+			"New environment password":         [][]byte{newPassword},
+			"Confirm new environment password": [][]byte{newPassword},
 		})
 		stdout, stderr, commandErr := executePasswordVaultCommand(t, ctx, "recover", "--recovery-file", path)
 		if commandErr == nil || !strings.Contains(commandErr.Error(), "retain the new recovery file") || strings.Contains(stdout, string(badCode)) || strings.Contains(stderr, string(badCode)) || strings.Contains(commandErr.Error(), string(badCode)) {
@@ -548,7 +548,7 @@ func TestPasswordVaultUnlockRefreshesRecipientsAndKeepsPendingRecovery(t *testin
 	if err := fixture.manager.Store.LockPasswordVault(fixture.manager.Issuer, fixture.manager.AccountID); err != nil {
 		t.Fatal(err)
 	}
-	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Master password": {password}})
+	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Environment password": {password}})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "unlock")
 	if err != nil || fixture.control.hostRefreshes != 1 || !strings.Contains(stdout, "completed") {
 		t.Fatalf("refreshes=%d err=%v stdout=%q stderr=%q", fixture.control.hostRefreshes, err, stdout, stderr)
