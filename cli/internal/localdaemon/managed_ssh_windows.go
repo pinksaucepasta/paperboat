@@ -211,14 +211,20 @@ func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey, d
 	}
 	_, err = managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
 		Home: cfg.Home, OwnerUID: cfg.OwnerUID, AliasDomain: domain,
-		ProxyCommand:       managedSSHProxyCommand(executable),
+		ProxyCommand:       ManagedSSHProxyCommandFor(cfg.Executable),
 		KnownHostsCommand:  executable + " __ssh-known-hosts --host %h --port %p",
 		AgentSocket:        agentSocket,
 		IdentityFile:       identityFile,
 		CertificateCommand: strings.ReplaceAll(short, `\`, "/"),
 		Targets:            targets,
+		LANPrefixes:        managedSSHLANPrefixes(cfg.LANSubnets),
 	})
 	return err
+}
+
+// ManagedSSHProxyCommandFor is the fragment's ProxyCommand for executable, in the form both Windows ssh flavours run.
+func ManagedSSHProxyCommandFor(executable string) string {
+	return managedSSHProxyCommand(quoteWindowsOpenSSH(windowsOpenSSHExecutable(executable)))
 }
 
 func windowsShortPath(path string) (string, error) {

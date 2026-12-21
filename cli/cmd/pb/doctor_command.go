@@ -368,6 +368,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 		{Code: "local_names", Run: func(ctx context.Context) doctorpkg.Check {
 			return doctorLocalNamesCheck(ctx, localAccessDomain(ctx), lookupLocalName)
 		}},
+		{Code: "lan_routes", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
 			return probeDoctorUDP(ctx, "udp4", "0.0.0.0:0", "udp_ipv4", "IPv4")
 		}},

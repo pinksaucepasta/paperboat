@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlifetime"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -49,6 +51,12 @@ func actionSSH(command *cobra.Command, args []string) error {
 	defer cancelConnect()
 	connect := *ctx
 	connect.Context = connectCtx
+	if host, user, ok := lanSSHOperand(args[0], func() string {
+		domain, _ := configuredManagedSSHDomain(&connect)
+		return domain
+	}); ok {
+		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
+	}
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], func() string {
 		domain, _ := configuredManagedSSHDomain(&connect)
 		return domain
@@ -273,14 +281,20 @@ func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port ui
 }
 
 func actionSSHProxy(command *cobra.Command, _ []string) error {
+	host, _ := command.Flags().GetString("host")
+	if prefixes, _ := command.Flags().GetString("direct-check"); prefixes != "" {
+		return lanSSHDirectCheck(host, prefixes, lanroute.LocalPrefixes)
+	}
 	if err := processlifetime.ArmParentDeath(command.Context()); err != nil {
 		return err
 	}
-	host, _ := command.Flags().GetString("host")
 	portText, _ := command.Flags().GetString("port")
 	proxyUser, _ := command.Flags().GetString("user")
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
+	}
+	if _, err := netip.ParseAddr(host); err == nil || managedssh.NumericIPv4Spelling(host) {
+		return proxyLANSSH(command, actionContext(command, nil), host, portText)
 	}
 	// The connection's one deadline (its parent pb ssh's, else a whole budget), shorter than OpenSSH's banner timer, so a
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
@@ -293,6 +307,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	setupCommand.Context = setupCtx
 	ctx = &setupCommand
 	domain, alias, machine, target, resolvedClient, err := sshProxyTarget(ctx, host)
+	if _, _, serviceErr := managedssh.ParseServiceHost(host, domain); errors.Is(err, managedssh.ErrSSHAliasInvalid) && serviceErr == nil {
+		return proxyLANSSH(command, ctx, host, portText)
+	}
 	if err != nil {
 		if timedOut := named(err); timedOut != err {
 			return timedOut
@@ -355,6 +372,15 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		}
 		return explainSSHDial(machine.Alias, err)
 	}
+	return proxySSHStream(command, connection, true, func(inputClosed bool) {
+		explainEndedSSHProxy(command, machine, inputClosed, func() (*api.Client, error) { return sshClientFor(ctx, nil) })
+	})
+}
+
+// proxySSHStream copies between OpenSSH (the proxy's stdin/stdout) and the opened stream until either side ends.
+// refusals: the stream may start with pb's refusal line (copySSHStream). ended, when set, runs after the copy with
+// whether OpenSSH closed its input first.
+func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, refusals bool, ended func(inputClosed bool)) error {
 	halfCloser, ok := connection.(interface{ CloseWrite() error })
 	if !ok {
 		_ = connection.Close()
@@ -366,8 +392,10 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		_ = connection.Close()
 	}()
 	input := &eofTracker{Reader: command.InOrStdin()}
-	err = copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
-	explainEndedSSHProxy(command, machine, input.sawEOF(), func() (*api.Client, error) { return sshClientFor(ctx, nil) })
+	err := copySSHStream(connection, halfCloser, input, command.OutOrStdout(), refusals)
+	if ended != nil {
+		ended(input.sawEOF())
+	}
 	return finishSSHProxy(command.Context(), err, input.sawEOF())
 }
 
@@ -565,6 +593,12 @@ func sshDialTimedOut(err error) bool {
 }
 
 func copySSHProxy(connection io.ReadWriteCloser, halfCloser interface{ CloseWrite() error }, input io.Reader, output io.Writer) error {
+	return copySSHStream(connection, halfCloser, input, output, true)
+}
+
+// copySSHStream copies both ways. refusals reads pb's refusal line first; a stream to a LAN host carries only that
+// host's bytes, so it never reads one (the host could send an unbounded line).
+func copySSHStream(connection io.ReadWriteCloser, halfCloser interface{ CloseWrite() error }, input io.Reader, output io.Writer, refusals bool) error {
 	type inputResult struct {
 		copyErr       error
 		closeWriteErr error
@@ -575,8 +609,10 @@ func copySSHProxy(connection io.ReadWriteCloser, halfCloser interface{ CloseWrit
 		inputDone <- inputResult{copyErr: copyErr, closeWriteErr: halfCloser.CloseWrite()}
 	}()
 	remote := bufio.NewReader(connection)
-	if refused := managedssh.ReadRefusal(remote); refused != nil {
-		return refused
+	if refusals {
+		if refused := managedssh.ReadRefusal(remote); refused != nil {
+			return refused
+		}
 	}
 	copied, outputErr := io.Copy(output, remote)
 	// A remote end with no byte at all: the stream ended before any banner or refusal line.

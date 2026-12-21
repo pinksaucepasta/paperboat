@@ -27,6 +27,9 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
+	// LANSubnets returns the published subnets this computer may route (the LAN route table); OpenSSH sends raw
+	// addresses inside them to pb's proxy. Nil: none. The fragment is rewritten at each inventory refresh.
+	LANSubnets func() []string
 }
 
 type DaemonConfig struct {
@@ -46,6 +49,8 @@ type DaemonConfig struct {
 	ProbePeer        func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (localapi.PeerProbeResult, error)
 	InspectorRequest func(context.Context, localapi.Peer, localapi.InspectorRequest) (localapi.InspectorResult, error)
 	RelayInventory   func(context.Context) (localapi.RelayInventory, error)
+	// LAN is the LAN route table the one PAC + proxy and ssh use (lanroute.Router). Optional.
+	LAN localapi.LANBroker
 	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
 	WorkerOpenSSH func(context.Context) (int, error)
 	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine

@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 )
 
@@ -113,7 +114,8 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		}
 	}
 	privateService, err := privatepreviewproxy.NewAccessService(privatepreviewproxy.AccessServiceConfig{
-		Proxy: privatepreviewproxy.AccessProxyConfig{Source: privateSource}, Configurator: privatePAC,
+		Proxy: privatepreviewproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource()}, Configurator: privatePAC,
+		NoDesktop: privateproxyconfig.UnsupportedOnly,
 	})
 	if err != nil {
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
@@ -204,6 +206,21 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
 	return &productionPreviewAssembly{runtime: runtime, dispatcher: dispatcher, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runCtx: ctx, runtimeDone: runtimeDone}, nil
+}
+
+// daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the
+// same PAC + proxy routes: the daemon holds the sign-in their grants are issued under. Without a daemon address
+// the proxy serves previews only.
+func daemonLANSource() privatepreviewproxy.LANSource {
+	paths, err := localapi.CurrentPaths(daemonPushUID())
+	if err == nil {
+		var client *localapi.Client
+		if client, err = localapi.NewClient(paths.SocketPath, 5*time.Second); err == nil {
+			return client
+		}
+	}
+	slog.Warn("LAN routes are off in the private access proxy: the local daemon's address is unknown", "error", err)
+	return nil
 }
 
 func controlHostname(raw string) string {

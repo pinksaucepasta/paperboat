@@ -27,6 +27,10 @@ type AccessServiceConfig struct {
 	Configurator PACConfigurator
 	// PollInterval bounds discovery latency for newly created private routes.
 	PollInterval time.Duration
+	// NoDesktop reports a configurator error that means there is no desktop setting to configure yet (a Linux
+	// host whose user has not logged in to a desktop). The proxy then serves anyway (ssh and explicit proxy
+	// users need no PAC) and installing is retried at the polling cadence, without reporting. Optional.
+	NoDesktop func(error) bool
 }
 
 // AccessService owns the local CONNECT listener and its system PAC setting as
@@ -81,8 +85,13 @@ func (s *AccessService) Start(ctx context.Context) error {
 	if s.running || s.proxy != nil {
 		return ErrAccessProxyInvalid
 	}
+	noDesktop := func(err error) bool { return s.config.NoDesktop != nil && s.config.NoDesktop(err) }
+	recoverFirst := false
 	if err := s.config.Configurator.Recover(ctx); err != nil {
-		return &ConfiguratorError{Err: err}
+		if !noDesktop(err) {
+			return &ConfiguratorError{Err: err}
+		}
+		recoverFirst = true
 	}
 	runContext, cancel := context.WithCancel(ctx)
 	proxy, err := StartAccessProxy(ctx, s.config.Proxy)
@@ -93,6 +102,7 @@ func (s *AccessService) Start(ctx context.Context) error {
 	discoveryContext, discoveryCancel := context.WithTimeout(runContext, 15*time.Second)
 	pacURL, err := proxy.publishPAC(discoveryContext, "")
 	discoveryCancel()
+	discoveryFailed := err != nil
 	if err != nil {
 		// Discovery is an availability dependency, not permission to publish an
 		// invented empty route set. Keep the listener unpublished and retry below.
@@ -102,16 +112,21 @@ func (s *AccessService) Start(ctx context.Context) error {
 			return errors.Join(err, ctx.Err(), context.Cause(ctx), proxy.Close())
 		}
 		observePrivateAccessAttempt(runContext, err)
+	} else if recoverFirst {
+		pacURL = ""
 	} else if err := s.config.Configurator.Install(ctx, pacURL); err != nil {
-		cancel()
-		return errors.Join(&ConfiguratorError{Err: err}, proxy.Close())
+		if !noDesktop(err) {
+			cancel()
+			return errors.Join(&ConfiguratorError{Err: err}, proxy.Close())
+		}
+		pacURL, recoverFirst = "", true
 	}
 	s.proxy = proxy
 	s.running = true
 	s.cancel = cancel
 	s.done = make(chan struct{})
 	s.pacURL = pacURL
-	go s.monitor(runContext, proxy, s.done, pacURL == "")
+	go s.monitor(runContext, proxy, s.done, discoveryFailed, recoverFirst)
 	return nil
 }
 
@@ -152,13 +167,12 @@ func (s *AccessService) PACURL() (string, bool) {
 	return s.pacURL, true
 }
 
-func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done chan struct{}, failureEpisode bool) {
+func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done chan struct{}, failureEpisode, recoverInstall bool) {
 	defer safego.Report()
 	defer close(done)
 	timer := time.NewTimer(s.config.PollInterval)
 	defer timer.Stop()
 	var pending string
-	recoverInstall := false
 	delay := s.config.PollInterval
 	for {
 		select {
@@ -201,7 +215,9 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 			}
 		}
 		if err != nil {
-			if !failureEpisode {
+			if s.config.NoDesktop != nil && s.config.NoDesktop(err) {
+				recoverInstall = true // retried quietly until a desktop session appears
+			} else if !failureEpisode {
 				observePrivateAccessAttempt(ctx, err)
 				failureEpisode = true
 			}
