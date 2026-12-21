@@ -33,6 +33,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
+import { LoadError } from "@/components/load-error"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -86,7 +87,8 @@ function ChooseMachine() {
 function MachineInbox({ machineId }: { machineId: string }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const { data: machine } = useMachine(machineId)
+  const found = useMachine(machineId)
+  const machine = found.data
   const inbox = useApiQuery({
     ...inboxQuery(machineId, workspace?.id ?? ""),
     enabled: Boolean(workspace && machine?.online),
@@ -126,6 +128,9 @@ function MachineInbox({ machineId }: { machineId: string }) {
 
   const empty = !loading && rows.length === 0 && !q && !inbox.isError
 
+  // A removed machine (an old link) would otherwise load forever.
+  if (found.isError && !machine)
+    return <LoadError what="this machine" error={found.error} retry={() => found.refetch()} />
   if (offline) {
     return (
       <Empty className="py-16" data-inbox-offline>
