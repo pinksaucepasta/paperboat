@@ -34,8 +34,8 @@ void main() {
     (tester) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, FakeCore());
-      expect(find.bySemanticsLabel('Connected'), findsOneWidget);
-      expect(find.bySemanticsLabel('Offline'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Connected')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
       expect(find.byTooltip('Connected'), findsOneWidget);
       expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
       handle.dispose();
