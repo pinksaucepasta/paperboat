@@ -101,6 +101,12 @@ func (b *darwinBackend) newTarget() objc.ID {
 					go b.click(action)
 				}
 			}},
+			// An accessory app is not active while its status item menu is open, and a control in an inactive app draws
+			// grey: the connection switch showed a grey track when on. Activating the app as the menu opens draws it
+			// blue, as in an active window (probe: macos-26, appActive=false/key=false grey, activated blue).
+			{Cmd: sel("menuWillOpen:"), Fn: func(objc.ID, objc.SEL, objc.ID) {
+				objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("activateIgnoringOtherApps:"), true)
+			}},
 			// The connection switch in its menu row: the same action a click on a menu item runs.
 			{Cmd: selSwitched, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
 				if action := gostr(sender.Send(sel("identifier"))); action != "" {
@@ -209,6 +215,7 @@ func (b *darwinBackend) show(menu tray.Menu) {
 		b.setIcon(menu.Icon)
 		b.item.Send(sel("button")).Send(sel("setToolTip:"), nsstr(menu.Tooltip))
 		root := b.buildMenu(menu.Items)
+		root.Send(sel("setDelegate:"), b.target)
 		b.item.Send(sel("setMenu:"), root)
 		root.Send(selRelease)
 	})
