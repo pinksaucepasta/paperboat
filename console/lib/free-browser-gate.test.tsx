@@ -5,10 +5,10 @@ import { AudienceChoice, audiences, isGated, upgradeHref } from "@/components/tu
 test("on Free a public link says a browser admits only its owner; on Pro it is anyone with the link", () => {
   expect(audiences(false).public.label).toBe("Anyone with the link")
   const free = audiences(true).public
-  expect(free.label).toBe("Only you, webhooks open")
+  expect(free.label).toBe("You, plus webhooks and APIs")
   expect(free.detail).toContain("APIs and webhooks get through")
   const choice = renderToStaticMarkup(<AudienceChoice name="t" value="public" gated onChange={() => {}} />)
-  expect(choice).toContain("Only you, webhooks open")
+  expect(choice).toContain("You, plus webhooks and APIs")
   expect(choice).not.toContain("Anyone with the link")
 })
 

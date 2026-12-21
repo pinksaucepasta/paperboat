@@ -31,8 +31,8 @@ const anyone = { label: "Anyone with the link", detail: "Nobody signs in. Only t
 export const audiences = (gated: boolean): Record<Mode, { label: string; detail: string }> => ({
   public: gated
     ? {
-        label: "Only you, webhooks open",
-        detail: "You sign in to open it in a browser. APIs and webhooks get through without it.",
+        label: "You, plus webhooks and APIs",
+        detail: "You sign in to open it in a browser. Webhooks and APIs get through without signing in.",
       }
     : anyone,
   private: {
