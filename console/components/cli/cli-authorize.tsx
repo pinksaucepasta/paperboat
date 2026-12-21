@@ -115,7 +115,7 @@ function Request({ code }: { code: string }) {
   if (data.state === "denied") {
     return (
       <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Sign-in denied">
-        {device} was not signed in. Run pb login again if this was a mistake.
+        {device} was not signed in. Run <Login /> again if this was a mistake.
       </Outcome>
     )
   }
@@ -231,21 +231,24 @@ function Failure({ error }: { error: Error }) {
   if (status === 404) {
     return (
       <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Code not found">
-        Check the code in your terminal, or run pb login again for a new one.
+        Check the code in your terminal, or run <Login /> again for a new one.
       </Outcome>
     )
   }
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="Couldn’t load the request">
-      <ErrorMessage error={error} /> Reload the page to try again.
+      <ErrorMessage error={error} />
+      <span className="block">Reload the page to try again.</span>
     </Outcome>
   )
 }
 
+const Login = () => <code className="font-mono text-[0.95em] whitespace-nowrap text-white">pb login</code>
+
 function Expired() {
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white/75" />} title="This code expired">
-      Run pb login again for a new code.
+      Run <Login /> again for a new code.
     </Outcome>
   )
 }

@@ -193,7 +193,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
       ) : (
         <>
           <MachineRequests team={team.data} admin={admin} me={me.data} />
-          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
 
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -212,16 +211,13 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
             {view === "members" ? (
               <MembersTable team={team.data} members={shownMembers} emails={emails} me={me.data} actor={actor} />
             ) : invitations.isError ? (
-              <div className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
-                Couldn’t load invitations.
-                <Button variant="outline" size="sm" onClick={() => invitations.refetch()}>
-                  Retry
-                </Button>
-              </div>
+              <LoadError what="invitations" error={invitations.error} retry={() => invitations.refetch()} />
             ) : (
               <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
             )}
           </section>
+
+          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
 
           {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
           {admin && <TeamConfigDefault team={team.data.team_id} />}
@@ -526,7 +522,7 @@ function InvitationsTable({
     <table className="w-full table-fixed text-sm">
       <colgroup>
         <col />
-        <col className="w-28" />
+        <col className="hidden w-28 sm:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="w-40" />
@@ -534,7 +530,7 @@ function InvitationsTable({
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
           <th>Email</th>
-          <th>Role</th>
+          <th className="hidden sm:table-cell">Role</th>
           <th className="hidden md:table-cell">Invited by</th>
           <th className="hidden md:table-cell">Expires</th>
           <th aria-label="Actions" />
@@ -550,9 +546,14 @@ function InvitationsTable({
             <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3">
               <td>
                 <Person email={invitation.email} />
+                <span className="block pl-11 text-xs text-muted-foreground sm:hidden">
+                  {roleLabels[invitation.role] ?? invitation.role}
+                </span>
                 {teamLive.mail && <Delivery invitation={invitation} />}
               </td>
-              <td className="text-muted-foreground">{roleLabels[invitation.role] ?? invitation.role}</td>
+              <td className="hidden text-muted-foreground sm:table-cell">
+                {roleLabels[invitation.role] ?? invitation.role}
+              </td>
               <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
               <td className="hidden text-muted-foreground md:table-cell">
                 <Time iso={invitation.expires_at} relative />
@@ -580,11 +581,6 @@ function InvitationsTable({
       </tbody>
       {invitations.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
-      )}
-      {(revoke.error ?? resend.error) && (
-        <caption className="caption-bottom py-2 text-sm text-destructive">
-          {(revoke.error ?? resend.error)!.message}
-        </caption>
       )}
     </table>
   )

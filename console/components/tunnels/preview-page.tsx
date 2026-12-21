@@ -155,7 +155,7 @@ function Loaded({ preview }: { preview: Preview }) {
       {!over && (
         <Section title="Who can open it">
           <AudienceRow {...audiences(isGated(preview))[preview.access_mode]} />
-          {preview.access_mode !== "team" && preview.route_id && isRouting(preview) && (
+          {preview.route_id && isRouting(preview) && (
             <ViewerAccess
               target={{ kind: "preview", id: preview.id, routeId: preview.route_id }}
               teamOwned={Boolean(preview.owner_team_id)}

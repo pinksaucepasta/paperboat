@@ -4140,7 +4140,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "persistent": {
@@ -4545,7 +4546,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "generation": {

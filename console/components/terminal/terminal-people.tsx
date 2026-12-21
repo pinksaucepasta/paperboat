@@ -119,7 +119,10 @@ export function TerminalPeople({
   const [removing, setRemoving] = useState<Person | null>(null)
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l bg-background text-sm" aria-label="People">
+    <aside
+      // Over the terminal on a phone, beside it from there up.
+      className="flex w-80 shrink-0 flex-col border-l bg-background text-sm max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:w-full max-sm:border-l-0"
+      aria-label="People">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
         <h2 className="flex-1 font-medium">
           People <span className="font-normal text-muted-foreground tabular-nums">{people.length || ""}</span>

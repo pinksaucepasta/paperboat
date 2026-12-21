@@ -201,6 +201,7 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const [terms, setTerms] = useShellState<string | null>("billing/billing-page.tsx:terms", null)
+  const [asked, setAsked] = useState(false)
   if (products.isPending) return <Skeleton className="h-24 w-full" />
   if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
@@ -230,10 +231,15 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
           product={product}
           canManage={billing.can_manage}
           terms={terms}
+          onMissingTerms={() => setAsked(true)}
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
       ))}
-      <CheckoutConsent terms={terms} onChange={setTerms} />
+      {billing.can_manage ? (
+        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+      ) : (
+        <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
+      )}
     </Section>
   )
 }
@@ -243,12 +249,14 @@ function PlanOffer({
   product,
   canManage,
   terms,
+  onMissingTerms,
   verb,
 }: {
   workspace: Workspace
   product: BillingProduct
   canManage: boolean
   terms: string | null
+  onMissingTerms: () => void
   verb: string
 }) {
   const queryClient = useQueryClient()
@@ -279,15 +287,8 @@ function PlanOffer({
           </span>
         </span>
         <Button
-          disabled={!canManage || terms === null || checkout.isPending}
-          title={
-            canManage
-              ? terms !== null
-                ? undefined
-                : "Tick the box below to continue."
-              : "Only the workspace owner can change billing."
-          }
-          onClick={() => checkout.mutate()}
+          disabled={!canManage || checkout.isPending}
+          onClick={() => (terms === null ? onMissingTerms() : checkout.mutate())}
         >
           {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
           {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}

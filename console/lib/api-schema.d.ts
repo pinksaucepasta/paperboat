@@ -10934,7 +10934,7 @@ export interface components {
             owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
             target: components["schemas"]["PreviewTunnelTarget"];
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** @constant */
             persistent: false;
             /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
@@ -11028,7 +11028,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;

@@ -115,7 +115,7 @@ export function SettingRow({
   htmlFor,
   children,
 }: {
-  label: string
+  label: React.ReactNode
   description?: React.ReactNode
   htmlFor?: string
   children: React.ReactNode
