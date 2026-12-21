@@ -24,6 +24,8 @@ import (
 var (
 	ErrAppOffline       = errors.New("app is offline")
 	ErrAppDeliveryLimit = errors.New("too many sends wait for this app")
+	// ErrAppDeliveryTaken: the terminal session already holds files for another app (a browser delivery's id is the session's).
+	ErrAppDeliveryTaken = errors.New("this terminal session holds files for another app")
 )
 
 const (
@@ -39,13 +41,18 @@ const (
 const appSessionWhere = `id=$1 AND user_id=$2 AND device_type='app' AND state='active' AND revoked_at IS NULL
  AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL`
 
-// App is one of the account's signed-in apps, as a send destination.
+// App is one of the account's signed-in apps, as a device that can receive files. Capabilities names what it
+// supports, as a machine's do, so a client shows only the actions the device has.
 type App struct {
-	ID         string     `json:"id"`
-	Label      string     `json:"label"`
-	Online     bool       `json:"online"`
-	LastSeenAt *time.Time `json:"last_seen_at"`
+	ID           string     `json:"id"`
+	Label        string     `json:"label"`
+	Online       bool       `json:"online"`
+	LastSeenAt   *time.Time `json:"last_seen_at"`
+	Capabilities []string   `json:"capabilities"`
 }
+
+// appCapabilityFileReceive is the one capability of an app: it hosts nothing and receives files into its Inbox.
+const appCapabilityFileReceive = "file_receive"
 
 // AppDelivery is a send held on one of the account's machines until this app collects it.
 type AppDelivery struct {
@@ -107,7 +114,7 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	defer rows.Close()
 	total = -1
 	for rows.Next() {
-		var app App
+		app := App{Capabilities: []string{appCapabilityFileReceive}}
 		var seen sql.NullTime
 		if err := rows.Scan(&app.ID, &app.Label, &seen, &total); err != nil {
 			return nil, 0, nil, err
@@ -159,16 +166,8 @@ func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID,
 	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, appID, "files"); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	var lastSeen sql.NullTime
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&lastSeen)
-	if errors.Is(err, sql.ErrNoRows) {
-		return AppDeliveryGrant{}, ErrNotFound
-	}
-	if err != nil {
+	if err := s.requireAppOnline(ctx, userID, appID); err != nil {
 		return AppDeliveryGrant{}, err
-	}
-	if !lastSeen.Valid || s.now().Sub(lastSeen.Time) >= appOnlineWindow {
-		return AppDeliveryGrant{}, ErrAppOffline
 	}
 	machine, err := s.appDeliveryMachine(ctx, userID, sourceMachineID)
 	if err != nil {
@@ -181,6 +180,66 @@ func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID,
 	}
 	input := mint.CredentialInput{SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
 	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+}
+
+// requireAppOnline is ErrNotFound unless appID is one of the user's active apps, and ErrAppOffline unless
+// Paperboat is open on it (seen within appOnlineWindow).
+func (s *Service) requireAppOnline(ctx context.Context, userID, appID string) error {
+	var lastSeen sql.NullTime
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !lastSeen.Valid || s.now().Sub(lastSeen.Time) >= appOnlineWindow {
+		return ErrAppOffline
+	}
+	return nil
+}
+
+// BrowserAppDelivery is where the console uploads what an app will collect: the delivery, which is the terminal
+// session whose encrypted connection carries the upload, and the machine holding it.
+type BrowserAppDelivery struct {
+	DeliveryID string `json:"delivery_id"`
+	MachineID  string `json:"machine_id"`
+}
+
+// maxBrowserDeliveryFiles is app_deliveries.file_count's bound (migration 573).
+const maxBrowserDeliveryFiles = 10000
+
+// HoldBrowserAppDelivery records that the user's own terminal session (the console's upload connection, owner
+// role) will fill the spool of its machine for an app of the same account. The delivery takes the terminal
+// session's id: the host files the browser's upload under its session, and the app collects with the delivery id
+// as its session, so it is shown exactly these files. The app must be open and the machine must receive files and
+// be online; another account's app or terminal session is ErrNotFound.
+func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, terminalSessionID string, fileCount int, intent TransferIntent) (BrowserAppDelivery, error) {
+	if appID == "" || terminalSessionID == "" || len(terminalSessionID) > maxAppBatchIDBytes || fileCount < 1 || fileCount > maxBrowserDeliveryFiles || intent.Direction != "" {
+		return BrowserAppDelivery{}, ErrInvalidTransferIntent
+	}
+	if err := s.checkTransferIntent(intent); err != nil {
+		return BrowserAppDelivery{}, err
+	}
+	if err := s.requireAppOnline(ctx, userID, appID); err != nil {
+		return BrowserAppDelivery{}, err
+	}
+	var machineID string
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT user_machine_id FROM user_machine_terminal_sessions WHERE id=$1 AND owner_account=$2 AND desired_state='open' AND runtime_state NOT IN ('closed','exited','deleted') AND deleted_at IS NULL`, terminalSessionID, userID).Scan(&machineID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BrowserAppDelivery{}, ErrNotFound
+	}
+	if err != nil {
+		return BrowserAppDelivery{}, err
+	}
+	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
+		return BrowserAppDelivery{}, err
+	}
+	id, err := s.holdAppDeliveryAs(ctx, terminalSessionID, userID, appID, machineID, terminalSessionID, fileCount, intent.DeclaredBytes, s.now().UTC())
+	if err != nil {
+		return BrowserAppDelivery{}, err
+	}
+	return BrowserAppDelivery{DeliveryID: id, MachineID: machineID}, nil
 }
 
 // AppDeliveries lists what waits for this app, after dropping its expired deliveries.
@@ -274,12 +333,23 @@ func (s *Service) appDeliveryMachine(ctx context.Context, userID, machineID stri
 // holdAppDelivery records (or, for a renewal of the same batch, extends) where the app collects the batch. A
 // per-app advisory lock makes the count-then-insert limit exact under concurrent sends.
 func (s *Service) holdAppDelivery(ctx context.Context, userID, appID, machineID, batchID string, fileCount int, totalBytes int64, now time.Time) (string, error) {
+	return s.holdAppDeliveryAs(ctx, "", userID, appID, machineID, batchID, fileCount, totalBytes, now)
+}
+
+// holdAppDeliveryAs is holdAppDelivery with the delivery's id chosen by the caller (empty: a new one).
+func (s *Service) holdAppDeliveryAs(ctx context.Context, wantID, userID, appID, machineID, batchID string, fileCount int, totalBytes int64, now time.Time) (string, error) {
 	expires := now.Add(appDeliveryLifetime)
 	var id string
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		id = ""
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery:'||$1))`, appID); err != nil {
 			return err
+		}
+		if wantID != "" {
+			// Two apps racing for one terminal session's id: the second waits, then sees it taken (409, not a key violation).
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('app_delivery_id:'||$1))`, wantID); err != nil {
+				return err
+			}
 		}
 		err := tx.QueryRow(ctx, `UPDATE app_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
  WHERE app_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, appID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
@@ -293,7 +363,21 @@ func (s *Service) holdAppDelivery(ctx context.Context, userID, appID, machineID,
 		if waiting >= maxAppDeliveries {
 			return ErrAppDeliveryLimit
 		}
-		id = newID("delivery")
+		if id = wantID; id == "" {
+			id = newID("delivery")
+		} else {
+			// A browser delivery's id is its terminal session's: one app per session. An expired row of another app frees it.
+			if _, err := tx.Exec(ctx, `DELETE FROM app_deliveries WHERE id=$1 AND expires_at<=$2`, id, now); err != nil {
+				return err
+			}
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app_deliveries WHERE id=$1)`, id).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return ErrAppDeliveryTaken
+			}
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO app_deliveries(id,user_id,app_session_id,source_machine_id,batch_id,file_count,total_bytes,created_at,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, userID, appID, machineID, batchID, fileCount, totalBytes, now, expires)
 		return err

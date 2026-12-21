@@ -1,9 +1,9 @@
 "use client"
 
-import { ShareNetworkIcon, TerminalIcon } from "@phosphor-icons/react"
+import { PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useParams, usePathname, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation"
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react"
+import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
+import { createContext, useContext } from "react"
 import { meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { machineTabs } from "@/lib/sections"
@@ -16,10 +16,8 @@ import { MachineTags } from "@/components/machine-tags"
 import { MachineStatus } from "@/components/machine-status"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
-import { MinimizedTerminal, QuickTerminal, useTerminalSession, type TerminalDock } from "@/components/quick-terminal"
-import { useIsMobile } from "@/hooks/use-mobile"
+import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -41,27 +39,10 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   const router = useRouter()
   const pathname = usePathname()
   const { data: machine, isPending, isError, refetch } = useMachine(machineId)
-  // `?terminal=open` (the list's "Quick terminal") opens the terminal whenever it arrives, even
-  // on a page Next kept alive from an earlier visit; the parameter is then removed.
-  const searchParams = useSearchParams()
-  const terminalRequested = searchParams.get("terminal") === "open"
-  const [terminal, setTerminal] = useState<"closed" | "open" | "minimized">("closed")
-  const [handledRequest, setHandledRequest] = useState(false)
-  if (terminalRequested && !handledRequest) {
-    setHandledRequest(true)
-    setTerminal("open")
-  }
-  if (!terminalRequested && handledRequest) setHandledRequest(false)
-  useEffect(() => {
-    if (terminalRequested) router.replace(pathname, { scroll: false })
-  }, [terminalRequested, pathname, router])
-  const session = useTerminalSession(machine, terminal !== "closed")
-  const dock = useTerminalDock()
   // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
   const me = useApiQuery(meQuery).data
   const personalOwner = useWorkspaceId() === "personal" && Boolean(me) && machine?.owner_account === me?.id
-  const isMobile = useIsMobile()
 
   const base = `/machines/${machineId}`
   const tab = pathname.slice(base.length).replace(/^\//, "").split("/")[0] ?? ""
@@ -124,10 +105,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
               Share
             </Button>
           )}
-          <Button variant="secondary" size="lg" onClick={() => setTerminal("open")} disabled={terminal === "open"}>
-            <TerminalIcon data-icon="inline-start" />
-            Quick terminal
-          </Button>
+          <NewTerminalButton machine={machine} variant="secondary" />
         </div>
         <MachineTabs base={base} tab={tab} />
       </div>
@@ -138,47 +116,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   return (
     <MachineContext value={machine}>
       {header}
-      {/* Docked, the height goes on this wrapper: the panel group sets height: 100% inline, over any class.
-          Without a definite height the terminal grows with its output and has nothing to scroll. */}
-      <div className={terminal === "open" && !isMobile ? "h-[calc(100svh-var(--header-height))]" : "min-h-0 flex-1"}>
-        {terminal === "open" && !isMobile ? (
-          <ResizablePanelGroup orientation={dock.value === "bottom" ? "vertical" : "horizontal"}>
-            <ResizablePanel minSize="30%">{content}</ResizablePanel>
-            <ResizableHandle />
-            <ResizablePanel defaultSize="35%" minSize="15%">
-              <QuickTerminal
-                machine={machine}
-                session={session}
-                dock={dock.value}
-                onDock={dock.set}
-                onMinimize={() => setTerminal("minimized")}
-                onClose={() => setTerminal("closed")}
-              />
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          content
-        )}
-      </div>
-      {/* Phones have no room to dock, so the terminal takes the whole screen. */}
-      {terminal === "open" && isMobile && (
-        <div className="fixed inset-0 z-50 pt-[env(safe-area-inset-top)]">
-          <QuickTerminal
-            machine={machine}
-            session={session}
-            onMinimize={() => setTerminal("minimized")}
-            onClose={() => setTerminal("closed")}
-          />
-        </div>
-      )}
-      {terminal === "minimized" && (
-        <MinimizedTerminal
-          machine={machine}
-          session={session}
-          onRestore={() => setTerminal("open")}
-          onClose={() => setTerminal("closed")}
-        />
-      )}
+      <div className="min-h-0 flex-1">{content}</div>
       <TeamsUpgradeDialog reason="machine" open={sharing} onOpenChange={setSharing} />
     </MachineContext>
   )
@@ -213,7 +151,7 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
 }
 
 /**
- * The loaded header's title and detail lines (their line heights) and Quick terminal (always there;
+ * The loaded header's title and detail lines (their line heights) and New terminal (always there;
  * Share, for owners, sits left of it) over the real tabs.
  */
 export function MachineSkeleton({ machineId, children }: { machineId?: string; children: React.ReactNode }) {
@@ -262,8 +200,8 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
             </Button>
           )}
           <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-            <TerminalIcon data-icon="inline-start" />
-            Quick terminal
+            <PlusIcon data-icon="inline-start" />
+            New terminal
           </Button>
         </div>
         <MachineTabs base={machineId && `/machines/${machineId}`} tab={tab} />
@@ -275,34 +213,4 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
       </div>
     </>
   )
-}
-
-/** Where the quick terminal docks, remembered in this browser like an editor's panel position. */
-const dockKey = "pb-terminal-dock"
-const dockListeners = new Set<() => void>()
-
-function useTerminalDock(): { value: TerminalDock; set: (dock: TerminalDock) => void } {
-  const value = useSyncExternalStore(
-    (listener) => {
-      dockListeners.add(listener)
-      return () => dockListeners.delete(listener)
-    },
-    () => {
-      try {
-        return localStorage.getItem(dockKey) === "right" ? "right" : "bottom"
-      } catch {
-        return "bottom"
-      }
-    },
-    () => "bottom" as TerminalDock,
-  )
-  const set = (dock: TerminalDock) => {
-    try {
-      localStorage.setItem(dockKey, dock)
-    } catch {
-      // Not remembered without storage; the panel still moves.
-    }
-    dockListeners.forEach((listener) => listener())
-  }
-  return { value, set }
 }

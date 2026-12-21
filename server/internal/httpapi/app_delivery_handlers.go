@@ -23,6 +23,8 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	// The console's Apps tab lists them too, with its cookie session.
 	mux.Handle("GET /v1/apps", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appList(opts.Machines)))))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
+	// The console sends to an app through its own terminal connection: only a browser sign-in may hold one.
+	mux.Handle("POST /v1/apps/{app_id}/deliveries", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, appBrowserDelivery(opts.Machines)))))
 	mux.Handle("GET /v1/app-deliveries", read(appDeliveryList(opts.Machines)))
 	mux.Handle("POST /v1/app-deliveries/{delivery_id}/descriptor", connect(appDeliveryCollect(opts.Machines)))
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
@@ -101,6 +103,36 @@ func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
+// appBrowserDelivery holds a delivery for the console: the browser's upload over its own terminal session
+// (terminal_session_id) goes into that session's machine and the app collects it from there.
+func appBrowserDelivery(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Session.ID == "" || p.Client != nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "A browser sign-in is required.")
+			return
+		}
+		limitEnvironmentJSON(w, r, 4096)
+		var body struct {
+			TerminalSessionID string `json:"terminal_session_id"`
+			FileCount         int    `json:"file_count"`
+			DeclaredBytes     int64  `json:"declared_bytes"`
+		}
+		if !decodeStrictJSON(w, r, &body) {
+			return
+		}
+		held, err := service.HoldBrowserAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), body.TerminalSessionID, body.FileCount, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: body.DeclaredBytes})
+		if errors.Is(err, usermachines.ErrInvalidTransferIntent) {
+			writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "terminal_session_id, a file_count of 1 to 10000 and declared_bytes of at least 1 are required.")
+			return
+		}
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: held})
+	}
+}
+
 func appDeliveryList(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -162,6 +194,8 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "source_machine_id, batch_id, a file_count within the policy, transfer_mode (automatic or unlimited) and declared_bytes are required.")
 	case errors.Is(err, usermachines.ErrAppOffline):
 		writeError(w, r, http.StatusConflict, "app_offline", "The Paperboat app is offline. Open it on that device, then send again.")
+	case errors.Is(err, usermachines.ErrAppDeliveryTaken):
+		writeError(w, r, http.StatusConflict, "terminal_session_in_use", "This terminal already holds files for another app. Send again.")
 	case errors.Is(err, usermachines.ErrAppDeliveryLimit):
 		writeError(w, r, http.StatusTooManyRequests, "app_delivery_limit", "Too many sends wait for this app. Open Paperboat on it to collect them first.")
 	case errors.Is(err, usermachines.ErrNotFound):

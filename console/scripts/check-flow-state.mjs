@@ -294,56 +294,6 @@ for (const way of ["back", "forward", "esc", "close"]) {
   })
 }
 
-// 8) Quick terminal survives a machine switch (needs key={machineId}).
-{
-  try {
-  await goto("/terminals")
-  await goto("/machines/m-alpha")
-  const qt = page.getByRole("button", { name: "Quick terminal", exact: true }).filter({ visible: true })
-  if ((await qt.count()) === 0) pass("quick-terminal / picker", true, "SKIP: no Quick terminal button")
-  else {
-    await qt.first().click()
-    await sleep(2000)
-    const openDisabled = await page.getByRole("button", { name: "Quick terminal", exact: true }).filter({ visible: true }).first().isDisabled().catch(() => false)
-    pass("quick-terminal / opens on flow-alpha", openDisabled)
-    // Switch machine via the breadcrumb picker.
-    const trigger = page.getByRole("button", { name: /flow-alpha/ }).filter({ visible: true })
-    if ((await trigger.count()) === 0) pass("quick-terminal / picker", true, "SKIP: no machine picker")
-    else {
-      await trigger.first().click()
-      await sleep(1000)
-      const search = page.getByRole("combobox").filter({ visible: true })
-      if ((await search.count()) > 0) await search.first().fill("flow-beta")
-      await sleep(1000)
-      const opt = page.getByRole("option", { name: /flow-beta/ }).filter({ visible: true })
-      if ((await opt.count()) === 0) pass("quick-terminal / picker", true, "SKIP: flow-beta not offered")
-      else {
-        await opt.first().click()
-        await sleep(2000)
-        const onBeta = here().includes("/machines/m-beta")
-        const stillOpen = await page.getByRole("button", { name: "Quick terminal", exact: true }).filter({ visible: true }).first().isDisabled().catch(() => true)
-        pass("quick-terminal / picker switches machine", onBeta, here())
-        pass("quick-terminal / picker closes first terminal", !stillOpen, stillOpen ? "alpha terminal still open on beta" : "")
-      }
-    }
-    // Back-abandon: open on alpha, go back, two pages, back again.
-    await goto("/terminals")
-    await goto("/machines/m-alpha")
-    await page.getByRole("button", { name: "Quick terminal", exact: true }).filter({ visible: true }).first().click()
-    await sleep(1500)
-    await page.goBack().catch(() => {})
-    await sleep(800)
-    await visitTwo([])
-    await viaList("Machines", "flow-alpha")
-    const closed = await page.getByRole("button", { name: "Quick terminal", exact: true }).filter({ visible: true }).first().isDisabled().catch(() => "missing")
-    pass("quick-terminal / back+return closed", closed === false, String(closed))
-  }
-  } catch (error) {
-    await page.keyboard.press("Escape").catch(() => {})
-    pass("quick-terminal", false, `stale UI blocked navigation: ${String(error).split("\n")[0].slice(0, 160)}`)
-  }
-}
-
 // 9) Command palette left open.
 for (const way of ["back", "forward"]) {
   try {

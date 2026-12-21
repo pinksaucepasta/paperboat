@@ -51,6 +51,8 @@ type PreparedFile = {
 type FilePasteOperation = {
   controller: AbortController
   batchID: string
+  /** Set when the machine holds the files for this app of the account instead of publishing them to its Inbox. */
+  appId?: string
   prepared: PreparedFile[]
   policy?: FilePastePolicy
   createStarted: boolean
@@ -301,6 +303,11 @@ function checkAborted(operation: FilePasteOperation): void {
   if (operation.controller.signal.aborted) throw new FilePasteError("canceled")
 }
 
+/** The state of a finished transfer: published to the Inbox, or pending when the machine holds it for an app. */
+const settledState = (operation: FilePasteOperation) => (operation.appId ? "pending" : "published")
+const isSettled = (operation: FilePasteOperation, transfer: TransferManifest) =>
+  transfer.state === settledState(operation) && (Boolean(operation.appId) || Boolean(transfer.receipt_path))
+
 export class FilePasteUploader {
   /** Where the machine published the files of the last finished upload, in order (the Inbox paths). */
   receipts: string[] = []
@@ -319,7 +326,12 @@ export class FilePasteUploader {
     this.onCleanupFailure = onCleanupFailure
   }
 
-  async upload(files: File[]): Promise<string> {
+  /**
+   * Uploads the files to the machine's Inbox and resolves with their quoted paths. With `appId` they are held on the
+   * machine for that app to collect (a delivery the server holds under this terminal session): nothing is published,
+   * the paths are empty, and the upload is done once the machine has them all.
+   */
+  async upload(files: File[], appId?: string): Promise<string> {
     if (this.active) throw new FilePasteError("busy")
     if (!files.length) throw new FilePasteError("invalid_request")
     let settle!: () => void
@@ -329,6 +341,7 @@ export class FilePasteUploader {
     const operation: FilePasteOperation = {
       controller: new AbortController(),
       batchID: createBatchID(),
+      appId,
       prepared: [],
       createStarted: false,
       completed: false,
@@ -371,6 +384,7 @@ export class FilePasteUploader {
       const createRequest = {
         action: "create",
         batch_id: operation.batchID,
+        ...(appId && { app_id: appId }),
         files: operation.prepared.map(({ file, sha256 }) => ({ basename: file.name, size: file.size, sha256 })),
       }
       operation.createStarted = true
@@ -397,7 +411,7 @@ export class FilePasteUploader {
         const prepared = operation.prepared[index]
         const transferID = prepared.transferID!
         const current = await this.getTransfer(operation, transferID)
-        if (current.state === "published") {
+        if (current.state === settledState(operation)) {
           completedBytes += prepared.file.size
           continue
         }
@@ -483,22 +497,21 @@ export class FilePasteUploader {
       const firstID = operation.prepared[0].transferID!
       const completion = await this.complete(operation, firstID)
       const first = manifest(record(completion)?.transfer)
-      if (first.transfer_id !== firstID || first.state !== "published" || !first.receipt_path) {
+      if (first.transfer_id !== firstID || !isSettled(operation, first)) {
         throw new FilePasteError("invalid_response")
       }
-      const paths: string[] = [first.receipt_path]
+      const paths: string[] = first.receipt_path ? [first.receipt_path] : []
       for (const prepared of operation.prepared.slice(1)) {
         const transferID = prepared.transferID!
         const completed = await this.complete(operation, transferID)
         const transfer = manifest(record(completed)?.transfer)
-        if (transfer.transfer_id !== transferID || transfer.state !== "published" || !transfer.receipt_path)
-          throw new FilePasteError("invalid_response")
-        paths.push(transfer.receipt_path)
+        if (transfer.transfer_id !== transferID || !isSettled(operation, transfer)) throw new FilePasteError("invalid_response")
+        if (transfer.receipt_path) paths.push(transfer.receipt_path)
       }
       checkAborted(operation)
       operation.completed = true
       this.receipts = paths
-      return quoteRemotePaths(paths)
+      return appId ? "" : quoteRemotePaths(paths)
     } catch (reason) {
       const code = errorCode(reason)
       let cleanupFailed = false
@@ -552,7 +565,7 @@ export class FilePasteUploader {
         transferID,
         reason instanceof FilePasteError ? reason.failedConnectionID : undefined,
       )
-      if (current.state === "published" && current.receipt_path) return { transfer: current }
+      if (isSettled(operation, current)) return { transfer: current }
       return this.request(operation, { action: "complete", transfer_id: transferID }, "retry")
     }
   }

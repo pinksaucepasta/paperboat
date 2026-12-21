@@ -27,8 +27,8 @@ const mobileKeys: { label: string; key: MobileKey | "CTRL" | "ALT"; description:
 
 /**
  * The terminal itself, in the chosen theme, with what can sit over it: progress while it
- * connects or catches up, why it stopped, file drops and uploads. Pages and the quick terminal
- * put their own controls around it.
+ * connects or catches up, why it stopped, file drops and uploads. The terminal page puts its own
+ * controls around it.
  */
 export function TerminalSurface({
   connection,

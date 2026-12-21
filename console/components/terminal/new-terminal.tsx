@@ -34,21 +34,23 @@ export function useStartShell() {
   })
 }
 
-/** Terminals open in their own tab; `/terminals/new` starts the shell there (see StartTerminal). */
-/** Opens a terminal in a new tab: on `machine` directly, or on one picked from the workspace's machines. */
-export function NewTerminalButton({ machine }: { machine?: Machine }) {
+/** Terminals open in their own browser tab; `/terminals/new` starts the shell there (see StartTerminal). */
+export function openNewTerminal(machine: Pick<Machine, "id">, workspaceId: string) {
+  const params = new URLSearchParams({ machine: machine.id, workspace: workspaceId })
+  window.open(`/terminals/new?${params}`, "_blank", "noopener")
+}
+
+/** Opens a new terminal in a new tab: on `machine` directly, or on one picked from the workspace's machines. */
+export function NewTerminalButton({ machine, variant }: { machine?: Machine; variant?: "secondary" }) {
   const workspace = useWorkspace()
-  const start = (target: Machine) => {
-    const params = new URLSearchParams({ machine: target.id, workspace: workspace?.id ?? "personal" })
-    window.open(`/terminals/new?${params}`, "_blank", "noopener")
-  }
+  const start = (target: Machine) => openNewTerminal(target, workspace?.id ?? "personal")
   if (!machine) return <MachinePickerButton onChoose={start} />
   const ready = canHostTerminal(machine)
   return (
     <Tooltip>
       {/* A disabled button gets no pointer events, so the tooltip sits on a wrapper. */}
       <TooltipTrigger render={<span className="inline-flex" />}>
-        <Button size="lg" disabled={!ready} onClick={() => start(machine)}>
+        <Button size="lg" variant={variant} disabled={!ready} onClick={() => start(machine)}>
           <PlusIcon data-icon="inline-start" />
           New terminal
         </Button>

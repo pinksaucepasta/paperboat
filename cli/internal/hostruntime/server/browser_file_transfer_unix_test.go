@@ -318,3 +318,84 @@ func TestAdmittedBrowserTransferOutlivesCredentialAndRejectsRevocation(t *testin
 		t.Fatal("revoked transfer remained accessible")
 	}
 }
+
+// A browser upload for an app is held in the spool for that app, not published to the Inbox: it completes as
+// pending, only that app's own session lists it, and the browser resumes only the app it named.
+func TestBrowserFileTransferHoldsUploadForAnApp(t *testing.T) {
+	d, a := browserTransferFixture(t)
+	data := []byte("for the phone")
+	files := []filetransfer.File{{Basename: "photo.jpg", Size: int64(len(data)), SHA256: browserTransferHash(data)}}
+	create := func(app string) operation.Outcome {
+		return browserTransferCall(t, d, a, map[string]any{"action": "create", "batch_id": "browser_app_batch", "app_id": app, "files": files})
+	}
+	if out := create("app/../etc"); out.ErrorCode != "invalid_request" {
+		t.Fatalf("an app id with a path was accepted: %q", out.ErrorCode)
+	}
+	for _, own := range []string{a.MachineID, browserTransferSource(a)} {
+		if out := create(own); out.ErrorCode != "invalid_request" {
+			t.Fatalf("app id %q (this machine or this browser) was accepted: %q", own, out.ErrorCode)
+		}
+	}
+	out := create("app_phone")
+	if out.ErrorCode != "" {
+		t.Fatal(out.ErrorCode)
+	}
+	var created struct {
+		Transfers []store.FileTransfer `json:"transfers"`
+	}
+	if err := json.Unmarshal(out.Result, &created); err != nil || len(created.Transfers) != 1 {
+		t.Fatalf("create result %v", err)
+	}
+	id := created.Transfers[0].ID
+	if out := create("app_other"); out.ErrorCode != "not_found_or_forbidden" {
+		t.Fatalf("resumed another app's batch: %q", out.ErrorCode)
+	}
+	if out := browserTransferChunk(t, d, a, id, 0, data, browserTransferHash(data)); out.ErrorCode != "" {
+		t.Fatal(out.ErrorCode)
+	}
+	out = browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": id})
+	if out.ErrorCode != "" {
+		t.Fatal(out.ErrorCode)
+	}
+	var done struct {
+		Transfer store.FileTransfer `json:"transfer"`
+	}
+	if err := json.Unmarshal(out.Result, &done); err != nil || done.Transfer.State != "pending" || done.Transfer.ReceiptPath != "" {
+		t.Fatalf("completion %#v %v", done.Transfer, err)
+	}
+	service := d.config.FileTransfers
+	for _, other := range []struct{ client, session string }{{"app_other", a.SessionID}, {"app_phone", "another_session"}} {
+		if held, err := service.Pending(context.Background(), other.client, other.session, 10); err != nil || len(held) != 0 {
+			t.Fatalf("%v saw the held file: %v %v", other, held, err)
+		}
+	}
+	if held, err := service.Pending(context.Background(), "app_phone", a.SessionID, 10); err != nil || len(held) != 1 || held[0].ID != id {
+		t.Fatalf("the app's own session does not list its file: %v %v", held, err)
+	}
+}
+
+// A batch belongs to the path it was created for: an Inbox batch is not resumed as an app's, nor an app's as the Inbox's.
+func TestBrowserFileTransferBatchKeepsItsPath(t *testing.T) {
+	d, a := browserTransferFixture(t)
+	data := []byte("one file")
+	files := []filetransfer.File{{Basename: "one.txt", Size: int64(len(data)), SHA256: browserTransferHash(data)}}
+	create := func(batch, app string) string {
+		payload := map[string]any{"action": "create", "batch_id": batch, "files": files}
+		if app != "" {
+			payload["app_id"] = app
+		}
+		return browserTransferCall(t, d, a, payload).ErrorCode
+	}
+	if code := create("browser_inbox_path", ""); code != "" {
+		t.Fatal(code)
+	}
+	if code := create("browser_inbox_path", "app_phone"); code != "not_found_or_forbidden" {
+		t.Fatalf("an Inbox batch resumed as an app's: %q", code)
+	}
+	if code := create("browser_app_path", "app_phone"); code != "" {
+		t.Fatal(code)
+	}
+	if code := create("browser_app_path", ""); code != "not_found_or_forbidden" {
+		t.Fatalf("an app's batch resumed as the Inbox's: %q", code)
+	}
+}

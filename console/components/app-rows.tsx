@@ -1,44 +1,51 @@
 "use client"
 
+import { UploadSimpleIcon } from "@phosphor-icons/react"
+import { useState } from "react"
 import type { App } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { Time } from "@/components/time"
 import { StatusDot } from "@/components/machine-status"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { SendToAppDialog } from "@/components/files/file-dialogs"
+import { RowMenus, type Entry } from "@/components/row-menus"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-/** The Apps tab's table: phones and TVs signed in with the Paperboat app, one row each (no address, versions or actions). */
-export function AppsTable({ apps, pending, rows }: { apps: App[] | undefined; pending: boolean; rows: number }) {
+/**
+ * The actions of a device that is an app, from what it supports: a phone that receives files offers "Send files",
+ * where a machine offers a terminal. Only what the row cannot do itself is here (a phone's row opens nothing).
+ */
+function useAppMenu(app: App) {
+  const [dialog, setDialog] = useState(false)
+  const entries: Entry[] = app.capabilities.includes("file_receive")
+    ? [{ kind: "item", label: "Send files…", icon: UploadSimpleIcon, onSelect: () => setDialog(true) }]
+    : []
+  // Mounted only while open, so each opening starts from the app's current state.
+  return { entries, dialogs: dialog && <SendToAppDialog app={app} onClose={() => setDialog(false)} /> }
+}
+
+/** A phone or TV signed in with the Paperboat app: one row of the Devices list, under the machines' columns. */
+export function AppRow({ app }: { app: App }) {
+  const { entries, dialogs } = useAppMenu(app)
   return (
-    <table className="w-full table-fixed text-sm">
-      <colgroup>
-        <col />
-        <col className="w-[34%] md:w-[28%]" />
-      </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-          <th>App</th>
-          <th>Last seen</th>
+    <RowMenus
+      label={`Actions for ${app.label}`}
+      entries={entries}
+      dialogs={dialogs}
+      row={(actions) => (
+        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+          <td>
+            <div className="flex h-[1lh] min-w-0 items-center gap-2">
+              <span className="block truncate-x trim-cap font-medium">{app.label}</span>
+              <AppDot app={app} />
+            </div>
+          </td>
+          <td className="hidden text-muted-foreground md:table-cell">Paperboat app</td>
+          <td className="hidden lg:table-cell" />
+          <td className="hidden lg:table-cell" />
+          <td className="text-right">{actions}</td>
         </tr>
-      </thead>
-      <tbody className="divide-y divide-divider">
-        {pending && <TableRowsSkeleton rows={rows} columns={[{ bar: "w-28", dot: true }, { bar: "w-20" }]} />}
-        {apps?.map((app) => (
-          <tr key={app.id} className="transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3">
-            <td>
-              <div className="flex h-[1lh] min-w-0 items-center gap-2">
-                <span className="block truncate-x trim-cap font-medium">{app.label}</span>
-                <AppDot app={app} />
-              </div>
-            </td>
-            <td className="text-muted-foreground">
-              {app.last_seen_at ? <Time iso={app.last_seen_at} relative /> : "Never"}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      )}
+    />
   )
 }
 

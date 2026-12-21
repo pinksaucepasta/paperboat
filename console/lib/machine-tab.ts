@@ -1,28 +1,17 @@
-/** The Machines page's tabs (`?tab=`; Machines, the default, has no parameter). */
-export type MachineTab = "direct" | "recipes" | "apps"
+/** The Devices page's tabs (`?tab=`; Devices, the default, has no parameter). */
+export type MachineTab = "direct" | "recipes"
 
-export const parseMachineTab = (value: string | null | undefined): MachineTab =>
-  value === "recipes" || value === "apps" ? value : "direct"
+export const parseMachineTab = (value: string | null | undefined): MachineTab => (value === "recipes" ? "recipes" : "direct")
 
 /** A tab's first page, as far as the tab rule needs it. */
 type TabCount = { total: number | undefined; isError: boolean }
 
 /**
- * The tabs to show, in order. A user who never used recipes or signed in an app sees no such tab, unless a search
- * is on, the tab is the one selected, or its list failed to load. Recipes are searched like machines (text and
- * filters: `searching`); apps by text only (`text`). `apps` is undefined where apps do not belong (a team workspace).
+ * The tabs to show, in order. A user who never used recipes sees no Recipe machines tab, unless a search or filter is on,
+ * the tab is the one selected, or its list failed to load. (Phones and TVs signed in with the app are rows of the
+ * Devices tab itself.)
  */
-export function shownTabs(
-  selected: MachineTab,
-  searching: boolean,
-  text: boolean,
-  recipes: TabCount,
-  apps: TabCount | undefined,
-): MachineTab[] {
-  const shown = (tab: MachineTab, on: boolean, count: TabCount) => selected === tab || on || count.isError || (count.total ?? 0) > 0
-  return [
-    "direct",
-    ...(shown("recipes", searching, recipes) ? (["recipes"] as const) : []),
-    ...(apps && shown("apps", text, apps) ? (["apps"] as const) : []),
-  ]
+export function shownTabs(selected: MachineTab, searching: boolean, recipes: TabCount): MachineTab[] {
+  const shown = selected === "recipes" || searching || recipes.isError || (recipes.total ?? 0) > 0
+  return ["direct", ...(shown ? (["recipes"] as const) : [])]
 }

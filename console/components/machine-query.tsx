@@ -10,7 +10,7 @@ import { parseMachineTab, type MachineTab } from "@/lib/machine-tab"
  */
 const MachineQuery = createContext<[string, (query: string) => void] | null>(null)
 
-/** The page's URL as it was when the page was last shown: `?q=`, `?page=` and `?tab=` (recipes, apps). */
+/** The page's URL as it was when the page was last shown: `?q=`, `?page=` and `?tab=` (recipes). */
 export type { MachineTab }
 export type MachineUrl = { q: string; page: number; tab: MachineTab }
 const UrlContext = createContext<MachineUrl>({ q: "", page: 1, tab: "direct" })

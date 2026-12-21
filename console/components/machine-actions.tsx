@@ -4,7 +4,8 @@ import { CoffeeIcon, CopyIcon, PencilSimpleIcon, TerminalIcon, TrashIcon } from 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { api, idempotencyKey, type Machine } from "@/lib/api"
+import { api, idempotencyKey, useWorkspace, type Machine } from "@/lib/api"
+import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
 import { useMachineHostnames } from "@/lib/machine-domains"
 import { EditMachineDialog } from "@/components/machine-edit"
 import { RemoveMachineDialog } from "@/components/machine-remove"
@@ -43,12 +44,13 @@ function useMachineMenu(machine: Machine) {
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null)
 
   const availability = useKeepAwake(machine)
+  const workspace = useWorkspace()
 
   const copy = (value: string, what: string) => () => void copyWithToast(value, what)
   const [hostname] = useMachineHostnames(machine.alias)
 
   const entries: Entry[] = [
-    { kind: "item", label: "Quick terminal", icon: TerminalIcon, href: `/machines/${machine.id}?terminal=open` },
+    { kind: "item", label: "New terminal", icon: TerminalIcon, disabled: !canHostTerminal(machine), onSelect: () => openNewTerminal(machine, workspace?.id ?? "personal") },
     { kind: "separator" },
     ...(hostname
       ? [{ kind: "item" as const, label: "Copy address", icon: CopyIcon, onSelect: copy(hostname, "Address") }]

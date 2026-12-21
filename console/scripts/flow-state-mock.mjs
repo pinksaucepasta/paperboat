@@ -101,6 +101,7 @@ const machine = (id, alias, platform) =>
   })
 const MACHINES = [machine("m-alpha", "flow-alpha", "linux"), machine("m-beta", "flow-beta", "darwin")]
 let enrollment = null
+let terminalCount = 1
 const recipeSeed = () =>
   Object.assign(synth({ $ref: "RecipeView" }), { id: "r-flow", name: "flow-recipe", workspace: "personal", revision: 1, token: "mock-secret-token", source: 'machines: ["flow-alpha"]\n', format: "yaml", created_by: "acct-flow", created_at: now(), updated_at: now(), expires_at: now() })
 
@@ -112,6 +113,7 @@ const server = http.createServer((req, res) => {
     const path = url.pathname.replace(/^\/v1\//, "").replace(/\/$/, "")
     const method = req.method
     const cookie = req.headers.cookie ?? ""
+    let m
     const send = (status, payload, headers = {}) => {
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
       res.end(JSON.stringify(payload))
@@ -131,11 +133,28 @@ const server = http.createServer((req, res) => {
       return send(200, { data: data ?? {} })
     }
     if (method === "GET" && path === "machines" && !path.includes("/")) return send(200, { data: { items: MACHINES, pagination: synth({ $ref: "InventoryOffsetPagination" }), total: 2 } })
+    // Apps (phones, TVs) are devices of the Devices list; terminal sessions feed the terminal page's tabs.
+    if (method === "GET" && path === "apps")
+      return send(200, { data: { total: 2, items: [
+        { id: "app-pixel", label: "Pixel 9", online: true, last_seen_at: now(), capabilities: ["file_receive"] },
+        { id: "app-tv", label: "Living room TV", online: false, last_seen_at: null, capabilities: ["file_receive"] },
+      ] } })
+    if (method === "POST" && (m = path.match(/^apps\/([^/]+)\/deliveries$/))) return send(200, { data: { delivery_id: JSON.parse(body || "{}").terminal_session_id, machine_id: "m-alpha" } })
+    if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
+      const id = `term-${++terminalCount}`
+      return send(200, { data: Object.assign(synth({ $ref: "UserMachineTerminalSession" }) ?? {}, { id, name: `shell-${terminalCount}` }) })
+    }
+    if (method === "GET" && (m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
+      const id = decodeURIComponent(m[1])
+      const op = opFor(method, path)
+      const session = synth(op.schema)
+      for (const k of Object.keys(session)) if (Array.isArray(session[k])) session[k] = []
+      return send(200, { data: Object.assign(session, { id, name: `shell-${id.replace(/^term-/, "")}`, role: "owner", can_manage: true, state: "running", target: Object.assign(session.target ?? {}, { machine_id: "m-alpha", name: "flow-alpha" }) }) })
+    }
     if (method === "POST" && path === "machine-enrollments") {
       enrollment = Object.assign(synth({ $ref: "MachineEnrollmentStart" }), { id: "enr-flow", operation_id: "op-flow", state: "awaiting_bootstrap", generation: 1, expires_at: now(), created_at: now(), updated_at: now(), bootstrap_token: "mock-secret-token", bootstrap_command: "curl -fsSL https://example.test/install.sh | PB_TOKEN='mock-secret-token' sh", server_url: "https://example.test" })
       return send(200, { data: enrollment })
     }
-    let m
     if ((m = path.match(/^machines\/([^/]+)$/)) && method === "GET") {
       const found = MACHINES.find((x) => x.id === m[1])
       return found ? send(200, { data: found }) : send(404, { error: { code: "not_found", message: "Not found." } })
