@@ -147,6 +147,7 @@ func TestPostgresVaultRecordsCASAtomicSnapshotAndDeletion(t *testing.T) {
 	if err := store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.environment_vault_layer_fences WHERE owner_id=$1`, account).Scan(&afterFence); err != nil || afterFence != fence {
 		t.Fatal("ordinary record edit revoked key grant", err)
 	}
+	assertWorkspaceRecords(ctx, t, store, service, account, ids[1])
 	service.SetClock(func() time.Time { return time.Now().UTC().Add(11 * time.Minute) })
 	if _, err := service.ListVaultRecords(ctx, account, c, VaultRecordsQuery{Limit: 1, Cursor: frozen.NextCursor}); !errors.Is(err, ErrVaultRecordCursorExpired) {
 		t.Fatal("expired snapshot cursor accepted", err)
@@ -310,4 +311,72 @@ func TestPostgresVaultRecordsCurrentInventoryAndHistoryBudgets(t *testing.T) {
 		t.Fatalf("current revision = %d, err = %v", record.Revision, err)
 	}
 
+}
+
+// assertWorkspaceRecords checks the one list of everything an account can read: the live records of every place, in
+// pages, without a removed variable, a removed machine's values or another account's.
+func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, service *Service, account, live string) {
+	t.Helper()
+	list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "")
+	if err != nil || len(list.Records) != 1 || list.Records[0].RecordID != live || list.Records[0].Revision != 2 || list.NextCursor != "" {
+		t.Fatalf("workspace list = %d records, cursor %q, err %v; want the one live record", len(list.Records), list.NextCursor, err)
+	}
+	machines := []string{"machine_a_" + account, "machine_b_" + account}
+	defer func() {
+		if _, err := store.SQL().ExecContext(context.WithoutCancel(ctx), `DELETE FROM paperboat.environment_vault_scopes WHERE machine_id=ANY($1)`, machines); err != nil {
+			t.Error(err)
+		}
+		if _, err := store.SQL().ExecContext(context.WithoutCancel(ctx), `DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, machines); err != nil {
+			t.Error(err)
+		}
+	}()
+	const each = 128 // the most one place holds
+	for _, machine := range machines {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'linux','amd64','/list','offline','released')`, machine, account, "environment_"+machine); err != nil {
+			t.Fatal(err)
+		}
+		c := VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: account, MachineID: machine}
+		header := fixtureScopeHeader(account, "personal", account, 1, 1, 1, make([]byte, 32))
+		header.MachineID = machine
+		if _, err := service.PutVaultScope(ctx, account, "personal", "personal", account, machine, VaultScopePut{OperationID: "record_anchor_" + machine, Envelope: b64Vault(vaultScopeFixture(t, header, 11))}); err != nil {
+			t.Fatal(err)
+		}
+		in := VaultRecordsPut{OperationID: "record_list_" + machine}
+		for i := range each {
+			in.Records = append(in.Records, VaultRecordMutation{Envelope: vaultRecordFixture(t, c, account, fmt.Sprintf("%064x", i+1), 1, 1, false)})
+		}
+		if _, err := service.PutVaultRecords(ctx, account, c, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; page == 0 || cursor != ""; page++ {
+		list, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", cursor)
+		if err != nil || page > 1 {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		for _, record := range list.Records {
+			seen[record.MachineID+" "+record.RecordID] = true
+		}
+		cursor = list.NextCursor
+	}
+	if len(seen) != 1+2*each {
+		t.Fatalf("the pages held %d different records, want %d", len(seen), 1+2*each)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, machines[0]); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = service.ListVaultWorkspaceRecords(ctx, account, "personal", ""); err != nil || len(list.Records) != 1+each {
+		t.Fatalf("after a machine was removed the list has %d records, err %v", len(list.Records), err)
+	}
+	if _, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatal("an account without a vault got a list", err)
+	}
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", ""); err == nil {
+		t.Fatal("a workspace the account is not in got a list")
+	}
+	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "personal", "not a cursor"); !errors.Is(err, ErrProtocolInvalid) {
+		t.Fatal("a malformed cursor was accepted", err)
+	}
 }

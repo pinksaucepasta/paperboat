@@ -15439,6 +15439,37 @@
           }
         }
       },
+      "VaultWorkspaceRecords": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "records"
+        ],
+        "properties": {
+          "records": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/VaultRecordState"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "VaultWorkspaceRecordsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VaultWorkspaceRecords"
+          }
+        }
+      },
       "EnvironmentVaultRecordReplacement": {
         "type": "object",
         "additionalProperties": false,
@@ -55483,6 +55514,52 @@
           }
         },
         "description": "Human cookies, human bearer credentials and helper credentials cannot authorize this machine-control operation. Machine proof binds the exact machine installation, request body and operation ID."
+      }
+    },
+    "/v1/environment/records": {
+      "get": {
+        "operationId": "list_environment_workspace_records",
+        "summary": "Read the live encrypted ENV records this account may read in a workspace",
+        "description": "The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live encrypted records, a page at a time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultWorkspaceRecordsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of this workspace."
+          }
+        }
       }
     },
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {
