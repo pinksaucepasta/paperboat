@@ -7,7 +7,7 @@ appId: cloud.paperboat.app
       - tapOn: "Open navigation menu"
 - runFlow:
     when:
-      visible: "VPN, On"
+      visible: "VPN, On.*"
     commands:
-      - tapOn: "VPN, On"
-- extendedWaitUntil: {visible: "VPN, Off", timeout: 30000}
+      - tapOn: "VPN, On.*"
+- extendedWaitUntil: {visible: "VPN, Off.*", timeout: 30000}

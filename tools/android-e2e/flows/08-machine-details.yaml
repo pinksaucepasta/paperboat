@@ -3,7 +3,7 @@ appId: cloud.paperboat.app
 # A machine's details list its terminal sessions, previews and tunnels, each tab with its count.
 - launchApp:
     stopApp: false
-- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
 - runFlow:
     file: _machine-page.yaml
     env: {ALIAS: "e2e-a"}

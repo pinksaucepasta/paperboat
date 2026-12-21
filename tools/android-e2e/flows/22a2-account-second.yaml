@@ -9,6 +9,6 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- assertNotVisible: "e2e-a"
-- assertNotVisible: "e2e-b"
+- assertNotVisible: "e2e-a.*"
+- assertNotVisible: "e2e-b.*"
 - takeScreenshot: 22-second-account-machines

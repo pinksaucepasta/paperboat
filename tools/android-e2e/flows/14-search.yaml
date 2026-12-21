@@ -7,7 +7,7 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
 - takeScreenshot: ${MODE}-search-01-home
 - tapOn: "Search machines"
 - takeScreenshot: ${MODE}-search-02-focused
@@ -23,7 +23,7 @@ appId: cloud.paperboat.app
 - pressKey: Back
 - takeScreenshot: ${MODE}-search-06-back-keyboard
 - pressKey: Back
-- assertVisible: "e2e-a"
+- assertVisible: "e2e-a.*"
 - assertVisible: "Search machines"
 - takeScreenshot: ${MODE}-search-07-back-search
 # Rotate with text in the field and back.
@@ -37,7 +37,7 @@ appId: cloud.paperboat.app
 # Keyboard open and closed.
 - hideKeyboard
 - takeScreenshot: ${MODE}-search-10-keyboard-closed
-- tapOn: "e2e"
+- tapOn: "e2e-a.*"
 - takeScreenshot: ${MODE}-search-11-keyboard-open
 - hideKeyboard
 - pressKey: Back

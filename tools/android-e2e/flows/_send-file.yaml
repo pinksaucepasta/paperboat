@@ -18,6 +18,6 @@ appId: cloud.paperboat.app
 - takeScreenshot: ${TAG}-file-picker
 - tapOn: "${FILE}"
 - extendedWaitUntil: {visible: "Send .* to", timeout: 20000}
-- tapOn: "e2e-a"
+- tapOn: "e2e-a.*"
 - extendedWaitUntil: {visible: ".*(Sending|Sent|Preparing|Waiting).*", timeout: 60000}
 - takeScreenshot: ${TAG}-file-sent

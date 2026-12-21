@@ -2,7 +2,7 @@ appId: cloud.paperboat.app
 ---
 - launchApp:
     stopApp: false
-- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
 - takeScreenshot: 02-vpn-off
 - runFlow: _vpn-on.yaml
 - takeScreenshot: 02-vpn-on

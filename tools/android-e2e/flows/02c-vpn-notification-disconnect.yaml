@@ -8,7 +8,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Disconnect", timeout: 15000}
 - tapOn: "Disconnect"
 - launchApp: {stopApp: false}
-- extendedWaitUntil: {visible: "VPN, Off", timeout: 30000}
+- extendedWaitUntil: {visible: "VPN, Off.*", timeout: 30000}
 - takeScreenshot: 02c-vpn-off-after-disconnect
 - openLink: http://100.127.0.1
 - extendedWaitUntil: {visible: ".*(can’t be reached|can't be reached|ERR_|timed out|isn’t working|No internet).*", timeout: 90000}

@@ -21,4 +21,4 @@ appId: cloud.paperboat.app
 - tapOn: "Paperboat VPN.*"
 - launchApp:
     stopApp: false
-- extendedWaitUntil: {visible: "VPN, On", timeout: 60000}
+- extendedWaitUntil: {visible: "VPN, On.*", timeout: 60000}

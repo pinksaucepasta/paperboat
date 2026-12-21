@@ -3,7 +3,7 @@ appId: cloud.paperboat.app
 # Every screen of the signed-in app in the mode MODE (light, dark or wallpaper): one screenshot each.
 - launchApp:
     stopApp: false
-- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
 - runFlow: _vpn-on.yaml
 - takeScreenshot: ${MODE}-home-machines-vpn-on
 - runFlow: _shade.yaml

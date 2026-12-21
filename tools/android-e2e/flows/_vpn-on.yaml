@@ -1,6 +1,6 @@
 appId: cloud.paperboat.app
 ---
-# The VPN toggle ("VPN, Off"): turn the VPN on, past the app's explanation sheet and Android's consent and notification prompts.
+# The VPN toggle ("VPN, Off.*"): turn the VPN on, past the app's explanation sheet and Android's consent and notification prompts.
 - runFlow:
     when:
       notVisible: "VPN, .*"
@@ -8,13 +8,13 @@ appId: cloud.paperboat.app
       - tapOn: "Open navigation menu"
 - runFlow:
     when:
-      visible: "VPN, Off|VPN, Couldn’t turn on"
+      visible: "VPN, Off.*|VPN, Couldn’t turn on.*"
     commands:
-      - tapOn: "VPN, Off|VPN, Couldn’t turn on"
+      - tapOn: "VPN, Off.*|VPN, Couldn’t turn on.*"
       - extendedWaitUntil: {visible: "Connect", timeout: 8000, optional: true}
       - tapOn: {text: "Connect", optional: true}
       - extendedWaitUntil: {visible: "OK", timeout: 8000, optional: true}
       - tapOn: {text: "OK", optional: true}
       - extendedWaitUntil: {visible: "Allow", timeout: 5000, optional: true}
       - tapOn: {text: "Allow", optional: true}
-- extendedWaitUntil: {visible: "VPN, On", timeout: 60000}
+- extendedWaitUntil: {visible: "VPN, On.*", timeout: 60000}

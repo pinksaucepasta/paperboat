@@ -11,6 +11,6 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- extendedWaitUntil: {visible: "e2e-a", timeout: 120000}
-- assertVisible: "e2e-b"
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 120000}
+- assertVisible: "e2e-b.*"
 - takeScreenshot: 22-first-account-back

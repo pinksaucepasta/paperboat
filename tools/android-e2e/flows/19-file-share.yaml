@@ -14,7 +14,7 @@ appId: cloud.paperboat.app
       - extendedWaitUntil: {visible: "Inbox of .*", timeout: 30000}
       - tapOn: "Inbox of .*"
       - extendedWaitUntil: {visible: "Show the Inbox of", timeout: 15000}
-      - tapOn: "e2e-a"
+      - tapOn: "e2e-a.*"
 - extendedWaitUntil: {visible: "e2e-open.txt", timeout: 90000}
 - tapOn: "Actions for e2e-open.txt"
 - tapOn: "Share link…"

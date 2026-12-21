@@ -1,6 +1,6 @@
 appId: cloud.paperboat.app
 ---
 # The approval reached the app: the machine list.
-- extendedWaitUntil: {visible: "e2e-a", timeout: 120000}
-- assertVisible: "e2e-b"
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 120000}
+- assertVisible: "e2e-b.*"
 - takeScreenshot: 01-machine-list

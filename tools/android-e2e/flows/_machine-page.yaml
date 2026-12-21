@@ -4,6 +4,6 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- extendedWaitUntil: {visible: "${ALIAS}", timeout: 60000}
-- tapOn: "${ALIAS}"
+- extendedWaitUntil: {visible: "${ALIAS}.*", timeout: 60000}
+- tapOn: "${ALIAS}.*"
 - extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}

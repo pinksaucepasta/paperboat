@@ -7,5 +7,5 @@ appId: cloud.paperboat.app
     file: _nav.yaml
     env: {SECTION: "Machines"}
 - extendedWaitUntil: {notVisible: "Private DNS is set to.*", timeout: 45000}
-- assertVisible: "e2e-a"
+- assertVisible: "e2e-a.*"
 - takeScreenshot: 15-banner-gone

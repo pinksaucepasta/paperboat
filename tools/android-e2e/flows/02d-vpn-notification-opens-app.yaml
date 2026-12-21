@@ -8,5 +8,5 @@ appId: cloud.paperboat.app
 - runFlow: _shade.yaml
 - extendedWaitUntil: {visible: "Paperboat VPN is on", timeout: 15000}
 - tapOn: "Paperboat VPN is on"
-- extendedWaitUntil: {visible: "Search machines|VPN, On", timeout: 20000}
+- extendedWaitUntil: {visible: "Search machines|VPN, On.*", timeout: 20000}
 - takeScreenshot: 02d-app-opened-from-notification

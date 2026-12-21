@@ -26,11 +26,11 @@ appId: cloud.paperboat.app
 - runFlow:
     file: _nav.yaml
     env: {SECTION: "Machines"}
-- extendedWaitUntil: {visible: "e2e-a", timeout: 60000}
-- tapOn: "e2e-a"
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 60000}
+- tapOn: "e2e-a.*"
 - extendedWaitUntil: {visible: "Terminals.*", timeout: 30000}
 - takeScreenshot: 16-machine-page
 - pressKey: Back
-- extendedWaitUntil: {visible: "e2e-a", timeout: 500}
-- assertVisible: "e2e-b"
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 500}
+- assertVisible: "e2e-b.*"
 - takeScreenshot: 16-machines-back

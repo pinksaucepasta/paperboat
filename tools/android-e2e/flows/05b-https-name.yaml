@@ -12,6 +12,6 @@ appId: cloud.paperboat.app
 - takeScreenshot: 05b-browser-sheet-https
 - assertVisible: "Opens over https"
 - tapOn: "8000"
-- extendedWaitUntil: {visible: "e2e-a", timeout: 90000}
+- extendedWaitUntil: {visible: "e2e-a.*", timeout: 90000}
 - assertNotVisible: ".*(Your connection is not private|NET::ERR|ERR_CERT|Not secure).*"
 - takeScreenshot: 05b-https-name
