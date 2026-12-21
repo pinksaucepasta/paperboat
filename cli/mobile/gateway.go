@@ -119,15 +119,15 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 // dial reaches the service the proxy asks for at <machine address>:<port>, over the peer connection to the machine of
 // the route the request matched, as the laptop's dial does.
 func (g *gateway) dial(ctx context.Context, _, address string) (net.Conn, error) {
-	machineID, ok := splitdns.RouteMachine(ctx)
-	if !ok {
+	route, ok := splitdns.MatchedRoute(ctx)
+	if !ok || route.ServiceID != "" { // the phone serves machine ports only
 		return nil, errors.New("browser service dial without a matched route")
 	}
 	target, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return nil, err
 	}
-	return g.dialMachine(ctx, machineID, int(target.Port()))
+	return g.dialMachine(ctx, route.MachineID, int(target.Port()))
 }
 
 // stopProxy closes the kept connections of the proxy being replaced or shut down. The caller holds proxyMu.

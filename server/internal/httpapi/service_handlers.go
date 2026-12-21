@@ -30,7 +30,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, wire.ErrInvalid):
 		writeError(w, r, 400, "invalid", "A name is one lowercase DNS label that is not a number (letters, digits and '-', at most 63). kind is port (with port 1-65535), host (target: an IP address or DNS name) or subnet (target: a CIDR, IPv4 /16-/32 or IPv6 /48-/128); host and subnet are machine scope. ports are ports and ranges like 22,80,8000-8100 (at most 32 ranges and 1024 ports); there is no \"all\".")
 	case expectedHTTPErrorOnly(e, machineservices.ErrPublishDenied):
-		writeError(w, r, 403, "forbidden", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
+		writeError(w, r, 403, "publish_denied", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied):
 		writeError(w, r, 403, "forbidden", "Machine services need machine management; all-machines and top-level names need a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceLimit):

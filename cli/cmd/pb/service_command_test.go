@@ -225,7 +225,7 @@ func TestServicePublishRefusalsKeepTheServersWords(t *testing.T) {
 		status        int
 		code, message string
 	}{
-		{403, "forbidden", "publishing is denied on homelab by the policy rule /rules/2"},
+		{403, "publish_denied", "publishing is denied on homelab by the policy rule /rules/2"},
 		{409, "name_taken", "nas is already the printer on homelab, published by Ana"},
 		{409, "name_is_machine", "nas is a machine name"},
 		{422, "target_refused", "169.254.169.254 is a metadata address"},
@@ -278,6 +278,8 @@ func TestWakeMapsMissingMACToWhatToDo(t *testing.T) {
 	if code == 0 || !strings.Contains(errOut, "pb discover homelab") {
 		t.Fatalf("code=%d err=%s", code, errOut)
 	}
+	fake, url = newServiceFake(t)
+	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`]}}`)
 	fake.on("POST /v1/services/svc_1/wake", 202, `{"data":{}}`)
 	if code, out, errOut := runServiceCLI(t, url, "wake", "svc_1"); code != 0 || !strings.Contains(out, "wake-up packet") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
@@ -313,8 +315,8 @@ func TestDiscoverTimeoutAndFailureSayWhatToDo(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"pending","warm":false,"items":[]}}`)
-	code, _, errOut := runServiceCLIIn(withDiscover(60*time.Millisecond, 5*time.Millisecond), t, url, "discover", "homelab", "--json")
-	if code == 0 || !strings.Contains(errOut, "did not finish scanning") || !strings.Contains(errOut, "pb discover homelab again") {
+	code, out, errOut := runServiceCLIIn(withDiscover(60*time.Millisecond, 5*time.Millisecond), t, url, "discover", "homelab", "--json")
+	if errOut += out; code == 0 || !strings.Contains(errOut, "did not finish scanning") || !strings.Contains(errOut, "pb discover homelab again") {
 		t.Fatalf("timeout: code=%d err=%s", code, errOut)
 	}
 

@@ -196,6 +196,14 @@ func (c *nativePrivateTCPConnection) Path() string {
 	return "unknown"
 }
 
+// CloseWrite ends this side's stream and leaves the other side's answer readable, as a TCP half-close does.
+func (c *nativePrivateTCPConnection) CloseWrite() error {
+	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return half.CloseWrite()
+	}
+	return c.Close()
+}
+
 func (c *nativePrivateTCPConnection) Close() error {
 	c.once.Do(func() { c.closeErr = errors.Join(c.Conn.Close(), c.session.Close()) })
 	return c.closeErr

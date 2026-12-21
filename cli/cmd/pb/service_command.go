@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/spf13/cobra"
 )
@@ -91,10 +92,13 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		return friendlyCommandError(err)
 	}
 	if published.PortsChecking {
-		if !wantsJSON(command) {
-			fmt.Fprintln(command.ErrOrStderr(), "Checking ports…")
+		progress := command.ErrOrStderr()
+		if wantsJSON(command) {
+			progress = io.Discard
 		}
+		checked := hostruntimecmd.StartWaitStep(progress, "Checking ports...")
 		published = waitForPortCheck(command.Context(), client, published)
+		checked(!published.PortsChecking)
 	}
 	if wantsJSON(command) {
 		return writeJSON(command.OutOrStdout(), published)
