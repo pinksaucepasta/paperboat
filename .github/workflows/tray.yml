@@ -99,7 +99,7 @@ jobs:
               screencapture -x "$out/$state-$theme.png"
               kill $pid; wait $pid 2>/dev/null || true
             done
-            # Each submenu of the connected menu: Down moves over the enabled rows (Disconnect, account, Workspace, This
+            # Each submenu of the connected menu: Down moves over the enabled rows (the Paperboat switch, account, Workspace, This
             # Machine, Machines, Settings), Right opens the submenu (twice: a machine's own submenu).
             for sub in account:2 workspace:3 machines:5 machine:5:right settings:6; do
               IFS=: read -r name downs extra <<<"$sub"
@@ -215,7 +215,7 @@ jobs:
               Close $p
             }
             # Each submenu of the connected menu: Down from the top over every row (disabled ones too), Right opens it.
-            foreach ($sub in @(@('account', 3, ''), @('workspace', 4, ''), @('machines', 6, ''), @('machine', 6, '{RIGHT}'), @('settings', 7, ''))) {
+            foreach ($sub in @(@('account', 2, ''), @('workspace', 3, ''), @('machines', 5, ''), @('machine', 5, '{RIGHT}'), @('settings', 6, ''))) {
               $p = Start-Process $app -ArgumentList '-demo', 'connected' -PassThru
               Start-Sleep 3
               OpenMenu
@@ -295,9 +295,9 @@ jobs:
               xdotool key Escape
               kill $pid; wait $pid 2>/dev/null || true
             done
-            # Each submenu of the connected menu, opened by hovering its row (rows are 25.5 px from y=45; a machine's
+            # Each submenu of the connected menu, opened by hovering its row (rows are 25.5 px from y=45 (the first is the switch row); a machine's
             # submenu: hover the first machine in the Machines submenu).
-            for sub in account:96: workspace:121: machines:172: machine:172:300 settings:198:; do
+            for sub in account:71: workspace:96: machines:147: machine:147:300 settings:173:; do
               IFS=: read -r name y x2 <<<"$sub"
               "$app" -demo connected 2>>"$out/app.log" & pid=$!
               sleep 3
