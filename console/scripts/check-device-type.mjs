@@ -61,6 +61,8 @@ const answers = (path, method, body) => {
     me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
     workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] },
     announcements: { banner: null, notices: [], unread: 0 },
+    // The console's relay asks for a CSRF token before it forwards a PATCH.
+    "auth/csrf": { csrf_token: "stub" },
     machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
   })[path] ?? fromSpec(path)
 }
@@ -98,11 +100,13 @@ try {
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
   // Every step runs whatever the one before it did: a failure is recorded with its reason and the rest still report.
+  let failures = 0
   const step = async (name, run) => {
     try {
       await run()
     } catch (error) {
       check(name, false, String(error.message ?? error).split("\n")[0])
+      if (shots) await page.screenshot({ path: `${shots}/failed-${++failures}.png` }).catch(() => {})
     }
   }
   // Loading rows are table rows too: wait for the rows with an icon.
