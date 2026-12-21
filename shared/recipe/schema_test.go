@@ -52,6 +52,7 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles"},
 		  "preview": [{"port": 3000, "ttl": "2h", "private": true, "host_header": "localhost:3000", "domain": "p.example.test"}],
 		  "tunnel": [{"name": "dash", "port": 8123, "duration": "7d"}, {"from": "http://localhost:80", "team": true}],}`,
+		`{"services": [{"target": "192.168.1.10", "name": "nas", "ports": "22,443"}, {"target": "10.0.0.0/24"}, {"target": "3000", "name": "app"}], "exit_node": true}`,
 	}
 	invalid := []struct{ doc, want string }{
 		{`{"tag": ["x"]}`, `unknown key "tag". Did you mean "tags"?`},
@@ -79,6 +80,9 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"tunnel": [{}]}`, `a tunnel needs "port" or "from", not both`},
 		{`{"tunnel": [{"port": 1, "name": "Bad Name"}]}`, `a tunnel name is lowercase letters`},
 		{`{"preview": [{"port": 80, "extra": 1}]}`, `unknown key "extra"`},
+		{`{"services": [{"name": "nas"}]}`, `a service needs "target"`},
+		{`{"services": [{"target": "10.0.0.5", "name": "Bad Name"}]}`, `a service name is one lowercase DNS label`},
+		{`{"exit_node": 1}`, `exit_node must be true or false`},
 	}
 	for _, doc := range valid {
 		if problems := checkAgainstSchema(t, doc); problems != nil {

@@ -1,0 +1,460 @@
+package machineservices_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+)
+
+type servicesFixture struct {
+	t                      *testing.T
+	ctx                    context.Context
+	store                  *db.DB
+	s                      *machineservices.Service
+	owner, member, machine string
+	environment, team      string
+	personal, teamScope    workspace.Scope
+}
+
+func newServicesFixture(t *testing.T) *servicesFixture {
+	t.Helper()
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
+	}
+	if e := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); e != nil {
+		t.Fatal(e)
+	}
+	store, e := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	if os.Getenv("PAPERBOAT_TEST_SCHEMA_READY") != "1" {
+		if e = db.Migrate(context.Background(), store); e != nil {
+			t.Fatal(e)
+		}
+	}
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	f := &servicesFixture{t: t, ctx: ctx, store: store, s: machineservices.New(store, "local.example.test"),
+		owner: "pn-owner-" + suffix, member: "pn-member-" + suffix, machine: "pn-machine-" + suffix, environment: "pn-env-" + suffix, team: "pn-team-" + suffix}
+	f.personal, f.teamScope = workspace.Scope{ID: "personal"}, workspace.Scope{ID: f.team, TeamID: f.team}
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active'),($2,$2,$2||'@invalid.test','active')`, f.owner, f.member)
+	f.addMachine(f.machine, "office")
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, f.team, f.owner, f.member)
+	snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-012345678901", StartedAt: time.Now().UTC().Add(-time.Minute), Generation: 1,
+		Services: []wire.Port{{Port: 3000, AddressFamily: "ipv4"}, {Port: 8080, AddressFamily: "ipv4"}}}
+	if _, e = f.s.RecordMachineServices(ctx, f.environment, f.machine, snapshot, time.Now().UTC()); e != nil {
+		t.Fatal(e)
+	}
+	f.exec(`UPDATE paperboat.machine_service_snapshots SET expires_at=now()+interval '1 hour' WHERE machine_id=$1`, f.machine)
+	return f
+}
+
+func (f *servicesFixture) exec(q string, args ...any) {
+	f.t.Helper()
+	if _, e := f.store.SQL().ExecContext(f.ctx, q, args...); e != nil {
+		f.t.Fatal(e)
+	}
+}
+
+func (f *servicesFixture) addMachine(id, alias string) {
+	f.t.Helper()
+	f.exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, id+"-env", f.owner)
+	if id == f.machine {
+		f.environment = id + "-env"
+	}
+	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled)
+ VALUES($1,$2,$3,$4,'linux','amd64','/workspace','online','occupied',true,1,true)`, id, f.owner, id+"-env", alias)
+}
+
+func (f *servicesFixture) publish(actor string, scope workspace.Scope, in wire.ServicePublish) (wire.Service, error) {
+	f.t.Helper()
+	return f.s.PublishService(f.ctx, actor, scope, in)
+}
+
+func (f *servicesFixture) mustPublish(in wire.ServicePublish) wire.Service {
+	f.t.Helper()
+	out, e := f.publish(f.owner, f.personal, in)
+	if e != nil {
+		f.t.Fatalf("publish %+v: %v", in, e)
+	}
+	return out
+}
+
+func (f *servicesFixture) item(actor string) (wire.Item, bool) {
+	f.t.Helper()
+	items, e := f.s.List(f.ctx, actor)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	for _, item := range items {
+		if item.MachineID == f.machine {
+			return item, true
+		}
+	}
+	return wire.Item{}, false
+}
+
+func (f *servicesFixture) get(id string) wire.Service {
+	f.t.Helper()
+	page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 200})
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	for _, s := range page.Items {
+		if s.ID == id {
+			return s
+		}
+	}
+	f.t.Fatalf("service %s not listed", id)
+	return wire.Service{}
+}
+
+// Port services keep the named-port rules: stored on the server, delivered only for listed ports, machine names beat
+// all-machines names, a top-level name cannot take a machine's name and is shown shadowed once a machine takes it, and
+// only managers (machine services, front desk) or workspace admins (all-machines, top-level names) change them.
+func TestPortServicesOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	app := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
+	if app.FQDN != "app.office.local.example.test" || !app.CanManage || !app.ReachableByYou || app.CreatedBy.ID != f.owner {
+		t.Fatalf("app %+v", app)
+	}
+	for _, in := range []wire.ServicePublish{{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "app", Port: 3000}, {Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "db", Port: 3000},
+		{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "hidden", Port: 9999}, {Kind: wire.KindPort, Scope: wire.ScopeTopLevel, Name: "jelly", Port: 8080, MachineID: f.machine}} {
+		f.mustPublish(in)
+	}
+	for name, c := range map[string]struct {
+		actor string
+		scope workspace.Scope
+		in    wire.ServicePublish
+		want  error
+	}{
+		"top-level machine name": {f.owner, f.personal, wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeTopLevel, Name: "office", Port: 8080, MachineID: f.machine}, machineservices.ErrNameIsMachine},
+		"numeric name":           {f.owner, f.personal, wire.ServicePublish{Kind: wire.KindPort, Name: "8080", Port: 8080, MachineID: f.machine}, wire.ErrInvalid},
+		"non-manager":            {f.member, f.personal, wire.ServicePublish{Kind: wire.KindPort, Name: "x", Port: 8080, MachineID: f.machine}, machineservices.ErrDenied},
+		"team member all":        {f.member, f.teamScope, wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "x", Port: 8080}, machineservices.ErrDenied},
+	} {
+		if _, e := f.publish(c.actor, c.scope, c.in); !errors.Is(e, c.want) {
+			t.Errorf("%s: %v, want %v", name, e, c.want)
+		}
+	}
+	if _, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindPort, Scope: wire.ScopeAllMachines, Name: "x", Port: 8080}); e != nil {
+		t.Fatalf("all-machines name by the team owner: %v", e)
+	}
+	if e := f.s.SetFrontDesk(f.ctx, f.member, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("front desk by a non-manager: %v", e)
+	}
+	got, _ := f.item(f.owner)
+	if want := []wire.PortName{{Name: "app", Port: 8080}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) {
+		t.Fatalf("port names %+v, want %+v", got.PortNames, want)
+	}
+	if want := []wire.PortName{{Name: "jelly", Port: 8080}}; !reflect.DeepEqual(got.TopLevelNames, want) || got.FrontDesk != wire.DefaultFrontDesk {
+		t.Fatalf("top-level %+v front desk %+v", got.TopLevelNames, got.FrontDesk)
+	}
+	if e := f.s.SetFrontDesk(f.ctx, f.owner, f.machine, wire.FrontDesk{Port: 443, Scheme: "https"}); e != nil {
+		t.Fatal(e)
+	}
+	// Publishing the same port service again moves it; a port service has no ports to add.
+	if moved := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 3000, MachineID: f.machine}); moved.ID != app.ID || moved.Port != 3000 {
+		t.Fatalf("move %+v", moved)
+	}
+	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, app.ID, wire.ServiceChange{AddPorts: []string{"22"}}); !errors.Is(e, wire.ErrInvalid) {
+		t.Fatalf("ports on a port service: %v", e)
+	}
+	if e := f.s.UnpublishService(f.ctx, f.owner, f.personal, app.ID); e != nil {
+		t.Fatal(e)
+	}
+	got, _ = f.item(f.owner)
+	if want := []wire.PortName{{Name: "app", Port: 3000}, {Name: "db", Port: 3000}}; !reflect.DeepEqual(got.PortNames, want) || got.FrontDesk != (wire.FrontDesk{Port: 443, Scheme: "https"}) {
+		t.Fatalf("after unpublish: names %+v front desk %+v", got.PortNames, got.FrontDesk)
+	}
+	f.addMachine(f.machine+"-jelly", "jelly")
+	page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 200})
+	if e != nil {
+		t.Fatal(e)
+	}
+	shadowed := map[string]bool{}
+	for _, r := range page.Items {
+		shadowed[r.Scope+"/"+r.Name] = r.Shadowed
+	}
+	if page.Total != 4 || len(page.Items) != 4 || !shadowed["top_level/jelly"] || shadowed["all_machines/db"] {
+		t.Fatalf("services %+v", page)
+	}
+	if e = f.s.UnpublishService(f.ctx, f.member, f.personal, page.Items[0].ID); !errors.Is(e, machineservices.ErrServiceNotFound) {
+		t.Fatalf("unpublish from another workspace: %v", e)
+	}
+}
+
+// Host and subnet services: one name list per machine (a clash names the holder), a per-workspace client address,
+// canonical ports that grow by publishing again, the common-port check, add/remove ports, rename and paging.
+func TestLANServicesOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine})
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "443,22", MachineID: f.machine})
+	if nas.Address != "127.100.128.1" || nas.Ports != "22,443" || !nas.PortsChecking || nas.FQDN != "nas.office.local.example.test" || !nas.ReachableByYou || !nas.CanManage || nas.Scope != wire.ScopeMachine {
+		t.Fatalf("nas %+v", nas)
+	}
+	lab := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	if lab.Address != "" || lab.Ports != "" || lab.PortsChecking {
+		t.Fatalf("lab %+v", lab)
+	}
+	printer := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "printer", Target: "printer.home.example", Ports: "631", MachineID: f.machine})
+	if printer.Address != "127.100.128.2" {
+		t.Fatalf("printer %+v", printer)
+	}
+	var taken *machineservices.NameTakenError
+	if _, e := f.publish(f.owner, f.personal, wire.ServicePublish{Kind: wire.KindHost, Name: "app", Target: "192.168.1.12", MachineID: f.machine}); !errors.As(e, &taken) || taken.Holder() != "port 8080" {
+		t.Fatalf("LAN service over a port name: %v", e)
+	}
+	if _, e := f.publish(f.owner, f.personal, wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.99", MachineID: f.machine}); !errors.As(e, &taken) || taken.Holder() != "host 192.168.1.10" {
+		t.Fatalf("another target under a taken name: %v", e)
+	}
+	if _, e := f.publish(f.owner, f.personal, wire.ServicePublish{Kind: wire.KindPort, Name: "lab", Port: 9000, MachineID: f.machine}); !errors.As(e, &taken) || taken.Holder() != "subnet 10.0.0.0/24" {
+		t.Fatalf("port name over a subnet: %v", e)
+	}
+	for name, c := range map[string]struct {
+		actor string
+		in    wire.ServicePublish
+		want  error
+	}{
+		"metadata":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "md", Target: "169.254.169.254", MachineID: f.machine}, wire.ErrTargetRefused},
+		"loopback":    {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "lo", Target: "127.0.0.1", MachineID: f.machine}, wire.ErrTargetRefused},
+		"mdns name":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "pr", Target: "printer.local", MachineID: f.machine}, wire.ErrTargetRefused},
+		"all ports":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", Ports: "all", MachineID: f.machine}, wire.ErrInvalid},
+		"wide subnet": {f.owner, wire.ServicePublish{Kind: wire.KindSubnet, Name: "x", Target: "10.0.0.0/8", MachineID: f.machine}, wire.ErrInvalid},
+		"top-level":   {f.owner, wire.ServicePublish{Kind: wire.KindHost, Scope: wire.ScopeTopLevel, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, wire.ErrInvalid},
+		"non-manager": {f.member, wire.ServicePublish{Kind: wire.KindHost, Name: "x", Target: "192.168.1.30", MachineID: f.machine}, machineservices.ErrDenied},
+	} {
+		if _, e := f.publish(c.actor, f.personal, c.in); !errors.Is(e, c.want) {
+			t.Errorf("%s: %v, want %v", name, e, c.want)
+		}
+	}
+	// The same service again adds ports and keeps id and address.
+	again := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "8080", MachineID: f.machine})
+	if again.ID != nas.ID || again.Address != nas.Address || again.Ports != "22,443,8080" {
+		t.Fatalf("publish again %+v", again)
+	}
+	// The machine is asked to check both hosts' common ports; a result for another request is refused.
+	requests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil {
+		t.Fatal(e)
+	}
+	probes := map[string]wire.ProbeRequest{}
+	for _, p := range requests.Probes {
+		probes[p.ServiceID] = p
+	}
+	if len(probes) != 2 || probes[nas.ID].Target != "192.168.1.10" || probes[printer.ID].Target != "printer.home.example" || requests.Discovery != nil {
+		t.Fatalf("requests %+v", requests)
+	}
+	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt.Add(-time.Second), OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("stale probe result: %v", e)
+	}
+	if e = f.s.RecordProbe(f.ctx, f.machine+"-other", wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("probe result from another machine: %v", e)
+	}
+	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80, 22}}); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.get(nas.ID); got.Ports != "22,80,443,8080" || got.PortsChecking {
+		t.Fatalf("after probe %+v", got)
+	}
+	changed, e := f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, wire.ServiceChange{AddPorts: []string{"5498", "9000-9010"}, RemovePorts: []string{"8080", "9005"}})
+	if e != nil || changed.Ports != "22,80,443,5498,9000-9004,9006-9010" {
+		t.Fatalf("change ports %+v %v", changed, e)
+	}
+	for name, change := range map[string]wire.ServiceChange{"empty": {}, "all": {AddPorts: []string{"all"}}, "bad name": {Name: "Bad"}, "too many": {AddPorts: []string{"1-2000"}}} {
+		if _, e = f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, change); !errors.Is(e, wire.ErrInvalid) {
+			t.Errorf("change %s: %v", name, e)
+		}
+	}
+	if _, e = f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, wire.ServiceChange{Name: "printer"}); !errors.As(e, &taken) || taken.Holder() != "host printer.home.example" {
+		t.Fatalf("rename onto a taken name: %v", e)
+	}
+	if _, e = f.s.ChangeService(f.ctx, f.member, f.personal, nas.ID, wire.ServiceChange{Name: "storage"}); !errors.Is(e, machineservices.ErrServiceNotFound) {
+		t.Fatalf("rename from another workspace: %v", e)
+	}
+	renamed, e := f.s.ChangeService(f.ctx, f.owner, f.personal, nas.ID, wire.ServiceChange{Name: "storage"})
+	if e != nil || renamed.Name != "storage" || renamed.Address != nas.Address || renamed.FQDN != "storage.office.local.example.test" {
+		t.Fatalf("rename %+v %v", renamed, e)
+	}
+	// Addresses are unique per workspace across machines; a freed address is used again.
+	f.addMachine(f.machine+"-2", "lab2")
+	other := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.2.10", MachineID: f.machine + "-2"})
+	if other.Address != "127.100.128.3" {
+		t.Fatalf("second machine address %+v", other)
+	}
+	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, printer.ID); e != nil {
+		t.Fatal(e)
+	}
+	if reused := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.2.11", MachineID: f.machine + "-2"}); reused.Address != "127.100.128.2" {
+		t.Fatalf("freed address not reused: %+v", reused)
+	}
+	// Paging: total counts every match, the cursor continues without repeats, filters narrow.
+	seen := map[string]bool{}
+	q := machineservices.ServiceQuery{Limit: 2}
+	for pages := 0; ; pages++ {
+		page, e := f.s.ListServices(f.ctx, f.owner, f.personal, q)
+		if e != nil || page.Total != 5 || pages > 3 {
+			t.Fatalf("page %+v %v", page, e)
+		}
+		for _, s := range page.Items {
+			if seen[s.ID] {
+				t.Fatalf("repeated %s", s.ID)
+			}
+			seen[s.ID] = true
+		}
+		if !page.More {
+			break
+		}
+		q.AfterKey, q.After = page.NextKey, page.NextID
+	}
+	if len(seen) != 5 {
+		t.Fatalf("paged %d services, want 5", len(seen))
+	}
+	if page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 50, MachineID: f.machine + "-2"}); e != nil || page.Total != 2 {
+		t.Fatalf("machine filter %+v %v", page, e)
+	}
+	if page, e := f.s.ListServices(f.ctx, f.owner, f.personal, machineservices.ServiceQuery{Limit: 50, Q: "192.168.1"}); e != nil || page.Total != 1 || page.Items[0].ID != nas.ID {
+		t.Fatalf("q filter %+v %v", page, e)
+	}
+}
+
+// The viewer snapshot carries only host and subnet services the viewer may reach (today: their publisher or the
+// workspace owner) and the exit node only to whom may use it; a machine with nothing for the viewer is not listed.
+func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
+	got, ok := f.item(f.owner)
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || got.LANServices[1] != (wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1"}) || got.ExitNode {
+		t.Fatalf("owner item %+v", got)
+	}
+	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {
+		t.Fatalf("member sees services it may not reach: %+v", got.LANServices)
+	}
+	// A service the member published (as if they managed the machine) is theirs to reach.
+	f.exec(`INSERT INTO paperboat.machine_port_names(scope,name,machine_id,created_by,kind,target,ports,address) VALUES('machine','mine',$1,$2,'host','192.168.1.50','80','127.100.128.9')`, f.machine, f.member)
+	if got, ok := f.item(f.member); !ok || len(got.LANServices) != 1 || got.LANServices[0].Name != "mine" {
+		t.Fatalf("member item %+v %v", got, ok)
+	}
+	if e := f.s.SetExitNode(f.ctx, f.member, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("exit node by a non-manager: %v", e)
+	}
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+		t.Fatal(e)
+	}
+	if offered, e := f.s.ExitNodeOffered(f.ctx, f.owner, f.machine); e != nil || !offered {
+		t.Fatalf("offered %v %v", offered, e)
+	}
+	if got, _ := f.item(f.owner); !got.ExitNode {
+		t.Fatal("owner does not see the offered exit node")
+	}
+	if got, _ := f.item(f.member); got.ExitNode {
+		t.Fatal("member may use an exit node no policy allows")
+	}
+	if e := f.s.SetExitNode(f.ctx, f.owner, f.machine, true); e != nil {
+		t.Fatalf("offering again: %v", e)
+	}
+}
+
+// Discovery runs on demand for managers of an online machine, at most every 30 s; the machine fetches the request,
+// reports neighbours for exactly that request, and a host published at a discovered address gets its MAC (wake) and
+// mDNS ports. Wake requests are handed over once.
+func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	if d, e := f.s.Discovered(f.ctx, f.owner, f.machine); e != nil || d.State != wire.DiscoveryIdle || d.Items == nil {
+		t.Fatalf("before any scan %+v %v", d, e)
+	}
+	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
+	if e := f.s.WakeService(f.ctx, f.owner, f.personal, nas.ID); !errors.Is(e, machineservices.ErrNoMAC) {
+		t.Fatalf("wake without a MAC: %v", e)
+	}
+	if e := f.s.RequestDiscovery(f.ctx, f.member, f.machine, false); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("discovery by a non-manager: %v", e)
+	}
+	if _, e := f.s.Discovered(f.ctx, f.member, f.machine); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("discovered by a non-manager: %v", e)
+	}
+	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, true); e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrDiscoveryBusy) {
+		t.Fatalf("second discovery within 30 s: %v", e)
+	}
+	requests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || requests.Discovery == nil || !requests.Discovery.Warm {
+		t.Fatalf("requests %+v %v", requests, e)
+	}
+	now := time.Now().UTC()
+	report := wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+		{IP: "192.168.1.10", MAC: "aa:bb:cc:dd:ee:01", Names: []string{"nas"}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
+		{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:02", Names: []string{"Camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+	}}
+	stale := report
+	stale.RequestedAt = stale.RequestedAt.Add(-time.Minute)
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, stale); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("result for another request: %v", e)
+	}
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, report); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, report); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("second result for one request: %v", e)
+	}
+	d, e := f.s.Discovered(f.ctx, f.owner, f.machine)
+	if e != nil || d.State != wire.DiscoveryDone || !d.Warm || d.FinishedAt == nil || len(d.Items) != 2 || d.Items[0].PublishedServiceID != nas.ID || d.Items[1].PublishedServiceID != "" {
+		t.Fatalf("discovered %+v %v", d, e)
+	}
+	cam := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "camera", Target: "192.168.1.20", MachineID: f.machine})
+	if cam.MAC != "aa:bb:cc:dd:ee:02" || cam.Ports != "8081" {
+		t.Fatalf("camera %+v", cam)
+	}
+	if e = f.s.WakeService(f.ctx, f.member, f.personal, cam.ID); !errors.Is(e, machineservices.ErrServiceNotFound) {
+		t.Fatalf("wake from another workspace: %v", e)
+	}
+	if e = f.s.WakeService(f.ctx, f.owner, f.personal, cam.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.s.WakeService(f.ctx, f.owner, f.personal, cam.ID); e != nil {
+		t.Fatalf("waking twice: %v", e)
+	}
+	requests, e = f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || requests.Discovery != nil || !reflect.DeepEqual(requests.Wakes, []wire.WakeRequest{{ServiceID: cam.ID, MAC: "aa:bb:cc:dd:ee:02", Target: "192.168.1.20"}}) {
+		t.Fatalf("wake requests %+v %v", requests, e)
+	}
+	if requests, e = f.s.LANRequests(f.ctx, f.machine); e != nil || len(requests.Wakes) != 0 {
+		t.Fatalf("wake handed over twice: %+v %v", requests, e)
+	}
+	// A failed scan keeps no neighbours; an offline machine is not asked.
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	requests, _ = f.s.LANRequests(f.ctx, f.machine)
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Error: "no neighbour table"}); e != nil {
+		t.Fatal(e)
+	}
+	if d, e = f.s.Discovered(f.ctx, f.owner, f.machine); e != nil || d.State != wire.DiscoveryFailed || d.Error != "no neighbour table" || len(d.Items) != 0 {
+		t.Fatalf("failed scan %+v %v", d, e)
+	}
+	f.exec(`UPDATE paperboat.machine_lan_discoveries SET requested_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
+	f.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrMachineOffline) {
+		t.Fatalf("offline machine: %v", e)
+	}
+}

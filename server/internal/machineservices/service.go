@@ -570,6 +570,14 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	if e != nil {
 		return nil, e
 	}
+	candidateIDs := make([]string, len(candidates))
+	for index, i := range candidates {
+		candidateIDs[index] = i.MachineID
+	}
+	lan, exits, e := viewerLAN(ctx, tx, actor, candidateIDs)
+	if e != nil {
+		return nil, e
+	}
 	out := []wire.Item{}
 	for index, i := range candidates {
 		allowed := []wire.PublishedPort{}
@@ -583,7 +591,12 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 				allowed = append(allowed, p)
 			}
 		}
-		if len(allowed) > 0 {
+		i.LANServices, i.ExitNode = lan[i.MachineID], exits[i.MachineID]
+		if i.LANServices == nil {
+			i.LANServices = []wire.LANService{}
+		}
+		// A machine the viewer may reach nothing on is not listed: a name never grants anything.
+		if len(allowed) > 0 || len(i.LANServices) > 0 || i.ExitNode {
 			i.Services = allowed
 			out = append(out, i)
 		}
