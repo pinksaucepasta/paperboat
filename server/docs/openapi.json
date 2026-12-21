@@ -22608,7 +22608,11 @@
           "platform",
           "online",
           "last_seen_at",
-          "capabilities"
+          "capabilities",
+          "signed_in_at",
+          "waiting_files",
+          "waiting_bytes",
+          "waiting_on"
         ],
         "properties": {
           "id": {
@@ -22642,6 +22646,37 @@
                 "file_receive"
               ]
             }
+          },
+          "signed_in_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waiting_files": {
+            "type": "integer",
+            "description": "Files held on the account's machines until this app collects them."
+          },
+          "waiting_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "model": {
+            "type": "string",
+            "description": "The device's model as the app reported it (\"Google Pixel 6a\"); absent until it has."
+          },
+          "os_version": {
+            "type": "string",
+            "description": "The version of platform (\"16\"); absent until the app reported it."
+          },
+          "app_version": {
+            "type": "string",
+            "description": "The Paperboat app's version; absent until the app reported it."
+          },
+          "waiting_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the machines that hold them; each must be online for the app to collect."
           }
         }
       }
@@ -35381,7 +35416,7 @@
       "get": {
         "operationId": "list_apps",
         "summary": "List the account's signed-in Paperboat apps as devices",
-        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.",
+        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.",
         "security": [
           {
             "cookieSession": []
@@ -35466,50 +35501,7 @@
                         "items": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "id",
-                              "label",
-                              "platform",
-                              "online",
-                              "last_seen_at",
-                              "capabilities"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "description": "The app's signed-in session id: the send destination."
-                              },
-                              "label": {
-                                "type": "string"
-                              },
-                              "platform": {
-                                "type": "string",
-                                "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
-                              },
-                              "online": {
-                                "type": "boolean",
-                                "description": "Seen in the last three minutes: Paperboat is open on it."
-                              },
-                              "last_seen_at": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ],
-                                "format": "date-time"
-                              },
-                              "capabilities": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "file_receive"
-                                  ]
-                                },
-                                "description": "What the device supports, as a machine's capabilities: file_receive means files can be sent to its Inbox."
-                              }
-                            }
+                            "$ref": "#/components/schemas/PaperboatApp"
                           }
                         }
                       }
@@ -35535,7 +35527,7 @@
       "post": {
         "operationId": "create_app_send_descriptor",
         "summary": "Send files to an app through this machine",
-        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
         "security": [
           {
             "bearerAccess": []
@@ -35666,7 +35658,7 @@
       "post": {
         "operationId": "create_app_browser_delivery",
         "summary": "Hold files for an app that the console uploads through a terminal session",
-        "description": "The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's and online (409 app_offline). Repeating the call for the same terminal session renews the delivery.",
+        "description": "The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's; it may be closed. Repeating the call for the same terminal session renews the delivery.",
         "security": [
           {
             "cookieSession": []
@@ -35770,6 +35762,137 @@
             "$ref": "#/components/responses/Error"
           },
           "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/deliveries/{delivery_id}/held": {
+      "post": {
+        "operationId": "hold_app_delivery",
+        "summary": "Say the machine has every file of a delivery",
+        "description": "Called once the upload is complete: the files then wait on the machine until the app collects them, for as long as machines keep transfers (the file-transfer policy's retention). Without it the delivery is forgotten after 30 minutes. Answers 204 for a delivery already collected.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Kept."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}/device": {
+      "put": {
+        "operationId": "set_app_device",
+        "summary": "Report what the calling app runs on",
+        "description": "The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "os_version": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "app_version": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -58239,6 +58362,123 @@
             "$ref": "#/components/responses/Error"
           },
           "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/machines/{machine_id}/inbox/{file_id}/send": {
+      "parameters": [
+        {
+          "name": "machine_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "file_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "send_inbox_file_to_app",
+        "summary": "Send one Paperboat Inbox file to an app",
+        "description": "The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "app_id"
+                ],
+                "properties": {
+                  "app_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The delivery the app will collect.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "delivery_id",
+                        "machine_id"
+                      ],
+                      "properties": {
+                        "delivery_id": {
+                          "type": "string"
+                        },
+                        "machine_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
