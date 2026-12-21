@@ -141,8 +141,9 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 }
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
-// user:<email> → user:#<account> and preview:/tunnel:<name> → preview:/tunnel:#<id>. Names that do not resolve are left as they are (Validate
-// reports them). Stored files survive renames and alias collisions unchanged.
+// user:<email> → user:#<account>, preview:/tunnel:<name> → preview:/tunnel:#<id>, service:<machine>/<name> →
+// service:#<id> and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
+// (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string) (string, bool) {
@@ -159,13 +160,22 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 		if r, ok := x.resources[s]; ok {
 			return r.Kind + ":#" + r.ID, true
 		}
+		if name, ok := strings.CutPrefix(s, "service:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
+			if machine, all := strings.CutSuffix(name, "/*"); all {
+				if m, code := x.machine(machine); code == "" {
+					return "service:#" + m.ID + "/*", true
+				}
+			} else if t, ok := x.target(s); ok {
+				return "service:#" + t.ID, true
+			}
+		}
 		return s, true
 	})
 	return out, err
 }
 
 // Externalize renders a stored file with current names, dropping references to machines,
-// members, previews and tunnels no longer in the workspace.
+// members, previews, tunnels and services no longer in the workspace.
 func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string) (string, bool) {
@@ -180,6 +190,14 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 		if kind, id, ok := strings.Cut(s, ":#"); ok && (kind == "preview" || kind == "tunnel") {
 			_, ok := x.resourceIDs[kind+":"+id]
 			return x.targetLabel(Target{Kind: kind, ID: id}), ok
+		}
+		if id, ok := strings.CutPrefix(s, "service:#"); ok {
+			if machine, all := strings.CutSuffix(id, "/*"); all {
+				m, ok := x.byMachineID[machine]
+				return "service:" + x.machineName(m) + "/*", ok
+			}
+			_, ok := x.serviceIDs[id]
+			return x.targetLabel(Target{Kind: "service", ID: id}), ok
 		}
 		return s, true
 	})

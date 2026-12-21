@@ -17,6 +17,9 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 		ResourceID   string `json:"resource_id"`
 		RouteID      string `json:"route_id"`
 		Protocol     string `json:"protocol"`
+		// machine_lan_service: the published service and the LAN host:port inside it; machine_exit: the destination.
+		ServiceID     string `json:"service_id,omitempty"`
+		TargetAddress string `json:"target_address,omitempty"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -30,11 +33,11 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 			return
 		}
-		if body.OperationID == "" || strings.TrimSpace(body.OperationID) != body.OperationID || body.ResourceKind != "machine_service" || body.ResourceID == "" || body.RouteID == "" || body.Protocol != "tcp" {
+		if body.OperationID == "" || strings.TrimSpace(body.OperationID) != body.OperationID || (body.ResourceKind != "machine_service" && body.ResourceKind != "machine_lan_service" && body.ResourceKind != "machine_exit") || body.ResourceID == "" || body.RouteID == "" || body.Protocol != "tcp" {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 			return
 		}
-		grant, err := service.Issue(r.Context(), nativeprivateaccess.Request{AccountID: p.User.ID, UserID: p.User.ID, CLIClientSessionID: p.Client.SessionID, OperationID: body.OperationID, ResourceKind: body.ResourceKind, ResourceID: body.ResourceID, RouteID: body.RouteID, Protocol: body.Protocol})
+		grant, err := service.Issue(r.Context(), nativeprivateaccess.Request{AccountID: p.User.ID, UserID: p.User.ID, CLIClientSessionID: p.Client.SessionID, OperationID: body.OperationID, ResourceKind: body.ResourceKind, ResourceID: body.ResourceID, RouteID: body.RouteID, Protocol: body.Protocol, ServiceID: body.ServiceID, TargetAddress: body.TargetAddress})
 		if writeSDKLimitError(w, r, err) {
 			return
 		}
@@ -46,6 +49,10 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 		case err == nativeprivateaccess.ErrServiceNotAnnounced:
 			w.Header().Set("Retry-After", "2")
 			writeError(w, r, http.StatusConflict, "service_not_announced", "The machine has not announced this port yet. It is retried automatically; check that the service is listening.")
+		case err == nativeprivateaccess.ErrServiceNotPublished:
+			writeError(w, r, http.StatusConflict, "service_not_published", "That service is not published on this machine. List services with pb service ls.")
+		case err == nativeprivateaccess.ErrPortNotAllowed:
+			writeError(w, r, http.StatusForbidden, "port_not_allowed", "No access to this port of the service. An access rule must allow it.")
 		case err == nativeprivateaccess.ErrDenied:
 			writeError(w, r, http.StatusForbidden, "forbidden", "Native private access is not allowed.")
 		case err != nil:

@@ -16,6 +16,8 @@ type Inventory struct {
 	Members   []Member
 	Machines  []Machine
 	Resources []Resource
+	// Services are the published services (one name on one machine) of the workspace's machines.
+	Services []Service
 	// Tokens are the workspace's API tokens that have a scope; an unscoped token acts as its
 	// creator and needs no entry.
 	Tokens []Token
@@ -49,6 +51,17 @@ type Resource struct {
 	Owner     string
 }
 
+// Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
+// reached through it (kind host or subnet). It is the target of service: rules.
+type Service struct {
+	ID        string
+	Name      string
+	MachineID string
+	Kind      string // port, host or subnet
+	// Publisher is the account that published it; it may reach its own host and subnet services (owner default).
+	Publisher string
+}
+
 // Token is an API token with a scope. A token acts as the member who created it; its scope
 // narrows that access to the listed actions on the listed targets and never widens it.
 type Token struct {
@@ -69,7 +82,7 @@ type Recipe struct {
 // ScopeEntry is one part of an API token's scope or one [[reach]] entry of a recipe, in the policy file's names:
 // {"dst": ["tag:ci"], "allow": ["exec"]}. Ports narrow private_access as in a rule.
 type ScopeEntry struct {
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"The targets the entry covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
 	Allow []string    `json:"allow" required:"true" ref:"scopeAction" minItems:"1" doc:"The actions allowed on those targets; * means every machine action." examples:"[[\"exec\", \"files\"], [\"*\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the entry covers, only when allow is exactly [\"private_access\"]." examples:"[[5432, \"8000-8100\"]]"`
 }
@@ -93,24 +106,27 @@ func ValidName(s string) bool { return nameExpression.MatchString(s) }
 
 // Target is what an access question is about.
 type Target struct {
-	Kind string `json:"kind"` // machine, preview, tunnel or env
+	Kind string `json:"kind"` // machine, preview, tunnel, service or env
 	ID   string `json:"id"`
 }
 
 // index is the inventory keyed by the names a policy file uses.
 type index struct {
-	inv         Inventory
-	byEmail     map[string]Member
-	byAccount   map[string]Member
-	byName      map[string][]Machine // alias and owner-email/alias
-	byMachineID map[string]Machine
-	resources   map[string]Resource // "preview:<name>" / "tunnel:<name>"
-	resourceIDs map[string]Resource // "preview:<id>"
+	inv          Inventory
+	byEmail      map[string]Member
+	byAccount    map[string]Member
+	byName       map[string][]Machine // alias and owner-email/alias
+	byMachineID  map[string]Machine
+	resources    map[string]Resource  // "preview:<name>" / "tunnel:<name>"
+	resourceIDs  map[string]Resource  // "preview:<id>"
+	byMachineSvc map[string][]Service // services by machine ID
+	serviceIDs   map[string]Service
 }
 
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
-		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{}}
+		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -132,6 +148,10 @@ func newIndex(inv Inventory) *index {
 		x.resources[r.Kind+":"+name] = r
 		x.resourceIDs[r.Kind+":"+r.ID] = r
 	}
+	for _, s := range inv.Services {
+		x.byMachineSvc[s.MachineID] = append(x.byMachineSvc[s.MachineID], s)
+		x.serviceIDs[s.ID] = s
+	}
 	return x
 }
 
@@ -151,6 +171,10 @@ func (x *index) targetLabel(t Target) string {
 	case "preview", "tunnel":
 		if r, ok := x.resourceIDs[t.Kind+":"+t.ID]; ok && r.Name != "" {
 			return t.Kind + ":" + r.Name
+		}
+	case "service":
+		if s, ok := x.serviceIDs[t.ID]; ok {
+			return "service:" + x.machineName(x.byMachineID[s.MachineID]) + "/" + s.Name
 		}
 	case "env":
 		return "env:team"
@@ -178,10 +202,44 @@ func (x *index) target(s string) (Target, bool) {
 	case "preview", "tunnel":
 		r, ok := x.resources[s]
 		return Target{Kind: kind, ID: r.ID}, ok
+	case "service":
+		ss, machine, code := x.services(name)
+		if code != "" || len(ss) != 1 || name == "*" || strings.HasSuffix(name, "/*") || machine == "" {
+			return Target{}, false
+		}
+		return Target{Kind: "service", ID: ss[0].ID}, true
 	case "env":
 		return Target{Kind: "env", ID: x.inv.TeamID}, name == "team" && x.inv.Team
 	}
 	return Target{}, false
+}
+
+// services resolves a service target after "service:": "*" (every service), "<machine>/*" (the machine's services)
+// or "<machine>/<name>". The machine name may itself hold a '/' (owner email/alias), so the service name is after the
+// last one. machine is the machine part as written; code is "" or the error code (invalid_target, unknown_service or
+// a machine's code).
+func (x *index) services(name string) (out []Service, machine, code string) {
+	if name == "*" {
+		return x.inv.Services, "", ""
+	}
+	i := strings.LastIndex(name, "/")
+	if i <= 0 || i == len(name)-1 {
+		return nil, "", "invalid_target"
+	}
+	machine, svc := name[:i], name[i+1:]
+	m, code := x.machine(machine)
+	if code != "" {
+		return nil, machine, code
+	}
+	for _, s := range x.byMachineSvc[m.ID] {
+		if svc == "*" || s.Name == svc {
+			out = append(out, s)
+		}
+	}
+	if svc != "*" && len(out) == 0 {
+		return nil, machine, "unknown_service"
+	}
+	return out, machine, ""
 }
 
 // qualified is "<owner email>/<alias>" for a personal machine whose owner is a member: the

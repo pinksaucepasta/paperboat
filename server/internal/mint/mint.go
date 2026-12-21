@@ -820,7 +820,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["idempotency_key"], claims["request_id"], claims["correlation_id"] = input.IdempotencyKey, input.RequestID, input.CorrelationID
 		claims["access_mode"], claims["request_hash"] = input.AccessMode, input.RequestHash
 	case "native_private":
-		if input.ResourceKind == "machine_service" {
+		if nativeFencedKind(input.ResourceKind) {
 			claims["installation_generation"], claims["boot_id"], claims["policy_generation"], claims["announcement_generation"] = input.InstallationGeneration, input.BootID, input.PolicyGeneration, input.AnnouncementGeneration
 		}
 		if validateNativePrivateInput(input) != nil {
@@ -1265,10 +1265,8 @@ func validateNativePrivateClaims(claims CredentialClaims) error {
 }
 
 func validateNativePrivateValues(account, machine, user, operation, resourceKind, resourceID, routeID, protocol, scheme, address string, resourceGeneration, routeGeneration, targetGeneration int64) error {
-	host, port, err := net.SplitHostPort(address)
-	parsedPort, portErr := strconv.ParseUint(port, 10, 16)
 	validScheme := protocol == "http" && (scheme == "http" || scheme == "https" || scheme == "h2c") || protocol == "tcp" && scheme == "tcp"
-	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || resourceKind != "machine_service" || protocol != "tcp" || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || err != nil || portErr != nil || parsedPort == 0 || strconv.FormatUint(parsedPort, 10) != port || host != "127.0.0.1" && host != "::1" {
+	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || !nativeFencedKind(resourceKind) || protocol != "tcp" || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || !ValidNativeTarget(resourceKind, address) {
 		return errors.New("native private target is invalid")
 	}
 	return nil
@@ -1454,7 +1452,7 @@ func (p *Provider) ActivePublicKeyPEM() (string, error) {
 func encode(value []byte) string { return base64.RawURLEncoding.EncodeToString(value) }
 
 func validateMachineServiceFields(kind, machine, resource, route, protocol, address string, installation int64, boot string, policy, announcement int64) error {
-	if kind != "machine_service" {
+	if !nativeFencedKind(kind) {
 		if installation != 0 || boot != "" || policy != 0 || announcement != 0 {
 			return errors.New("unexpected machine service fields")
 		}

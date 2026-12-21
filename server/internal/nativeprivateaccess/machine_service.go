@@ -178,9 +178,15 @@ func isExactSQLTransactionDone(err error) bool {
 }
 
 // MachineServiceCurrent never creates access sessions or probes a target. The
-// authenticated runtime presents the verified caller and exact signed binding.
+// authenticated runtime presents the verified caller and exact signed binding (any native kind).
 func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, session string, expected Target) (time.Time, error) {
-	if in.UserID == "" || in.AccountID != in.UserID || in.ResourceKind != "machine_service" || session == "" {
+	if in.UserID == "" || in.AccountID != in.UserID || session == "" {
+		return time.Time{}, ErrDenied
+	}
+	if in.ResourceKind == "machine_lan_service" || in.ResourceKind == "machine_exit" {
+		return r.networkCurrent(ctx, in, session, expected)
+	}
+	if in.ResourceKind != "machine_service" {
 		return time.Time{}, ErrDenied
 	}
 	port, e := wire.ParseRoute(in.RouteID)
