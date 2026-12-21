@@ -1,0 +1,130 @@
+package cloud.paperboat.app.terminal
+
+// The host gives the PTY the size of the window that was last active (hostruntime/session/window_size.go) and tells
+// every attached window with ESC [ 8 ; rows ; cols t in the output (manager_input.go). The console applies it
+// (console/lib/terminal/use-terminal-connection.ts: terminal.resize to the host size); tmux draws a client that
+// does not control the size at the window's size too. Ghostty ignores the request, so this reads it out of the byte
+// stream, in order with the output around it.
+
+internal sealed interface Piece {
+  class Output(val data: ByteArray) : Piece
+
+  class HostSize(val cols: Int, val rows: Int) : Piece
+}
+
+private const val NONE = -1
+private const val PARTIAL = -2
+private val PREFIX = byteArrayOf(0x1b, '['.code.toByte(), '8'.code.toByte(), ';'.code.toByte())
+
+// The console's bounds: 1 to 3 digits, no leading zero, at most 200 rows and 500 columns.
+private const val MAX_HOST_ROWS = 200
+private const val MAX_HOST_COLS = 500
+
+/** What starts at one position: a request of [length] bytes, NONE, or PARTIAL when the data ends inside one. */
+private class Probe(val length: Int, val rows: Int = 0, val cols: Int = 0)
+
+private val NO_REQUEST = Probe(NONE)
+private val CUT_REQUEST = Probe(PARTIAL)
+
+private fun probe(data: ByteArray, from: Int): Probe {
+  var i = from
+  for (expected in PREFIX) {
+    if (i == data.size) return CUT_REQUEST
+    if (data[i] != expected) return NO_REQUEST
+    i += 1
+  }
+  val values = IntArray(2)
+  for (n in 0..1) {
+    var digits = 0
+    while (true) {
+      if (i == data.size) return CUT_REQUEST
+      val c = data[i].toInt()
+      if (c !in '0'.code..'9'.code) break
+      if (digits == 0 && c == '0'.code || digits == 3) return NO_REQUEST
+      values[n] = values[n] * 10 + (c - '0'.code)
+      digits += 1
+      i += 1
+    }
+    if (digits == 0 || data[i].toInt() != (if (n == 0) ';' else 't').code) return NO_REQUEST
+    i += 1
+  }
+  return Probe(i - from, rows = values[0], cols = values[1])
+}
+
+/** Splits output into bytes and host size requests. A request that ends inside a chunk waits for the next one. */
+internal class HostSizeScanner {
+  private var held = ByteArray(0)
+
+  fun reset() {
+    held = ByteArray(0)
+  }
+
+  fun scan(chunk: ByteArray): List<Piece> {
+    val data = if (held.isEmpty()) chunk else held + chunk
+    held = ByteArray(0)
+    val pieces = ArrayList<Piece>(1)
+    var start = 0
+    var at = 0
+    var end = data.size
+    while (at < data.size) {
+      if (data[at] != PREFIX[0]) {
+        at += 1
+        continue
+      }
+      val found = probe(data, at)
+      if (found.length == PARTIAL) {
+        held = data.copyOfRange(at, data.size)
+        end = at
+        break
+      }
+      if (found.length == NONE) {
+        at += 1
+        continue
+      }
+      if (at > start) pieces.add(Piece.Output(data.copyOfRange(start, at)))
+      if (found.rows in 1..MAX_HOST_ROWS && found.cols in 1..MAX_HOST_COLS) pieces.add(Piece.HostSize(found.cols, found.rows))
+      at += found.length
+      start = at
+    }
+    if (end > start) pieces.add(Piece.Output(if (start == 0 && end == data.size) data else data.copyOfRange(start, end)))
+    return pieces
+  }
+}
+
+/**
+ * The emulator's grid: the view's own, or the host's while another window sets the PTY size. Typing in this window
+ * (or a tap on the hint) makes the host size the PTY to this view again, and its next request ends the hosted state.
+ */
+internal class TerminalGrid {
+  private var viewCols = 0
+  private var viewRows = 0
+  private var hostCols = 0
+  private var hostRows = 0
+
+  /** True while the host's size is not this view's. */
+  var hosted = false
+    private set
+
+  val cols get() = if (hosted) hostCols else viewCols
+  val rows get() = if (hosted) hostRows else viewRows
+
+  /** The view's own size changed. The host's request that follows decides whether another window still holds the size. */
+  fun view(cols: Int, rows: Int) {
+    viewCols = cols
+    viewRows = rows
+    if (hosted) hosted = hostCols != viewCols || hostRows != viewRows
+  }
+
+  fun host(cols: Int, rows: Int) {
+    hostCols = cols
+    hostRows = rows
+    hosted = viewCols > 0 && (cols != viewCols || rows != viewRows)
+  }
+
+  /** A new screen replay starts: nothing is known of another window until the host says so. */
+  fun forgetHost() {
+    hostCols = 0
+    hostRows = 0
+    hosted = false
+  }
+}

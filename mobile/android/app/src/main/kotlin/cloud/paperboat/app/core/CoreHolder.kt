@@ -118,6 +118,10 @@ object CoreHolder {
         override fun resize(cols: Int, rows: Int) {
             runCatching { core?.terminalResize(handle, cols.toLong(), rows.toLong()) }
         }
+
+        override fun fit() {
+            runCatching { core?.terminalFit(handle) }
+        }
     }
 
     /** The name the console shows for this device: the user's device name, else the model. */

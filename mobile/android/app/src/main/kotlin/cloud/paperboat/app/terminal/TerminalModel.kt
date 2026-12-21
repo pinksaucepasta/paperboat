@@ -12,8 +12,8 @@ class TerminalModel internal constructor(val handle: String) {
   private val lock = Any()
   private var session = 0L
   private var closed = false
-  private var cols = 0
-  private var rows = 0
+  private val grid = TerminalGrid()
+  private val hostSizes = HostSizeScanner()
   private var cellWidth = 1
   private var cellHeight = 1
   private var selecting = false
@@ -43,7 +43,7 @@ class TerminalModel internal constructor(val handle: String) {
           null
         }
         else -> {
-          val replies = GhosttyBridge.nativeFeed(session, data)
+          val replies = feedLocked(data)
           bell = GhosttyBridge.nativeTakeBells(session) > 0
           // New output invalidates a selection, otherwise the copy toolbar drifts off the grid.
           clearSelectionLocked()
@@ -61,6 +61,8 @@ class TerminalModel internal constructor(val handle: String) {
       if (closed) return
       destroyLocked()
       pending = TerminalOutputBuffer()
+      hostSizes.reset()
+      grid.forgetHost()
       createLocked()
     }
     changed(responses)
@@ -99,18 +101,25 @@ class TerminalModel internal constructor(val handle: String) {
   internal fun resize(newCols: Int, newRows: Int, cellWidthPx: Int, cellHeightPx: Int) {
     val responses = synchronized(lock) {
       if (closed) return
-      cols = newCols
-      rows = newRows
+      grid.view(newCols, newRows)
       cellWidth = cellWidthPx
       cellHeight = cellHeightPx
       if (session == 0L) {
         createLocked()
       } else {
-        GhosttyBridge.nativeResize(session, cols, rows, cellWidth, cellHeight)
+        GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
       }
     }
     sink?.resize(newCols, newRows)
     changed(responses)
+  }
+
+  /** Another window sets the PTY size: the screen is drawn at the host's grid, with a hint to take the size back. */
+  internal fun hosted(): Boolean = synchronized(lock) { grid.hosted }
+
+  /** Asks the host to size the PTY to this view again; its size request comes back through [feed]. */
+  internal fun fit() {
+    sink?.fit()
   }
 
   internal fun setTheme(value: TerminalTheme) {
@@ -195,9 +204,9 @@ class TerminalModel internal constructor(val handle: String) {
 
   /** Creates the terminal once the grid size is known; returns the terminal's replies. */
   private fun createLocked(): ByteArray? {
-    if (cols <= 0 || rows <= 0) return null
+    if (grid.cols <= 0 || grid.rows <= 0) return null
     session = GhosttyBridge.nativeCreate(
-      cols, rows, cellWidth, cellHeight,
+      grid.cols, grid.rows, cellWidth, cellHeight,
       theme.foreground, theme.background, theme.cursor, theme.palette,
     )
     if (session == 0L) return null
@@ -205,7 +214,23 @@ class TerminalModel internal constructor(val handle: String) {
     pending = null
     if (replay == null || replay.isEmpty()) return null
     // Output that arrived before the first layout: nobody was looking, so its BELs do not ring.
-    return GhosttyBridge.nativeFeed(session, replay).also { GhosttyBridge.nativeTakeBells(session) }
+    return feedLocked(replay).also { GhosttyBridge.nativeTakeBells(session) }
+  }
+
+  /** Output in order with the host's size requests: the grid follows each one (see HostSize.kt). */
+  private fun feedLocked(data: ByteArray): ByteArray? {
+    var replies: ByteArray? = null
+    for (piece in hostSizes.scan(data)) {
+      val reply = when (piece) {
+        is Piece.Output -> GhosttyBridge.nativeFeed(session, piece.data)
+        is Piece.HostSize -> {
+          grid.host(piece.cols, piece.rows)
+          GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
+        }
+      }
+      replies = if (replies == null) reply else replies + reply
+    }
+    return replies
   }
 
   private fun applyThemeLocked() =

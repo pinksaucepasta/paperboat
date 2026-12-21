@@ -245,6 +245,7 @@ func TestCanonicalHelperTerminalFramingIOResizeAndExit(t *testing.T) {
 	inputs := make(chan []byte, 1)
 	acks := make(chan uint64, 1)
 	resizes := make(chan [2]uint16, 1)
+	activities := make(chan uint32, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/runtime" || r.Header.Get("Authorization") != "Bearer helper-token" {
 			t.Errorf("request path=%q auth=%q", r.URL.Path, r.Header.Get("Authorization"))
@@ -262,6 +263,8 @@ func TestCanonicalHelperTerminalFramingIOResizeAndExit(t *testing.T) {
 			}
 			if messageType == websocket.MessageBinary {
 				switch data[0] {
+				case 6:
+					activities <- binary.BigEndian.Uint32(data[1:5])
 				case 1:
 					if len(data) < 14 || binary.BigEndian.Uint32(data[1:5]) != 7 || binary.BigEndian.Uint64(data[5:13]) != 1 {
 						t.Errorf("invalid input frame: %x", data)
@@ -331,6 +334,13 @@ func TestCanonicalHelperTerminalFramingIOResizeAndExit(t *testing.T) {
 	}
 	if input := <-inputs; string(input) != "echo hi\n" {
 		t.Fatalf("input=%q", input)
+	}
+	// A window that asks for the PTY size says so in the activity frame (opcode 6) of its own stream.
+	if err := conn.(interface{ Activate() error }).Activate(); err != nil {
+		t.Fatal(err)
+	}
+	if stream := <-activities; stream != 7 {
+		t.Fatalf("activity stream=%d", stream)
 	}
 	if err := conn.Resize(40, 120); err != nil {
 		t.Fatal(err)

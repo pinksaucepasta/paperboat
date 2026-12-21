@@ -55,6 +55,7 @@ type terminal struct {
 	linked       bool   // conn has a current link: the writer may send to it
 	sentCols     uint16 // the size the current link was last given
 	sentRows     uint16
+	wantFit      bool   // the person asked for this window's size: the next flush tells the host it is the active window
 	epoch        uint64 // counts drops: a link made before the latest one is not current
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
@@ -201,6 +202,18 @@ func (c *Core) TerminalResize(handle string, cols, rows int) error {
 	return c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
 		t.cols, t.rows = uint16(cols), uint16(rows)
+		t.mu.Unlock()
+		t.wake()
+		return nil
+	})
+}
+
+// TerminalFit asks the host to size the terminal to this view: another window (the console in a browser) may hold the
+// size, and the host gives it to the window that was last active. Typing does the same without this call.
+func (c *Core) TerminalFit(handle string) error {
+	return c.withTerminal(handle, func(t *terminal) error {
+		t.mu.Lock()
+		t.wantFit = true
 		t.mu.Unlock()
 		t.wake()
 		return nil
@@ -643,9 +656,16 @@ func (t *terminal) flush() {
 		t.sentCols, t.sentRows = cols, rows
 		pending := t.pending
 		t.pending = nil
+		fit := t.wantFit
+		t.wantFit = false
 		t.mu.Unlock()
 		if resize {
 			_ = conn.Resize(rows, cols)
+		}
+		if fit {
+			if active, ok := conn.(interface{ Activate() error }); ok {
+				_ = active.Activate()
+			}
 		}
 		if len(pending) == 0 && !resize {
 			return

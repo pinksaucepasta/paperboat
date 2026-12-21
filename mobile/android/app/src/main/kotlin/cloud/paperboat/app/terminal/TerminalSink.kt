@@ -7,4 +7,7 @@ interface TerminalSink {
 
   /** The visible grid changed; tell the PTY. */
   fun resize(cols: Int, rows: Int)
+
+  /** Another window holds the PTY size and this one asks for it: the host sizes the PTY to this view. */
+  fun fit()
 }
