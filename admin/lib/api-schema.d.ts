@@ -3038,7 +3038,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the account's signed-in Paperboat apps as send destinations
+         * List the account's signed-in Paperboat apps as devices
          * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
          */
         get: operations["list_apps"];
@@ -3064,6 +3064,26 @@ export interface paths {
          * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
          */
         post: operations["create_app_send_descriptor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold files for an app that the console uploads through a terminal session
+         * @description The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's and online (409 app_offline). Repeating the call for the same terminal session renews the delivery.
+         */
+        post: operations["create_app_browser_delivery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22589,6 +22609,8 @@ export interface operations {
                                 online: boolean;
                                 /** Format: date-time */
                                 last_seen_at: string | null;
+                                /** @description What the device supports, as a machine's capabilities: file_receive means files can be sent to its Inbox. */
+                                capabilities: "file_receive"[];
                             }[];
                         };
                     };
@@ -22646,6 +22668,53 @@ export interface operations {
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    create_app_browser_delivery: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    terminal_session_id: string;
+                    file_count: number;
+                    /**
+                     * Format: int64
+                     * @description Every file's bytes together; over the automatic bound is 409 transfer_too_large.
+                     */
+                    declared_bytes: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The delivery the app will collect. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            machine_id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     list_app_deliveries: {
