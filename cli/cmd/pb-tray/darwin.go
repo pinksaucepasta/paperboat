@@ -83,6 +83,7 @@ func (b *darwinBackend) run(ready func()) {
 	b.item = statusBar.Send(sel("statusItemWithLength:"), float64(-1)) // NSVariableStatusItemLength
 	b.item.Send(sel("retain"))
 	b.setIcon(tray.IconConnecting)
+	b.activateOnClick()
 	b.setupNotifications()
 	pool.Send(selRelease)
 	ready()
@@ -100,12 +101,6 @@ func (b *darwinBackend) newTarget() objc.ID {
 				if action := gostr(sender.Send(sel("representedObject"))); action != "" {
 					go b.click(action)
 				}
-			}},
-			// An accessory app is not active while its status item menu is open, and a control in an inactive app draws
-			// grey: the connection switch showed a grey track when on. Activating the app as the menu opens draws it
-			// blue, as in an active window (probe: macos-26, appActive=false/key=false grey, activated blue).
-			{Cmd: sel("menuWillOpen:"), Fn: func(objc.ID, objc.SEL, objc.ID) {
-				objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("activateIgnoringOtherApps:"), true)
 			}},
 			// The connection switch in its menu row: the same action a click on a menu item runs.
 			{Cmd: selSwitched, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
@@ -152,10 +147,33 @@ func (b *darwinBackend) drain() {
 	}
 }
 
+// activateApp makes the app active. It is an accessory app, so it is not while its status item menu is open, and
+// AppKit draws a control in an inactive app grey: the connection switch had a grey track when on. Active (as in the
+// macos-26 probe, where an active app's switch in a key window and in the menu is blue) it draws blue. It must be
+// active before the menu opens: activating inside menuWillOpen: left no menu on screen (macos-26 screenshots).
+func activateApp() {
+	objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("activateIgnoringOtherApps:"), true)
+}
+
+var clickMonitor objc.Block // kept for the app's lifetime
+
+// activateOnClick activates the app when the status item is pressed, before its menu starts tracking.
+func (b *darwinBackend) activateOnClick() {
+	clickMonitor = objc.NewBlock(func(_ objc.Block, event objc.ID) objc.ID {
+		activateApp()
+		return event
+	})
+	const leftMouseDown, rightMouseDown = 1 << 1, 1 << 3 // NSEventMaskLeftMouseDown, NSEventMaskRightMouseDown
+	objc.ID(objc.GetClass("NSEvent")).Send(sel("addLocalMonitorForEventsMatchingMask:handler:"), uint64(leftMouseDown|rightMouseDown), clickMonitor)
+}
+
 // openMenu opens the status item's menu as a click does (pb-tray -demo -open, for screenshots).
 func openMenu(ui backend) {
 	b := ui.(*darwinBackend)
-	b.onMain(func() { b.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0)) })
+	b.onMain(func() {
+		activateApp() // performClick: sends no mouse event for the monitor
+		b.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0))
+	})
 }
 
 func (b *darwinBackend) quit() {
@@ -215,7 +233,6 @@ func (b *darwinBackend) show(menu tray.Menu) {
 		b.setIcon(menu.Icon)
 		b.item.Send(sel("button")).Send(sel("setToolTip:"), nsstr(menu.Tooltip))
 		root := b.buildMenu(menu.Items)
-		root.Send(sel("setDelegate:"), b.target)
 		b.item.Send(sel("setMenu:"), root)
 		root.Send(selRelease)
 	})

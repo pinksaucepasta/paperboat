@@ -119,6 +119,28 @@ jobs:
               screencapture -x "$out/connected-$name-$theme.png"
               kill $pid; wait $pid 2>/dev/null || true
             done
+            # A real mouse click on the status item (not performClick:): what a user does. Its position comes from System
+            # Events; the click is a CGEvent pair posted at it.
+            "$app" -demo connected 2>>"$out/app.log" & pid=$!
+            sleep 3
+            pos=$(osascript -e 'tell application "System Events" to tell process "Paperboat" to get {position, size} of menu bar item 1 of menu bar 2' 2>>"$out/app.log" || true)
+            echo "status item {x, y, w, h}: $pos" >>"$out/app.log"
+            x=$(echo "$pos" | awk -F', *' '{printf "%d", $1 + $3 / 2}'); y=$(echo "$pos" | awk -F', *' '{printf "%d", $2 + $4 / 2}')
+            if [ -n "$x" ] && [ "$x" != 0 ]; then
+              cat > "$RUNNER_TEMP/click.swift" <<SWIFT
+          import CoreGraphics
+          import Foundation
+          let p = CGPoint(x: $x, y: $y)
+          for t in [CGEventType.leftMouseDown, .leftMouseUp] {
+            CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+            usleep(150000)
+          }
+          SWIFT
+              swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log" || echo "real click: swift failed" >>"$out/app.log"
+              sleep 2
+              screencapture -x "$out/connected-realclick-$theme.png"
+            fi
+            kill $pid; wait $pid 2>/dev/null || true
             # Notifications as installed: the app in /Applications, registered with Launch Services, started directly (the
             # LaunchAgent's way) and through Launch Services (pb install's `open -g -a`).
             sudo rm -rf /Applications/Paperboat.app; sudo cp -R "$RUNNER_TEMP/Paperboat.app" /Applications/
