@@ -30,7 +30,8 @@ type session struct {
 	tunnel   *tunnel.PeerTerminalTunnel
 	private  *preview.NativePrivateTCPAccess
 	issuer   string
-	receiver *receiver // collects files sent to this device (inbox_receive.go)
+	receiver *receiver      // collects files sent to this device (inbox_receive.go)
+	events   *accountEvents // the account long poll (account_events.go)
 
 	scopeMu   sync.Mutex
 	workspace workspace // the selected workspace (workspace.go); zero is Personal
@@ -44,6 +45,7 @@ func (s *session) account() map[string]any {
 }
 
 func (s *session) close() {
+	s.events.stop()
 	s.receiver.stop() // before the tunnel, and before sign-out removes the Inbox
 	if s.tunnel != nil {
 		_ = s.tunnel.Close()
@@ -71,7 +73,10 @@ func (c *Core) scopedClient(s *session) (*api.Client, uint64, error) {
 }
 
 // unscopedClient is for account-wide discovery (the workspace list), so a workspace left since cannot hide the others.
-func (c *Core) unscopedClient(s *session) (*api.Client, error) {
+func (c *Core) unscopedClient(s *session) (*api.Client, error) { return c.clientOver(s, c.http) }
+
+// clientOver is unscopedClient over another HTTP client (the account events wait has no overall timeout).
+func (c *Core) clientOver(s *session, httpClient *http.Client) (*api.Client, error) {
 	credential, err := s.source.Credential()
 	if err != nil {
 		var signedOut *auth.SignedOutError
@@ -89,7 +94,7 @@ func (c *Core) unscopedClient(s *session) (*api.Client, error) {
 		}
 		return nil, failure("network", "Paperboat could not renew this device's sign-in. Check the connection and try again.", err)
 	}
-	return api.New(c.issuer, credential, c.http), nil
+	return api.New(c.issuer, credential, httpClient), nil
 }
 
 const revokedText = "This device was signed out of Paperboat, in the console or by an administrator. Sign in again."
@@ -171,6 +176,7 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 		return nil, failure("internal", "Paperboat could not start private access on this device. Restart the app.", err)
 	}
 	s.receiver = c.startReceiving(s)
+	s.events = c.startAccountEvents(s)
 	if s.workspace.ID != personalWorkspace.ID {
 		go c.checkSavedWorkspace(s)
 	}

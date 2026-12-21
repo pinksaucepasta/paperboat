@@ -97,6 +97,10 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
+	background atomic.Bool
+	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
+	eventsAfter func(time.Duration) <-chan time.Time
 
 	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
 	switching sync.Mutex    // one workspace switch at a time (workspace.go)
@@ -198,6 +202,7 @@ func (c *Core) methods() map[string]handler {
 		"machines.list":     c.listMachines,
 		"workspaces.list":   c.workspacesList,
 		"workspace.set":     c.workspaceSet,
+		"app.foreground":    c.appForeground, // account_events.go
 		"terminal.sessions": c.terminalSessions,
 		"terminals.list":    c.terminalsList,
 		"previews.list":     c.previewsList,

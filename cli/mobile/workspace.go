@@ -242,6 +242,7 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	s.scopeMu.Lock()
 	s.workspace, s.scope = w, scope
 	s.scopeMu.Unlock()
+	s.events.restart()
 	c.inventory.clear(scope, true)
 	c.closeAllTerminals("Switched to " + w.Name + "; reopen this terminal there.")
 	c.cancelAllTransfers("Switched to " + w.Name + "; start this transfer again there.")
