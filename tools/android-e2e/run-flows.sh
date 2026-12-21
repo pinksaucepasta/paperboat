@@ -164,6 +164,22 @@ source "$root/tools/android-e2e/reconnect.sh"
 # ---------------------------------------------------------------- the app-polish rows (15-24): several runs and adb steps each
 top_activity() { adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|ResumedActivity:' | head -2 | sed 's/^ *//' | cut -c1-180 | tr '\n' ' '; }
 shotpy() { python3 -I "$root/tools/android-e2e/shot.py" "$@"; }
+approve_code() { # SESSION CSRF: the code on the screen (Flutter merges it into the card's hint) approved as that console session
+  local code http
+  adb shell uiautomator dump /sdcard/code.xml >/dev/null 2>&1; adb pull /sdcard/code.xml "$out/logs/code-screen.xml" >/dev/null 2>&1
+  code=$(python3 -I -c 'import re,sys;m=re.search(r"Sign-in code ([A-Z0-9][A-Z0-9 -]*[A-Z0-9])", open(sys.argv[1]).read());print(re.sub(r"\s+","",m.group(1)) if m else "")' "$out/logs/code-screen.xml")
+  [ -n "$code" ] || { echo "the sign-in code is not on the screen (code-screen.xml)"; return 1; }
+  http=$(curl -sS --max-time 30 -o "$out/logs/approve.txt" -w '%{http_code}' -X POST "http://$internal/v1/auth/device/requests/$code/approve" \
+    -H "Cookie: __Host-pb-session=$1; __Host-pb-csrf=$2" -H "X-CSRF-Token: $2" -H "Origin: https://$host:$port")
+  echo "approved sign-in code $code: status $http"
+  [ "$http" -lt 300 ]
+}
+sign_in() { # the app signed in as the seeded account (a fresh install): its screens as steps of the current row
+  mf 01a-sign-in-start.yaml || return 1
+  approve_code "$(j session)" "$(j csrf)" || return 1
+  mf 01b-sign-in-done.yaml
+}
+sign_in_quiet() { cur=helper-sign-in; sign_in >"$out/maestro/helper-sign-in.log" 2>&1; return 0; }
 mf() { # FILE [KEY=VAL...]: one maestro run inside a crow row; prints why it failed, returns its status
   local file=$1; shift; local args=() kv dir st
   for kv in "$@"; do args+=(-e "$kv"); done
@@ -259,6 +275,8 @@ r_account() { # 21 + 22: the sheet, a second account (usr_e2e2) signed in throug
   local bad=0
   mf _vpn-on.yaml || bad=1
   mf 22a-account-add.yaml || return 1
+  approve_code "$(j session)-2" "$(j csrf)-2" || return 1
+  mf 22a2-account-second.yaml || return 1
   echo "VPN after switching to the second account: $(v_vpn_on 2>&1 || v_vpn_off 2>&1)"
   v_vpn_off >/dev/null || { bad=1; echo "the VPN interface is still up under the second account"; }
   mf 22b-account-back.yaml || bad=1
@@ -302,7 +320,7 @@ r_details() { # 24: the addresses' tags with the VPN off and on
 
 # ---------------------------------------------------------------- the flows
 extra=()
-flow 01 sign-in 01-sign-in.yaml
+crow 01 sign-in sign_in
 flow 02 vpn-on 02-vpn-on.yaml v_vpn_on
 flow 02b vpn-notification 02b-vpn-notification.yaml
 flow 02c vpn-notification-disconnect 02c-vpn-notification-disconnect.yaml
@@ -338,7 +356,7 @@ crow 24 details-addresses r_details
 # Screenshots of every screen: light, dark, then the wallpaper's colours; each mode signs out and shows the signed-out screens
 first=1
 for mode in light dark wallpaper; do
-  [ -n "$first" ] || quiet 01-sign-in.yaml
+  [ -n "$first" ] || sign_in_quiet
   first=
   extra=(-e "MODE=$mode")
   quiet "mode-$mode.yaml"
@@ -348,7 +366,7 @@ for mode in light dark wallpaper; do
 done
 extra=()
 
-quiet 01-sign-in.yaml
+sign_in_quiet
 prep_file 11b
 PRE=stop_edge flow 11a edge-stopped-terminal 11a-edge-stopped-terminal.yaml v_term 11a 3000 4567
 PRE=stop_edge flow 11b edge-stopped-file-send 11b-edge-stopped-file-send.yaml v_send 11b

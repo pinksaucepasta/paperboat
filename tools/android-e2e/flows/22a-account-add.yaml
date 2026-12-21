@@ -1,7 +1,6 @@
 appId: cloud.paperboat.app
 ---
-# Add account: the app starts a new sign-in; the second seeded account (usr_e2e2, no machines running) is approved from the
-# script and its home replaces the first account's machines.
+# Add account: the app starts a new sign-in and shows its code; run-flows.sh approves it as the second seeded account (usr_e2e2).
 - runFlow:
     file: 21-account-sheet.yaml
 - tapOn: "Add account"
@@ -18,22 +17,3 @@ appId: cloud.paperboat.app
       - extendedWaitUntil: {visible: "Server: .*", timeout: 30000}
 - tapOn: "Sign in"
 - runFlow: _close-sign-in-tab.yaml
-- extendedWaitUntil: {visible: "Waiting for approval", timeout: 60000}
-- copyTextFrom: "Sign-in code.*"
-- runScript:
-    file: approve.js
-    env:
-      CODE: ${maestro.copiedText}
-      SESSION: ${SESSION2}
-      CSRF: ${CSRF2}
-- runFlow:
-    file: _nav.yaml
-    env: {SECTION: "Settings"}
-- extendedWaitUntil: {visible: ".*e2e2@example.test.*", timeout: 120000}
-- takeScreenshot: 22-second-account-settings
-- runFlow:
-    file: _nav.yaml
-    env: {SECTION: "Machines"}
-- assertNotVisible: "e2e-a"
-- assertNotVisible: "e2e-b"
-- takeScreenshot: 22-second-account-machines

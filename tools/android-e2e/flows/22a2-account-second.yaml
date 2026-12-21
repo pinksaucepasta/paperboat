@@ -1,0 +1,14 @@
+appId: cloud.paperboat.app
+---
+# The second account (usr_e2e2, no machine running) replaces the first account's machines.
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Settings"}
+- extendedWaitUntil: {visible: ".*e2e2@example.test.*", timeout: 120000}
+- takeScreenshot: 22-second-account-settings
+- runFlow:
+    file: _nav.yaml
+    env: {SECTION: "Machines"}
+- assertNotVisible: "e2e-a"
+- assertNotVisible: "e2e-b"
+- takeScreenshot: 22-second-account-machines

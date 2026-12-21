@@ -1,0 +1,17 @@
+appId: cloud.paperboat.app
+---
+# A fresh install goes straight to sign-in: the test server, then the code screen (run-flows.sh reads the code from the
+# screen and approves it, as the console's approval page does).
+- clearState
+- launchApp
+- extendedWaitUntil: {visible: "Sign in to Paperboat", timeout: 60000}
+- takeScreenshot: 01-sign-in
+- tapOn: "Use a different server|Change server"
+# the dialog's field is focused and has no text Maestro can match: type into it
+- inputText: ${SERVER_URL}
+- takeScreenshot: 01-server-dialog
+- tapOn: "Use server"
+- extendedWaitUntil: {visible: "Server: .*", timeout: 30000}
+- tapOn: "Sign in"
+- runFlow: _close-sign-in-tab.yaml
+- takeScreenshot: 01-sign-in-code
