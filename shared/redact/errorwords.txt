@@ -6710,6 +6710,7 @@ server_call
 server_clock_offset
 server_closed
 server_code
+server_correlation_id
 server_error
 server_flags
 server_header
@@ -7464,6 +7465,7 @@ terminal_session_failed
 terminal_session_grant
 terminal_session_grants
 terminal_session_id
+terminal_session_in_use
 terminal_session_joined
 terminal_session_limit
 terminal_session_limit_reached
