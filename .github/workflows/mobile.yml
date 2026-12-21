@@ -298,6 +298,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  console:
+    name: Console device icons (browser check and screenshots)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
+        with: {bun-version-file: console/package.json}
+      - name: Console dependencies and the browser module
+        working-directory: console
+        run: |
+          bun install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+      - name: Devices list and icon picker against a stub control plane
+        working-directory: console
+        env:
+          SHOTS: ${{ github.workspace }}/console-shots
+        run: |
+          mkdir -p "$SHOTS"
+          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
+            node scripts/check-device-type.mjs
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: console-device-icons
+          path: console-shots/
+          if-no-files-found: error
+          retention-days: 14
+
   # The commit's inputs were green: the next push with the same inputs reuses it. A failed recording only costs that reuse.
   record:
     name: record the green result
