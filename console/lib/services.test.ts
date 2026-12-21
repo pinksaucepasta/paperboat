@@ -72,7 +72,7 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(hasPort("22,8000-8100", 8050)).toBe(true)
   expect(hasPort("22,8000-8100", 80)).toBe(false)
   expect(portEntries("")).toEqual([])
-  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual(["22, 80", "Checking…", "No ports yet"])
+  expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual(["22, 80, checking…", "checking…", "No ports yet"])
 })
 
 test("ports are written the way the server stores them", () => {

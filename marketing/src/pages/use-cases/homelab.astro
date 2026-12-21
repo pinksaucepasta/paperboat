@@ -105,8 +105,8 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
-<pre>$ pb port name set jellyfin 8096 \
-    --machine homelab --top-level
+<pre>$ pb service publish homelab 8096 \
+    --name jellyfin --scope top-level
 <span class="dim"># https://jellyfin.{localDomain}</span></pre>
           </div>
           <div class="front d-float">

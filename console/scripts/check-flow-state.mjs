@@ -322,7 +322,7 @@ for (const way of ["back", "forward"]) {
   }
 }
 
-// 10) Add domain dialog on /network/domains (Network's Domains tab; the sidebar lands on Port names, so the way home picks the tab).
+// 10) Add domain dialog on /network/domains (Network's Domains tab; the sidebar lands on Services, so the way home picks the tab).
 for (const way of ["back", "forward", "esc", "close"])
   await dialogRound("add-domain", "/network/domains", "Network", way, "Add domain", "Add a domain", async () => {
     const box = dlg("Add a domain").locator("input").filter({ visible: true })

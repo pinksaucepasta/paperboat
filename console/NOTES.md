@@ -439,7 +439,7 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Port names at `/network`, Domains at `/network/domains` (`default-domains` and
+`components/network/` (`network-page.tsx`: tabs Services at `/network`, Domains at `/network/domains` (`default-domains` and
 the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
@@ -469,6 +469,21 @@ panel lists nodes. Gaps:
   confirmation, stops them (previews end, tunnels pause) and switches; then it shows
   the workspace's tunnel hostnames with their DNS and certificate state, as the server points them at
   the new edges. It lists the first ten tunnels' hostnames: there is no workspace-wide hostname list.
+
+## Services
+
+`components/services/` (`services-view.tsx` is the list on Network and on a machine's Services tab; `service-panel.tsx` what a row
+opens; `discovery.tsx` the scan; `publish-dialog.tsx`), `lib/services.ts` on `/v1/services`. The model every text teaches: a published
+host has a 127.100.128.x address that works in every app, shown first; `https://<name>.<machine>.<domain>` is the same in the browser;
+the LAN address is information and is never offered to copy. The ready commands (`lib/service-commands.ts`) are the CLI's
+(`cli/cmd/pb/service_target.go`), and a test compares the two files. `sshName` is the only place that builds an ssh name. "Allow others"
+opens `/access?allow=<action>@<target>` with the rule written into the file, unsaved (`lib/policy-rule.ts`). Gaps:
+
+- **A port service has no `address`.** Its machine's 127.100 address is not in `GET /v1/services`, so the workspace list shows only its
+  name; the machine's tab and the panel take it from the machine.
+- **A subnet's hosts carry no MAC**, so only a host published on its own can be woken.
+- **Who else may reach a service** is not in the answer (`reachable_by_you` is about the viewer), so the panel says who published it and
+  that rules decide the rest.
 
 ## Usage and Activity
 

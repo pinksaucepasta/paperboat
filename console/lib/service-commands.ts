@@ -54,4 +54,4 @@ export const hasPort = (ports: string | undefined, port: number) =>
 
 /** A host's ports as a row shows them. */
 export const portsText = (ports: string | undefined, checking: boolean) =>
-  portEntries(ports).join(", ") || (checking ? "Checking…" : "No ports yet")
+  [...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet"

@@ -65,6 +65,8 @@ export function ServicePanel({
   const machine = useMachine(service.machine_id).data
   const [host, setHost] = useState<SubnetHost | null>(null)
   const alias = service.machine_alias
+  // Said first when nothing below would work yet.
+  const denied = service.scope !== "all_machines" && !service.reachable_by_you
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
@@ -88,6 +90,7 @@ export function ServicePanel({
         )}
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
+        {denied && !host && <Access service={service} denied />}
         {host ? (
           <SubnetHostDetail
             service={service}
@@ -119,7 +122,7 @@ export function ServicePanel({
             )}
           </>
         )}
-        {!host && <Access service={service} />}
+        {!host && !denied && <Access service={service} />}
       </div>
     </>
   )
@@ -318,7 +321,7 @@ function Wake({ service }: { service: Service }) {
 }
 
 /** Who reaches it: its publisher, until an access rule allows others; owners and admins get to that rule in a click. */
-function Access({ service }: { service: Service }) {
+function Access({ service, denied }: { service: Service; denied?: boolean }) {
   const workspace = useWorkspace()
   const me = useApiQuery(meQuery).data
   const { date } = useTimeFormat()
@@ -327,7 +330,6 @@ function Access({ service }: { service: Service }) {
   const target = policyTarget(service)
   const team = workspace?.kind === "team"
   const admin = workspace?.role === "owner" || workspace?.role === "admin"
-  const denied = service.scope !== "all_machines" && !service.reachable_by_you
   return (
     <PanelSection title="Who can reach it">
       <div className="flex items-center justify-between gap-4">
@@ -413,9 +415,9 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
         ) : (
           <>
             {(items.length > 0 || addable) && (
-              <ul className="flex flex-col divide-y divide-divider border-y border-divider">
+              <ul className="-mx-3 flex flex-col divide-y divide-divider border-y border-divider">
                 {items.map((host) => (
-                  <li key={host.ip} className="group relative -mx-3 flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
+                  <li key={host.ip} className="relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
                     <div className="flex min-w-0 flex-1 flex-col items-start">
                       <CopyText value={host.address} className="font-mono text-code font-medium" />
                       <button
@@ -434,7 +436,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                   </li>
                 ))}
                 {addable && (
-                  <li className="flex min-h-14 items-center gap-4">
+                  <li className="flex min-h-14 items-center gap-4 px-3">
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-mono text-code">{q}</span>{" "}
                       <span className="text-muted-foreground">hasn’t been found yet</span>

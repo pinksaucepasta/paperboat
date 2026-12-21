@@ -56,6 +56,7 @@ function ExitNode({ machine, loading }: { machine: Machine; loading: boolean }) 
       >
         <Switch
           id="exit-node"
+          aria-label="Offer this machine as an exit node"
           checked={offered}
           disabled={loading || !machine.can_manage || toggle.isPending}
           onCheckedChange={(next) => toggle.mutate(next)}

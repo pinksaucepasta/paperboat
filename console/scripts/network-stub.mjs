@@ -331,6 +331,8 @@ export async function startNetworkStub() {
       state.hosts.push(made)
       return ok(response, made)
     }
+    if (method === "POST" && /^workspaces\/[^/]+\/policy\/validate$/.test(path))
+      return ok(response, { valid: true, errors: [], tests: { passed: 0, failed: 0 }, access_changes: [] })
     if (method === "POST" && /^services\/[^/]+\/wake$/.test(path)) return ok(response, { state: "pending" }, 202)
     const one = state.services.find((n) => path === `services/${n.id}`)
     if (method === "PATCH" && one) {
