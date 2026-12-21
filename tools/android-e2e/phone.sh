@@ -48,4 +48,5 @@ adb shell wm dismiss-keyguard
 adb shell input keyevent 82
 adb shell cmd statusbar add-tile cloud.paperboat.app/cloud.paperboat.app.vpn.PaperboatTileService >/dev/null 2>&1 # when the build has the tile
 adb install -r "$apk" || { echo "the APK did not install"; exit 1; }
+adb shell pm grant com.android.chrome android.permission.POST_NOTIFICATIONS # no "Chrome notifications make things easier" sheet over the pages
 adb shell dumpsys package com.android.chrome | sed -n 's/.*versionName=/Chrome /p' | head -1

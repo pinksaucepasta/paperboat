@@ -7,6 +7,11 @@ appId: cloud.paperboat.app
 - runFlow: _shade.yaml
 - extendedWaitUntil: {visible: "Disconnect", timeout: 15000}
 - tapOn: "Disconnect"
+# the notification turns into "Paperboat VPN is off" with Connect and stays in the open shade
+- extendedWaitUntil: {visible: "Paperboat VPN is off", timeout: 30000}
+- assertVisible: "Connect"
+- takeScreenshot: 02c-notification-off
+- pressKey: Back
 - launchApp: {stopApp: false}
 - extendedWaitUntil: {visible: "VPN, Off.*", timeout: 30000}
 - takeScreenshot: 02c-vpn-off-after-disconnect

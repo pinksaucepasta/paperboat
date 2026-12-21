@@ -15,5 +15,6 @@ appId: cloud.paperboat.app
     when: {notVisible: "Open navigation menu"}
     commands: [{pressKey: Back}]
 - tapOn: "Open navigation menu"
-- extendedWaitUntil: {visible: "${SECTION}", timeout: 15000}
-- tapOn: "${SECTION}"
+# the drawer's rows are one label each ("Machines, Tab 1 of 5"); Settings sits below the fold on a phone
+- scrollUntilVisible: {element: {text: "${SECTION}.*"}, timeout: 15000}
+- tapOn: "${SECTION}.*"
