@@ -518,7 +518,7 @@ void main() {
     await settle(tester);
     for (final item in [
       'Open terminal',
-      'Quick terminal',
+      'New terminal',
       'Open in browser',
       'Send files',
       'Details',

@@ -415,7 +415,7 @@ Future<List<String>> screensFlow(
     await tap(find.text('Browser HTTPS'));
     await shot('24-certificate-installed');
 
-    // The console's global pages, and the quick terminal.
+    // The console's global pages, and the new terminal.
   });
 
   await step(() async {
@@ -453,8 +453,8 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Quick terminal'));
-    await shot('29-quick-terminal');
+    await tap(find.text('New terminal'));
+    await shot('29-new-terminal');
   });
 
   // The app-polish batch: Private DNS, the account sheet, the terminal theme, a remote file's share link.
