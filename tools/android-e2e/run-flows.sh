@@ -166,9 +166,9 @@ top_activity() { adb shell dumpsys activity activities 2>/dev/null | grep -E 'to
 shotpy() { python3 -I "$root/tools/android-e2e/shot.py" "$@"; }
 approve_code() { # SESSION CSRF: the code on the screen (Flutter merges it into the card's hint) approved as that console session
   local code http
-  adb shell uiautomator dump /sdcard/code.xml >/dev/null 2>&1; adb pull /sdcard/code.xml "$out/logs/code-screen.xml" >/dev/null 2>&1
-  code=$(python3 -I -c 'import re,sys;m=re.search(r"Sign-in code ([A-Z0-9][A-Z0-9 -]*[A-Z0-9])", open(sys.argv[1]).read());print(re.sub(r"\s+","",m.group(1)) if m else "")' "$out/logs/code-screen.xml")
-  [ -n "$code" ] || { echo "the sign-in code is not on the screen (code-screen.xml)"; return 1; }
+  maestro hierarchy >"$out/logs/code-screen.json" 2>"$out/logs/code-screen.err" # uiautomator's dump has no hint text, Maestro's tree does
+  code=$(python3 -I -c 'import re,sys;m=re.search(r"Sign-in code ([A-Z0-9][A-Z0-9 -]*[A-Z0-9])", open(sys.argv[1]).read());print(re.sub(r"\s+","",m.group(1)) if m else "")' "$out/logs/code-screen.json")
+  [ -n "$code" ] || { echo "the sign-in code is not on the screen (code-screen.json)"; return 1; }
   http=$(curl -sS --max-time 30 -o "$out/logs/approve.txt" -w '%{http_code}' -X POST "http://$internal/v1/auth/device/requests/$code/approve" \
     -H "Cookie: __Host-pb-session=$1; __Host-pb-csrf=$2" -H "X-CSRF-Token: $2" -H "Origin: https://$host:$port")
   echo "approved sign-in code $code: status $http"
