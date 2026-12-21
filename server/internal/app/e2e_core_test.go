@@ -44,65 +44,11 @@ import (
 // killed run, `docker rm -f $(docker ps -aq --filter name=^e2e-)` removes what it started (container names carry a
 // per-run id, so two runs on one host never share or remove each other's containers).
 func TestE2ECore(t *testing.T) {
-	if os.Getenv("PAPERBOAT_E2E_CORE") == "" {
-		t.Skip("core end-to-end only: tools/ci-job.sh e2e (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
-	}
-	if err := db.ValidateIsolatedTestDSN(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
-		t.Fatal(err)
-	}
-	root, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	seed := make([]byte, 32)
-	if _, err := rand.Read(seed); err != nil {
-		t.Fatal(err)
-	}
-	port, internal := freePort(t, "0.0.0.0"), freePort(t, "127.0.0.1")
-	for internal == port {
-		internal = freePort(t, "127.0.0.1")
-	}
-	id := make([]byte, 4)
-	if _, err := rand.Read(id); err != nil {
-		t.Fatal(err)
-	}
-	e := &e2eCore{t: t, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
-		internal: "127.0.0.1:" + internal, mintKey: "e2e:" + base64.RawURLEncoding.EncodeToString(seed), machines: []string{"e2e-a", "e2e-b"},
-		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS")}
+	machines := []string{"e2e-a", "e2e-b"}
 	if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") == "" { // e2e-t: the owner's, transferred to the team; e2e-d: the member's
-		e.machines = append(e.machines, "e2e-t", "e2e-d")
+		machines = append(machines, "e2e-t", "e2e-d")
 	}
-	e.ports = allocateE2EPorts(t, "127.0.0.1", port, internal)
-	t.Cleanup(e.cleanup)
-
-	e.step("host", e.checkHost)
-	e.step("certificates", e.certificates)
-	e.step("build pb", e.buildPB)
-	e.step("build edge and relay", e.buildEdge)
-	e.step("pebble", e.startPebble)
-	e.step("pebble roots", e.pebbleRoots)
-	e.step("CAA resolver", e.startCAAResolver)
-	e.step("server start", func() error { return e.startServer(true) })
-	e.step("edge start", e.startEdge)
-	e.step("edge claim", e.claimEdge)
-	e.step("machine image", func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "tools/e2e/machine.Dockerfile", "tools/e2e")
-		build.Dir = e.root // --network=host: the runner's resolver (GitHub's docker build network resolves no names)
-		out, err := build.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("docker build: %w: %s", err, lastBytes(string(out), 4000))
-		}
-		return nil
-	})
-	for _, name := range e.machines {
-		e.step("machine "+name, func() error { return e.startMachine(name) })
-		if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") != "" && name == e.machines[1] {
-			e.step("throughput: +50 ms on the origin's egress", func() error { return e.delayOrigin(name) })
-		}
-		e.step("pair "+name, func() error { return e.pair(name) })
-	}
+	e := startE2E(t, machines)
 	if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") != "" {
 		e.assertTunnelThroughput()
 		return
@@ -146,6 +92,68 @@ func TestE2ECore(t *testing.T) {
 		e.updateToHead()
 		e.assertAll("after update to HEAD")
 	}
+}
+
+// startE2E starts the server, the edge and the machines, and pairs every machine: what each end-to-end test begins with.
+func startE2E(t *testing.T, machines []string) *e2eCore {
+	t.Helper()
+	if os.Getenv("PAPERBOAT_E2E_CORE") == "" {
+		t.Skip("core end-to-end only: tools/ci-job.sh e2e (PAPERBOAT_E2E_CORE=1, docker, PostgreSQL)")
+	}
+	if err := db.ValidateIsolatedTestDSN(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := make([]byte, 32)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+	port, internal := freePort(t, "0.0.0.0"), freePort(t, "127.0.0.1")
+	for internal == port {
+		internal = freePort(t, "127.0.0.1")
+	}
+	id := make([]byte, 4)
+	if _, err := rand.Read(id); err != nil {
+		t.Fatal(err)
+	}
+	e := &e2eCore{t: t, id: hex.EncodeToString(id), root: root, work: t.TempDir(), host: "e2e-server.example.test", port: port,
+		internal: "127.0.0.1:" + internal, mintKey: "e2e:" + base64.RawURLEncoding.EncodeToString(seed), machines: machines,
+		previous: os.Getenv("PAPERBOAT_E2E_PREVIOUS")}
+	e.ports = allocateE2EPorts(t, "127.0.0.1", port, internal)
+	t.Cleanup(e.cleanup)
+
+	e.step("host", e.checkHost)
+	e.step("certificates", e.certificates)
+	e.step("build pb", e.buildPB)
+	e.step("build edge and relay", e.buildEdge)
+	e.step("pebble", e.startPebble)
+	e.step("pebble roots", e.pebbleRoots)
+	e.step("CAA resolver", e.startCAAResolver)
+	e.step("server start", func() error { return e.startServer(true) })
+	e.step("edge start", e.startEdge)
+	e.step("edge claim", e.claimEdge)
+	e.step("machine image", func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--network=host", "-t", "paperboat-e2e-machine", "-f", "tools/e2e/machine.Dockerfile", "tools/e2e")
+		build.Dir = e.root // --network=host: the runner's resolver (GitHub's docker build network resolves no names)
+		out, err := build.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("docker build: %w: %s", err, lastBytes(string(out), 4000))
+		}
+		return nil
+	})
+	for _, name := range e.machines {
+		e.step("machine "+name, func() error { return e.startMachine(name) })
+		if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") != "" && name == e.machines[1] {
+			e.step("throughput: +50 ms on the origin's egress", func() error { return e.delayOrigin(name) })
+		}
+		e.step("pair "+name, func() error { return e.pair(name) })
+	}
+	return e
 }
 
 // serverURL is this server as the machines reach it. A released pb has the production server built in, and pair

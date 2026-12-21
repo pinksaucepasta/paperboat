@@ -331,9 +331,11 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
-  else
+  elif [[ $RUN == *update-matrix* ]]; then
     # An e2e shard (tools/ci-shard-circle.py e2e): its matrix cells must have run; a -run that matches nothing is green but empty.
     grep -qE -- '--- (PASS|FAIL|SKIP): TestE2ECore/update-matrix/' /tmp/core.log || { echo "e2e shard ran no update-matrix cells for -run $RUN"; failed=1; }
+  else
+    grep -q -- '^--- PASS: ' /tmp/core.log || { echo "no end-to-end test passed for -run $RUN"; failed=1; }
   fi
 }
 
