@@ -320,7 +320,7 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		dial func(ctx context.Context) error
-		want byte
+		want nativeprivate.TargetFailure
 	}{
 		{"nothing listening", func(ctx context.Context) error {
 			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", closedAddress)
@@ -328,7 +328,7 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 				_ = conn.Close()
 			}
 			return err
-		}, byte(nativeprivate.TargetRefused)},
+		}, nativeprivate.TargetRefused},
 		{"timed out", func(context.Context) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("i/o timeout: %w", context.DeadlineExceeded)}
 		}, nativeprivate.TargetTimeout},
@@ -355,7 +355,7 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 				_ = client.Close()
 			}()
 			var reply [1]byte
-			if _, err := io.ReadFull(peer, reply[:]); err != nil || reply[0] != tc.want {
+			if _, err := io.ReadFull(peer, reply[:]); err != nil || nativeprivate.TargetFailure(reply[0]) != tc.want {
 				t.Fatalf("reply = %d (%v), want %d", reply[0], err, tc.want)
 			}
 			if err := <-done; err == nil || marked {
