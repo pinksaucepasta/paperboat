@@ -914,6 +914,19 @@ func (c *helperTerminalConn) Resize(rows, cols uint16) error {
 	return err
 }
 
+// Activate says this window is in use: the host gives the PTY the size of the window that was last active (the
+// browser sends it on focus, hostruntime/session/window_size.go; typing counts the same way).
+func (c *helperTerminalConn) Activate() error {
+	if c.target.ViewOnly() {
+		return ErrTerminalViewOnly
+	}
+	message, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: c.streamID}, nil)
+	if err != nil {
+		return err
+	}
+	return c.queueWrite(c.controlWrites, helperWrite{messageType: helperBinaryMessage, data: message, result: make(chan error, 1)})
+}
+
 func (c *helperTerminalConn) CloseWrite() error { return ErrInputEOFUnsupported }
 
 func (c *helperTerminalConn) Close() error {

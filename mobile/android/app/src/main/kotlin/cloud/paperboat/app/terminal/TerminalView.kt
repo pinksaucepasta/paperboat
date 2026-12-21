@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
@@ -19,6 +20,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.TextView
+import cloud.paperboat.app.R
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
@@ -45,6 +48,18 @@ internal class TerminalView(
   private val sentText = TerminalSentText()
   private val keys = TerminalKeys(model::appCursorKeys, onLatchChanged)
   private val renderPending = AtomicBoolean(false)
+
+  // Shown while another window (the console) sets the PTY size: this screen is drawn at that window's grid.
+  private val hostedHint = TextView(context).apply {
+    text = context.getString(R.string.terminal_host_sized)
+    textSize = 12f
+    setTextColor(Color.WHITE)
+    setBackgroundColor(0xCC000000.toInt())
+    val pad = (8 * resources.displayMetrics.density).toInt()
+    setPadding(pad * 2, pad, pad * 2, pad)
+    visibility = View.GONE
+    setOnClickListener { model.fit() }
+  }
   private var measuredCols = 0
   private var measuredRows = 0
   private var clearingInput = false
@@ -79,12 +94,14 @@ internal class TerminalView(
       model.scroll(delta)
     }
     canvas.onCellMetricsChanged = { emitResize() }
+    canvas.onFit = { model.fit() }
     canvas.onPinchFontSize = { size -> setFontSize(size); onFontSize(canvas.fontSizeSp) }
     canvas.selectionDelegate = SelectionDelegate()
     canvas.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> emitResize() }
     configureInputView()
     addView(canvas, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     addView(inputView, LayoutParams(1, 1))
+    addView(hostedHint, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     setTheme(theme)
   }
 
@@ -169,6 +186,9 @@ internal class TerminalView(
 
   private fun render() {
     val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
+    val hosted = model.hosted()
+    canvas.hosted = hosted
+    hostedHint.visibility = if (hosted) View.VISIBLE else View.GONE
     canvas.setFrame(frame)
     // New output cleared the selection inside the model.
     if (canvas.hasActiveSelection() && !model.hasSelection()) canvas.resetSelectionState()

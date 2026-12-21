@@ -611,6 +611,19 @@ func (c *ReconnectingConn) Resize(r, col uint16) error {
 	}
 	return conn.Resize(r, col)
 }
+
+// Activate tells the host this window is in use, so the PTY takes its size (typing does the same). A link that cannot
+// say so (it has no window rule) is not an error: the caller's window simply keeps what it has.
+func (c *ReconnectingConn) Activate() error {
+	conn, err := c.waitCurrent(c.ctx)
+	if err != nil {
+		return err
+	}
+	if active, ok := conn.(interface{ Activate() error }); ok {
+		return active.Activate()
+	}
+	return nil
+}
 func (c *ReconnectingConn) CloseWrite() error {
 	conn, err := c.waitCurrent(c.ctx)
 	if err != nil {

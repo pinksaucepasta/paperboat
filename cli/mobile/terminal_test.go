@@ -32,6 +32,45 @@ func (c *streamConn) Close() error                { c.exit(); return nil }
 func (c *streamConn) Resize(uint16, uint16) error { return nil }
 func (c *streamConn) Wait() (int, error)          { <-c.ended; return 0, nil }
 
+// activeConn is a link that takes the activity frame and counts it with the sizes it was given.
+type activeConn struct {
+	*streamConn
+	activated atomic.Int32
+	sizes     chan [2]uint16
+}
+
+func (c *activeConn) Activate() error { c.activated.Add(1); return nil }
+func (c *activeConn) Resize(rows, cols uint16) error {
+	c.sizes <- [2]uint16{cols, rows}
+	return nil
+}
+
+// Another window (the console) may hold the pty size. Asking for this view's size tells the host, once, that this
+// window is the active one; the size it reported stays the view's own, and nothing is sent while there is no link.
+func TestTerminalFitTellsTheHostThisWindowIsActiveOnce(t *testing.T) {
+	conn := &activeConn{streamConn: newStreamConn(), sizes: make(chan [2]uint16, 4)}
+	term := &terminal{wrote: make(chan struct{}, 1), cols: 47, rows: 30}
+	core := &Core{terminals: map[string]*terminal{"h": term}}
+	if err := core.TerminalFit("h"); err != nil {
+		t.Fatal(err)
+	}
+	term.flush() // no link yet: the request waits
+	if conn.activated.Load() != 0 {
+		t.Fatal("activity was sent without a link")
+	}
+	term.mu.Lock()
+	term.conn, term.linked = conn, true
+	term.mu.Unlock()
+	term.flush()
+	term.flush()
+	if got := conn.activated.Load(); got != 1 {
+		t.Fatalf("activity frames = %d, want 1", got)
+	}
+	if size := <-conn.sizes; size != [2]uint16{47, 30} {
+		t.Fatalf("size sent = %v, want the view's 47x30", size)
+	}
+}
+
 // A network change makes the supervisor redial the live stream so the terminal reattaches at once. That redial closes
 // the old link from this side, which the stream reports like a shell that exited 0; the user saw "The session ended
 // (exit 0)" with the shell still running, and the terminal never reattached. A shell that really exits still ends it.

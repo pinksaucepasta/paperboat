@@ -132,6 +132,18 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   var onCellMetricsChanged: (() -> Unit)? = null
   var selectionDelegate: TerminalSelectionDelegate? = null
 
+  /**
+   * Another window sets the PTY size and the screen is that window's grid: it is drawn smaller to fit this view
+   * (tmux draws a client that does not control the size at the window's size), and a tap asks for this view's size.
+   */
+  var hosted = false
+    set(value) {
+      if (field == value) return
+      field = value
+      invalidate()
+    }
+  var onFit: (() -> Unit)? = null
+
   /** Called with the new size in sp while the user pinches; the owner applies it via [fontSizeSp]. */
   var onPinchFontSize: ((Float) -> Unit)? = null
 
@@ -297,6 +309,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
   fun usableHeight(): Float = max(height - contentPadding * 2f, 1f)
 
+  /** How much smaller than the view's own cells a hosted grid is drawn so that all of it shows. */
+  private fun hostedScale(shown: TerminalFrame): Float {
+    if (!hosted || shown.cols <= 0 || shown.rows <= 0) return 1f
+    return min(1f, min(usableWidth() / (shown.cols * cellWidthPx), usableHeight() / (shown.rows * cellHeightPx)))
+  }
+
   @Suppress("NestedBlockDepth", "ComplexCondition")
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
@@ -313,6 +331,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       width - contentPadding,
       height - contentPadding,
     )
+    val scale = hostedScale(currentFrame)
+    if (scale < 1f) canvas.scale(scale, scale, contentPadding, contentPadding)
 
     for (row in 0 until currentFrame.rows) {
       val top = contentPadding + row * cellHeightPx
@@ -714,7 +734,9 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     }
 
     override fun onSingleTapUp(event: MotionEvent): Boolean {
-      if (selectionActive) {
+      if (hosted) {
+        onFit?.invoke()
+      } else if (selectionActive) {
         clearSelection()
       } else {
         performClick()
@@ -723,6 +745,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     }
 
     override fun onLongPress(event: MotionEvent) {
+      // The grid is drawn scaled, so a touch no longer maps to a cell.
+      if (hosted) return
       startWordSelection(event.x, event.y)
     }
 

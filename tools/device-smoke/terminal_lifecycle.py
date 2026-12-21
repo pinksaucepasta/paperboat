@@ -189,6 +189,11 @@ class Terminal:
                 self.drain()
 
     def marker(self, label, prefix=''):
+        if label == 'READY':
+            # The first line typed into a shell: nothing the smoke types after it may reach the account's shell history
+            # (zsh autosuggests it on the person's own terminals). The leading space also keeps this line out where the
+            # shell ignores space-led lines.
+            prefix = ' unset HISTFILE; ' + prefix
         suffix = uuid.uuid4().hex
         token = 'PB_' + label + '_' + suffix
         self.send(prefix + "printf '\\nPB_" + label + "_%s\\n' '" + suffix + "'\r")

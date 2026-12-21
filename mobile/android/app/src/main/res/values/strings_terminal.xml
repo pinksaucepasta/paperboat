@@ -5,5 +5,6 @@
     <string name="terminal_bell_text">A terminal rang its bell</string>
     <string name="terminal_bell_text_in">%1$s rang its bell</string>
     <string name="terminal_a11y_output">Terminal output</string>
+    <string name="terminal_host_sized">Sized by another window · Tap to fit</string>
     <string name="terminal_a11y_copy_line">Copy line</string>
 </resources>
