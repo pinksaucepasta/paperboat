@@ -3,11 +3,13 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -41,8 +43,8 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
-	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
-		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
+	r := recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
+		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
 		t.Fatal(err)
@@ -82,18 +84,61 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 }
 
+// The recipe's services are published from the joining machine and its exit-node offer follows the
+// recipe; both are ensured once, undone when the recipe drops them, and decoded from the recipe JSON.
+func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
+	var ran []string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		ran = append(ran, strings.Join(args, " "))
+		if args[0] == "service" && args[1] == "publish" {
+			return []byte(`{"id":"svc_` + args[6] + `","name":"` + args[6] + `"}`), nil
+		}
+		return []byte(`{"ok":true,"data":{}}`), nil
+	}
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
+	var r recipeBody
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":[22,80]},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	sections, err := a.apply(context.Background(), 1, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"service", "exit_node"} {
+		if v, ok := sections[s].(map[string]any); !ok || v["ok"] != true {
+			t.Fatalf("section %s = %v", s, sections[s])
+		}
+	}
+	sort.Strings(ran[:2]) // services come from a map: their order is not promised
+	want := "service publish runner-7 192.168.1.20 --json --name nas --ports 22,80\nservice publish runner-7 3000 --json --name app\nexit offer runner-7 --json"
+	if strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+
+	ran = nil
+	if _, err := a.apply(context.Background(), 1, r); err != nil || len(ran) != 1 || ran[0] != "env hook --install --system" {
+		t.Fatalf("re-apply ran %v (%v)", ran, err)
+	}
+
+	ran = nil
+	r.Services, r.ExitNode = r.Services[:1], false
+	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "service unpublish app.runner-7 --json\nexit stop runner-7 --json\nenv hook --install --system" {
+		t.Fatalf("dropped blocks: ran %v (%v)", ran, err)
+	}
+}
+
 // A failing section is reported with pb's reason and fails the step, so it is retried.
 func TestRecipeApplyReportsAFailedSection(t *testing.T) {
 	run := func(_ context.Context, args ...string) ([]byte, error) {
 		return []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), nil, errors.New("exit status 3"))
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: run}
-	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}})
+	sections, err := a.apply(context.Background(), 1, recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}})
 	v, _ := sections["preview"].(map[string]any)
 	if err == nil || v["error"] != "pb preview 3000: preview limit reached" {
 		t.Fatalf("err=%v sections=%v", err, sections)
 	}
-	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}); again["preview"] == nil {
+	if again, _ := a.apply(context.Background(), 1, recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}}); again["preview"] == nil {
 		t.Fatal("a failed preview is tried again")
 	}
 }

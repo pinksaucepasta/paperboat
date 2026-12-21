@@ -1,0 +1,61 @@
+.nh
+.TH "PB-DISCOVER" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-discover - Scan a machine's LAN for devices to publish
+
+
+.SH SYNOPSIS
+\fBpb discover <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Ask a machine to look at its local network and list what it sees: the neighbour
+table and devices that announce names over mDNS. It never sweeps ports. Each device is
+shown with a ready pb service publish command. --warm first pings the machine's /24 so quiet
+devices appear (opt-in; it makes some network noise). pb waits up to 30 seconds; results
+are kept for 24 hours.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for discover
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+.PP
+\fB--warm\fP[=false]
+	ping the machine's /24 first so quiet devices show up
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb discover homelab
+  pb discover homelab --warm --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

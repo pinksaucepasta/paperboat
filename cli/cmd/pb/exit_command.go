@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -14,14 +15,14 @@ import (
 )
 
 // exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop
-// (machine managers) are added beside them. Prior art: tailscale cmd/tailscale/cli/exitnode.go.
+// (machine managers) say which machines may be one. Prior art: tailscale cmd/tailscale/cli/exitnode.go.
 func exitCobraCommand() *cobra.Command {
 	exit := &cobra.Command{Use: "exit", Short: "Send browser traffic through one of your machines", Long: `Use a machine as an exit node: browsers and proxy-aware apps on this computer then reach
 the internet through that machine, through Paperboat's local proxy. Other apps keep using
 your own network, and this is not a kill switch: when the exit node is offline nothing goes
 through it. Machine managers offer a machine; the policy action exit_node decides who may
 use it (its owner always may).`, Args: commandArgs(cobra.NoArgs)}
-	exit.AddCommand(exitUseCommand(), exitOffCommand(), exitStatusCommand())
+	exit.AddCommand(exitUseCommand(), exitOffCommand(), exitStatusCommand(), exitOfferCommand(true), exitOfferCommand(false))
 	return exit
 }
 
@@ -57,6 +58,39 @@ a few seconds.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.Exact
 				return err
 			}
 			return writeExitStatus(command, exitnode.Evaluate(selection, true, true, machine.Online))
+		}}
+	command.Flags().Bool("json", false, "print JSON")
+	return command
+}
+
+func exitOfferCommand(offer bool) *cobra.Command {
+	use, short, done := "stop <machine>", "Stop offering a machine as an exit node", "is no longer offered as an exit node"
+	if offer {
+		use, short, done = "offer <machine>", "Offer a machine as an exit node", "is offered as an exit node"
+	}
+	long := `Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
+	if !offer {
+		long = `Machine managers only. Withdraw the machine's offer as an exit node: everyone who was using it as
+their exit node leaves it at once and goes back to their normal network. The machine itself is not touched, and you can offer it again later.`
+	}
+	command := &cobra.Command{Use: use, Short: short, Long: long, Example: "  pb exit " + strings.Fields(use)[0] + " homelab",
+		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+			client, err := backendClient(actionContext(command, args))
+			if err != nil {
+				return err
+			}
+			machine, err := resolveUserMachine(command.Context(), client, args[0])
+			if err != nil {
+				return friendlyCommandError(err)
+			}
+			if err := client.SetExitOffer(command.Context(), machine.ID, offer); err != nil {
+				return friendlyCommandError(err)
+			}
+			if wantsJSON(command) {
+				return writeJSON(command.OutOrStdout(), map[string]any{"machine": machine.Alias, "offered": offer})
+			}
+			_, err = fmt.Fprintf(command.OutOrStdout(), "%s %s.\n", machine.Alias, done)
+			return err
 		}}
 	command.Flags().Bool("json", false, "print JSON")
 	return command

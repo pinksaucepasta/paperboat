@@ -73,6 +73,7 @@ pb [environment] [new] [flags]
 * [pb config](pb_config.md)	 - Inspect the local CLI config
 * [pb connect](pb_connect.md)	 - Create and attach to an environment terminal session
 * [pb daemon](pb_daemon.md)	 - Paperboat endpoint daemon
+* [pb discover](pb_discover.md)	 - Scan a machine's LAN for devices to publish
 * [pb doctor](pb_doctor.md)	 - Check Paperboat connectivity and readiness
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
 * [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
@@ -89,7 +90,7 @@ pb [environment] [new] [flags]
 * [pb pair](pb_pair.md)	 - Pair this machine from a recipe token or a one-shot enrollment token
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy
-* [pb port](pb_port.md)	 - Name machine ports and set a machine's front desk
+* [pb port](pb_port.md)	 - Set a machine's front desk
 * [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
 * [pb recipe](pb_recipe.md)	 - Create and manage recipes that pair and set up machines
 * [pb recordings](pb_recordings.md)	 - List and replay terminal recordings
@@ -99,7 +100,7 @@ pb [environment] [new] [flags]
 * [pb rsync](pb_rsync.md)	 - Run rsync with Paperboat machine resolution
 * [pb scp](pb_scp.md)	 - Run scp with Paperboat machine resolution
 * [pb send](pb_send.md)	 - Send files or folders to a machine's Paperboat Inbox
-* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
 * [pb session](pb_session.md)	 - Manage environment terminal sessions
 * [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat
@@ -114,4 +115,5 @@ pb [environment] [new] [flags]
 * [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
 * [pb version](pb_version.md)	 - Print the pb version
 * [pb wait](pb_wait.md)	 - Wait for a machine readiness condition
+* [pb wake](pb_wake.md)	 - Wake a published LAN host with Wake-on-LAN
 

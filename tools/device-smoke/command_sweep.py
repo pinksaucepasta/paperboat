@@ -36,7 +36,7 @@ JSON_USES = {c: [] for c in (
     'api-token list', 'auth status', 'config conflict list', 'config path', 'config repository list', 'config show',
     'config status', 'config status-bar show', 'config customize show', 'config customize path', 'config local-access show',
     'config sync path', 'domain list', 'edge list', 'env list', 'env names', 'env host show', 'environments',
-    'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'port name list',
+    'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'service ls',
     'preview list', 'recordings list', 'relay list', 'session list', 'session shared', 'status',
     'team list', 'team invitations', 'tunnel list', 'tunnel policy list', 'update status', 'update settings', 'version',
     'doctor', 'service status', 'send destination')}
@@ -70,7 +70,7 @@ MISSING = {
     'domain verify': [NOPE + '.example.test'], 'domain remove': [NOPE + '.example.test'],
     'recordings play': [NOPE], 'recordings export': [NOPE], 'api-token revoke': [NOPE],
     'config conflict show': [NOPE], 'config repository credentials remove': [NOPE],
-    'switch': [NOPE], 'auth switch': [NOPE], 'port name unset': [NOPE],
+    'switch': [NOPE], 'auth switch': [NOPE], 'service unpublish': [NOPE],
 }
 
 # commands whose signed-out use must say how to sign in

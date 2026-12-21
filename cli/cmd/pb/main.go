@@ -563,8 +563,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(previewCobraCommandV1())
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
-	root.AddCommand(portCobraCommand())
-	root.AddCommand(exitCobraCommand())
+	root.AddCommand(portCobraCommand(), discoverCobraCommand(), wakeCobraCommand(), exitCobraCommand())
 	access := &cobra.Command{Use: "access", Short: "Open authenticated private access", Args: commandArgs(cobra.NoArgs)}
 	access.AddCommand(accessTunnelCobraCommandV1())
 	access.AddCommand(accessMachineCobraCommandV1())
@@ -594,6 +593,7 @@ recovery instructions before retrying an operation that may have created resourc
 			}
 		}
 	}
+	service.AddCommand(serviceCommands()...)
 	root.AddCommand(service)
 	resolve := daemoncmd.ResolveCommand()
 	resolve.Args = commandArgs(resolve.Args)
