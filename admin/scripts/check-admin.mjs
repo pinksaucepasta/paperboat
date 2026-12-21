@@ -1010,6 +1010,7 @@ try {
     expect(lastWrite().path === "/v1/admin/publications/blk.example.test/unblock" && lastWrite().target === "blk.example.test" && lastWrite().reason === "TICKET-42" && lastWrite().body.revision === 3, `unblock write ${JSON.stringify(lastWrite())}`)
   })
   await step("server nodes: the enrol command is exact; enrol, drain and remove are writes", async () => {
+    await p.goto(`${ORIGIN}/infrastructure`)
     await p.getByRole("tab", { name: "Server nodes" }).click()
     await p.getByRole("button", { name: "Enrol a server node", exact: true }).click()
     await p.waitForSelector("[data-enrol-server-node]")
