@@ -633,7 +633,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
   if (!requests.length) return null
   return (
     <Section title="Machines waiting">
-      <ul className="flex flex-col">
+      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
         {requests.map((request) => {
           const mine = request.requested_by === me?.id
           return (

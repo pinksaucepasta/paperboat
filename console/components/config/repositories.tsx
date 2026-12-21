@@ -72,7 +72,9 @@ export function ConfigRepositories() {
               {repository.provider === "github" ? (
                 <span className="truncate text-xs text-muted-foreground">GitHub</span>
               ) : (
-                <span className="truncate font-mono text-xs text-muted-foreground">{repository.external_ref}</span>
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {repository.display_name ? repository.external_ref : "Git"}
+                </span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-4">

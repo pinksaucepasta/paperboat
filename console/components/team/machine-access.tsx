@@ -68,7 +68,7 @@ export function MachineAccess({
         body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
       }}
     >
-      <ul className="flex flex-col">
+      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
         {machines.map((m) => {
           const labels = grantedLabels(grantFor(team, m.machine_id, everyone))
           const members = (team.machine_grants ?? []).filter(

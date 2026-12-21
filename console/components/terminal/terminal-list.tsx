@@ -444,7 +444,7 @@ function Row({
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-              {session.role === "viewer" ? "Shared with you · view only" : "Shared with you"}
+              {session.role === "viewer" ? "View only" : "Shared"}
             </Badge>
           )}
         </div>
