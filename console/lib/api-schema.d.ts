@@ -34901,6 +34901,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Only live tokens (active) or only revoked and expired ones (ended). Omitted lists every token. A cursor works only with the state it came from. */
                 state?: "active" | "ended";
+                /** @description Search text, at most 160 UTF-8 bytes. Matches the token's name, ignoring case; the totals count matches. */
+                q?: string;
             };
             header?: never;
             path: {

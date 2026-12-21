@@ -3,7 +3,7 @@
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { createContext, Suspense, useContext, useState } from "react"
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
 import { useMachines, type Machine } from "@/lib/api"
 import {
   AlertDialog,
@@ -61,25 +61,23 @@ function FromUrl({ children }: { children: React.ReactNode }) {
   )
 }
 
+const urlOpened = "pb:url-opened"
+
+/** Search (⌘K) opened another view of the page you are on: the filters kept in the URL take their values from `href`. */
+export function openedUrl(href: string) {
+  window.dispatchEvent(new CustomEvent(urlOpened, { detail: new URL(href, window.location.href).search }))
+}
+
 /**
  * A filter that lives in the URL (`?key=value`, absent at its default). Next shows the static shell
  * of a page first on a client navigation and swaps in the server-rendered page a second or two
  * later, which remounts it: plain state chosen meanwhile would be lost, the URL is not. Needs `UrlScope`.
  */
 export function useUrlFilter(key: string, initial: string): [string, (value: string) => void] {
-  const params = useContext(UrlParams)
-  const [value, setValue] = useState(params?.get(key) ?? initial)
-  return [
-    value,
-    (next) => {
-      setValue(next)
-      if (!params) return
-      const url = new URL(window.location.href)
-      if (next === initial) url.searchParams.delete(key)
-      else url.searchParams.set(key, next)
-      window.history.replaceState(null, "", url)
-    },
-  ]
+  return useUrlState(
+    (params) => params.get(key) ?? initial,
+    (value, params) => (value === initial ? params.delete(key) : params.set(key, value)),
+  )
 }
 
 /**
@@ -92,6 +90,16 @@ export function useUrlState<T>(
 ): [T, (value: T) => void] {
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
+  const open = useEffectEvent((event: Event) =>
+    setValue(read(new URLSearchParams((event as CustomEvent<string>).detail))),
+  )
+  const inUrl = params !== null
+  useEffect(() => {
+    if (!inUrl) return
+    const listener = (event: Event) => open(event)
+    window.addEventListener(urlOpened, listener)
+    return () => window.removeEventListener(urlOpened, listener)
+  }, [inUrl])
   return [
     value,
     (next) => {

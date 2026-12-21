@@ -5,6 +5,7 @@ import { useApiQuery, useWorkspace } from "@/lib/api"
 import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
 import { PolicyEditor } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
+import { useUrlFilter } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { PolicyTest } from "@/components/access/policy-test"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -24,7 +25,8 @@ export type AccessTab = (typeof tabs)[number]["id"]
 export function AccessPage() {
   const workspace = useWorkspace()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
-  const [tab, setTab] = useShellState<AccessTab>("access/access-page.tsx:tab", "file")
+  const [wanted, setTab] = useUrlFilter("tab", "file")
+  const tab: AccessTab = tabs.find((entry) => entry.id === wanted)?.id ?? "file"
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
   const [draft, setDraft] = useShellState<{ base: number; text: string } | null>("access/access-page.tsx:draft", null)
 

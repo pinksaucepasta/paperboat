@@ -30,7 +30,7 @@ import { ShareMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -47,32 +47,42 @@ import { roleLabels } from "@/lib/teams"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** Install on a new computer in any workspace; in a team, also share one of your machines. */
+/** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
-  const workspace = useWorkspace()
   const { data } = useApiQuery(machineOverviewQuery)
   const installUrl = installUrlFrom(data?.bootstrap_command)
   const [open, setOpen] = useShellState("add-machine-dialog.tsx:open", false)
-  const trigger = (
-    <>
-      <PlusIcon data-icon="inline-start" />
-      Add machine
-    </>
-  )
   // Loaded without an install command: this workspace can't add machines here.
   if (data && !installUrl) return null
 
   // While the install command loads the button looks and works the same; the dialog waits for it.
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="lg" />}>{trigger}</DialogTrigger>
+    <>
+      <Button size="lg" onClick={() => setOpen(true)}>
+        <PlusIcon data-icon="inline-start" />
+        Add machine
+      </Button>
+      <AddMachineWindow open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+/** Install on a new computer in any workspace; in a team, also share one of your machines. */
+export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const workspace = useWorkspace()
+  const { data } = useApiQuery({ ...machineOverviewQuery, enabled: open })
+  const installUrl = installUrlFrom(data?.bootstrap_command)
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
         </DialogHeader>
         {open &&
           (installUrl && workspace ? (
-            <AddMachineChoices installUrl={installUrl} workspace={workspace} onDone={() => setOpen(false)} />
+            <AddMachineChoices installUrl={installUrl} workspace={workspace} onDone={() => onOpenChange(false)} />
+          ) : data ? (
+            <p className="text-sm text-muted-foreground">You can’t add machines here. Switch to another workspace.</p>
           ) : (
             <Skeleton className="h-24 w-full" />
           ))}

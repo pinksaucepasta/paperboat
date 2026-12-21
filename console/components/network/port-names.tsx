@@ -68,7 +68,7 @@ export function PortNames() {
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
 
   return (
-    <section id="port-names" className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3">
       <SectionHeading
         title="Port names"
         action={

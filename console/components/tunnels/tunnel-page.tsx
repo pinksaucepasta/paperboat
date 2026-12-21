@@ -50,6 +50,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 
@@ -60,6 +61,7 @@ import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGate
 export function TunnelPage({ id }: { id: string }) {
   const query = useApiQuery(tunnelQuery(id))
   const tunnel = query.data
+  useRemember(tunnel && { type: "tunnel", id: tunnel.id, name: tunnel.name, href: `/tunnels/${tunnel.id}` })
 
   return (
     <>

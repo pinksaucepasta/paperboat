@@ -9,6 +9,7 @@ import { actionLabels, apiTokensQuery, notOnServer, PolicyError, revokeApiToken,
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { targetName } from "@/lib/token-scope"
+import { useDebounced } from "@/hooks/use-debounced"
 import { useNow } from "@/lib/use-now"
 import { Time } from "@/components/time"
 import {
@@ -22,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListToolbar } from "@/components/list-toolbar"
+import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { TableRowsSkeleton } from "@/components/skeletons"
@@ -36,8 +37,10 @@ export function ApiTokens() {
   const workspace = useWorkspace()
   const [state, setState] = useShellState<State>("access/api-tokens.tsx:state", "active")
   // The first page of active tokens counts both states; the ended ones are read once their tab opens.
-  const active = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "active"))
-  const ended = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "ended", state === "ended"))
+  const [search, setSearch] = useUrlFilter("q", "")
+  const q = useDebounced(search.trim(), 200)
+  const active = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "active", q))
+  const ended = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "ended", q, state === "ended"))
   const [revoking, setRevoking] = useState<APIToken | null>(null)
   const counts = active.data?.pages[0]
   const create = (
@@ -60,7 +63,7 @@ export function ApiTokens() {
       </Empty>
     )
   }
-  if (workspace && counts && counts.total + counts.ended_total === 0)
+  if (workspace && counts && !q && !active.isPlaceholderData && counts.total + counts.ended_total === 0)
     return (
       <Empty className="py-16">
         <EmptyHeader>
@@ -90,13 +93,16 @@ export function ApiTokens() {
         ]}
       />
       <div {...tabPanelProps(state)} className="flex flex-col gap-3">
-        <ListToolbar>{create}</ListToolbar>
+        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}>
+          {create}
+        </ListToolbar>
         {query.isError ? (
           <LoadError what="these tokens" error={query.error} retry={() => query.refetch()} />
         ) : (
           <TokenTable
             tokens={query.isPending ? undefined : tokens}
             state={state}
+            searching={q !== ""}
             team={workspace?.kind === "team"}
             onRevoke={setRevoking}
           />
@@ -138,12 +144,14 @@ const soon = 7 * 86_400_000
 function TokenTable({
   tokens,
   state,
+  searching,
   team,
   onRevoke,
 }: {
   /** Undefined while loading. */
   tokens?: APIToken[]
   state: State
+  searching: boolean
   /** A team lists every member's tokens, so whose they are matters. */
   team: boolean
   onRevoke: (token: APIToken) => void
@@ -235,7 +243,7 @@ function TokenTable({
       </table>
       {tokens?.length === 0 && (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          {active ? "No active tokens" : "No revoked or expired tokens"}
+          {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}
         </p>
       )}
     </>
