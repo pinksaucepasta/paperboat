@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show debugDisableShadows;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/app.dart';
@@ -34,6 +35,8 @@ Future<List<String>> screensFlow(
     Map<String, String> stored = const {},
   }) async {
     // A phone is in touch mode: no keyboard focus highlight (the tests default to traditional mode, which draws it).
+    // flutter_test paints every elevation shadow (the FAB's, the menu's) as a solid black block; a device draws them soft.
+    debugDisableShadows = false;
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch;
     final models = AppModels(
@@ -58,6 +61,11 @@ Future<List<String>> screensFlow(
 
   Future<void> shot(String name) async {
     await settle();
+    // Vector assets load on the real event loop: let them arrive before the frame is read.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
     await capture(name);
   }
 

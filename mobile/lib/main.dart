@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app.dart';
 import 'core/channel_core.dart';
+import 'core/licences.dart';
 import 'core/reporting.dart';
 import 'state/app_models.dart';
 import 'state/settings.dart';
@@ -17,6 +18,7 @@ const _release = String.fromEnvironment('PAPERBOAT_RELEASE');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerLicences();
   final store = PrefsSettingsStore();
   final settings = await Settings.load(store);
   final terminalPrefs = await TerminalPrefs.load(store);

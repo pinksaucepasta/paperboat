@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
@@ -12,6 +13,12 @@ import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
+
+Finder osMark(String name) => find.byWidgetPredicate(
+  (w) =>
+      w is SvgPicture &&
+      (w.bytesLoader as SvgAssetLoader).assetName == 'assets/icons/$name.svg',
+);
 
 void main() {
   testWidgets('lists machines with status words, names and addresses', (
@@ -25,8 +32,8 @@ void main() {
     // The status and the system are no words on the row: a dot after the name and an icon for the operating system.
     expect(find.text('Connected'), findsNothing);
     expect(find.text('Linux'), findsNothing);
-    expect(find.byIcon(Icons.dns_outlined), findsOneWidget); // nas, Linux
-    expect(find.byIcon(Icons.laptop_mac), findsOneWidget); // laptop, macOS
+    expect(osMark('linux'), findsWidgets); // nas
+    expect(osMark('apple'), findsWidgets); // laptop, macOS
   });
 
   testWidgets(

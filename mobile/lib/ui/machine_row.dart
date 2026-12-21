@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
+import '../widgets/os_icon.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
@@ -89,8 +90,8 @@ class _MachineRowState extends State<MachineRow> {
             // online is the dot after its name.
             CircleAvatar(
               backgroundColor: cs.surfaceContainerHighest,
-              foregroundColor: ready ? cs.onSurface : cs.onSurfaceVariant,
-              child: Icon(platformIcon(machine.platform)),
+              foregroundColor: cs.onSurfaceVariant,
+              child: OsIcon(machine.platform),
             ),
             const SizedBox(width: Space.x3),
             Expanded(

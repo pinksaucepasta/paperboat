@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   animations: 3.0.0
   dynamic_color: 2.1.0
+  flutter_svg: 2.2.0
   material_ui: 1.14.0
   qr: 3.0.2
   sentry_flutter: 10.7.0
@@ -26,6 +27,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icons/
+    - assets/fonts/OFL-Figtree.txt
+    - assets/fonts/OFL-JetBrainsMono.txt
   fonts:
     - family: Figtree
       fonts:

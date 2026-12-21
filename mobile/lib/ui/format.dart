@@ -109,16 +109,6 @@ String platformName(String platform) => switch (platform.toLowerCase()) {
   _ => platform,
 };
 
-/// The machine's operating system as an icon (Material has no brand marks: a robot for Android, an Apple-style laptop
-/// for macOS, a Windows-style desktop, a server for Linux and the BSDs).
-IconData platformIcon(String platform) => switch (platform.toLowerCase()) {
-  'android' => Icons.android,
-  'darwin' || 'macos' => Icons.laptop_mac,
-  'windows' => Icons.desktop_windows,
-  'linux' || 'freebsd' => Icons.dns_outlined,
-  _ => Icons.computer_outlined,
-};
-
 /// "1.2 MB"; empty when the size is unknown.
 String formatBytes(int bytes) {
   if (bytes < 0) return '';

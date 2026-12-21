@@ -6,9 +6,9 @@ import '../../state/errors.dart';
 import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/os_icon.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_row.dart';
-import '../format.dart';
 import '../machine_row.dart';
 import 'machine_order.dart';
 
@@ -104,10 +104,7 @@ class _ChooseMachineState extends State<_ChooseMachine> {
                     onTap: m.filesReady ? () => widget.onChosen(m) : null,
                     child: Row(
                       children: [
-                        Icon(
-                          platformIcon(m.platform),
-                          color: cs.onSurfaceVariant,
-                        ),
+                        OsIcon(m.platform, color: cs.onSurfaceVariant),
                         const SizedBox(width: Space.x3),
                         Expanded(
                           child: Column(

@@ -30,9 +30,16 @@ class Strips {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    // Vector assets load on the real event loop: let them arrive before the frame is read.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
   }
 
   Future<AppModels> boot(FakeCore core, {bool settleFirst = true}) async {
+    // flutter_test paints every elevation shadow (the FAB's, the menu's) as a solid black block; a device draws them soft.
+    debugDisableShadows = false;
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch; // a phone is in touch mode
     final models = AppModels(
