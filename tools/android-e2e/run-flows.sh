@@ -137,6 +137,7 @@ flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHEC
   if [ -z "$ready" ]; then
     status=FAIL; ev="$(cat "$stack/failed.txt" 2>/dev/null || echo 'the stack did not come up in time')"
   else
+    adb shell cmd statusbar collapse >/dev/null 2>&1 # a failed flow can leave the shade open
     if [ -n "${PRE:-}" ]; then ev=$($PRE 2>&1) || status=FAIL; fi
     maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir/maestro.log" 2>&1 || {
       status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
@@ -184,6 +185,7 @@ mf() { # FILE [KEY=VAL...]: one maestro run inside a crow row; prints why it fai
   local file=$1; shift; local args=() kv dir st
   for kv in "$@"; do args+=(-e "$kv"); done
   dir=$out/maestro/$cur/${file%.yaml}; mkdir -p "$dir"
+  adb shell cmd statusbar collapse >/dev/null 2>&1
   maestro test "${menv[@]}" "${args[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir.log" 2>&1; st=$?
   find "$dir" -path '*/takeScreenshot/*.png' -exec cp {} "$out/shots/" \; 2>/dev/null
   [ $st = 0 ] || echo "maestro ${file%.yaml} failed: $(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir.log" | head -2 | tr '\n' ' ' | cut -c1-220)"
