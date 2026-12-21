@@ -1688,6 +1688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/events/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wait for a change to anything the signed-in account lists
+         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and every machine the account owns. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's.
+         */
+        post: operations["post_v1_account_events_wait"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tunnels/{tunnel_id}/logs": {
         parameters: {
             query?: never;
@@ -11710,6 +11730,18 @@ export interface components {
                 [key: string]: number;
             };
         };
+        AccountEventsRequest: {
+            /** @description The generation of each topic the client last saw; a topic that is not listed is not waited on, and 0 is the generation of a topic that never changed. */
+            topics: {
+                [key: string]: number;
+            };
+        };
+        AccountEventsResponse: {
+            /** @description Only the topics whose generation differs from the one the client sent, with their current generation. */
+            topics: {
+                [key: string]: number;
+            };
+        };
         EnvironmentPasswordVault: {
             issuer: string;
             account_id: string;
@@ -19798,6 +19830,45 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_account_events_wait: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description At least one topic changed. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountEventsResponse"];
+                };
+            };
+            /** @description No topic changed within the wait. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             415: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

@@ -42,3 +42,35 @@ func TestWatchWaitWakesByKeyTimesOutAndDrains(t *testing.T) {
 		t.Fatalf("wait while draining = %v, %v", woken, err)
 	}
 }
+
+// An account may wait only on topics the hub also publishes, and bad input is refused before any query.
+func TestWaitAccountRefusesWhatAnAccountMayNotWaitOn(t *testing.T) {
+	for _, topic := range accountTopics {
+		if !ValidTopic(topic) {
+			t.Errorf("account topic %q is not a topic Publish accepts", topic)
+		}
+	}
+	for _, topic := range []string{TopicConfig, TopicPeerNetwork, TopicRecipe, TopicRecordingPolicy, "billing"} {
+		if ValidAccountTopic(topic) {
+			t.Errorf("%q is waitable by an account", topic)
+		}
+	}
+	h := NewHub(nil, nil)
+	for name, call := range map[string]func() error{
+		"no account":      func() error { _, err := h.WaitAccount(context.Background(), "", nil, time.Second); return err },
+		"no wait":         func() error { _, err := h.WaitAccount(context.Background(), "a", nil, 0); return err },
+		"too long a wait": func() error { _, err := h.WaitAccount(context.Background(), "a", nil, MaxWait+1); return err },
+		"host-only topic": func() error {
+			_, err := h.WaitAccount(context.Background(), "a", map[string]int64{TopicConfig: 0}, time.Second)
+			return err
+		},
+		"negative": func() error {
+			_, err := h.WaitAccount(context.Background(), "a", map[string]int64{TopicInventory: -1}, time.Second)
+			return err
+		},
+	} {
+		if err := call(); err != ErrInvalid {
+			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
+		}
+	}
+}

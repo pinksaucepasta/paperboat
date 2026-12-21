@@ -255,3 +255,60 @@ func TestMachineEventsWaitRecordsPresenceAndSurvivesAFailingRecord(t *testing.T)
 		}
 	}
 }
+
+type accountEventWaiterFake struct {
+	account string
+	known   map[string]int64
+	maxWait time.Duration
+	changed map[string]int64
+	calls   int
+}
+
+func (f *accountEventWaiterFake) WaitAccount(_ context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error) {
+	f.calls++
+	f.account, f.known, f.maxWait = account, known, maxWait
+	return f.changed, nil
+}
+
+// The account wait answers for the authenticated account only, with the account's topics only, and bounds its input.
+func TestAccountEventsWaitIsLimitedToThePrincipalsAccountAndTopics(t *testing.T) {
+	send := func(waiter *accountEventWaiterFake, body string, authenticated bool, mutate func(*http.Request)) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, AccountEventsPath, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if authenticated {
+			request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_01"}}))
+		}
+		if mutate != nil {
+			mutate(request)
+		}
+		response := httptest.NewRecorder()
+		accountEventsWait(waiter).ServeHTTP(response, request)
+		return response
+	}
+	changed := &accountEventWaiterFake{changed: map[string]int64{"inventory": 7}}
+	if r := send(changed, `{"topics":{"inventory":3,"team_inbox":0}}`, true, nil); r.Code != http.StatusOK || strings.TrimSpace(r.Body.String()) != `{"topics":{"inventory":7}}` ||
+		changed.account != "account_01" || changed.known["inventory"] != 3 || changed.maxWait != machineevents.MaxWait || r.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("changed: status=%d body=%s waiter=%+v", r.Code, r.Body.String(), changed)
+	}
+	if r := send(&accountEventWaiterFake{changed: map[string]int64{}}, `{"topics":{}}`, true, nil); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+		t.Fatalf("no change: status=%d body=%q", r.Code, r.Body.String())
+	}
+	reject := func(name string, status int, body string, authenticated bool, mutate func(*http.Request)) {
+		t.Helper()
+		waiter := &accountEventWaiterFake{}
+		if r := send(waiter, body, authenticated, mutate); r.Code != status || waiter.calls != 0 {
+			t.Errorf("%s: status=%d waited=%v, want %d and no wait", name, r.Code, waiter.calls != 0, status)
+		}
+	}
+	reject("unauthenticated", http.StatusUnauthorized, `{"topics":{}}`, false, nil)
+	reject("wrong content type", http.StatusUnsupportedMediaType, `{"topics":{}}`, true, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
+	reject("no topics field", http.StatusBadRequest, `{}`, true, nil)
+	reject("unknown topic", http.StatusBadRequest, `{"topics":{"billing":1}}`, true, nil)
+	reject("a host-only topic", http.StatusBadRequest, `{"topics":{"config":1}}`, true, nil)
+	reject("negative generation", http.StatusBadRequest, `{"topics":{"inventory":-1}}`, true, nil)
+	reject("trailing data", http.StatusBadRequest, `{"topics":{}} {}`, true, nil)
+	reject("oversized body", http.StatusBadRequest, `{"topics":{},"pad":"`+strings.Repeat("a", machineEventsBodyLimit)+`"}`, true, nil)
+	if !isMachineEventsWait(AccountEventsPath) {
+		t.Error("the account wait would be cut by the request timeout")
+	}
+}

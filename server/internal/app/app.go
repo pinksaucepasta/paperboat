@@ -901,6 +901,7 @@ func New(opts Options) (*App, error) {
 		PrivateAccessRoutes:      privateAccessRoutesHandler,
 		MachineEvents:            machineEventsHandler,
 		MachineEventWaiter:       machineEventHub,
+		AccountEventWaiter:       machineEventHub,
 		MachineEventSigning:      machineEventSigning,
 		TelemetryHTTP:            telemetryHTTP,
 		TelemetryMetrics:         telemetryMetrics,

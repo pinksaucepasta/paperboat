@@ -7614,6 +7614,64 @@
           }
         }
       },
+      "AccountEventsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topics"
+        ],
+        "properties": {
+          "topics": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "inventory",
+                "machine_services",
+                "machine_access",
+                "previews",
+                "private_routes",
+                "tunnels",
+                "stored_files",
+                "team_inbox"
+              ]
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The generation of each topic the client last saw; a topic that is not listed is not waited on, and 0 is the generation of a topic that never changed."
+          }
+        }
+      },
+      "AccountEventsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topics"
+        ],
+        "properties": {
+          "topics": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "inventory",
+                "machine_services",
+                "machine_access",
+                "previews",
+                "private_routes",
+                "tunnels",
+                "stored_files",
+                "team_inbox"
+              ]
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only the topics whose generation differs from the one the client sent, with their current generation."
+          }
+        }
+      },
       "EnvironmentPasswordVault": {
         "type": "object",
         "additionalProperties": false,
@@ -29910,6 +29968,82 @@
           }
         },
         "operationId": "post_v1_user_machines_machine_id_events_wait",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
+      }
+    },
+    "/v1/account/events/wait": {
+      "post": {
+        "summary": "Wait for a change to anything the signed-in account lists",
+        "description": "One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and every machine the account owns. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountEventsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "At least one topic changed.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEventsResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No topic changed within the wait."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_account_events_wait",
         "parameters": [
           {
             "name": "workspace",

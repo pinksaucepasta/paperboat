@@ -187,6 +187,7 @@ type Options struct {
 	PrivateAccessRoutes    http.Handler
 	MachineEvents          http.Handler
 	MachineEventWaiter     machineEventWaiter
+	AccountEventWaiter     accountEventWaiter
 	MachineEventSigning    MachineEventSigning
 	TelemetryHTTP          *telemetry.HTTPObserver
 	TelemetryMetrics       *sharedmetrics.Metrics
@@ -686,6 +687,9 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/machines/overview", userMachineAuth("machines:read", userMachineOverview(opts.Machines)))
 			if opts.MachineEventWaiter != nil {
 				mux.Handle("POST /v1/machines/{machine_id}/events/wait", userMachineAuth("machines:read", machineEventsWaitForUser(opts.Machines, opts.MachineEventWaiter, opts.MachineEventSigning)))
+			}
+			if opts.AccountEventWaiter != nil {
+				mux.Handle("POST "+AccountEventsPath, userMachineAuth("machines:read", accountEventsWait(opts.AccountEventWaiter)))
 			}
 			mux.Handle("GET /v1/machines/update-summary", userMachineAuth("machines:read", userMachineUpdateSummary(opts.Machines)))
 			mux.Handle("GET /v1/transfer-destination-default", userMachineAuth("machines:read", transferDestinationDefault(opts.Machines)))
