@@ -101,7 +101,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               <table className="w-full table-fixed text-sm">
                 <colgroup>
                   <col />
-                  <col className="w-[46%] sm:w-[34%]" />
+                  <col className="w-[49%] sm:w-[34%]" />
                   <col className="hidden w-[18%] md:table-column" />
                   {!machine && <col className="hidden w-[14%] lg:table-column" />}
                   {team && <col className="hidden w-[14%] lg:table-column" />}

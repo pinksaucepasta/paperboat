@@ -437,9 +437,9 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                 ))}
                 {addable && (
                   <li className="flex min-h-14 items-center gap-4 px-3">
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 flex-1">
                       <span className="font-mono text-code">{q}</span>{" "}
-                      <span className="text-muted-foreground">hasn’t been found yet</span>
+                      <span className="text-muted-foreground">not found yet</span>
                     </span>
                     <Button variant="outline" size="lg" disabled={add.isPending} onClick={() => add.mutate(q)}>
                       <PlusIcon data-icon="inline-start" />
