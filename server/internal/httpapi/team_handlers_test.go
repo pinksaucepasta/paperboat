@@ -119,7 +119,7 @@ type membersTeamHTTPStub struct {
 	err                 error
 }
 
-func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, cursor string, limit int) (teams.Page[teams.Member], error) {
+func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, _, cursor string, limit int) (teams.Page[teams.Member], error) {
 	s.calls++
 	s.actor = actor
 	s.team = team

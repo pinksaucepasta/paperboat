@@ -878,6 +878,8 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/machines/{machine_id}/terminal-sessions/{session_id}/adopt":        {"post"},
 		"/v1/machines/pairings":                                                 {"post"},
 		"/v1/runtime-observations":                                              {"post"},
+
+		"/v1/search": {"get"},
 	}
 	for path, methods := range required {
 		operations, ok := doc.Paths[path]

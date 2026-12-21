@@ -1055,6 +1055,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	if opts.Recipes != nil {
 		registerRecipeRoutes(mux, opts.Recipes, accountRead, func(next http.Handler) http.Handler { return requireCSRF(opts.Auth, next) }, opts.DeviceAuth)
 	}
+	if opts.Auth != nil && opts.Workspaces != nil {
+		mux.Handle("GET /v1/search", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, search(opts))))
+	}
 	if opts.Favorites != nil {
 		mux.Handle("GET /v1/favorites", accountRead(favoritesList(opts.Favorites)))
 		mux.Handle("PUT /v1/favorites", accountRead(requireCSRF(opts.Auth, favoriteSet(opts.Favorites))))

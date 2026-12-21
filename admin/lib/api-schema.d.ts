@@ -7721,6 +7721,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search everything the reader can open in a workspace
+         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. Ask again with type and a larger limit for more of one type.
+         */
+        get: operations["get_v1_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{ws}/policy": {
         parameters: {
             query?: never;
@@ -34548,6 +34568,64 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Error"];
+        };
+    };
+    get_v1_search: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes, ignoring case. Required unless type is given. */
+                q?: string;
+                /** @description Only these types, comma-separated. */
+                type?: string;
+                /** @description Items of each type. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matches, grouped by type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            groups: {
+                                /** @enum {string} */
+                                type: "machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                items: {
+                                    id: string;
+                                    name: string;
+                                    /** @description What tells namesakes apart: a terminal's machine, a preview's target, a member's email. */
+                                    detail?: string;
+                                    machine_id?: string;
+                                    /** @description What a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host. */
+                                    address?: string;
+                                    online?: boolean;
+                                    /**
+                                     * Format: date-time
+                                     * @description When a recording started.
+                                     */
+                                    at?: string;
+                                }[];
+                                /** @description More of this type match. */
+                                more: boolean;
+                            }[];
+                            /** @description Types that could not be searched this time. */
+                            failed: ("machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     get_v1_workspace_policy: {
