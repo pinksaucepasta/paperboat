@@ -157,13 +157,13 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
             </span>
             {seats ? (
               <>
-                <span aria-hidden>·</span>
+                <span aria-hidden className="max-sm:hidden">·</span>
                 <Link href="/billing" className="hover:text-foreground hover:underline">
                   {seatsUsedLabel(usedSeats, seats)}
                 </Link>
               </>
             ) : null}
-            <span aria-hidden>·</span>
+            <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[actor]}</span>
           </p>
         </div>
@@ -297,7 +297,7 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
   const label = name || email || "Pending sign-in"
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar className="size-8">
+      <Avatar className="size-8 max-sm:hidden">
         <AvatarFallback className="bg-muted text-xs font-medium">
           {(name || email || "?").slice(0, 2).toUpperCase()}
         </AvatarFallback>
@@ -334,7 +334,7 @@ function MembersTable({
     <table className="w-full table-fixed text-sm">
       <colgroup>
         <col />
-        <col className="w-36" />
+        <col className="w-32 sm:w-36" />
         <col className="hidden w-36 md:table-column" />
         <col className="w-12" />
       </colgroup>
@@ -768,7 +768,7 @@ function TeamSettings({ team, owner }: { team: Team; owner: boolean }) {
           >
             <Input
               id="team-name"
-              className="w-56"
+              className="w-40 sm:w-56"
               value={name}
               disabled={!teamLive.rename}
               onChange={(event) => setName(event.target.value)}

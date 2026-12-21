@@ -311,8 +311,8 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
   const name = (account: string) => emails.get(account) ?? team.members.find((m) => m.account_id === account)?.display_name ?? account
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex flex-col gap-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex flex-1 basis-60 flex-col gap-0.5">
           <span>Exempt from SSO</span>
           <span className="text-xs text-muted-foreground">
             Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is down.

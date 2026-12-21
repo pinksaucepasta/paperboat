@@ -77,9 +77,9 @@ export function MachineAccess({
           ).length
           return (
             <li key={m.machine_id} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-60">
                 <span className="font-medium">{m.alias}</span>
-                <span className="block truncate text-muted-foreground">
+                <span className="block text-muted-foreground sm:truncate">
                   {labels.length ? `Team: ${labels.join(", ")}` : "No access for the team"}
                   {members > 0 && ` · ${members} ${members === 1 ? "member" : "members"} with their own access`}
                 </span>
