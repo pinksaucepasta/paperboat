@@ -1,7 +1,7 @@
 # Tests that skip in every test step on purpose, and the job that runs them instead (tools/skip-audit.py).
 # One line per reason: REGEX<TAB>where it runs. Matched against "package Test/sub: skip reason".
 # Keep it short and reviewed: a new line needs the job that really executes the test, not "later".
-\b(windows|darwin|macOS)\b.*\b(only|required|requires)\b|\bonly on (windows|darwin|macOS)\b	test.yml platform job (windows-latest, macos-latest; tools/ci-job.sh platform)
+\b(windows|darwin|macOS)\b.*\b(only|required|requires)\b|\bonly on (windows|darwin|macOS)\b	test.yml platform job (windows-latest, macos-26; tools/ci-job.sh platform)
 TestLiveTunnelEdgeProtocols\b	deploy check on a live published tunnel (S1-09: PAPERBOAT_LIVE_EDGE_URL, run per edge)
 server/internal/app TestE2E(Serve|Proxy|Core)\b|relay/selfhost TestE2ESelfhostNode\b	tools/ci-job.sh e2e (CircleCI; End-to-end core: TestE2ECore, which runs TestE2EServe and TestE2ESelfhostNode; e2e-multi job: tools/e2e/run.sh with TestE2EServe and TestE2EProxy)
 internal/hostruntime/preview TestPrivateTCPAccessOwnerHelper\b	child process: TestPrivateTCPAccessListenerClosesWhenItsOwnerProcessIsKilled re-execs the test binary to run it (go cli job)
