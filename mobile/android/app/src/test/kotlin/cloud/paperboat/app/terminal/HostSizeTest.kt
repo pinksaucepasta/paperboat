@@ -37,7 +37,7 @@ class HostSizeTest {
     assertEquals(listOf("x"), describe(scanner.scan(bytes("x\u001b[8;4"))))
     assertEquals(listOf("size 162x42", "y"), describe(scanner.scan(bytes("2;162ty"))))
     // A held escape that turns out to be something else is output after all.
-    assertEquals(listOf(), describe(scanner.scan(bytes("\u001b["))))
+    assertEquals(emptyList<String>(), describe(scanner.scan(bytes("\u001b["))))
     assertEquals(listOf("\u001b[31m"), describe(scanner.scan(bytes("31m"))))
   }
 
