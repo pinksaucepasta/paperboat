@@ -123,7 +123,6 @@ class _PagedListState<T> extends State<PagedList<T>>
   var _moreBusy = false;
   String? _moreError;
   var _wasLong = false;
-  String? _shownKey; // what the rows on screen are the page of
   String? _shownKey; // the search and filter the rows on screen are the page of
   var _generation = 0; // a late answer to an older search or filter is dropped
   Timer? _debounce;
@@ -148,10 +147,8 @@ class _PagedListState<T> extends State<PagedList<T>>
     final seen = _cache.read<T>(_key);
     if (seen != null) _show(seen);
     _fetch();
-    if (seen == null)
-      unawaited(
-        _showKept(),
-      ); // after _fetch: it names the read this one waits behind
+    // After _fetch: its generation is the read the kept page waits behind.
+    if (seen == null) unawaited(_showKept());
   }
 
   /// The app asks for a quiet read: it came back to the front, or the core says this kind of list moved. A list the
@@ -211,19 +208,20 @@ class _PagedListState<T> extends State<PagedList<T>>
     final read = widget.kept;
     if (read == null || _q.isNotEmpty) return;
     final generation = _generation;
-    final Paged<T>? page;
+    Paged<T>? kept;
     try {
-      page = await read(_filter);
+      kept = await read(_filter);
     } catch (_) {
       return;
     }
-    if (page == null ||
+    if (kept == null ||
         !mounted ||
         generation != _generation ||
         _state != LoadState.loading ||
-        _stale(page)) {
+        _stale(kept)) {
       return;
     }
+    final page = kept;
     setState(() => _show(page));
   }
 

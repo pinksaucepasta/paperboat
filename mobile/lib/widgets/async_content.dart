@@ -31,10 +31,8 @@ class AsyncContent extends StatelessWidget {
       duration: Motion.of(context, Motion.fade),
       switchInCurve: Motion.enter,
       switchOutCurve: Motion.exit,
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.passthrough,
-        children: [...previous, if (current != null) current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.passthrough, children: [...previous, ?current]),
       child: KeyedSubtree(
         key: ValueKey(state),
         child: switch (state) {

@@ -210,8 +210,9 @@ void main() {
     for (final f in Directory('lib/ui').listSync(recursive: true)) {
       if (f is! File || !f.path.endsWith('.dart')) continue;
       for (final m in small.allMatches(f.readAsStringSync())) {
-        if (double.parse(m.group(2)!) < 12)
+        if (double.parse(m.group(2)!) < 12) {
           found.add('${f.path}: ${m.group(0)}');
+        }
       }
     }
     expect(found, isEmpty);

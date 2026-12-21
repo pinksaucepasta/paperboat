@@ -148,7 +148,7 @@ func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T)
 		_, _ = f.database.SQL().ExecContext(c, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 	})
 	for _, m := range [][2]string{{teamMachine, team}, {revoked, ""}} {
-		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,$1,'linux','amd64','/w','online','occupied',true,nullif($3,''))`, m[0], mine, m[1])
+		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,regexp_replace(lower($1),'[^a-z0-9]','-','g'),'linux','amd64','/w','online','occupied',true,nullif($3,''))`, m[0], mine, m[1])
 	}
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, teamMachine, mine)
 	// The account leaves the team and one of its personal machines is revoked.

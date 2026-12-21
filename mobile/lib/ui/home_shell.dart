@@ -105,8 +105,9 @@ class _HomeShellState extends State<HomeShell> {
     Navigator.of(context).pop(); // the drawer
     if (d != _page) {
       _models.lists.refresh({d.name});
-      if (d == Destination.machines)
+      if (d == Destination.machines) {
         unawaited(_models.machines.load(silent: true));
+      }
     }
     setState(() => _page = d);
   }

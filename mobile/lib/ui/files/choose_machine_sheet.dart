@@ -128,6 +128,7 @@ class _ChooseMachineState extends State<_ChooseMachine> {
                             ],
                           ),
                         ),
+                      ],
                     ),
                   ),
               ],

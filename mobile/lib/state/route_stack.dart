@@ -21,8 +21,9 @@ class RouteStack extends NavigatorObserver {
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     final at = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
     if (at >= 0) _routes.removeAt(at);
-    if (newRoute != null)
+    if (newRoute != null) {
       _routes.insert(at < 0 ? _routes.length : at, newRoute);
+    }
   }
 
   /// Removes every route above the first, top first, without the pop animation: the screens under a sign-out are
