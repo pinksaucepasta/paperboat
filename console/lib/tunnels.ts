@@ -123,8 +123,8 @@ export const domainsQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.domains(id),
     queryFn: async ({ signal }) => (await allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal)).items,
-    // Domains move through DNS and certificate states on their own.
-    refetchInterval: 15_000,
+    // Domains move through DNS and certificate states on their own; settled ones rarely change.
+    refetchInterval: (query) => (query.state.data?.every((domain) => domain.state === "ready") ? 60_000 : 15_000),
   })
 
 /**

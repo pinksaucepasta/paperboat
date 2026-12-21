@@ -64,6 +64,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const idlePage = idleAt.q === q ? idleAt.page : 1 // a new search starts at page 1
   const idle = useApiQuery({
     ...configStatusQuery({ q, state: "disabled", page: idlePage }),
+    refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
     enabled: !scope,
   })
   const conflicts = useApiQuery({ ...configStatusQuery({ state: "conflict" }), enabled: !scope })
