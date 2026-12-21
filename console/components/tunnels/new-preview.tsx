@@ -142,9 +142,8 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
             {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
             {/* The defaults, each changeable in place; the port is the only thing to check. */}
             <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} />
-                <span aria-hidden>·</span>
                 <Choice
                   name="preview-lifetime"
                   label={lifetimes.find((entry) => entry.hours === hours)!.label}
@@ -152,7 +151,6 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
                   options={lifetimes.map((entry) => ({ value: String(entry.hours), label: entry.label }))}
                   onChange={(value) => setHours(Number(value))}
                 />
-                <span aria-hidden>·</span>
                 <Choice
                   name="preview-address"
                   label={ownAddress ? addresses.own : addresses.generated}

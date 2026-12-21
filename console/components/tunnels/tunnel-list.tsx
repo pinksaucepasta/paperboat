@@ -162,8 +162,9 @@ function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: string }) 
               )}
             </div>
             {/* What the hidden columns say, on a phone. */}
-            <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground sm:hidden">
               <TunnelStatus tunnel={tunnel} />
+              {machineName && <span className="truncate">· {machineName}</span>}
             </div>
           </td>
           <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">

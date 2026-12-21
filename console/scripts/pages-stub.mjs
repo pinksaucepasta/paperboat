@@ -56,7 +56,7 @@ function complete(schema, value) {
   const parts = [schema, ...(schema.allOf ?? []).map(deref)]
   const out = { ...value }
   for (const part of parts) {
-    for (const name of part.required ?? []) out[name] ??= sample(part.properties?.[name])
+    for (const name of part.required ?? []) if (out[name] === undefined) out[name] = sample(part.properties?.[name])
     for (const [name, child] of Object.entries(part.properties ?? {})) if (out[name]) out[name] = complete(child, out[name])
   }
   return out

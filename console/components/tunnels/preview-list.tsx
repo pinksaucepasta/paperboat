@@ -128,6 +128,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
     query,
     { searching: q !== "", enabled: Boolean(workspace) },
   )
+  // A total that failed to load shows no number, rather than one that never arrives.
+  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
   const total = live === undefined || over === undefined ? undefined : live + over
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -164,8 +166,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
         value={view}
         onChange={setView}
         tabs={[
-          { id: "live", title: "Live", count: live },
-          { id: "ended", title: "Ended", count: over },
+          { id: "live", title: "Live", ...counted(live) },
+          { id: "ended", title: "Ended", ...counted(over) },
         ]}
       />
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
@@ -177,16 +179,16 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
             <colgroup>
               <col />
               {!scope && <col className="hidden w-[14%] md:table-column" />}
-              <col className="hidden w-[18%] lg:table-column" />
+              {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
               <col className="hidden w-[14%] sm:table-column" />
               {view === "live" && <col className="hidden w-[18%] md:table-column" />}
               <col className="w-12" />
             </colgroup>
             <thead className="border-b border-divider text-left text-xs text-muted-foreground">
               <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Address</th>
+                <th>{view === "live" ? "Address" : "Preview"}</th>
                 {!scope && <th className="hidden md:table-cell">Machine</th>}
-                <th className="hidden lg:table-cell">Forwards to</th>
+                {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
                 <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
                 {view === "live" && <th className="hidden md:table-cell">Status</th>}
                 <th className="w-12" aria-label="Actions" />
@@ -202,7 +204,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
                   columns={[
                     { bar: "w-56" },
                     !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                    { className: "hidden lg:table-cell", bar: "w-32" },
+                    view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
                     { className: "hidden sm:table-cell", bar: "w-20" },
                     view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
                     { empty: true },
@@ -298,7 +300,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
         },
         {
           kind: "item",
-          label: "Inspect",
+          label: "See requests",
           icon: MagnifyingGlassIcon,
           href: `/previews/${encodeURIComponent(preview.id)}/inspect`,
         },
@@ -323,8 +325,10 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
               {host}
             </a>
           ) : (
-            // An ended preview's address no longer answers; the server sends none for a lease that ended.
-            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">{host || "Ended"}</span>
+            // The server sends no address for a lease that ended: what it forwarded to names it.
+            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">
+              {host || originLabel(preview.target)}
+            </span>
           )}
           {preview.access_mode === "private" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
@@ -339,9 +343,11 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
         </div>
       </td>
       {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}
-      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-        {originLabel(preview.target)}
-      </td>
+      {live && (
+        <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+          {originLabel(preview.target)}
+        </td>
+      )}
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {live ? endsLabel(preview, now) : formatRelative(endedAt(preview), now)}
       </td>

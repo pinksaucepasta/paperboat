@@ -26,6 +26,7 @@ import { StatusDot } from "@/components/machine-status"
 import { RecordingAccess } from "@/components/recordings/recording-access"
 import { RecordingCommand } from "@/components/recordings/recording-command"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
@@ -103,11 +104,11 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       <table className="w-full table-fixed text-sm" data-recordings>
         <colgroup>
           <col />
-          {!scope && <col className="hidden w-[18%] md:table-column" />}
-          <col className="hidden w-[20%] lg:table-column" />
-          <col className="hidden w-[18%] sm:table-column" />
-          <col className="hidden w-[11%] md:table-column" />
-          <col className="hidden w-[10%] lg:table-column" />
+          {!scope && <col className="hidden w-[15%] md:table-column" />}
+          <col className="hidden w-[18%] lg:table-column" />
+          <col className="hidden w-36 sm:table-column" />
+          <col className="hidden w-24 md:table-column" />
+          <col className="hidden w-24 lg:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
@@ -170,7 +171,7 @@ function Row({
   showMachine: boolean
   emails?: Map<string, string>
 }) {
-  const { dateTime, now } = useTimeFormat(60_000)
+  const { relative, now } = useTimeFormat(60_000)
   const live = recording.state === "recording"
   const deleted = recording.state === "deleted"
   const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
@@ -216,7 +217,7 @@ function Row({
                   {detail.join(" · ")}
                 </>
               )}
-              <span className="sm:hidden"> · {dateTime(recording.started_at)}</span>
+              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
             </span>
           </div>
           {live && (
@@ -225,12 +226,14 @@ function Row({
               Recording
             </span>
           )}
-          {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted from the machine</span>}
+          {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
       <td className="hidden truncate text-muted-foreground lg:table-cell">{person}</td>
-      <td className="hidden truncate text-muted-foreground sm:table-cell">{dateTime(recording.started_at)}</td>
+      <td className="hidden text-muted-foreground sm:table-cell">
+        <Time iso={recording.started_at} relative />
+      </td>
       <td className="hidden text-muted-foreground md:table-cell">
         {ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null}
       </td>

@@ -9,7 +9,7 @@ import { PopoverTrigger } from "@/components/ui/popover"
  */
 export function CrumbPickerTrigger({ children }: { children: React.ReactNode }) {
   return (
-    <PopoverTrigger className="flex h-7 items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 data-popup-open:text-foreground">
+    <PopoverTrigger className="flex h-7 items-center gap-2 whitespace-nowrap rounded-sm text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 data-popup-open:text-foreground">
       {children}
       <CaretUpDownIcon className="size-3.5" />
     </PopoverTrigger>

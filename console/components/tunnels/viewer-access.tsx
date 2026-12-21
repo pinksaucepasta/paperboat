@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
+  hostOf,
   routesQuery,
   saveViewerPolicy,
   viewerPolicyQuery,
@@ -48,7 +49,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
     <ViewerAccess
       key={route.id}
       target={{ kind: "tunnel", id: tunnel.id, routeId: route.id }}
-      title={web.length > 1 ? `People you choose · ${route.name}` : undefined}
+      title={web.length > 1 ? `People you choose for ${route.host_match.hostname ?? hostOf(tunnel.stable_endpoint)}${route.path_prefix ?? ""}` : undefined}
       teamOwned={Boolean(tunnel.owner_team_id)}
       publicResource={tunnel.access_mode === "public"}
       gated={isGated(tunnel)}

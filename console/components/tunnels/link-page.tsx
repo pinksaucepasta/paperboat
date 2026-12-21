@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 import { useMachines } from "@/lib/api"
 import { hostOf } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
@@ -38,7 +38,7 @@ export function LinkHeader({
         {link}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">{state}</div>
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">{children}</div>}
     </div>
   )
 }
@@ -50,9 +50,17 @@ export function LinkAddress({ href, className }: { href: string; className?: str
       href={href}
       target="_blank"
       rel="noopener"
-      className={`min-w-0 font-mono break-all underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
+      className={`min-w-0 font-mono wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
     >
-      {hostOf(href)}
+      {/* A long address breaks after a dot, not inside a word. */}
+      {hostOf(href)
+        .split(/(?<=\.)/)
+        .map((part, index) => (
+          <Fragment key={index}>
+            {part}
+            <wbr />
+          </Fragment>
+        ))}
     </a>
   )
 }

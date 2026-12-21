@@ -35,7 +35,7 @@ export function InspectorPage({ id }: { id: string }) {
         ) : (
           <Skeleton className="my-0.5 h-4 w-24" />
         )}
-        <Crumb>Inspect</Crumb>
+        <Crumb>Requests</Crumb>
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (
