@@ -500,6 +500,7 @@ function answer(path, url, scenario, wrote) {
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
+  if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [] }
   if (path.startsWith("browser-access/policies/")) return named("BrowserViewerPolicy", { configured: false, generation: 0, audience: "owner", allowed_emails: [], allowed_domains: [] })
   if ((m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
