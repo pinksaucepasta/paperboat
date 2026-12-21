@@ -197,8 +197,21 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<SignInStart> signInStart() {
+  Future<String> deviceName() async => 'Pixel 9';
+
+  @override
+  Future<String> renameDevice(String name) async {
+    calls.add('device.rename $name');
+    return name.trim();
+  }
+
+  /// The name given to the last sign-in (null: none typed).
+  String? signInDeviceName;
+
+  @override
+  Future<SignInStart> signInStart({String? deviceName}) {
     calls.add('signIn.start');
+    signInDeviceName = deviceName;
     return onSignInStart();
   }
 

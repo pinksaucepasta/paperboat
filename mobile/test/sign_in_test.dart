@@ -53,6 +53,24 @@ void main() {
     expect(find.text('Sign in to Paperboat'), findsNothing);
   });
 
+  testWidgets('the device is named at sign-in: the model name, or what was typed', (
+    tester,
+  ) async {
+    final core = signedOut()..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core);
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Pixel 9'), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(core.signInDeviceName, 'Pixel 9');
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '  Kitchen phone ');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(core.signInDeviceName, 'Kitchen phone');
+  });
+
   testWidgets('Open sign-in page opens the page again', (tester) async {
     final core = signedOut()..onSignInWait = () => Completer<Account>().future;
     await pumpApp(tester, core);

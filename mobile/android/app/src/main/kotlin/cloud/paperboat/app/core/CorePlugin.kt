@@ -146,7 +146,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                         val token = PaperboatVpnService.hold(activity)
                         if (!signInHold.compareAndSet(NO_HOLD, token)) PaperboatVpnService.release(activity, token)
                     }
-                    val start = runCatching { parse(core().call(method, "{}")) }.onFailure { releaseSignIn() }.getOrThrow()
+                    val start = runCatching { parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())) }.onFailure { releaseSignIn() }.getOrThrow()
                     signInUrl = (start as? Map<*, *>)?.get("verificationUriComplete") as? String
                     start
                 }

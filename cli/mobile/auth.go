@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -222,15 +223,34 @@ type pendingSignIn struct {
 	once          sync.Once
 }
 
-func (c *Core) signInStart(arguments) (any, error) {
+// maxDeviceName is the server's bound on a device's name (cli_auth.max_client_label_length, 120 bytes).
+const maxDeviceName = 120
+
+// deviceNameFrom is the name a person typed for this device, or the model name the app started with when they typed none.
+func (c *Core) deviceNameFrom(a arguments) (string, error) {
+	name := a.str("deviceName")
+	if name == "" {
+		return c.deviceName, nil
+	}
+	if len(name) > maxDeviceName || strings.ContainsAny(name, "\r\n\x00") {
+		return "", failure("invalid_request", "Use a shorter device name without line breaks.", nil)
+	}
+	return name, nil
+}
+
+func (c *Core) signInStart(a arguments) (any, error) {
 	// One account per slot: another account signs in to a slot of its own (account.switch {id: ""}), so nothing of the
 	// first runs under, or is shown to, the second.
 	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
 		return nil, failure("invalid_request", "This device is already signed in. Add another account from the account list.", nil)
 	}
+	name, err := c.deviceNameFrom(a)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	authorization, err := api.DeviceAuthorize(ctx, c.issuer, c.deviceName, deviceType, "android", api.DeviceJoin{}, c.http)
+	authorization, err := api.DeviceAuthorize(ctx, c.issuer, name, deviceType, "android", api.DeviceJoin{}, c.http)
 	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
 		return nil, refused
 	}

@@ -227,4 +227,18 @@ void main() {
     await settle(tester);
     expect(find.text('Copied vpn address'), findsOneWidget);
   });
+
+  testWidgets('This device can be renamed from Settings', (tester) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    expect(find.text('Pixel 9'), findsOneWidget);
+    await tester.tap(find.text('This device'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Kitchen phone');
+    await tester.tap(find.widgetWithText(TextButton, 'Save'));
+    await settle(tester);
+    expect(core.calls, contains('device.rename Kitchen phone'));
+    expect(find.text('Kitchen phone'), findsOneWidget);
+  });
 }
