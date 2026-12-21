@@ -329,6 +329,7 @@ app
 app_deliveries
 app_delivery_limit
 app_id
+app_not_found
 app_offline
 app_slug
 appears
@@ -1067,6 +1068,7 @@ choose_different_hostname
 choose_different_match
 choose_private_or_team
 choose_repository
+chosen
 chown
 chunks
 ci
@@ -3245,6 +3247,7 @@ invalid_cursor
 invalid_deadline
 invalid_device_type
 invalid_dimension
+invalid_display_name
 invalid_domain
 invalid_email
 invalid_etag
@@ -8078,6 +8081,7 @@ user_machines_owner_alias
 user_registration_action_context
 user_registration_action_response
 user_revoked
+user_revoked_others
 user_state_paths
 userdir
 usermachines

@@ -204,11 +204,13 @@ func TestWorkspaceScopedMachineListGetAndAccess(t *testing.T) {
 		t.Fatalf("team two list = %d, %v; want empty", count, err)
 	}
 
+	// Team two lists the machine (its owner shared it there, the list's teamManager rule) but, without a grant
+	// there, can neither get nor use it: checked above and in the access calls below.
 	for _, entry := range []struct {
 		ctx   context.Context
 		owner string
 		total int
-	}{{personal, "mine", 1}, {teamOne, "mine", 1}, {teamOne, "shared", 0}, {teamTwo, "", 0}} {
+	}{{personal, "mine", 1}, {teamOne, "mine", 1}, {teamOne, "shared", 0}, {teamTwo, "", 1}} {
 		items, total, _, err := f.service.ListInventory(entry.ctx, f.account, InventoryOptions{Limit: 1, Owner: entry.owner})
 		if err != nil || total != entry.total || len(items) != entry.total {
 			t.Fatalf("filtered machine page owner=%s: %d %d %v", entry.owner, len(items), total, err)

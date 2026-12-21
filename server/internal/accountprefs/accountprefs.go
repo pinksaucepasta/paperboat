@@ -81,7 +81,7 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 	return s.Get(ctx, accountID)
 }
 
-// ValidDisplayName: 1 to MaxDisplayNameLength characters of trimmed, printable UTF-8.
+// ValidDisplayName reports whether name is 1 to MaxDisplayNameLength characters of trimmed, printable UTF-8.
 func ValidDisplayName(name string) bool {
 	if name == "" || name != strings.TrimSpace(name) || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxDisplayNameLength {
 		return false
