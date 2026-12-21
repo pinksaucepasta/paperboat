@@ -6,19 +6,20 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 	"github.com/pinksaucepasta/paperboat/shared/schemagen/schematest"
 	"github.com/tailscale/hujson"
 )
 
-// schema.json is generated from the Go types (go test . -run TestSchemaIsGenerated -update).
+// shared/configsync/schema.json is generated from the Go types (go test . -run TestSchemaIsGenerated -update).
 func TestSchemaIsGenerated(t *testing.T) {
-	schematest.Generated(t, "schema.json", SourceConfig{}, SchemaOptions())
+	schematest.Generated(t, "../../../../shared/configsync/schema.json", SourceConfig{}, SchemaOptions())
 }
 
 func TestSchemaIsDocumented(t *testing.T) {
-	schematest.Documented(t, Schema)
-	schematest.House(t, Schema)
+	schematest.Documented(t, configsync.Schema)
+	schematest.House(t, configsync.Schema)
 }
 
 // The schema refuses what the reader refuses and accepts what it accepts. What a schema cannot say
@@ -65,15 +66,14 @@ func checkAgainstSchema(t *testing.T, doc string) []string {
 	if err != nil {
 		standard = []byte("{}") // only comments: an empty file
 	}
-	return schematest.Validate(t, Schema, standard)
+	return schematest.Validate(t, configsync.Schema, standard)
 }
 
 // SchemaOptions describes the config sync file (.paperboat/config-sync.jsonc in a repository, and the
-// per-machine config-sync.jsonc) for schemagen; schema.json is generated from them
+// per-machine config-sync.jsonc) for schemagen; shared/configsync/schema.json is generated from them
 // (go test ./internal/hostruntime/configsync -run TestSchemaIsGenerated -update).
-// Restored as a test-only seam from the deleted schema_gen.go: the committed
-// schema.json is still embedded as Schema and printed live, so drift between
-// SourceConfig and schema.json stays checked.
+// The server serves and pb prints that file, so it lives in shared; this test keeps it equal to SourceConfig, the
+// type pb reads the file into.
 func SchemaOptions() schemagen.Options {
 	return schemagen.Options{
 		Title:       "Paperboat config sync file",

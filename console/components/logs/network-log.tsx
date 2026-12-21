@@ -9,7 +9,7 @@ import { formatDuration } from "@/lib/recordings"
 import { pathText, protocolText, reasonText, type Flow, type FlowPage } from "@/lib/logs"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
-import type { LogPlace } from "@/components/logs/logs-page"
+import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,21 +26,40 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
-  const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all" || Boolean(place.scope.machineId))
+  const filtered = Boolean(
+    filters.member ||
+    filters.protocol !== "all" ||
+    filters.denied ||
+    filters.range !== "all" ||
+    Boolean(place.scope.machineId),
+  )
+  const info = (
+    <LogsInfo days={query.data?.pages[0]?.retention_days} live="Connections appear within about 5 minutes." />
+  )
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        Connections appear within about 5 minutes.
-        {dropped > 0 && ` ${dropped} ${dropped === 1 ? "connection was" : "connections were"} not logged.`}
-      </p>
+      {dropped > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {dropped} {dropped === 1 ? "connection was" : "connections were"} not logged.
+        </p>
+      )}
       <LogTable
         query={query}
         count={flows.length}
         what="connections"
         filtered={filtered}
-        empty={{ title: "No connections yet", description: "Terminals, commands, SSH and private access to your machines show up here." }}
+        empty={{
+          info,
+          title: "No connections yet",
+          description: "Terminals, commands, SSH and private access to your machines show up here.",
+        }}
         columns={[
-          { title: "Time", className: "w-24", bar: "w-14" },
+          {
+            title: "Time",
+            className: "w-36",
+            bar: "w-24",
+            info,
+          },
           { title: "Source", bar: "w-32" },
           { title: "Destination", className: "hidden sm:table-cell", bar: "w-28" },
           { title: "Protocol", className: "hidden w-28 md:table-cell", bar: "w-16" },
@@ -52,7 +71,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
       >
         {flows.map((flow) => (
           <tr key={flow.id} className="relative h-14 hover:bg-surface [&>td]:px-3" data-log-row={flow.id}>
-            <td className="text-muted-foreground tabular-nums">
+            <td className="whitespace-nowrap text-muted-foreground tabular-nums">
               <time dateTime={flow.started_at} title={time.dateTime(flow.started_at)}>
                 {time.relative(flow.started_at)}
               </time>

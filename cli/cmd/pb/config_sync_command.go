@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
+	sharedconfigsync "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
 )
@@ -52,7 +53,7 @@ func configSyncCobraCommand() *cobra.Command {
 machine's own file, for editors and AI agents that write it. The schema is built into pb,
 so this command works offline and needs no sign-in. Its $id names this release; each
 release also publishes it as config-sync.schema.json, which a file's "$schema" key can point at.`, Example: "  pb config sync schema > config-sync.schema.json", Args: commandArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		return writeSchema(cmd.OutOrStdout(), configsync.Schema, "config-sync")
+		return writeSchema(cmd.OutOrStdout(), sharedconfigsync.Schema, "config-sync")
 	}}
 	group.AddCommand(path, init, schema)
 	for _, operation := range []string{"validate", "apply"} {

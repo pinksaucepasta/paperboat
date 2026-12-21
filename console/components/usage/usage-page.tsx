@@ -10,7 +10,8 @@ import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { usageParams, usagePeriods, type UsagePeriod } from "@/lib/usage-period"
 import { cn } from "@/lib/utils"
-import { useListScope, ViewToggle } from "@/components/list-toolbar"
+import { FilterChip } from "@/components/filters"
+import { useListScope } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -102,15 +103,17 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
     <section className="flex flex-col gap-6">
       {!scope && <FairUse />}
       <SectionHeading
-        title={usagePeriods[period].label}
+        title="Traffic"
         action={
-          <ViewToggle
-            value={period}
-            onChange={setPeriod}
-            views={(Object.keys(usagePeriods) as UsagePeriod[]).map((key) => ({
-              value: key,
-              label: usagePeriods[key].label.replace("Last ", ""),
-            }))}
+          <FilterChip
+            filter={{
+              key: "period",
+              label: "Period",
+              value: period,
+              options: Object.fromEntries(Object.entries(usagePeriods).map(([key, { label }]) => [key, label])),
+              onChange: (next) => setPeriod(next as UsagePeriod),
+              required: true,
+            }}
           />
         }
       />
@@ -178,7 +181,7 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
       <div className="surface-pattern flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Traffic</span>
+            <span className="text-xs font-medium text-muted-foreground">Total</span>
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
@@ -321,7 +324,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
       <div className="surface-pattern flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Traffic</span>
+            <span className="text-xs font-medium text-muted-foreground">Total</span>
             <Skeleton className="my-1 h-6 w-24" />
             <Skeleton className="my-0.5 h-3 w-28" />
           </div>
@@ -351,7 +354,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
           <TableRowsSkeleton
             rows={rows}
             columns={[
-              { bar: "w-40", second: "w-16" },
+              { bar: "w-40", second: perMachine ? undefined : "w-16" },
               { className: "hidden lg:table-cell", bar: "w-full" },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },

@@ -15,6 +15,7 @@ import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { ViewerAccess } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
@@ -32,6 +33,14 @@ import {
 export function PreviewPage({ id }: { id: string }) {
   const query = useApiQuery({ ...previewQuery(id), refetchInterval: previewPoll(10_000) })
   const preview = query.data
+  useRemember(
+    preview && {
+      type: "preview",
+      id: preview.id,
+      name: hostOf(preview.endpoint) || "Preview",
+      href: `/previews/${preview.id}`,
+    },
+  )
   return (
     <>
       <PageHeader>

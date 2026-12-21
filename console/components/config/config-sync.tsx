@@ -24,7 +24,7 @@ import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
 import { SyncActions } from "@/components/config/sync-actions"
-import { SearchField, useListScope } from "@/components/list-toolbar"
+import { ListToolbar, useListScope } from "@/components/list-toolbar"
 import { Detail } from "@/components/machine-overview"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
@@ -166,7 +166,7 @@ function AllMachines(props: {
           </div>
         </div>
       )}
-      <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }} />
       {loading || total > 0 || search ? (
         <MachineTable
           loading={loading}
@@ -401,7 +401,6 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
           <CommandBlock command="pb config sync apply" />
         </>
       )}
-      {rule.state === "connected" && <p className="text-sm text-muted-foreground">The repository is connected.</p>}
     </section>
   )
 }

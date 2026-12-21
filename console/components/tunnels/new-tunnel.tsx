@@ -39,7 +39,7 @@ export function NewTunnelButton({ machine }: { machine?: Machine }) {
  * machine's identity, which the control plane requires. The dialog builds the exact command to run
  * there; the tunnel then appears in the list. Hostnames and your own domains are added on its page.
  */
-function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
+export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
   const workspace = useWorkspace()
   const gated = useBrowserGated()
   const [name, setName] = useShellState("tunnels/new-tunnel.tsx:name", "")

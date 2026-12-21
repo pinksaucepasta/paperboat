@@ -52,7 +52,7 @@
 
   type(file, 'tags = ["check"]\nmax_machines = 2\n')
   ;(await until(() => button(document, (t) => t === "Create recipe"))).click()
-  const token = await until(() => document.querySelector("[data-recipe-token]")?.textContent?.trim())
+  const token = await until(() => document.querySelector("[data-secret]")?.textContent?.trim())
   pass("the token is shown once", /^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/.test(token ?? ""))
   pass("it says it is not shown again", /won’t see it again/.test(document.querySelector("main").innerText))
   pass("the install lines are shown", /PB_RECIPE=/.test(document.querySelector("main").innerText))
@@ -68,7 +68,7 @@
   type(dialog().querySelector("input"), code)
   await sleep(300)
   button(dialog(), (t) => t === "Rotate token").click()
-  const next = await until(() => dialog()?.querySelector("[data-recipe-token]")?.textContent?.trim())
+  const next = await until(() => dialog()?.querySelector("[data-secret]")?.textContent?.trim())
   pass("rotating shows a different token", /^pbr_/.test(next ?? "") && next !== token)
   button(dialog(), (t) => t === "I saved it").click()
   await until(() => !dialog())

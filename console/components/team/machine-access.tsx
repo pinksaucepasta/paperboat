@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
+import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
 import { Button } from "@/components/ui/button"
@@ -183,9 +184,8 @@ export function AccessForm({
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <select
+        <NativeSelect
           id="machine-access-audience"
-          className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           value={account}
           onChange={(event) => setAccount(event.target.value)}
         >
@@ -195,7 +195,7 @@ export function AccessForm({
               {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (

@@ -7,7 +7,7 @@ import { actorName, detailLines, eventPhrase, reasonText, targetHref, type Activ
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
-import type { LogPlace } from "@/components/logs/logs-page"
+import { LogsInfo, type LogPlace } from "@/components/logs/logs-page"
 import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -23,7 +23,16 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
   const [open, setOpen] = useState<ActivityEvent>()
   const events = query.data?.pages.flatMap((page) => page.items) ?? []
   const { filters, showMachine } = place
-  const filtered = Boolean(filters.q || filters.area !== "all" || filters.action || filters.member || filters.denied || filters.range !== "all" || Boolean(place.scope.machineId))
+  const filtered = Boolean(
+    filters.q ||
+    filters.area !== "all" ||
+    filters.action ||
+    filters.member ||
+    filters.denied ||
+    filters.range !== "all" ||
+    Boolean(place.scope.machineId),
+  )
+  const info = <LogsInfo days={query.data?.pages[0]?.retention_days} />
   const actor = (event: ActivityEvent) => actorName(event, me?.id, place.memberNames)
   return (
     <>
@@ -32,9 +41,13 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         count={events.length}
         what="activity"
         filtered={filtered}
-        empty={{ title: "No activity yet", description: "Sign-ins, machines, terminals and changes to the workspace show up here." }}
+        empty={{
+          info,
+          title: "No activity yet",
+          description: "Sign-ins, machines, terminals and changes to the workspace show up here.",
+        }}
         columns={[
-          { title: "Time", className: "w-24", bar: "w-14" },
+          { title: "Time", className: "w-36", bar: "w-24", info },
           { title: "Actor", className: "hidden w-[22%] sm:table-cell", bar: "w-28" },
           { title: "Event", bar: "w-48" },
           { title: "Target", className: "hidden w-[18%] md:table-cell", bar: "w-24" },
@@ -45,7 +58,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
           const href = targetHref(event.target)
           return (
             <tr key={event.id} className="relative h-14 hover:bg-surface [&>td]:px-3" data-log-row={event.id}>
-              <td className="text-muted-foreground tabular-nums">
+              <td className="whitespace-nowrap text-muted-foreground tabular-nums">
                 <time dateTime={event.occurred_at} title={time.dateTime(event.occurred_at)}>
                   {time.relative(event.occurred_at)}
                 </time>
@@ -135,7 +148,10 @@ function EventDrawer({
         ["Actor", actor],
         ["Event", mono(event.action)],
         ["Area", activityAreas[event.area] ?? event.area],
-        ["Result", event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed"],
+        [
+          "Result",
+          event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed",
+        ],
         [
           "Target",
           event.target?.name &&

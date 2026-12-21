@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { startShell, terminalKeys } from "@/lib/terminal/queries"
 import { pickerOption } from "@/components/crumb-picker"
-import { StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel } from "@/components/machine-status"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -83,7 +83,7 @@ function MachinePickerButton({
         <PlusIcon data-icon="inline-start" />
         New terminal
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 gap-0 p-0">
+      <PopoverContent align="end" className="w-80 max-w-(--available-width) gap-0 p-0">
         <Command>
           <CommandInput placeholder="Open a terminal on…" />
           <CommandList>
@@ -99,13 +99,7 @@ function MachinePickerButton({
                     className={pickerOption}
                     onSelect={() => choose(machine)}
                   >
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="truncate-x trim-cap">{machine.alias}</span>
-                      <StatusDot online={machine.online} />
-                    </span>
-                    {machine.assigned_ip && (
-                      <span className="font-mono text-xs text-muted-foreground">{machine.assigned_ip}</span>
-                    )}
+                    <MachineOptionLabel machine={machine} />
                   </CommandItem>
                 ))}
               </CommandGroup>

@@ -56,7 +56,7 @@ const recordings = page.getByRole("radio", { name: "Recordings" }).or(page.getBy
 log((await recordings.count()) >= 1, "Terminals has a Recordings view next to Open and Closed")
 await recordings.first().click()
 await page.waitForTimeout(1500)
-const pressed = () => recordings.first().getAttribute("aria-pressed")
+const pressed = () => recordings.first().getAttribute("aria-selected")
 log((await pressed()) === "true" && path().startsWith("/terminals"), "choosing it shows recordings inside Terminals", path())
 
 await open("/recordings")

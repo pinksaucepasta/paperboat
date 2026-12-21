@@ -163,6 +163,42 @@ object's name.
   identifiers (hostname, IP), so right-clicking anywhere on the row reaches them.
 - Anything copyable copies when its value is clicked; the copy icon shows the result.
 
+## Tabs and filters
+
+One tab bar, one toolbar, one filter control, in one order on every page: **object title → tabs → toolbar
+(search, Filter, actions on the right) → applied filters as chips → the list**.
+
+- **Tabs** are `PageTabs` (`components/page-tabs.tsx`), the first thing above the content they switch, never
+  inside or after the search row. Use them for views of a page, including views of one list (Open / Closed,
+  Live / Ended) with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
+  the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
+  `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
+- **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
+  as children. Every list uses it, also when it only has a search.
+- **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
+  `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
+  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with
+  `required`.
+
+```tsx
+<section className="flex flex-col gap-6">
+  <PageTabs label="Previews" tabs={[{ id: "live", title: "Live", count }, …]} value={view} onChange={setView} />
+  <div {...tabPanelProps(view)} className="flex flex-col gap-3">
+    <ListToolbar
+      search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}
+      filters={[{ key: "kind", label: "Kind", value: kind, options: { http: "HTTP" }, onChange: setKind }]}
+    >
+      <NewPreviewButton />
+    </ListToolbar>
+    <table>…</table>
+  </div>
+</section>
+```
+
+- **Explanations** the page can do without go in an `InfoTip` (`components/info-tip.tsx`, the ⓘ of a
+  `SectionHeading` too): it opens on hover, tap and keyboard. No sentence above a list.
+- **Times** in a table are `<Time relative>`; it never wraps, so give its column at least `w-36`.
+
 ## Navigation
 
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to

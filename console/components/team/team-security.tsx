@@ -19,6 +19,7 @@ import {
 } from "@/lib/identity"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { NativeSelect } from "@/components/native-select"
 import { Row, Section, SettingRow } from "@/components/section"
 import {
   AlertDialog,
@@ -229,9 +230,9 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
         onChange={(jit) => change.mutate({ jit })}
       />
       <Row label="Session length" htmlFor="sso-session">
-        <select
+        <NativeSelect
           id="sso-session"
-          className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
+          className="w-40 shrink-0"
           value={sso.session_seconds}
           disabled={!identity.can_manage || change.isPending}
           onChange={(event) => change.mutate({ session_seconds: Number(event.target.value) })}
@@ -241,7 +242,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
               {sessionLabel(seconds)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Row>
       {failed && (
         <p className="py-2 text-sm text-destructive">
@@ -318,9 +319,9 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
-          <select
+          <NativeSelect
             aria-label="Exempt a member"
-            className="h-8 max-w-56 rounded-md border border-input bg-transparent px-2 text-sm"
+            className="w-48 shrink-0"
             value=""
             disabled={change.isPending}
             onChange={(event) => event.target.value && change.mutate({ account: event.target.value, on: true })}
@@ -331,7 +332,7 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
                 {name(member.account_id)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </div>
       {exempt.map((account) => (
@@ -402,9 +403,9 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
           {directory.groups.length ? (
             directory.groups.map((group) => (
               <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
-                <select
+                <NativeSelect
                   id={`group-${group.id}`}
-                  className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
+                  className="w-40 shrink-0"
                   value={group.role}
                   disabled={!identity.can_manage || change.isPending}
                   onChange={(event) =>
@@ -417,7 +418,7 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
                       {roleLabels[role]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </Row>
             ))
           ) : (
