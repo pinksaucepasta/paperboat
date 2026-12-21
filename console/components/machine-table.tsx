@@ -33,10 +33,11 @@ import { AppRow } from "@/components/app-rows"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { useMachineQuery, useMachineUrl, type MachineTab } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
-import { FilterButton, FilterChip } from "@/components/machine-filters"
+import { InfoTip } from "@/components/info-tip"
+import { ListToolbar } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -94,86 +95,27 @@ export function MachineTable() {
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
-          {/* Same type and icon size as the header's search, so the two read as one control. */}
-          <InputGroupAddon>
-            <MagnifyingGlassIcon className="size-4" />
-          </InputGroupAddon>
-          <InputGroupInput
-            className="md:text-sm"
-            placeholder="Search devices"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            spellCheck={false}
-          />
-          {query && (
-            <InputGroupAddon align="inline-end">
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-                className="text-muted-foreground outline-none hover:text-foreground"
-              >
-                <XIcon className="size-3.5" />
-              </button>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-        <FilterButton query={query} keys={keys} filters={parsed.filters} onQuery={setQuery} tags={tags} />
-        <div className="ml-auto">
-          <AddMachineDialog />
-        </div>
-      </div>
-      {filtered && list.data && (
-        <div className="flex flex-wrap items-center gap-2">
-          {applied.map(([key, value]) => (
-            <FilterChip key={key} name={key} value={value} query={query} onQuery={setQuery} tags={tags} />
-          ))}
-          <span className="px-1 text-xs text-muted-foreground">
-            {total} {total === 1 ? "machine" : "machines"}
-          </span>
-        </div>
-      )}
-
       {showTabs && (
-        <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto border-b border-divider" role="tablist">
-          {tabs.map(({ id, title, count }, index) => (
-            <button
-              key={id}
-              id={`machines-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-controls={`machines-panel-${id}`}
-              data-machine-tab={id}
-              data-count={count}
-              aria-selected={tab === id}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(event) => {
-                const step = tabStep(event.key, index, tabs.length)
-                if (step === undefined) return
-                event.preventDefault()
-                setTab(tabs[step].id)
-                document.getElementById(`machines-tab-${tabs[step].id}`)?.focus()
-              }}
-              className={cn(
-                "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                tab === id && "border-foreground text-foreground",
-              )}
-            >
-              {title}
-              {count !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{formatCount(count)}</span>}
-            </button>
-          ))}
-        </nav>
+        <div className="mb-3">
+          <PageTabs id="machines" label="Devices" tabs={tabs} value={tab} onChange={setTab} />
+        </div>
       )}
+      <ListToolbar
+        search={{ value: query, onChange: setQuery, placeholder: "Search devices" }}
+        filters={keys.map((key) => ({
+          key,
+          label: filterKeys[key].label,
+          value: parsed.filters[key],
+          options: key === "tag" ? tags : filterKeys[key].options,
+          onChange: (value) => setQuery(withFilter(query, key, value)),
+        }))}
+        summary={list.data && `${total} ${total === 1 ? "machine" : "machines"}`}
+      >
+        <AddMachineDialog />
+      </ListToolbar>
 
       <div
-        id={`machines-panel-${tab}`}
-        role={showTabs ? "tabpanel" : undefined}
-        aria-labelledby={showTabs ? `machines-tab-${tab}` : undefined}
-        tabIndex={showTabs ? 0 : undefined}
+        {...(showTabs && tabPanelProps(tab, "machines"))}
       >
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
         <table className="w-full table-fixed text-sm">
@@ -192,21 +134,9 @@ export function MachineTable() {
                 <th className="hidden md:table-cell">
                   <span className="inline-flex items-center gap-1">
                     <span className="trim-cap">Address</span>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            className="inline-flex text-muted-foreground hover:text-foreground"
-                            aria-label="About addresses"
-                          />
-                        }
-                      >
-                        <InfoIcon className="size-3.5" />
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-64">
-                        Open it from any of your machines with Paperboat, by name or IP.
-                      </TooltipContent>
-                    </Tooltip>
+                    <InfoTip label="About addresses">
+                      Open it from any of your machines with Paperboat, by name or IP.
+                    </InfoTip>
                   </span>
                 </th>
                 <th className="hidden lg:table-cell">Running</th>
@@ -266,15 +196,6 @@ function useAppList(workspace: string | undefined, text: string, enabled: boolea
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
-
-/** The tab an arrow, Home or End key moves to (wrapping at the ends), or undefined for other keys. */
-function tabStep(key: string, index: number, count: number): number | undefined {
-  if (key === "ArrowLeft") return (index + count - 1) % count
-  if (key === "ArrowRight") return (index + 1) % count
-  if (key === "Home") return 0
-  if (key === "End") return count - 1
-  return undefined
-}
 
 function MachineRow({
   machine,

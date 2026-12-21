@@ -11,7 +11,7 @@ export function Time({ iso, relative = false }: { iso: string; relative?: boolea
   const time = useTimeFormat()
   return (
     <Tooltip>
-      <TooltipTrigger render={<time dateTime={iso} className="cursor-default" />}>
+      <TooltipTrigger render={<time dateTime={iso} className="cursor-default whitespace-nowrap" />}>
         {relative ? time.relative(iso) : time.dateTime(iso)}
       </TooltipTrigger>
       <TooltipContent side="top" className="flex-col items-start gap-0.5">

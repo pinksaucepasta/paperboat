@@ -8,7 +8,7 @@ import { machineSearchQuery, useApiQuery, useMachine, useWorkspace, type Machine
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
 import { CrumbPickerTrigger, pickerOption } from "@/components/crumb-picker"
-import { StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
 import {
   Command,
   CommandEmpty,
@@ -84,7 +84,7 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
           <span className="trim-cap">{allowAll ? "All machines" : "Choose machine"}</span>
         )}
       </CrumbPickerTrigger>
-      <PopoverContent align="start" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
         <Command shouldFilter={false} defaultValue={value ?? (allowAll ? "all" : undefined)}>
           <CommandInput
             placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}
@@ -132,11 +132,7 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
 function MachineOption({ machine, current, onSelect }: { machine: Machine; current: boolean; onSelect: () => void }) {
   return (
     <CommandItem value={machine.id} className={cn(pickerOption, current && "font-semibold")} onSelect={onSelect}>
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate-x trim-cap">{machine.alias}</span>
-        <StatusDot online={machine.online} />
-      </span>
-      {machine.assigned_ip && <span className="font-mono text-xs text-muted-foreground">{machine.assigned_ip}</span>}
+      <MachineOptionLabel machine={machine} />
     </CommandItem>
   )
 }

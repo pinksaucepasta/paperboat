@@ -48,7 +48,7 @@ export function WorkspaceSwitcher() {
         <WorkspaceAvatar name={current.name} />
         <span className="hidden max-w-40 truncate-x trim-cap sm:inline">{current.name}</span>
       </CrumbPickerTrigger>
-      <PopoverContent align="start" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
         <Command shouldFilter={false} defaultValue={current.id}>
           <CommandInput placeholder="Search workspaces" value={search} onValueChange={setSearch} />
           <CommandList>
@@ -64,7 +64,7 @@ export function WorkspaceSwitcher() {
                   >
                     <WorkspaceAvatar name={workspace.name} />
                     <span className="min-w-0 flex-1 truncate-x trim-cap">{workspace.name}</span>
-                    <span className="text-xs font-normal text-muted-foreground">
+                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
                       {needsSso(workspace) ? "Needs SSO sign-in" : roleLabels[workspace.role]}
                     </span>
                   </CommandItem>

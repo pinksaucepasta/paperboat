@@ -81,10 +81,6 @@ export function PolicyEditor({
         )}
       </div>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
-      <p className="text-xs text-muted-foreground">
-        Sections: groups, tags, rules, tests and config_sync (the repository machines sync config with, for all machines
-        or a tag).
-      </p>
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
       <ValidationResult
         validation={validation.data}

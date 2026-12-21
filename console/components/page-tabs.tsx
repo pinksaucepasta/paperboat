@@ -1,0 +1,128 @@
+"use client"
+
+import Link from "next/link"
+import { formatCount } from "@/lib/billing"
+import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
+
+export type PageTab<Id extends string = string> = {
+  id: Id
+  title: string
+  /** Rows behind the tab. A key that is present but undefined is still loading, and holds its place. */
+  count?: number
+  /** A tab that is a route of its own; without it the tab calls `onChange`. */
+  href?: string
+  /** An extra after the title, like the dot for unsaved changes. */
+  mark?: React.ReactNode
+}
+
+/**
+ * The one tab bar of the console (DESIGN.md, Tabs and filters): the first thing in the content it switches,
+ * above the toolbar with search and filters. With `href`s it is navigation between routes; with `onChange` it is
+ * a tab list (arrow keys, Home and End move the selection) whose panel takes `tabPanelProps`; with neither (the
+ * static shell) its tabs are plain labels.
+ */
+export function PageTabs<Id extends string>({
+  id: group = "page",
+  label,
+  tabs,
+  value,
+  onChange,
+}: {
+  /** Prefix of the tabs' and panels' element ids, when a page can show more than one tab bar. */
+  id?: string
+  /** What the tabs switch, for a screen reader ("Logs"). */
+  label: string
+  tabs: readonly PageTab<Id>[]
+  value: Id | undefined
+  onChange?: (id: Id) => void
+}) {
+  const className = (id: Id) =>
+    cn(
+      "flex shrink-0 items-center gap-1.5 rounded-t-sm border-b-2 border-transparent px-2.5 pb-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset",
+      value === id && "border-foreground text-foreground",
+    )
+  const content = (tab: PageTab<Id>) => (
+    <>
+      {tab.title}
+      {tab.mark}
+      {"count" in tab &&
+        (tab.count === undefined ? (
+          <Skeleton className="h-2.5 w-3" />
+        ) : (
+          <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
+        ))}
+    </>
+  )
+  // The divider is on a wrapper and the row overlaps it by 1px: the active underline sits on the line without the
+  // tabs overflowing, which would make the sideways-scrolling row scroll vertically too.
+  const row = "-mb-px no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden"
+  return (
+    <div className="border-b border-divider">
+      {onChange ? (
+        <div role="tablist" aria-label={label} className={row}>
+          {tabs.map((tab, index) => (
+            <button
+              key={tab.id}
+              id={`${group}-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-controls={`${group}-panel-${tab.id}`}
+              aria-selected={value === tab.id}
+              tabIndex={value === tab.id ? 0 : -1}
+              data-tab={tab.id}
+              data-count={tab.count}
+              onClick={() => onChange(tab.id)}
+              onKeyDown={(event) => {
+                const step = tabStep(event.key, index, tabs.length)
+                if (step === undefined) return
+                event.preventDefault()
+                onChange(tabs[step].id)
+                document.getElementById(`${group}-tab-${tabs[step].id}`)?.focus()
+              }}
+              className={className(tab.id)}
+            >
+              {content(tab)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <nav aria-label={label} className={row}>
+          {tabs.map((tab) =>
+            tab.href === undefined ? (
+              <span key={tab.id} className={className(tab.id)}>
+                {content(tab)}
+              </span>
+            ) : (
+              <Link
+                key={tab.id}
+                href={tab.href}
+                scroll={false}
+                aria-current={value === tab.id ? "page" : undefined}
+                className={className(tab.id)}
+              >
+                {content(tab)}
+              </Link>
+            ),
+          )}
+        </nav>
+      )}
+    </div>
+  )
+}
+
+/** The element a tab shows, named by its tab. */
+export const tabPanelProps = (id: string, group = "page") => ({
+  id: `${group}-panel-${id}`,
+  role: "tabpanel",
+  "aria-labelledby": `${group}-tab-${id}`,
+})
+
+/** The tab an arrow, Home or End key moves to (wrapping at the ends), or undefined for other keys. */
+function tabStep(key: string, index: number, count: number): number | undefined {
+  if (key === "ArrowLeft") return (index + count - 1) % count
+  if (key === "ArrowRight") return (index + 1) % count
+  if (key === "Home") return 0
+  if (key === "End") return count - 1
+  return undefined
+}

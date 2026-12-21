@@ -65,22 +65,10 @@ export function FairUse() {
               <span className="text-muted-foreground" data-fair-use-state>{`left of ${formatBytes(fair.amount)}`}</span>
             </>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className="inline-flex text-muted-foreground hover:text-foreground"
-                  aria-label="About hosted traffic"
-                />
-              }
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-80 flex-col items-start gap-1 py-2">
-              <span className="font-medium">What counts</span>
-              <span className="opacity-80">{explanation(fair)}</span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTip label="About hosted traffic">
+            <span className="font-medium">What counts</span>
+            <span className="text-muted-foreground">{explanation(fair)}</span>
+          </InfoTip>
         </span>
         {!fair.ownEdges && (
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
