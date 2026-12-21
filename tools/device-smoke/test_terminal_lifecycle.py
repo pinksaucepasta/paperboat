@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -26,6 +27,23 @@ class FullscreenApplications(unittest.TestCase):
             self.assertEqual(0, terminal.wait_exit(timeout=120))
         finally:
             terminal.close()
+
+
+@unittest.skipUnless(shutil.which('bash'), 'a real interactive shell is required')
+class ShellHistory(unittest.TestCase):
+    def test_what_the_smoke_types_never_reaches_the_shell_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / 'history'
+            terminal = Terminal([shutil.which('bash'), '--noprofile', '--norc', '-i'], env={'HISTFILE': str(history)})
+            try:
+                terminal.expect(terminal.marker('READY', 'stty -echo; '), timeout=10)
+                terminal.expect(terminal.marker('JOBS', 'jobs -s; '))
+                terminal.settle()
+                terminal.send(b'\x04')
+                self.assertEqual(0, terminal.wait_exit(timeout=30))
+            finally:
+                terminal.close()
+            self.assertNotIn('PB_JOBS', history.read_text() if history.exists() else '')
 
 
 class WindowsInterrupt(unittest.TestCase):
