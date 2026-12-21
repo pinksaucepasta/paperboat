@@ -118,7 +118,7 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
   if ([string]$env:PB_INSTALL_STEP_EVERY -match '^[1-9][0-9]{0,3}$') { $every = [int]$env:PB_INSTALL_STEP_EVERY }
   $frames = @('|', '/', '-', '\')
   try { if ([Console]::OutputEncoding.CodePage -eq 65001) { $frames = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F | ForEach-Object { [string][char]$_ }) } } catch { }
-  $state = [hashtable]::Synchronized(@{ Done = $false; Label = $Label; Tty = $tty; Every = $every; Frames = $frames; Clock = [Diagnostics.Stopwatch]::StartNew() })
+  $state = [hashtable]::Synchronized(@{ Done = $false; Label = $Label; Tty = $tty; Every = $every; Frames = $frames; Clock = [Diagnostics.Stopwatch]::new() })
   if (-not $tty) { [Console]::Out.WriteLine("$Label...") }
   $progress = [PowerShell]::Create()
   [void]$progress.AddScript({
@@ -134,12 +134,17 @@ function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
     }
   }).AddArgument($state)
   $pending = $progress.BeginInvoke()
+  # Started here, not when the state is built: starting the progress runspace can take over a second on a loaded
+  # machine (a Windows runner showed "still waiting (1s)" and "failed (1s)" for a step that threw at once).
+  $state.Clock.Start()
   $mark = 'failed'
   try {
     $result = & $Work
     $mark = 'ok'
     return $result
   } finally {
+    # The step's time ends with the work: waiting for the progress runspace to start and stop is not part of it.
+    $state.Clock.Stop()
     $state.Done = $true
     try { [void]$progress.EndInvoke($pending) } catch { }
     $progress.Dispose()
