@@ -22,9 +22,7 @@ class StatusDot extends StatelessWidget {
         height: 8,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color:
-              color ??
-              (on ? cs.success : cs.onSurfaceVariant.withValues(alpha: 0.35)),
+          color: color ?? (on ? cs.success : cs.outline), // 3:1 on the ground
         ),
       ),
     );

@@ -350,6 +350,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     online: models.session.online,
                     onReconnect: () => _reconnect(tab),
                     onClose: () => _closeTab(tab, end: false),
+                    background: Color(0xFF000000 | theme.background),
+                    foreground: Color(0xFF000000 | theme.foreground),
                   ),
                 ),
               ],
@@ -460,7 +462,7 @@ class _TabChip extends StatelessWidget {
       TerminalPhase.attached => cs.success,
       TerminalPhase.connecting || TerminalPhase.reconnecting => cs.warning,
       TerminalPhase.failed => cs.error,
-      _ => cs.onSurfaceVariant.withValues(alpha: 0.35),
+      _ => cs.outline,
     };
     return Semantics(
       button: true,
@@ -475,7 +477,6 @@ class _TabChip extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: Space.x3),
           decoration: BoxDecoration(
-            color: selected ? cs.secondaryContainer : null,
             border: selected
                 ? Border(bottom: BorderSide(color: cs.primary, width: 2))
                 : null,
@@ -491,9 +492,10 @@ class _TabChip extends StatelessWidget {
                   tab.name.isEmpty ? 'Terminal' : tab.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.mono(size: 13).copyWith(
-                    color: selected ? cs.onSurface : cs.onSurfaceVariant,
-                  ),
+                  style: AppText.mono(size: 13, weight: selected ? 600 : 400)
+                      .copyWith(
+                        color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                      ),
                 ),
               ),
             ],

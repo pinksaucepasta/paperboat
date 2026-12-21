@@ -350,7 +350,7 @@ class _KeyCellState extends State<_KeyCell> {
             duration: Motion.of(context, Motion.short2),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: on || _down ? cs.primary : cs.secondaryContainer,
+              color: on || _down ? cs.primary : cs.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(10),
               border: widget.locked
                   ? Border(bottom: BorderSide(color: cs.onPrimary, width: 3))
@@ -366,9 +366,7 @@ class _KeyCellState extends State<_KeyCell> {
                     def.label,
                     maxLines: 1,
                     style: AppText.mono(weight: 500).copyWith(
-                      color: on || _down
-                          ? cs.onPrimary
-                          : cs.onSecondaryContainer,
+                      color: on || _down ? cs.onPrimary : cs.onSurface,
                     ),
                   ),
                 ),
@@ -382,9 +380,7 @@ class _KeyCellState extends State<_KeyCell> {
                         popup.label,
                         style: AppText.mono(size: 9).copyWith(
                           color:
-                              (on || _down
-                                      ? cs.onPrimary
-                                      : cs.onSecondaryContainer)
+                              (on || _down ? cs.onPrimary : cs.onSurfaceVariant)
                                   .withValues(alpha: 0.6),
                         ),
                       ),

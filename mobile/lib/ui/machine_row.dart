@@ -53,13 +53,10 @@ class _MachineRowState extends State<MachineRow> {
         minHeight: 72,
         child: Row(
           children: [
+            // One look for every machine: whether it is online is the dot and the word beside its name, not a colour here.
             CircleAvatar(
-              backgroundColor: ready
-                  ? cs.primaryContainer
-                  : cs.surfaceContainerHighest,
-              foregroundColor: ready
-                  ? cs.onPrimaryContainer
-                  : cs.onSurfaceVariant,
+              backgroundColor: cs.surfaceContainerHighest,
+              foregroundColor: ready ? cs.onSurface : cs.onSurfaceVariant,
               child: const Icon(Icons.terminal),
             ),
             const SizedBox(width: Space.x3),

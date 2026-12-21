@@ -99,6 +99,16 @@ class AppDrawer extends StatelessWidget {
     );
   }
 
+  /// The label style the destinations get from the drawer theme, so every row reads alike: the console pages and
+  /// Settings are ListTiles, whose own title is larger and lighter.
+  TextStyle? _rowStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = theme.navigationDrawerTheme.labelTextStyle?.resolve({});
+    return (label ?? theme.textTheme.labelLarge)?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
@@ -134,6 +144,8 @@ class AppDrawer extends StatelessWidget {
                   ListTile(
                     leading: Icon(p.icon),
                     title: Text(p.label),
+                    titleTextStyle: _rowStyle(context),
+                    minTileHeight: 56,
                     shape: const StadiumBorder(),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: Space.x4,
@@ -152,6 +164,8 @@ class AppDrawer extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.settings_outlined),
                 title: const Text('Settings'),
+                titleTextStyle: _rowStyle(context),
+                minTileHeight: 56,
                 shape: const StadiumBorder(),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: Space.x4,

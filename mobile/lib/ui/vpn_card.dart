@@ -124,11 +124,8 @@ class _Card extends StatelessWidget {
     final on = phase == VpnPhase.on;
     final busy = phase == VpnPhase.starting || phase == VpnPhase.stopping;
     final failed = phase == VpnPhase.error;
-    final wash = on
-        ? cs.primaryContainer
-        : failed
-        ? cs.errorContainer
-        : cs.surfaceContainerHighest;
+    // Neutral in every state: a status dot never sits on a coloured ground, the dot and the words carry the state.
+    final wash = cs.surfaceContainerHighest;
     final dot = on
         ? cs.success
         : busy
@@ -136,11 +133,7 @@ class _Card extends StatelessWidget {
         : failed
         ? cs.error
         : null;
-    final ink = on
-        ? cs.onPrimaryContainer
-        : failed
-        ? cs.onErrorContainer
-        : cs.onSurface;
+    final ink = failed ? cs.error : cs.onSurface;
     return Card(
       color: wash,
       elevation: 0,
@@ -196,7 +189,7 @@ class _Card extends StatelessWidget {
                                     vpnWord(state),
                                     key: ValueKey(phase),
                                     style: text.bodyMedium?.copyWith(
-                                      color: failed ? cs.onErrorContainer : ink,
+                                      color: ink,
                                     ),
                                   ),
                                 ),
@@ -247,9 +240,7 @@ class _Card extends StatelessWidget {
                         children: [
                           Text(
                             state.message!,
-                            style: text.bodyMedium?.copyWith(
-                              color: cs.onErrorContainer,
-                            ),
+                            style: text.bodyMedium?.copyWith(color: cs.error),
                           ),
                           TextButton.icon(
                             onPressed: () => copyText(
