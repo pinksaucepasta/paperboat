@@ -63,6 +63,16 @@ SELECT 'ret_report_'||$2||'_'||g,$1,'support_'||gen_random_uuid(),CASE WHEN g>10
  now()-make_interval(secs=>g),CASE WHEN g>1050 THEN now()-interval '1 minute' ELSE now()+interval '7 days' END,'','disabled'
 FROM generate_series(1,1053) g`, user, s)
 
+	// Admissions of an edge that is gone, past and inside the time their late usage reports are accepted.
+	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id) VALUES($1,$1)`, user)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES('ret_gone_edge_'||$1,'test','1.0','e')`, s)
+	exec(`INSERT INTO paperboat.usage_accounting_authorities(authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,admitted_at,admission_expires_at,retain_until)
+SELECT 'ret_authority_'||$1||'_'||g,'ret_gone_edge_'||$1,'e','r',1,$2,now()-interval '20 days',now()-interval '20 days',CASE WHEN g<=600 THEN now()-interval '1 minute' ELSE now()+interval '1 day' END
+FROM generate_series(1,603) g`, s, user)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, "ret_gone_edge_"+s)
+	})
+
 	cfg := config.Default().Retention
 	result, err := Run(ctx, store, cfg)
 	if err != nil {
@@ -70,6 +80,9 @@ FROM generate_series(1,1053) g`, user, s)
 	}
 	if n := count(`SELECT count(*) FROM paperboat.managed_ssh_operations WHERE user_id=$1`, user); n != 10 || result["managed_ssh_operations"] < 5000 {
 		t.Fatalf("managed_ssh_operations: %d left (want the 10 fresh), %d deleted", n, result["managed_ssh_operations"])
+	}
+	if n := count(`SELECT count(*) FROM paperboat.usage_accounting_authorities WHERE edge_node_id=$1`, "ret_gone_edge_"+s); n != 3 {
+		t.Fatalf("usage_accounting_authorities of a retired edge: %d left, want the 3 still accepting reports", n)
 	}
 	if n := count(`SELECT count(*) FROM paperboat.support_report_occurrences WHERE owner_id=$1`, user); n != cfg.SupportReportsPerAccount {
 		t.Fatalf("support_reports: %d left for the account, want its newest %d", n, cfg.SupportReportsPerAccount)
