@@ -63,6 +63,10 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
 	exec(`INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
+	// The team's policy lets the owner alone manage previews and tunnels, so the member's lists have none.
+	exec(`INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT p.id,n,false,'account',$2,'all_machines','',a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['preview_manage','tunnel_manage']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team, owner)
 
 	// seed adds one of every type owned by account, in its Personal workspace or in team; every name starts with "nd".
 	seed := func(account, team, tag string) map[string]string {
@@ -206,8 +210,9 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			}
 		})
 	}
-	// What a plain member's own lists leave out, search leaves out: another person's token, terminal and phone.
-	for _, kind := range []string{"api_token", "terminal", "phone"} {
+	// What a plain member's own lists leave out, search leaves out: another person's token, terminal and phone,
+	// and the previews and tunnels the policy keeps from them.
+	for _, kind := range []string{"api_token", "terminal", "phone", "preview", "tunnel"} {
 		if others[kind] != nil {
 			t.Errorf("a member finds another person's %s: %v", kind, others[kind])
 		}
@@ -233,7 +238,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	}
 	// Bounded per type, one type wider.
 	for i := range 6 {
-		exec(`INSERT INTO api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,'ndmany',sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, fmt.Sprint("apitok_many", i, x), owner)
+		exec(`INSERT INTO api_tokens(id,account_id,name,secret_hash,expires_at) VALUES($1,$2,$3,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, fmt.Sprint("apitok_many", i, x), owner, fmt.Sprint("ndmany", i))
 	}
 	if _, found, more, _ := get(owner, "workspace=personal&q=ndmany"); len(found["api_token"]) != 5 || !slices.Contains(more, "api_token") {
 		t.Fatalf("default page = %v, more %v", found, more)
