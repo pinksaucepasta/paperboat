@@ -183,7 +183,12 @@ class AppModels {
   }
 
   /// The app came back to the foreground.
+  /// The app left the screen: the core stops asking the server what changed.
+  void backgrounded() =>
+      unawaited(core.setForeground(false).catchError((Object _) {}));
+
   void resumed() {
+    unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(files.loadInbox());

@@ -235,6 +235,10 @@ class FakeCore implements Core {
     errorReports = on;
   }
 
+  @override
+  Future<void> setForeground(bool foreground) async =>
+      calls.add('app.foreground $foreground');
+
   /// What the device kept of each list's first page from an earlier run.
   Paged<TerminalRow>? keptTerminalPage;
   Paged<PreviewLink>? keptPreviewPage;

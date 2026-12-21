@@ -109,6 +109,10 @@ class ChannelCore implements Core {
   }
 
   @override
+  Future<void> setForeground(bool foreground) =>
+      _call('app.foreground', {'foreground': foreground});
+
+  @override
   Future<MachineList> machines() async =>
       MachineList.fromJson(await _callKept('machines', 'machines.list'));
 

@@ -36,6 +36,9 @@ abstract class Core {
 
   Future<MachineList> machines();
 
+  /// Whether the app is on screen: the core's account long poll (the `data.changed` events) runs only then.
+  Future<void> setForeground(bool foreground);
+
   /// The machine list as it was when last read, kept on the device so the app opens on it before the network answers;
   /// null when nothing is kept.
   Future<MachineList?> cachedMachines();

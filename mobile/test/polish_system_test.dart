@@ -140,6 +140,21 @@ void main() {
     });
   });
 
+  testWidgets(
+    'the core is told when the app leaves and returns to the screen',
+    (tester) async {
+      final core = FakeCore();
+      await pumpApp(tester, core);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(core.calls, contains('app.foreground false'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(core.calls.last, isNot('app.foreground false'));
+      expect(core.calls, contains('app.foreground true'));
+    },
+  );
+
   group('live updates from the core', () {
     testWidgets(
       'terminals moved: the terminal lists read again, the others do not',

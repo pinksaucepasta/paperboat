@@ -26,7 +26,16 @@ class _PaperboatAppState extends State<PaperboatApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.models.resumed();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        widget.models.resumed();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+        widget.models.backgrounded();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
   }
 
   @override
