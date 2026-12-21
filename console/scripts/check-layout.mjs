@@ -1,4 +1,4 @@
-// Console layout (W-14): Domains is a section of Network with each domain marked Private or Public, Recordings is a view of
+// Console layout (W-14): Domains is a section of Network (its Addresses tab) with each domain marked Private or Public, Recordings is a view of
 // Terminals, the Environment page always shows the Vault section with the recovery path, the sidebar has no Domains or
 // Recordings entry, and the old /domains and /recordings URLs redirect.
 //   STATE=<playwright storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>]
@@ -25,19 +25,29 @@ const hrefs = await nav.evaluateAll((els) => els.map((a) => new URL(a.href).path
 log(hrefs.includes("/network"), "the sidebar has Network")
 log(!hrefs.includes("/domains") && !hrefs.includes("/recordings"), "the sidebar has no Domains or Recordings entry")
 
+// Network has tabs, like a machine page: Regions, Addresses, Port names (each a route).
+const tabLinks = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
+log(JSON.stringify(tabLinks) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Port names", "/network/port-names"]]), "Network has the tabs Regions, Addresses and Port names", JSON.stringify(tabLinks))
+
+// The default addresses name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
+await open("/network/addresses")
+const addresses = page.locator("section").filter({ has: page.getByRole("heading", { name: "Default addresses" }) })
+await addresses.waitFor({ timeout: 30000 }).catch(() => {})
+const kinds = await addresses.locator("div.min-h-14").evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ")))
+log(kinds.length > 0 && kinds.every((k) => /(Private|Public): /.test(k)), "every default address is marked Private or Public", kinds.join(" | "))
+log(kinds.some((k) => /Private: /.test(k)) && kinds.some((k) => /Public: /.test(k)), "the default addresses group Private and Public")
+log(kinds.some((k) => /Machine names Private: /.test(k)), "the machine domain is marked Private")
+
 const domains = page.locator("section#domains")
 await domains.waitFor({ timeout: 30000 }).catch(() => {})
 log((await domains.count()) === 1, "Network has a Domains section")
-const text = await domains.innerText().catch(() => "")
-log(/Private/.test(text) && /Public/.test(text), "it groups Private and Public domains")
 const marks = await domains.locator('[data-slot="badge"]').allInnerTexts().catch(() => [])
-log(marks.length > 0 && marks.every((m) => m === "Private" || m === "Public"), "every row is marked Private or Public", marks.join(","))
-log(marks.includes("Private"), "the machine domain is marked Private")
-const heading = domains.locator("h2, h3").filter({ hasText: /Domains/ }).first()
-log((await heading.count()) === 1, "the section is headed Domains")
+log(marks.length > 0 && marks.every((m) => m === "Private" || m === "Public"), "every domain row is marked Private or Public", marks.join(","))
+const heading = domains.locator("h2, h3").filter({ hasText: /Your domains/ }).first()
+log((await heading.count()) === 1, "the section is headed Your domains")
 
 await open("/domains")
-log(path() === "/network#domains", "/domains redirects to Network, Domains section", path())
+log(path() === "/network/addresses#domains", "/domains redirects to Network, Domains section", path())
 await page.waitForTimeout(1500)
 log((await page.locator("section#domains").count()) === 1, "the redirect lands on the Domains section")
 

@@ -30,6 +30,7 @@ import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -43,7 +44,9 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   const queryClient = useQueryClient()
   const scope = scopeOf(workspace)
   const id = workspace?.id ?? ""
-  const manage = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
+  // Until the workspace is known the button is there (disabled), so it does not appear after the rows.
+  const manage =
+    !workspace || workspace.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })
@@ -67,7 +70,10 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
     onError: (error) => errorToast("Couldn’t change relays", error),
   })
   const own = pair.data?.kind === "self_hosted"
-  if (!regions.data?.length && !own) return null
+  const loading = regions.isPending || pair.isPending
+  // While loading the rows keep their place (labels are real, values are placeholders); with no region of yours it goes.
+  if (!loading && !regions.data?.length && !own) return null
+  const relaysLoading = pool.isPending || ownRelays.isPending
   const names = own
     ? [pair.data?.primary, pair.data?.fallback]
         .filter((region) => region !== undefined)
@@ -79,15 +85,23 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
       <Section title="Routing">
         <SettingRow
           label="Tunnels and previews"
-          description={own ? `Served from ${names.join(" and ")}` : "Served from Paperboat"}
+          description={
+            loading ? (
+              <Skeleton className="my-0.5 h-4 w-40" />
+            ) : own ? (
+              `Served from ${names.join(" and ")}`
+            ) : (
+              "Served from Paperboat"
+            )
+          }
         >
-          {manage && pair.isSuccess && (
-            <Button variant="secondary" size="lg" onClick={() => setChanging(true)}>
+          {manage && (
+            <Button variant="secondary" size="lg" disabled={!pair.isSuccess} onClick={() => setChanging(true)}>
               Change
             </Button>
           )}
         </SettingRow>
-        {ownIds.length > 0 && pool.data && (
+        {(relaysLoading || (ownIds.length > 0 && pool.data)) && (
           <SettingRow
             label="Use only my relays"
             htmlFor="own-relays"
@@ -96,7 +110,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
             <Switch
               id="own-relays"
               checked={only}
-              disabled={save.isPending}
+              disabled={save.isPending || relaysLoading}
               onCheckedChange={(on) => save.mutate(on)}
             />
           </SettingRow>

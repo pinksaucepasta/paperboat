@@ -13,7 +13,7 @@
 //   - after the reads are released, anything shifts (CLS > 0) or a button, field, tab, heading or
 //     column header moves by more than 2 px.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core
-//        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>]
+//        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>] [REGION=<region slug>]
 //        [WARM=1: visit each route once first, as a returning visitor whose lists remember their row counts]
 //        node check-skeletons.mjs [route…]
 // Read only: it only navigates. Exits 1 when a route fails.
@@ -25,12 +25,14 @@ const out = process.env.OUT
 const [width, height] = (process.env.VIEWPORT ?? "1440x900").split("x").map(Number)
 const scheme = process.env.SCHEME ?? "light"
 const machine = process.env.MACHINE
+const region = process.env.REGION
 const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/network",
+      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/network", "/network/addresses", "/network/port-names",
       "/usage", "/logs", "/team", "/access", "/settings/api-tokens", "/recipes", "/billing", "/account",
+      ...(region ? [`/network/regions/${region}`] : []),
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),
     ]
 if (out) mkdirSync(out, { recursive: true })

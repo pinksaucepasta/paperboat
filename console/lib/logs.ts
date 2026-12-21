@@ -169,7 +169,7 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
     case "preview":
       return "/previews"
     case "domain":
-      return "/network#domains"
+      return "/network/addresses#domains"
     case "environment":
     case "environment_manifest":
       return "/environment"
@@ -207,7 +207,12 @@ export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(prot
 
 /** How a connection travelled; "" when not known. */
 export function pathText(path: Flow["path"]) {
-  const modes: Record<string, string | undefined> = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }
+  const modes: Record<string, string | undefined> = {
+    direct: "Direct",
+    relay: "Relay",
+    edge: "Edge",
+    server: "Refused by the server",
+  }
   const mode = modes[path.mode]
   if (!mode) return ""
   return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
@@ -215,4 +220,6 @@ export function pathText(path: Flow["path"]) {
 
 /** An event's details as label–value lines; nested values as JSON. */
 export const detailLines = (details: Record<string, unknown>) =>
-  Object.entries(details).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)] as const)
+  Object.entries(details).map(
+    ([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)] as const,
+  )

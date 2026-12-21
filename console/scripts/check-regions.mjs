@@ -1,5 +1,6 @@
-// Browser check of Network > Your regions: creating a region, adding an edge to it (command, pairing, the live wait), the
-// machine row and its actions (Drain, Drain and move, Resume, Remove), Rename, Remove region and the empty / error states.
+// Browser check of Network > Regions: the tabs, creating a region, opening it (its Edges and Relays), adding an edge to it
+// (command, pairing, the live wait), the machine row and its actions (Drain, Drain and move, Resume, Remove), Rename,
+// Remove region, the empty / error states, and that Paperboat's own regions are never listed.
 // It runs the console from this checkout against a small stub control plane (no real server, nothing is sent or changed).
 // usage: node scripts/check-regions.mjs            PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // It starts `next dev` on a free port with PAPERBOAT_SERVER_URL pointing at the stub. Exits 1 when a step fails.
@@ -157,17 +158,20 @@ try {
   check("empty: New region is offered", (await page.getByRole("button", { name: "New region" }).count()) >= 1)
   check("no 'Your servers' section or Add server button any more", (await page.getByText("Your servers").count()) === 0 && (await page.getByRole("button", { name: "Add server" }).count()) === 0)
 
+  const tabs = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
+  check("tabs: Regions, Addresses, Port names (a route each)", JSON.stringify(tabs) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Port names", "/network/port-names"]]), JSON.stringify(tabs))
+  check("tabs: the Regions tab has no addresses or port names on it", (await page.getByText("Default addresses").count()) === 0 && (await page.locator("section#port-names").count()) === 0)
+
   // 2. New region "Home lab".
   await page.getByRole("button", { name: "New region" }).first().click()
   let dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "New region" }).waitFor()
   await dialog.getByLabel("Region name").fill("Home lab")
   await dialog.getByRole("button", { name: "Create region" }).click()
-  const card = page.locator('[data-region="home-lab"]')
-  await card.waitFor(slow)
+  const listRow = page.locator('tr[data-region="home-lab"]:visible')
+  await listRow.waitFor(slow)
   check("create: POST body is the name", JSON.stringify(state.posts.create.at(-1)) === JSON.stringify({ name: "Home lab" }), JSON.stringify(state.posts.create))
-  check("region card: name, slug (muted), Empty, 0 machines", (await text(card)).includes("Home lab") && (await text(card)).includes("home-lab") && (await text(card.locator("[data-region-status]"))) === "Empty" && /0 machines/.test(await text(card)), await text(card))
-  check("region card: no machines yet, with what to do", (await text(card)).includes("No machines yet. Add a relay or an edge to bring this region online."))
+  check("region row: name, slug (muted), Empty, 0 machines", (await text(listRow)).includes("Home lab") && (await text(listRow)).includes("home-lab") && (await text(listRow.locator("[data-region-status]"))) === "Empty" && /0 machines/.test(await text(listRow)), await text(listRow))
   check("empty state is gone once a region exists", (await page.getByText("Run your own servers in a region you name").count()) === 0)
 
   // 3. A second region of the same name: the server's sentence names the existing one.
@@ -179,6 +183,20 @@ try {
   check("create: 409 region_exists names the existing region, inline", true)
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await dialog.waitFor({ state: "detached" })
+
+  // 3b. The row opens the region: its Edges and Relays, none yet, with what to do.
+  await listRow.getByRole("link").click()
+  await page.waitForURL("**/network/regions/home-lab", slow)
+  // The page's own main sits inside the layout's; visited pages stay mounted but hidden, so only the visible one counts.
+  const card = page.locator("main main:visible")
+  // The region page's own status (the list row, mounted but hidden, has one too).
+  const regionStatus = page.locator('div[data-region="home-lab"] [data-region-status]')
+  await card.getByRole("heading", { name: "Home lab" }).waitFor(slow)
+  const edges = card.locator("section").filter({ has: page.getByRole("heading", { name: "Edges", exact: true }) })
+  const relays = card.locator("section").filter({ has: page.getByRole("heading", { name: "Relays", exact: true }) })
+  await edges.getByText("No edges yet.").waitFor(slow)
+  check("region page: no edges yet, with what to do", (await text(edges)).includes("No edges yet. Add one to serve tunnels and previews from this region."), await text(edges))
+  check("region page: no relays yet, with what to do", (await text(relays)).includes("No relays yet. Add one to carry traffic that can’t connect directly."), await text(relays))
 
   // 4. Add edge: the command carries role and region, one copy button.
   await card.getByRole("button", { name: "Add edge" }).click()
@@ -223,11 +241,17 @@ try {
   await dialog.waitFor({ state: "detached" })
 
   // 8. The machine row under its region.
-  const row = card.getByRole("row", { name: /edge-1/ })
+  const row = edges.getByRole("row", { name: /edge-1/ })
   await row.waitFor(slow)
   const rowText = await text(row)
-  check("row: role Edge, version and status", /Edge/.test(rowText) && /1\.4\.0/.test(rowText) && /Ready/.test(rowText), rowText)
-  check("row: region card says Ready, 1 machine", (await text(card.locator("[data-region-status]"))) === "Ready" && /1 machine\b/.test(await text(card)), await text(card))
+  check("row: under Edges (not Relays), version and status", (await relays.getByRole("row", { name: /edge-1/ }).count()) === 0 && /1\.4\.0/.test(rowText) && /Ready/.test(rowText), rowText)
+  check("row: the region page says Ready", (await text(regionStatus)) === "Ready", await text(regionStatus))
+  await page.locator("header").getByRole("link", { name: "Network", exact: true }).filter({ visible: true }).click() // the breadcrumb
+  await listRow.waitFor(slow)
+  await listRow.getByText("Ready", { exact: true }).waitFor(slow)
+  check("row: the region's row says Ready, 1 machine", /Ready/.test(await text(listRow)) && /1 machine\b/.test(await text(listRow)), await text(listRow))
+  await listRow.getByRole("link").click()
+  await card.getByRole("heading", { name: "Home lab" }).waitFor(slow)
   check("row: No 'device' wording anywhere in the card", !/device/i.test(await text(card)))
   await page.setViewportSize({ width: 390, height: 900 })
   check("phone (390 px): no horizontal overflow with a machine", (await overflow()) <= 0, `${await overflow()}px`)
@@ -243,7 +267,7 @@ try {
   await alert.waitFor({ state: "detached" })
   check("drain: body {move:false}", JSON.stringify(state.posts.drain.at(-1)) === '{"move":false}', JSON.stringify(state.posts.drain))
   await row.getByText("Draining", { exact: true }).waitFor(slow)
-  check("drain: the row says Draining and the region too", (await text(card.locator("[data-region-status]"))) === "Draining", await text(card.locator("[data-region-status]")))
+  check("drain: the row says Draining and the region too", (await text(regionStatus)) === "Draining", await text(regionStatus))
   await open()
   await page.getByRole("menuitem", { name: "Drain and move", exact: true }).click()
   await alert.getByText("Running work is moved off this machine now. It drains within about 90 seconds.").waitFor()
@@ -256,8 +280,7 @@ try {
   check("resume: POST sent and the row is Ready again", state.posts.resume.length === 1 && !state.installs[0].draining)
 
   // 10. Rename: the name changes, the slug stays.
-  await card.getByRole("button", { name: "Actions for Home lab" }).click()
-  await page.getByRole("menuitem", { name: "Rename" }).click()
+  await card.getByRole("button", { name: "Rename region" }).click()
   dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Rename Home lab" }).waitFor()
   await dialog.getByLabel("Region name").fill("Lab bench")
@@ -275,31 +298,28 @@ try {
   await removeButton.click()
   await alert.waitFor({ state: "detached" })
   check("remove machine: DELETE sent for the installation", state.posts.remove.join() === "inst-edge-1", state.posts.remove.join())
-  await card.getByText("No machines yet. Add a relay or an edge to bring this region online.").waitFor(slow)
+  await edges.getByText("No edges yet. Add one to serve tunnels and previews from this region.").waitFor(slow)
   check("region is empty again after the last machine goes", true)
 
   state.inUse = true
-  await card.getByRole("button", { name: "Actions for Lab bench" }).click()
-  await page.getByRole("menuitem", { name: "Remove region" }).click()
+  await card.getByRole("button", { name: "Remove", exact: true }).click()
   const removeRegion = alert.getByRole("button", { name: "Remove region" })
   check("remove region: disabled until the name is typed", await removeRegion.isDisabled())
   await alert.getByLabel(/Type Lab bench/).fill("Lab bench")
   await removeRegion.click()
   await alert.getByText("Switch your workspace's regions away from this region first, then remove it.").waitFor(slow)
   check("remove region: 409 region_in_use shows the server's message", true)
-  check("remove region: the region is still there", (await card.count()) === 1)
+  check("remove region: the region is still there", (await card.locator("h1", { hasText: "Lab bench" }).count()) === 1) // not by role: the open dialog hides the page from it
   state.inUse = false
   await removeRegion.click()
   await alert.waitFor({ state: "detached" })
   await page.getByText("Run your own servers in a region you name").waitFor(slow)
   check("remove region: DELETE sent and the empty state returns", state.posts.deleteRegion.join() === "home-lab,home-lab", state.posts.deleteRegion.join())
 
-  // 12. Paperboat's own regions show no machines.
-  await page.getByText("Falkenstein").first().waitFor(slow)
-  const insideCards = await page.locator("[data-region] tr").count()
-  const actionButtons = await page.locator('button[aria-label^="Actions for"]').count()
-  check("managed regions: Relays and Edges list regions only (no machine rows, no machine actions)", insideCards === 0 && actionButtons === 0, `${insideCards} rows in cards, ${actionButtons} action buttons`)
-  check("managed regions: no Machine column outside your own regions", (await page.getByRole("columnheader", { name: "Machine" }).count()) === 0)
+  // 12. Paperboat's own regions are not listed at all (the stub still serves them: Falkenstein, Helsinki).
+  const pageText = await text(page.locator("body"))
+  check("managed regions: none of Paperboat's regions, edges or relays on the page", !/Falkenstein|Helsinki/.test(pageText), pageText.slice(0, 200))
+  check("managed regions: no Relays or Edges table without a region of yours", (await page.getByRole("heading", { name: /^(Relays|Edges)$/ }).count()) === 0 && (await page.getByRole("columnheader", { name: "Machine" }).count()) === 0)
 
   // 13. Phone width.
   await page.setViewportSize({ width: 390, height: 900 })

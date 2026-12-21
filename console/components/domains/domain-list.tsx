@@ -28,8 +28,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { TableRowsSkeleton } from "@/components/skeletons"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
@@ -81,7 +82,7 @@ function Access({ kind }: { kind: "Private" | "Public" }) {
 const columns = (
   <>
     <colgroup>
-      <col className="w-[30%]" />
+      <col className="w-[44%] sm:w-[30%]" />
       <col className="hidden w-[10%] sm:table-column" />
       <col className="hidden md:table-column" />
       <col className="w-[24%]" />
@@ -106,6 +107,7 @@ export function DomainList() {
   const list = useApiQuery({ ...workspaceDomainsQuery(ws), enabled: Boolean(workspace) })
   const [adding, setAdding] = useShellState("domains/domain-list.tsx:adding", false)
   const [open, setOpen] = useShellState<string>("domains/domain-list.tsx:open")
+  const lastRows = useLastCount("network/domains", list.data?.length)
   const selected = list.data?.find((domain) => domain.id === open)
 
   return (
@@ -113,24 +115,36 @@ export function DomainList() {
       <SectionHeading
         title="Your domains"
         action={
-          <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
+          <Button size="lg" onClick={() => setAdding(true)}>
             <PlusIcon data-icon="inline-start" />
             Add domain
           </Button>
         }
       />
 
-      {list.data && list.data.length > 0 && (
+      {(list.isPending || (list.data && list.data.length > 0)) && (
         <table className="w-full table-fixed text-sm">
           {columns}
           <tbody className="divide-y divide-divider border-y border-divider">
-            {list.data.map((domain) => (
-              <DomainRow key={domain.id} domain={domain} onOpen={() => setOpen(domain.id)} />
-            ))}
+            {list.isPending ? (
+              <TableRowsSkeleton
+                rows={lastRows || 1}
+                columns={[
+                  { bar: "w-40" },
+                  { className: "hidden sm:table-cell", bar: "w-12" },
+                  { className: "hidden md:table-cell", bar: "w-28" },
+                  { bar: "w-24" },
+                  { empty: true },
+                ]}
+              />
+            ) : (
+              list.data?.map((domain) => (
+                <DomainRow key={domain.id} domain={domain} onOpen={() => setOpen(domain.id)} />
+              ))
+            )}
           </tbody>
         </table>
       )}
-      {list.isPending && <Skeleton className="h-4 w-1/3" />}
       {list.isError && (
         <p className="py-3 text-sm text-muted-foreground">
           Couldn’t load domains. <ErrorMessage error={list.error} />

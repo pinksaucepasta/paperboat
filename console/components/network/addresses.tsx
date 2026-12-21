@@ -36,7 +36,7 @@ export function Addresses() {
           </div>
           <div className="min-w-0 sm:w-1/2">
             {domain === undefined ? (
-              <Skeleton className="my-1.5 h-4 w-40" />
+              <Skeleton className="my-2 h-4 w-40" />
             ) : (
               domain && <CopyRow value={domain} className="-ml-2.5 font-mono text-code sm:ml-0" />
             )}

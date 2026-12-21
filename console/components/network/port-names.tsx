@@ -28,6 +28,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 
 const scopeLabels: Record<PortNameScope, string> = {
@@ -61,6 +62,7 @@ export function PortNames() {
   const ws = workspace?.id ?? ""
   const list = useApiQuery({ ...portNamesQuery(ws), enabled: Boolean(workspace) })
   const domain = useApiQuery(clientConfigQuery).data?.local_access_base_domain ?? ""
+  const lastRows = useLastCount("network/port-names", list.data?.length)
   const [adding, setAdding] = useShellState("network/port-names.tsx:adding", false)
   // Owners and admins (everyone in a personal workspace) set names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
@@ -70,7 +72,7 @@ export function PortNames() {
       <SectionHeading
         title="Port names"
         action={
-          <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
+          <Button size="lg" onClick={() => setAdding(true)}>
             <PlusIcon data-icon="inline-start" />
             Add name
           </Button>
@@ -88,7 +90,7 @@ export function PortNames() {
           <tbody className="divide-y divide-divider border-b border-divider">
             {list.isPending ? (
               <TableRowsSkeleton
-                rows={2}
+                rows={lastRows || 3}
                 columns={[
                   { bar: "w-48" },
                   { className: "hidden sm:table-cell", bar: "w-28" },

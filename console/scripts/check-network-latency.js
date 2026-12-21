@@ -29,5 +29,5 @@
     JSON.stringify(items.map((item) => item.self_hosted)),
   )
   console.table(steps)
-  return steps.every((s) => s.ok)
+  return steps
 })()

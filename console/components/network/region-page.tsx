@@ -11,6 +11,7 @@ import {
   regionsQuery,
   regionState,
   regionStateLabel,
+  regionWarns,
   scopeOf,
   updating,
   type Node,
@@ -51,7 +52,7 @@ const sections: { role: Role; title: string; capability: "relay" | "tunnel"; non
  * One of your own regions: its edges and relays (a machine running both is in both lists), a way to add each,
  * Rename and Remove. Machines come from the paged, searchable installations list and are kept to this region.
  */
-export function RegionPage({ id }: { id: string }) {
+export function RegionPage({ id }: { id?: string }) {
   const router = useRouter()
   const workspace = useWorkspace()
   const scope = scopeOf(workspace)
@@ -59,17 +60,18 @@ export function RegionPage({ id }: { id: string }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(q)
   const [dialog, setDialog] = useShellState<Dialog | undefined>("network/region-page.tsx:dialog")
-  const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
+  const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) && id !== undefined })
   const installations = useApiQuery({
     ...installationsQuery(scope, q, pages.page),
-    enabled: Boolean(workspace),
+    enabled: Boolean(workspace) && id !== undefined,
     // Live progress while a machine updates.
     refetchInterval: (query) => (query.state.data?.items.some(updating) ? 5000 : 10_000),
   })
   const nodes = groupNodes(installations.data?.items ?? []).filter((node) => node.region === id)
   // A machine still pairing can name a region the list does not have yet.
   const region: Region | undefined =
-    regions.data?.find((item) => item.id === id) ?? (nodes.length ? { id, name: id, machines: 0, ready: 0 } : undefined)
+    regions.data?.find((item) => item.id === id) ??
+    (id && nodes.length ? { id, name: id, machines: 0, ready: 0 } : undefined)
   const loading = regions.isPending || installations.isPending
   const state = region && regionState(region, nodes)
   const nodesWith = (capability: "relay" | "tunnel"): Node[] =>
@@ -90,7 +92,9 @@ export function RegionPage({ id }: { id: string }) {
           <div className="flex flex-wrap items-start gap-x-4 gap-y-3" data-region={id}>
             <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-1">
-                <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{region?.name ?? id}</h1>
+                <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
+                  {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
+                </h1>
                 {region && (
                   <Button
                     variant="ghost"
@@ -106,7 +110,7 @@ export function RegionPage({ id }: { id: string }) {
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 {state ? (
                   <>
-                    <StatusDot online={state === "ready"} />
+                    <StatusDot online={state === "ready"} warn={regionWarns(state)} />
                     <span data-region-status>{regionStateLabel[state]}</span>
                     {region.name !== id && (
                       <>
@@ -157,12 +161,12 @@ export function RegionPage({ id }: { id: string }) {
         {installations.data && region && (
           <ListPager page={pages.page} size={cursorPageSize} total={installations.data.total} go={pages.go} />
         )}
-        {region && (
+        {(region || loading) && (
           <DangerZone
             title="Remove region"
             description="Only a region with no machines that no workspace uses can be removed."
             action="Remove"
-            onAction={() => setDialog({ kind: "remove" })}
+            onAction={() => region && setDialog({ kind: "remove" })}
           />
         )}
       </main>

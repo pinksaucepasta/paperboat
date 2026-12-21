@@ -3,7 +3,8 @@
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, type Workspace } from "@/lib/api"
-import { regionsQuery, regionState, regionStateLabel, scopeOf } from "@/lib/network"
+import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } from "@/lib/network"
+import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { RegionNameDialog } from "@/components/network/region-dialogs"
 import { StatusDot } from "@/components/machine-status"
@@ -24,6 +25,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const team = workspace?.kind === "team"
   const [creating, setCreating] = useShellState("network/regions-section.tsx:creating", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
+  const lastRows = useLastCount("network/regions", regions.data?.length)
   const none = regions.isSuccess && regions.data.length === 0
   const create = (
     <Button size="lg" onClick={() => setCreating(true)}>
@@ -67,7 +69,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           <tbody className="divide-y divide-divider border-b border-divider">
             {regions.isPending ? (
               <TableRowsSkeleton
-                rows={2}
+                rows={lastRows || 2}
                 columns={[
                   { bar: "w-28", second: "w-16" },
                   { bar: "w-16", dot: true },
@@ -84,7 +86,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                 >
                   <td>
                     <Link
-                      href={`/network/${encodeURIComponent(region.id)}`}
+                      href={`/network/regions/${encodeURIComponent(region.id)}`}
                       className="flex min-w-0 flex-col outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
                     >
                       <span className="truncate font-medium">{region.name}</span>
@@ -95,7 +97,10 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                   </td>
                   <td>
                     <span className="flex items-center gap-2 text-muted-foreground">
-                      <StatusDot online={regionState(region, []) === "ready"} />
+                      <StatusDot
+                        online={regionState(region, []) === "ready"}
+                        warn={regionWarns(regionState(region, []))}
+                      />
                       <span data-region-status>{regionStateLabel[regionState(region, [])]}</span>
                     </span>
                   </td>

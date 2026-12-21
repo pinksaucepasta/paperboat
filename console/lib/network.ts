@@ -225,6 +225,9 @@ export const regionStateLabel: Record<RegionState, string> = {
   empty: "Empty",
 }
 
+/** Degraded and draining regions still serve something: shown amber, not grey. */
+export const regionWarns = (state: RegionState) => state === "degraded" || state === "draining"
+
 export function regionState(region: Region, nodes: Node[]): RegionState {
   if (region.machines === 0 && nodes.length === 0) return "empty"
   if (nodes.length > 0 && nodes.every((node) => node.draining)) return "draining"

@@ -122,9 +122,17 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   )
 }
 
-/* The divider is on a wrapper and the row overlaps it by 1px, so the active underline sits on the
+/* The machine page's tabs; the Network page passes its own `tabs`. The divider is on a wrapper and the row overlaps it by 1px, so the active underline sits on the
    line without the tabs overflowing (which, with sideways scrolling on, made the row scroll vertically too). */
-function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
+export function MachineTabs({
+  base,
+  tab,
+  tabs = machineTabs,
+}: {
+  base?: string
+  tab?: string
+  tabs?: { slug: string; title: string }[]
+}) {
   const tabClass = (slug: string) =>
     cn(
       "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
@@ -133,7 +141,7 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
     <div className="border-b border-divider">
       <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden">
-        {machineTabs.map(({ slug, title }) =>
+        {tabs.map(({ slug, title }) =>
           // Without a machine yet (the prerendered shell) the tabs keep their place as labels.
           base === undefined ? (
             <span key={slug} className={tabClass(slug)}>

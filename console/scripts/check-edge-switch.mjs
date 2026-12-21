@@ -1,6 +1,6 @@
-// Browser check for Network > Edges > Change: switching between Paperboat's regions and your own regions while
-// previews and tunnels run, plus the Drain / Drain and move / Resume menu of your own machines (each row sits under its
-// region card, and draining is the installation's explicit `draining` flag). The server API is stubbed (no account or server needed), so the
+// Browser check for Network > Regions > Routing > Tunnels and previews > Change: switching between Paperboat's regions and your own regions while
+// previews and tunnels run, plus the Drain / Drain and move / Resume menu of your own machines (each row sits on its
+// region's page, under Edges, and draining is the installation's explicit `draining` flag). The server API is stubbed (no account or server needed), so the
 // check shows what the dialog does with the 409 `previews_running` answer and the three follow-ups: the refusal
 // lists what runs by name, "Stop these and switch" stays disabled until "switch regions" is typed, confirming
 // stops each (preview ended, tunnel paused) before asking again, and the dialog then shows the
@@ -102,8 +102,9 @@ try {
   await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
   await page.getByRole("button", { name: "Change" }).first().click()
   const dialog = page.getByRole("dialog")
-  await dialog.getByRole("heading", { name: "Change regions" }).waitFor()
-  log(true, "Change regions opens on the Network page")
+  await dialog.getByRole("heading", { name: "Tunnels and previews" }).waitFor()
+  log(true, "Tunnels and previews > Change opens on the Network page")
+  log((await page.getByText(/Falkenstein|Helsinki/).count()) === 0, "none of Paperboat's regions is named on the page or in the dialog")
   log((await page.getByRole("columnheader", { name: "Operator" }).count()) === 0, "no Operator column: regions only")
   log((await page.getByText("fsn1.example.test").count()) === 0, "no Paperboat endpoint host on the page")
 
@@ -112,8 +113,8 @@ try {
     await dialog.locator(`#${id}`).click()
     await page.getByRole("option", { name: new RegExp(label) }).first().click()
   }
-  await pick("edge-primary", "home")
-  await pick("edge-fallback", "lab")
+  await pick("serve-primary", "Main site")
+  await pick("serve-backup", "Backup site")
   await dialog.getByRole("button", { name: "Save" }).click()
 
   await dialog.getByText("have to stop before you switch").waitFor()
@@ -146,13 +147,21 @@ try {
   await dialog.waitFor({ state: "detached" })
   log(true, "Done closes the dialog")
 
-  // Your own machines keep their names, grouped under their region's card, with Drain / Drain and move / Resume.
+  log(await page.getByText("Served from Main site and Backup site").isVisible(), "Routing names the two regions the workspace is served from")
+
+  // Your own machines keep their names on their region's page, under Edges, with Drain / Drain and move / Resume.
+  await page.goto(`${origin}/network/regions/home`, { waitUntil: "networkidle" })
   const card = page.locator('[data-region="home"]')
   await card.getByRole("heading", { name: "Main site" }).waitFor()
-  await card.getByRole("row", { name: /Server A/ }).waitFor()
+  const edges = page.locator("section").filter({ has: page.getByRole("heading", { name: "Edges", exact: true }) })
+  await edges.getByRole("row", { name: /Server A/ }).waitFor()
   log((await page.locator('[data-region="home"]').getByText("home", { exact: true }).count()) > 0, "region card shows the slug beside the name")
-  log((await page.locator('[data-region="lab"]').getByRole("row", { name: /Server A/ }).count()) === 0, "machine row sits only under its own region")
-  log((await card.getByRole("row", { name: /Server A/ }).getByText("Edge", { exact: true }).count()) === 1, "a tunnel installation shows as the Edge role")
+  await page.goto(`${origin}/network/regions/lab`, { waitUntil: "networkidle" })
+  await page.locator('[data-region="lab"]').getByRole("heading", { name: "Backup site" }).waitFor()
+  log((await page.getByRole("row", { name: /Server A/ }).count()) === 0 && (await page.getByRole("row", { name: /Server B/ }).count()) === 1, "machine row sits only on its own region's page")
+  await page.goto(`${origin}/network/regions/home`, { waitUntil: "networkidle" })
+  await edges.getByRole("row", { name: /Server A/ }).waitFor()
+  log((await page.locator("section").filter({ has: page.getByRole("heading", { name: "Relays", exact: true }) }).getByRole("row", { name: /Server A/ }).count()) === 0, "a tunnel installation is listed under Edges, not Relays")
   const open = () => page.getByRole("button", { name: "Actions for Server A" }).click()
   await open()
   log((await page.getByRole("menuitem", { name: "Resume" }).count()) === 0, "no Resume while the machine serves")
@@ -165,7 +174,7 @@ try {
   await open()
   log(await page.getByRole("menuitem", { name: "Resume" }).waitFor({ timeout: 15_000 }).then(() => true, () => false), "a draining machine offers Resume")
   await page.keyboard.press("Escape")
-  await card.getByRole("row", { name: /Server A/ }).getByText("Draining", { exact: true }).waitFor()
+  await edges.getByRole("row", { name: /Server A/ }).getByText("Draining", { exact: true }).waitFor()
   log(true, "the explicit draining flag shows Draining in the row")
   await open()
   await page.getByRole("menuitem", { name: "Drain and move", exact: true }).click()
