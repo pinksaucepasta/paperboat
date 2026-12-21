@@ -70,9 +70,12 @@ class Chain:
         sha = self.state["sha"]
         deadline = self.wall() + 3600
         while True:
-            state = self.gh("api", f"repos/{self.repo}/commits/{sha}/check-runs?per_page=100", "--jq",
-                            '[.check_runs[] | select(.name == "CI")] | sort_by(.id) | last | if . == null then "missing" '
-                            'else (.conclusion // "pending") end', what="reading the CI check")
+            # Only the CI of the run on main counts (a cancelled copy of the same SHA on a temporary branch is not its verdict).
+            suites = self.gh("api", f"repos/{self.repo}/commits/{sha}/check-suites?per_page=100", "--jq",
+                             '[.check_suites[] | select(.head_branch == "main") | .id] | tojson', what="reading the check suites")
+            state = self.gh("api", f"repos/{self.repo}/commits/{sha}/check-runs?check_name=CI&per_page=100", "--jq",
+                            f'[.check_runs[] | select(.name == "CI" and (.check_suite.id as $s | {suites} | index($s)))] | sort_by(.id) | last '
+                            '| if . == null then "missing" else (.conclusion // "pending") end', what="reading the CI check")
             if state == "success":
                 return
             if state not in ("pending", "missing") or self.wall() >= deadline:

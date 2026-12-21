@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, subprocess, tempfile, unittest
 from pathlib import Path
 
 import release_chain as rc
@@ -103,6 +103,29 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
         self.assertEqual(fake.polls, 3)
         self.assertLess(max(i for i, c in enumerate(fake.calls) if "check-runs" in c), min(i for i, c in enumerate(fake.calls) if f"tag -a {V}" in c))
+
+    def test_only_the_ci_of_the_run_on_main_counts(self):
+        """The real jq filters over canned API pages: a cancelled CI of the same SHA on a temporary branch (a newer check run) must not decide."""
+        suites = {"check_suites": [{"id": 1, "head_branch": "main"}, {"id": 2, "head_branch": "ci/copy"}]}
+
+        def fake_for(runs):
+            class Canned(Fake):
+                def run(self, command, input=None, timeout=300):
+                    text = " ".join(command)
+                    if "check-suites" in text or "check-runs" in text:
+                        self.calls.append(text)
+                        page = suites if "check-suites" in text else {"check_runs": runs}
+                        done = subprocess.run(["jq", "-r", command[command.index("--jq") + 1]], input=json.dumps(page), capture_output=True, text=True)
+                        return done.returncode, done.stdout
+                    return super().run(command, input, timeout)
+            return Canned()
+        run = lambda id, suite, conclusion: {"id": id, "name": "CI", "check_suite": {"id": suite}, "conclusion": conclusion}
+        for runs, code in (([run(10, 1, "success"), run(20, 2, "cancelled")], 0),   # main green, newer copy cancelled
+                           ([run(10, 1, "failure"), run(20, 2, "success")], 3),     # a green copy never rescues a red main
+                           ([run(20, 2, "success")], 3),                            # no run on main at all: refused after the wait
+                           ([run(10, 1, None)], 3)):                                # still running on main: waited for, then refused
+            with self.subTest(runs=runs), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(chain(fake_for(runs), lambda a: 0, d).go(), code)
 
     def test_red_ci_refuses_before_anything_changes(self):
         fake, deployed = Fake(ci="failure"), []

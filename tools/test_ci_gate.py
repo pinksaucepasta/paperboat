@@ -83,5 +83,39 @@ class Gate(unittest.TestCase):
         self.assertEqual(gate(answers("completed", "success", gate="failure")), 1)
 
 
+class MainCi(unittest.TestCase):
+    """The release gate reads only the CI check run of the commit's run on main."""
+    SUITES = {"check_suites": [{"id": 1, "head_branch": "main"}, {"id": 2, "head_branch": "ci/copy"}, {"id": 3, "head_branch": None}]}
+
+    def state(self, *runs):
+        run = lambda id, suite, conclusion, name="CI": {"id": id, "name": name, "check_suite": {"id": suite}, "conclusion": conclusion}
+        fetch = lambda path: json.dumps(self.SUITES if "check-suites" in path else {"check_runs": [run(*r) for r in runs]})
+        return ci_gate.main_ci_state("o/r", "abc", fetch)
+
+    def test_a_cancelled_copy_on_another_branch_does_not_decide(self):
+        self.assertEqual(self.state((10, 1, "success"), (20, 2, "cancelled")), "success")
+        self.assertEqual(self.state((10, 1, "failure"), (20, 2, "success")), "failure")
+
+    def test_a_missing_or_running_main_run_is_not_success(self):
+        self.assertEqual(self.state((20, 2, "success"), (30, 3, "success")), "missing")
+        self.assertEqual(self.state(), "missing")
+        self.assertEqual(self.state((10, 1, None)), "pending")
+        self.assertEqual(self.state((10, 1, "success", "other")), "missing")  # only the check named CI
+
+    def test_the_newest_run_on_main_wins(self):
+        self.assertEqual(self.state((10, 1, "failure"), (11, 1, "success")), "success")
+
+    def test_the_flag_prints_the_state_and_a_failed_read_raises(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci_gate.main(["--repo", "o/r", "--sha", "abc", "--main-ci-state"], fetch=lambda p: json.dumps(self.SUITES if "check-suites" in p else {"check_runs": []}))
+        self.assertEqual(out.getvalue().strip(), "missing")
+        def broken(path):
+            raise OSError("rate limited")
+        with self.assertRaises(OSError):  # the release step fails closed on a failed read
+            ci_gate.main(["--repo", "o/r", "--sha", "abc", "--main-ci-state"], fetch=broken)
+
+
 if __name__ == "__main__":
     unittest.main()

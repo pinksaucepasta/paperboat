@@ -73,15 +73,29 @@ def run_verdict(repo, sha, fetch=gh):
     return True, False, f"the run of {sha} {'did not pass' if runs else 'is missing'}"
 
 
+def main_ci_state(repo, sha, fetch=gh):
+    """The conclusion of the newest `CI` check run of the commit's run on main ('pending' while it runs), or 'missing'. A run of the same SHA
+    on another branch (a ci/** or batch/** copy, cancelled or red) is not the verdict of main and is never read: fail closed on main's own."""
+    suites = {s["id"] for page in pages(fetch(f"repos/{repo}/commits/{sha}/check-suites?per_page=100"))
+              for s in page.get("check_suites", []) if s.get("head_branch") == "main"}
+    runs = [r for page in pages(fetch(f"repos/{repo}/commits/{sha}/check-runs?check_name=CI&per_page=100"))
+            for r in page.get("check_runs", []) if r.get("name") == "CI" and (r.get("check_suite") or {}).get("id") in suites]
+    return (max(runs, key=lambda r: r["id"]).get("conclusion") or "pending") if runs else "missing"
+
+
 def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--main-ci-state", action="store_true")  # print main_ci_state and exit (release.yml polls it)
     parser.add_argument("--timeout", type=int, default=8400)
     parser.add_argument("--start-wait", type=int, default=600)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--inherit")
     args = parser.parse_args(argv)
+    if args.main_ci_state:
+        print(main_ci_state(args.repo, args.sha, fetch))
+        return 0
     begin, message = now(), ""
     while True:
         waited = now() - begin
