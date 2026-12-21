@@ -117,6 +117,12 @@ class ChannelCore implements Core {
       MachineList.fromJson(await _callKept('machines', 'machines.list'));
 
   @override
+  Future<void> setDeviceType(String machineId, String deviceType) => _call(
+    'machine.setDeviceType',
+    {'machineId': machineId, 'deviceType': deviceType},
+  );
+
+  @override
   Future<MachineList?> cachedMachines() =>
       _readKept('machines', MachineList.fromJson);
 

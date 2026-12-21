@@ -15587,6 +15587,9 @@
           "environment_id",
           "alias",
           "platform",
+          "device_type",
+          "device_type_detected",
+          "device_type_override",
           "architecture",
           "workspace_root",
           "state",
@@ -15628,6 +15631,62 @@
           },
           "platform": {
             "type": "string"
+          },
+          "device_type": {
+            "type": "string",
+            "enum": [
+              "",
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "The machine's effective device type: device_type_override when set, else device_type_detected, else empty."
+          },
+          "device_type_detected": {
+            "type": "string",
+            "enum": [
+              "",
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "What the machine's daemon detected at install; empty when unknown."
+          },
+          "device_type_override": {
+            "enum": [
+              null,
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "The type its user picked; null is Automatic (use the detected type). Set with PATCH /v1/machines/{machine_id}."
           },
           "architecture": {
             "type": "string"
@@ -32732,6 +32791,10 @@
                       "windows"
                     ]
                   },
+                  "device_type": {
+                    "type": "string",
+                    "description": "The device type the daemon detected (an id from the Machine.device_type enum). Optional; an unknown or empty value is stored as unset, never refused, because the daemon may be newer than the server."
+                  },
                   "architecture": {
                     "type": "string",
                     "enum": [
@@ -33857,7 +33920,7 @@
         ]
       },
       "patch": {
-        "summary": "Rename machine",
+        "summary": "Rename machine or set its device type",
         "security": [
           {
             "cookieSession": []
@@ -33875,9 +33938,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "alias"
-                ],
                 "additionalProperties": false,
                 "properties": {
                   "alias": {
@@ -33885,15 +33945,35 @@
                     "minLength": 1,
                     "maxLength": 63,
                     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                  },
+                  "device_type": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "laptop",
+                      "desktop",
+                      "server",
+                      "cloud",
+                      "mac-mini",
+                      "mac-studio",
+                      "raspberry-pi",
+                      "phone",
+                      "linux",
+                      "macos",
+                      "windows",
+                      "android"
+                    ],
+                    "description": "The device type override; an empty string returns the machine to Automatic (the detected type)."
                   }
-                }
+                },
+                "minProperties": 1
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Machine renamed.",
+            "description": "Machine updated.",
             "content": {
               "application/json": {
                 "schema": {

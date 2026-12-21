@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -24,6 +25,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 		EnrollmentToken         string          `json:"enrollment_token"`
 		Alias                   string          `json:"alias"`
 		Platform                string          `json:"platform"`
+		DeviceType              string          `json:"device_type,omitempty"`
 		Architecture            string          `json:"architecture"`
 		WorkspaceRoot           string          `json:"workspace_root"`
 		RuntimeVersions         json.RawMessage `json:"runtime_versions"`
@@ -41,7 +43,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 		if !decodeClientJSON(w, r, &body) {
 			return
 		}
-		pairing, err := service.CreatePairing(r.Context(), usermachines.PairingInput{Verifier: body.Verifier, EnrollmentToken: body.EnrollmentToken, Alias: body.Alias, Platform: body.Platform, Architecture: body.Architecture, WorkspaceRoot: body.WorkspaceRoot, RuntimeVersions: body.RuntimeVersions, PublicIdentityKey: body.PublicIdentityKey, AcceptBetaPlatform: body.AcceptBetaPlatform, SSHUser: body.SSHUser, SSHPort: body.SSHPort, CanReuseRuntimeIdentity: body.CanReuseRuntimeIdentity, KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, ReplacesMachineID: body.ReplacesMachineID})
+		pairing, err := service.CreatePairing(r.Context(), usermachines.PairingInput{Verifier: body.Verifier, EnrollmentToken: body.EnrollmentToken, Alias: body.Alias, Platform: body.Platform, DeviceType: body.DeviceType, Architecture: body.Architecture, WorkspaceRoot: body.WorkspaceRoot, RuntimeVersions: body.RuntimeVersions, PublicIdentityKey: body.PublicIdentityKey, AcceptBetaPlatform: body.AcceptBetaPlatform, SSHUser: body.SSHUser, SSHPort: body.SSHPort, CanReuseRuntimeIdentity: body.CanReuseRuntimeIdentity, KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, ReplacesMachineID: body.ReplacesMachineID})
 		if err != nil {
 			if writePairingRejection(w, r, err) {
 				return
@@ -73,6 +75,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 	type request struct {
 		Alias              string          `json:"alias"`
 		Platform           string          `json:"platform"`
+		DeviceType         string          `json:"device_type,omitempty"`
 		Architecture       string          `json:"architecture"`
 		WorkspaceRoot      string          `json:"workspace_root"`
 		PublicIdentityKey  string          `json:"public_identity_key"`
@@ -94,7 +97,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		machine, err := service.Setup(r.Context(), principal.User.ID, usermachines.SetupInput{
-			Alias: body.Alias, Platform: body.Platform, Architecture: body.Architecture,
+			Alias: body.Alias, Platform: body.Platform, DeviceType: body.DeviceType, Architecture: body.Architecture,
 			WorkspaceRoot: body.WorkspaceRoot, PublicIdentityKey: body.PublicIdentityKey,
 			RuntimeVersions: body.RuntimeVersions, AcceptBetaPlatform: body.AcceptBetaPlatform,
 			KeepAwake: body.KeepAwake, AliasExplicit: body.AliasExplicit, CLIClientSessionID: principal.Client.SessionID,
@@ -573,8 +576,10 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 }
 
 func userMachineRename(service *usermachines.Service) http.HandlerFunc {
+	// Both fields are optional, at least one is required. device_type "" returns the machine to Automatic.
 	type request struct {
-		Alias string `json:"alias"`
+		Alias      *string `json:"alias"`
+		DeviceType *string `json:"device_type"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -584,14 +589,20 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 		}
 		var body request
 		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&body); err != nil {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must be valid JSON.")
+		if err := decoder.Decode(&body); err != nil || body.Alias == nil && body.DeviceType == nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must be valid JSON with an alias or a device_type.")
 			return
 		}
-		machine, err := service.Rename(r.Context(), p.User.ID, r.PathValue("machine_id"), body.Alias)
+		if body.DeviceType != nil && *body.DeviceType != "" && !devicetype.Valid(*body.DeviceType) {
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+			return
+		}
+		machine, err := renameAndSetDeviceType(r.Context(), service, p.User.ID, r.PathValue("machine_id"), body.Alias, body.DeviceType)
 		switch {
 		case errors.Is(err, usermachines.ErrInvalidMachineName):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
+		case errors.Is(err, usermachines.ErrInvalidDeviceType):
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
 			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 		case errors.Is(err, usermachines.ErrNotFound):
@@ -602,6 +613,22 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: machine})
 		}
 	}
+}
+
+// renameAndSetDeviceType applies whichever of the two edits the request carries. The device type is validated
+// before the first write, so only a concurrent removal or a database failure can leave a rename applied alone.
+func renameAndSetDeviceType(ctx context.Context, service *usermachines.Service, userID, machineID string, alias, deviceType *string) (usermachines.UserMachine, error) {
+	var machine usermachines.UserMachine
+	var err error
+	if alias != nil {
+		if machine, err = service.Rename(ctx, userID, machineID, *alias); err != nil {
+			return machine, err
+		}
+	}
+	if deviceType != nil {
+		machine, err = service.SetDeviceType(ctx, userID, machineID, *deviceType)
+	}
+	return machine, err
 }
 
 func userMachineConnectionDescriptor(service *usermachines.Service) http.HandlerFunc {

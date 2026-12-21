@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { DeviceTypePicker } from "@/components/device-type-picker"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -18,9 +19,16 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
   const [name, setNameRaw] = useShellState("machine-edit.tsx:name", machine.alias)
   const finalName = name.replace(/-+$/, "")
   const problem = finalName ? nameProblem(finalName) : "A machine needs a name"
-  const changed = finalName !== machine.alias
+  const [deviceType, setDeviceType] = useShellState("machine-edit.tsx:deviceType", machine.device_type_override ?? "")
+  const nameChanged = finalName !== machine.alias
+  const typeChanged = deviceType !== (machine.device_type_override ?? "")
+  const changed = nameChanged || typeChanged
   const save = useMutation({
-    mutationFn: () => updateMachine(machine.id, finalName),
+    mutationFn: () =>
+      updateMachine(machine.id, {
+        ...(nameChanged && { alias: finalName }),
+        ...(typeChanged && { device_type: deviceType }),
+      }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
       toast.success("Machine updated")
@@ -31,6 +39,8 @@ export function useMachineEdit(machine: Machine, onSaved: () => void) {
     name,
     setName: (value: string) => setNameRaw(normalizeName(value)),
     finalName,
+    deviceType,
+    setDeviceType,
     problem,
     changed,
     save,
@@ -79,6 +89,16 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
                 )}
               </p>
             )}
+          </Field>
+          <Field className="gap-1.5">
+            <FieldLabel htmlFor="edit-device-type">Device type</FieldLabel>
+            <DeviceTypePicker
+              id="edit-device-type"
+              value={edit.deviceType}
+              detected={machine.device_type_detected}
+              onChange={edit.setDeviceType}
+              disabled={edit.save.isPending}
+            />
           </Field>
           {edit.save.isError && (
             <p className="text-sm text-destructive">

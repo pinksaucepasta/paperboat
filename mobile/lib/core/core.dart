@@ -36,6 +36,9 @@ abstract class Core {
 
   Future<MachineList> machines();
 
+  /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
+  Future<void> setDeviceType(String machineId, String deviceType);
+
   /// Whether the app is on screen: the core's account long poll (the `data.changed` events) runs only then.
   Future<void> setForeground(bool foreground);
 

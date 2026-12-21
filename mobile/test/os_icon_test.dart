@@ -6,33 +6,40 @@ import 'package:paperboat/core/licences.dart';
 import 'package:paperboat/widgets/os_icon.dart';
 
 void main() {
-  testWidgets('each known OS shows its own mark, tinted; any other shows a computer', (
-    tester,
-  ) async {
-    const marks = {
-      'linux': 'assets/icons/linux.svg',
-      'darwin': 'assets/icons/apple.svg',
-      'macos': 'assets/icons/apple.svg',
-      'windows': 'assets/icons/windows.svg',
-      'android': 'assets/icons/android.svg',
-    };
-    for (final MapEntry(key: os, value: asset) in marks.entries) {
+  testWidgets(
+    'each known OS shows its own mark, tinted; any other shows a computer',
+    (tester) async {
+      const marks = {
+        'linux': 'assets/icons/linux.svg',
+        'darwin': 'assets/icons/apple.svg',
+        'macos': 'assets/icons/apple.svg',
+        'windows': 'assets/icons/windows.svg',
+        'android': 'assets/icons/android.svg',
+      };
+      for (final MapEntry(key: os, value: asset) in marks.entries) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: OsIcon(os, color: Colors.red)),
+          ),
+        );
+        final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
+        expect(
+          (svg.bytesLoader as SvgAssetLoader).assetName,
+          asset,
+          reason: os,
+        );
+        expect(
+          svg.colorFilter,
+          const ColorFilter.mode(Colors.red, BlendMode.srcIn),
+        );
+      }
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: OsIcon(os, color: Colors.red))),
+        const MaterialApp(home: Scaffold(body: OsIcon('plan9'))),
       );
-      final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
-      expect((svg.bytesLoader as SvgAssetLoader).assetName, asset, reason: os);
-      expect(
-        svg.colorFilter,
-        const ColorFilter.mode(Colors.red, BlendMode.srcIn),
-      );
-    }
-    await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: OsIcon('plan9'))),
-    );
-    expect(find.byType(SvgPicture), findsNothing);
-    expect(find.byIcon(Icons.computer_outlined), findsOneWidget);
-  });
+      expect(find.byType(SvgPicture), findsNothing);
+      expect(find.byIcon(Icons.computer_outlined), findsOneWidget);
+    },
+  );
 
   test('the licences page lists the bundled fonts and OS marks', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +50,11 @@ void main() {
     }
     expect(
       names,
-      containsAll(['Figtree (font)', 'JetBrains Mono (font)', 'Simple Icons (OS marks)']),
+      containsAll([
+        'Figtree (font)',
+        'JetBrains Mono (font)',
+        'Simple Icons (OS marks)',
+      ]),
     );
   });
 }

@@ -89,6 +89,10 @@ class Machine {
     this.online = false,
     this.state = 'online',
     this.platform = '',
+    this.deviceType = '',
+    this.deviceTypeDetected = '',
+    this.deviceTypeOverride,
+    this.canManage = false,
     this.address,
     this.localAddress,
     this.dnsName,
@@ -113,6 +117,10 @@ class Machine {
     online: j['online'] == true,
     state: asText(j['state']) ?? 'online',
     platform: asText(j['platform']) ?? '',
+    deviceType: asText(j['deviceType']) ?? '',
+    deviceTypeDetected: asText(j['deviceTypeDetected']) ?? '',
+    deviceTypeOverride: asText(j['deviceTypeOverride']),
+    canManage: j['canManage'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
     dnsName: asText(j['dnsName']),
@@ -143,6 +151,19 @@ class Machine {
   /// "online", "offline", "pending", "disconnected", "revoked"
   final String state;
   final String platform;
+
+  /// The machine's icon id (`device_types.dart`): the person's choice when there is one, else what the machine
+  /// reported; '' when neither is known.
+  final String deviceType;
+
+  /// What the machine reported, '' when unknown.
+  final String deviceTypeDetected;
+
+  /// The person's choice; null is Automatic (the detected type).
+  final String? deviceTypeOverride;
+
+  /// The person may change the machine (its icon): the server decides.
+  final bool canManage;
 
   /// 100.127.x.y
   final String? address;

@@ -109,6 +109,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err := ensurePairingSSHTarget(ctx, tx, pairing, row); err != nil {
 				return err
 			}
+			row, err = applyDetectedDeviceType(ctx, tx, row, pairing.DeviceTypeDetected)
+			if err != nil {
+				return err
+			}
 			row, err = optInUserMachineKeepAwake(ctx, tx, userID, row, pairing.KeepAwake)
 			if err != nil {
 				return err
@@ -171,6 +175,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				if err := ensurePairingSSHTarget(ctx, tx, pairing, row); err != nil {
 					return err
 				}
+				row, err = applyDetectedDeviceType(ctx, tx, row, pairing.DeviceTypeDetected)
+				if err != nil {
+					return err
+				}
 				row, err = optInUserMachineKeepAwake(ctx, tx, userID, row, pairing.KeepAwake)
 				if err != nil {
 					return err
@@ -207,7 +215,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				ID: machineID, UserID: userID, EnvironmentID: machineID, Alias: alias,
 				Platform: pairing.Platform.String, Architecture: pairing.Architecture.String, WorkspaceRoot: pairing.WorkspaceRoot.String,
 				RuntimeVersions: pairing.RuntimeVersions, ConfiguredCapabilities: defaultConfiguredCapabilities(),
-				PublicIdentityKey: sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true},
+				PublicIdentityKey:  sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true},
+				DeviceTypeDetected: pairing.DeviceTypeDetected,
 			})
 			if userMachineTerminalSessionUniqueViolation(err) {
 				return ErrMachineNameConflict
@@ -303,6 +312,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				return ErrPairingUsed
 			}
 			if err := ensurePairingSSHTarget(ctx, tx, pairing, row); err != nil {
+				return err
+			}
+			row, err = applyDetectedDeviceType(ctx, tx, row, pairing.DeviceTypeDetected)
+			if err != nil {
 				return err
 			}
 			row, err = optInUserMachineKeepAwake(ctx, tx, userID, row, pairing.KeepAwake)

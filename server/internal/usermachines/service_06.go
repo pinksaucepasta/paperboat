@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 )
 
 // ReconcileUserMachineEntitlement is safe to call after every billing
@@ -364,6 +365,22 @@ func reportedRuntimeVersions(row dbsqlc.UserMachine) json.RawMessage {
 	return encoded
 }
 
+// detectedDeviceType is a daemon-reported device type: an id this server does not know (a newer daemon) or none is
+// stored as unset, never refused.
+func detectedDeviceType(reported string) sql.NullString {
+	reported = strings.TrimSpace(reported)
+	return sql.NullString{String: reported, Valid: devicetype.Valid(reported)}
+}
+
+// applyDetectedDeviceType records what a re-enrolling daemon reports on its existing machine; nothing reported or
+// nothing changed writes nothing.
+func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMachine, detected sql.NullString) (dbsqlc.UserMachine, error) {
+	if !detected.Valid || row.DeviceTypeDetected == detected {
+		return row, nil
+	}
+	return tx.Queries().SetUserMachineDeviceTypeDetected(ctx, dbsqlc.SetUserMachineDeviceTypeDetectedParams{ID: row.ID, DeviceTypeDetected: detected})
+}
+
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}
 	// Unchanged diagnostics are not rewritten; the heartbeat that confirms them refreshes last_seen_at.
@@ -375,6 +392,11 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 		diagnostics.ObservedAt = &observed
 	}
 	m := UserMachine{Ownership: "personal", OwnerAccount: row.UserID, Permissions: []string{}, ID: row.ID, EnvironmentID: row.EnvironmentID, Alias: row.Alias, Platform: row.Platform, Architecture: row.Architecture, WorkspaceRoot: row.WorkspaceRoot, State: row.State, SeatState: row.SeatState, Online: row.Online, RuntimeVersions: reportedRuntimeVersions(row), InstalledRuntimeVersions: row.RuntimeVersions, Capabilities: mapCapabilities(row.ConfiguredCapabilities, row.ObservedCapabilities), PublicIdentityKey: row.PublicIdentityKey.String, InstallationGeneration: row.InstallationGeneration, Availability: mapAvailability(row), RuntimeDiagnostics: diagnostics}
+	m.DeviceTypeDetected = row.DeviceTypeDetected.String
+	m.DeviceType = m.DeviceTypeDetected
+	if row.DeviceTypeOverride.Valid {
+		m.DeviceType, m.DeviceTypeOverride = row.DeviceTypeOverride.String, &row.DeviceTypeOverride.String
+	}
 	if row.OwnerTeamID.Valid {
 		m.Ownership = "team"
 		m.OwnerTeamID = row.OwnerTeamID.String

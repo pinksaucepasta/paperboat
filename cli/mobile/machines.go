@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -254,6 +255,24 @@ func (c *Core) listMachines(arguments) (any, error) {
 	return result, nil
 }
 
+// setDeviceType sets the icon a person chose for a machine (a shared/devicetype id), or "" for Automatic (the
+// machine's detected type). The server decides who may and refuses the rest with its own sentence.
+func (c *Core) setDeviceType(a arguments) (any, error) {
+	machineID, deviceType := a.str("machineId"), a.str("deviceType")
+	if machineID == "" || deviceType != "" && !devicetype.Valid(deviceType) {
+		return nil, failure("invalid_request", "This icon cannot be set. Update the app.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if _, err := client.SetUserMachineDeviceType(ctx, machineID, deviceType); err != nil {
+		return nil, apiFailure("Paperboat could not change this machine's icon", err)
+	}
+	return nil, nil
+}
+
 // machineRow is one machine as the app shows it, with its published ports as the gateway names them.
 func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.BrowserRoute) map[string]any {
 	row := map[string]any{
@@ -266,6 +285,8 @@ func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.Bro
 			!m.PolicyOff("files"),
 		"terminalBlocked": blocked(m, m.Capabilities.TerminalHost, "terminal"),
 		"filesBlocked":    blocked(m, m.Capabilities.FileReceive, "files"),
+		"canManage":       m.CanManage,
+		"deviceType":      m.DeviceType, "deviceTypeDetected": m.DeviceTypeDetected, "deviceTypeOverride": m.DeviceTypeOverride,
 	}
 	if addr, ok := deviceAddress(m.AssignedIP); ok {
 		row["address"], row["localAddress"] = addr.String(), m.AssignedIP

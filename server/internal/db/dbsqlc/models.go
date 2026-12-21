@@ -1833,6 +1833,8 @@ type LiveUserMachine struct {
 	ReporterSha256                 sql.NullString
 	ReporterProtocolVersion        sql.NullInt32
 	ReporterCapabilityVersion      sql.NullInt32
+	DeviceTypeDetected             sql.NullString
+	DeviceTypeOverride             sql.NullString
 }
 
 type MachineControlRenewal struct {
@@ -3588,6 +3590,8 @@ type UserMachine struct {
 	ReporterSha256                 sql.NullString
 	ReporterProtocolVersion        sql.NullInt32
 	ReporterCapabilityVersion      sql.NullInt32
+	DeviceTypeDetected             sql.NullString
+	DeviceTypeOverride             sql.NullString
 }
 
 type UserMachineAccessSession struct {
@@ -3750,6 +3754,7 @@ type UserMachinePairing struct {
 	ReplacesMachineID                    sql.NullString
 	FailureCode                          sql.NullString
 	AliasExplicit                        bool
+	DeviceTypeDetected                   sql.NullString
 }
 
 type UserMachinePairingReset struct {

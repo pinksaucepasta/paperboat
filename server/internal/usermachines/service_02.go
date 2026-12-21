@@ -118,9 +118,11 @@ func (s *Service) authorizeAuthenticatedMachineInstallationRetry(ctx context.Con
 
 type SetupInput struct {
 	Alias, Platform, Architecture, WorkspaceRoot, PublicIdentityKey string
-	RuntimeVersions                                                 json.RawMessage
-	AcceptBetaPlatform                                              bool
-	KeepAwake                                                       bool
+	// DeviceType is the daemon's detected device type; unknown or empty is stored as unset.
+	DeviceType         string
+	RuntimeVersions    json.RawMessage
+	AcceptBetaPlatform bool
+	KeepAwake          bool
 	// AliasExplicit: see PairingInput.AliasExplicit.
 	AliasExplicit bool
 	// CLIClientSessionID is the session doing the setup; a recipe session is bound to the machine.
@@ -186,6 +188,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 				// name (homelab-1) because another machine has the plain one.
 				in.Alias = row.Alias
 			}
+			if row, err = applyDetectedDeviceType(ctx, tx, row, detectedDeviceType(in.DeviceType)); err != nil {
+				return err
+			}
 			previousAlias := row.Alias
 			row, err = tx.Queries().UpdateUserMachineMetadata(ctx, dbsqlc.UpdateUserMachineMetadataParams{ID: row.ID, UserID: userID, Alias: strings.TrimSpace(in.Alias), RuntimeVersions: in.RuntimeVersions})
 			if err != nil {
@@ -231,6 +236,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			ID: machineID, UserID: userID, EnvironmentID: machineID, Alias: alias,
 			Platform: strings.ToLower(strings.TrimSpace(in.Platform)), Architecture: strings.ToLower(strings.TrimSpace(in.Architecture)),
 			WorkspaceRoot: in.WorkspaceRoot, RuntimeVersions: in.RuntimeVersions, ConfiguredCapabilities: defaultConfiguredCapabilities(), PublicIdentityKey: key,
+			DeviceTypeDetected: detectedDeviceType(in.DeviceType),
 		})
 		if userMachineTerminalSessionUniqueViolation(err) {
 			return ErrMachineNameConflict
@@ -322,7 +328,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 		in.RuntimeVersions = json.RawMessage(`{}`)
 	}
 	expires := s.now().UTC().Add(s.policy.PairingLifetime)
-	params := dbsqlc.CreateUserMachinePairingParams{VerifierHash: verifierHash[:], UserCode: sql.NullString{String: code, Valid: true}, RequestedAlias: sql.NullString{String: strings.TrimSpace(in.Alias), Valid: true}, Platform: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Platform)), Valid: true}, Architecture: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Architecture)), Valid: true}, WorkspaceRoot: sql.NullString{String: in.WorkspaceRoot, Valid: true}, RuntimeVersions: in.RuntimeVersions, PublicIdentityKey: sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}, CanReuseRuntimeIdentity: in.CanReuseRuntimeIdentity, KeepAwake: in.KeepAwake, AliasExplicit: in.AliasExplicit, ExpiresAt: expires, ReplacesMachineID: sql.NullString{String: strings.TrimSpace(in.ReplacesMachineID), Valid: strings.TrimSpace(in.ReplacesMachineID) != ""}}
+	params := dbsqlc.CreateUserMachinePairingParams{VerifierHash: verifierHash[:], UserCode: sql.NullString{String: code, Valid: true}, RequestedAlias: sql.NullString{String: strings.TrimSpace(in.Alias), Valid: true}, Platform: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Platform)), Valid: true}, Architecture: sql.NullString{String: strings.ToLower(strings.TrimSpace(in.Architecture)), Valid: true}, WorkspaceRoot: sql.NullString{String: in.WorkspaceRoot, Valid: true}, RuntimeVersions: in.RuntimeVersions, PublicIdentityKey: sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}, CanReuseRuntimeIdentity: in.CanReuseRuntimeIdentity, KeepAwake: in.KeepAwake, AliasExplicit: in.AliasExplicit, ExpiresAt: expires, ReplacesMachineID: sql.NullString{String: strings.TrimSpace(in.ReplacesMachineID), Valid: strings.TrimSpace(in.ReplacesMachineID) != ""}, DeviceTypeDetected: detectedDeviceType(in.DeviceType)}
 	if in.SSHUser != "" || in.SSHPort != 0 {
 		params.SshUser = sql.NullString{String: strings.TrimSpace(in.SSHUser), Valid: true}
 		params.SshPort = sql.NullInt32{Int32: int32(in.SSHPort), Valid: true}
@@ -390,7 +396,7 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				Platform:       params.Platform, Architecture: params.Architecture, WorkspaceRoot: params.WorkspaceRoot,
 				RuntimeVersions: params.RuntimeVersions, PublicIdentityKey: params.PublicIdentityKey,
 				SshUser: params.SshUser, SshPort: params.SshPort,
-				CanReuseRuntimeIdentity: params.CanReuseRuntimeIdentity, KeepAwake: params.KeepAwake, ReplacesMachineID: params.ReplacesMachineID, AliasExplicit: params.AliasExplicit,
+				CanReuseRuntimeIdentity: params.CanReuseRuntimeIdentity, KeepAwake: params.KeepAwake, ReplacesMachineID: params.ReplacesMachineID, AliasExplicit: params.AliasExplicit, DeviceTypeDetected: params.DeviceTypeDetected,
 			})
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrEnrollmentTokenExpired
@@ -467,11 +473,16 @@ type UserMachine struct {
 	EnvironmentID string             `json:"environment_id"`
 	Alias         string             `json:"alias"`
 	Platform      string             `json:"platform"`
-	Architecture  string             `json:"architecture"`
-	WorkspaceRoot string             `json:"workspace_root"`
-	State         string             `json:"state"`
-	SeatState     string             `json:"seat_state"`
-	Online        bool               `json:"online"`
+	// DeviceType is the machine's effective device type (shared/devicetype): the user's override, else what the
+	// daemon detected, else "". DeviceTypeOverride is null for Automatic.
+	DeviceType         string  `json:"device_type"`
+	DeviceTypeDetected string  `json:"device_type_detected"`
+	DeviceTypeOverride *string `json:"device_type_override"`
+	Architecture       string  `json:"architecture"`
+	WorkspaceRoot      string  `json:"workspace_root"`
+	State              string  `json:"state"`
+	SeatState          string  `json:"seat_state"`
+	Online             bool    `json:"online"`
 	// RuntimeVersions is what the machine runs: {"pb": <version>} from its latest runtime observation,
 	// or, before its first one, what its installation declared at pairing.
 	RuntimeVersions json.RawMessage `json:"runtime_versions"`

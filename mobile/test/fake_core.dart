@@ -16,6 +16,9 @@ final nas = Machine(
   alias: 'nas',
   online: true,
   platform: 'linux',
+  deviceType: 'server',
+  deviceTypeDetected: 'server',
+  canManage: true,
   address: '100.127.0.5',
   localAddress: '127.100.0.5',
   dnsName: 'nas.example.test',
@@ -35,6 +38,10 @@ final laptop = Machine(
   id: 'm2',
   alias: 'laptop',
   platform: 'darwin',
+  deviceType: 'macos',
+  deviceTypeDetected: 'laptop',
+  deviceTypeOverride: 'macos',
+  canManage: true,
   address: '100.127.0.6',
   dnsName: 'laptop.example.test',
   lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
@@ -48,6 +55,9 @@ const desk = Machine(
   alias: 'desk',
   online: true,
   platform: 'windows',
+  deviceType: 'desktop',
+  deviceTypeDetected: 'desktop',
+  canManage: true,
   address: '100.127.0.7',
   dnsName: 'desk.example.test',
   terminalBlocked: Blocked.notAllowed,
@@ -60,6 +70,9 @@ const pi = Machine(
   alias: 'pi',
   online: true,
   platform: 'linux',
+  deviceType: 'raspberry-pi',
+  deviceTypeDetected: 'raspberry-pi',
+  canManage: true,
   address: '100.127.0.8',
   dnsName: 'pi.example.test',
   canTerminal: true,
@@ -262,6 +275,16 @@ class FakeCore implements Core {
 
   /// What the device kept of the machine list from an earlier run.
   MachineList? kept;
+
+  /// Makes `machine.setDeviceType` fail, as the core does when the server refuses.
+  Object? deviceTypeError;
+
+  @override
+  Future<void> setDeviceType(String machineId, String deviceType) async {
+    calls.add('machine.setDeviceType $machineId $deviceType');
+    final error = deviceTypeError;
+    if (error != null) throw error;
+  }
 
   @override
   Future<MachineList?> cachedMachines() async => kept;

@@ -29,11 +29,177 @@ void main() {
     expect(find.text('nas.example.test'), findsOneWidget);
     expect(find.text('100.127.0.5'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    // The status and the system are no words on the row: a dot after the name and an icon for the operating system.
+    // The status and the system are no words on the row: a dot after the name and an icon for the device type.
     expect(find.text('Connected'), findsNothing);
     expect(find.text('Linux'), findsNothing);
-    expect(osMark('linux'), findsWidgets); // nas
-    expect(osMark('apple'), findsWidgets); // laptop, macOS
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget); // nas, a server
+    expect(osMark('apple'), findsOneWidget); // laptop, set to the macOS logo
+  });
+
+  group('device type icons', () {
+    Machine typed(String id, String type) =>
+        Machine(id: id, alias: id, deviceType: type, canManage: true);
+
+    // A few machines at a time: the list builds only the rows on screen.
+    for (final (icons, types) in [
+      (
+        [Icons.laptop, Icons.desktop_windows_outlined, Icons.cloud_outlined],
+        ['laptop', 'desktop', 'cloud'],
+      ),
+      (
+        [Icons.smartphone, Icons.developer_board, Icons.dns_outlined],
+        ['phone', 'raspberry-pi', 'server'],
+      ),
+      (
+        [Icons.desktop_mac_outlined, Icons.computer_outlined],
+        ['mac-mini', 'mac-studio'],
+      ),
+    ])
+      testWidgets('device kinds $types show their icons', (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async =>
+              MachineList([for (final t in types) typed(t, t)]);
+        await pumpApp(tester, core);
+        for (final icon in icons) {
+          expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
+        }
+      });
+
+    testWidgets('an unknown or missing type shows a computer', (tester) async {
+      final core = FakeCore()
+        ..onMachines = () async =>
+            MachineList([typed('a', ''), typed('b', 'toaster')]);
+      await pumpApp(tester, core);
+      expect(find.byIcon(Icons.computer_outlined), findsNWidgets(2));
+    });
+
+    testWidgets('an operating-system logo shows its mark', (tester) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          typed('a', 'linux'),
+          typed('b', 'windows'),
+          typed('c', 'android'),
+          typed('d', 'macos'),
+        ]);
+      await pumpApp(tester, core);
+      for (final mark in ['linux', 'windows', 'android', 'apple']) {
+        expect(osMark(mark), findsOneWidget, reason: mark);
+      }
+    });
+
+    Future<void> openPicker(WidgetTester tester, String alias) async {
+      await tester.tap(find.byTooltip('Actions for $alias'));
+      await settle(tester);
+      await tester.tap(find.text('Change icon'));
+      await settle(tester);
+    }
+
+    testWidgets('the picker lists Automatic, the kinds, then the logos', (
+      tester,
+    ) async {
+      final core = FakeCore()..onMachines = () async => MachineList([nas]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'nas');
+      expect(find.text('Icon for nas'), findsOneWidget);
+      expect(find.text('Automatic (Server)'), findsOneWidget);
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('Automatic (Server)'), lessThan(top('Laptop')));
+      expect(top('Laptop'), lessThan(top('Phone')));
+      expect(top('Phone'), lessThan(top('Operating system')));
+      expect(top('Operating system'), lessThan(top('Linux')));
+      // Nothing was chosen: Automatic carries the check.
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(Row, 'Automatic (Server)'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the picker checks the current choice', (tester) async {
+      final core = FakeCore()..onMachines = () async => MachineList([laptop]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'laptop');
+      expect(find.text('Automatic (Laptop)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(Row, 'macOS'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.check), findsOneWidget);
+    });
+
+    testWidgets(
+      'picking a type saves it and the row follows after the reload',
+      (tester) async {
+        var current = 'server';
+        final core = FakeCore()
+          ..onMachines = () async => MachineList([
+            Machine(
+              id: 'm1',
+              alias: 'nas',
+              deviceType: current,
+              deviceTypeDetected: 'server',
+              deviceTypeOverride: current == 'server' ? null : current,
+              canManage: true,
+            ),
+          ]);
+        await pumpApp(tester, core);
+        expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+        await openPicker(tester, 'nas');
+        current = 'raspberry-pi'; // what the server answers once it has saved
+        await tester.tap(find.text('Raspberry Pi'));
+        await settle(tester);
+        expect(core.calls, contains('machine.setDeviceType m1 raspberry-pi'));
+        expect(find.text('Icon for nas'), findsNothing); // the sheet closed
+        expect(find.byIcon(Icons.developer_board), findsOneWidget);
+        expect(find.byIcon(Icons.dns_outlined), findsNothing);
+      },
+    );
+
+    testWidgets('picking Automatic sends an empty type', (tester) async {
+      final core = FakeCore()..onMachines = () async => MachineList([laptop]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'laptop');
+      await tester.tap(find.text('Automatic (Laptop)'));
+      await settle(tester);
+      expect(core.calls, contains('machine.setDeviceType m2 '));
+    });
+
+    testWidgets('a refusal is said and the icon stays', (tester) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([nas])
+          ..deviceTypeError = failure(
+            'forbidden',
+            'Only an owner can change this machine.',
+          );
+      await pumpApp(tester, core);
+      await openPicker(tester, 'nas');
+      await tester.tap(find.text('Laptop'));
+      await settle(tester);
+      expect(
+        find.text('Only an owner can change this machine.'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    });
+
+    testWidgets('a machine the person cannot manage has no Change icon', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async =>
+            MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
+      await pumpApp(tester, core);
+      await tester.tap(find.byTooltip('Actions for shared-box'));
+      await settle(tester);
+      expect(find.text('Details'), findsOneWidget);
+      expect(find.text('Change icon'), findsNothing);
+    });
   });
 
   testWidgets(

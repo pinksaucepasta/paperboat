@@ -10,6 +10,7 @@ import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
+import 'machine_icon_sheet.dart';
 import 'machine_row.dart';
 import 'terminal/terminal_screen.dart';
 
@@ -105,6 +106,8 @@ Future<void> runMachineAction(
       await sendFilesTo(context, machine);
     case MachineAction.details:
       await openDetails(context, machine);
+    case MachineAction.changeIcon:
+      await showMachineIconSheet(context, machine);
     case MachineAction.copyName:
       final name = machine.dnsName ?? machine.address;
       if (name != null) copyText(context, name, 'name');

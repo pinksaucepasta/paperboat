@@ -73,9 +73,13 @@ Future<void> save(WidgetTester tester, GlobalKey key, String name) async {
   });
   File('${out.path}/$name.png').writeAsBytesSync(bytes!);
   // The shapes that cast a shadow, and the binding's focus and shadow switches, for the two renders that showed a ring.
-  if (name.startsWith('09-machine-menu') || name.startsWith('13-details-terminals')) {
+  if (name.startsWith('09-machine-menu') ||
+      name.startsWith('13-details-terminals')) {
     final tree = tester.binding.renderViews.first.toStringDeep();
-    final physical = tree.split('\n').where((l) => l.contains('Physical')).join('\n');
+    final physical = tree
+        .split('\n')
+        .where((l) => l.contains('Physical'))
+        .join('\n');
     File('${out.path}/diag-$name.txt').writeAsStringSync(
       'highlightMode: ${FocusManager.instance.highlightMode}\n'
       'debugDisableShadows: $debugDisableShadows\n$physical\n',

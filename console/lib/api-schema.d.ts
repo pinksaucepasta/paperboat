@@ -2736,7 +2736,7 @@ export interface paths {
         delete: operations["delete_v1_user_machines_machine_id"];
         options?: never;
         head?: never;
-        /** Rename machine */
+        /** Rename machine or set its device type */
         patch: operations["patch_v1_user_machines_machine_id"];
         trace?: never;
     };
@@ -13873,6 +13873,21 @@ export interface components {
             environment_id: string;
             alias: string;
             platform: string;
+            /**
+             * @description The machine's effective device type: device_type_override when set, else device_type_detected, else empty.
+             * @enum {string}
+             */
+            device_type: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
+            /**
+             * @description What the machine's daemon detected at install; empty when unknown.
+             * @enum {string}
+             */
+            device_type_detected: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
+            /**
+             * @description The type its user picked; null is Automatic (use the detected type). Set with PATCH /v1/machines/{machine_id}.
+             * @enum {unknown}
+             */
+            device_type_override: null | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
             architecture: string;
             workspace_root: string;
             state: string;
@@ -21405,6 +21420,8 @@ export interface operations {
                     alias: string;
                     /** @enum {string} */
                     platform: "darwin" | "linux" | "windows";
+                    /** @description The device type the daemon detected (an id from the Machine.device_type enum). Optional; an unknown or empty value is stored as unset, never refused, because the daemon may be newer than the server. */
+                    device_type?: string;
                     /** @enum {string} */
                     architecture: "amd64" | "arm64";
                     workspace_root: string;
@@ -21935,12 +21952,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    alias: string;
+                    alias?: string;
+                    /**
+                     * @description The device type override; an empty string returns the machine to Automatic (the detected type).
+                     * @enum {string}
+                     */
+                    device_type?: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
                 };
             };
         };
         responses: {
-            /** @description Machine renamed. */
+            /** @description Machine updated. */
             200: {
                 headers: {
                     [name: string]: unknown;

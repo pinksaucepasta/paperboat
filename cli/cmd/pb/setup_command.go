@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/devicedetect"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
@@ -378,7 +379,7 @@ func setupCommand() *cobra.Command {
 			}
 			machine, err := client.SetupMachine(command.Context(), api.MachineSetupInput{
 				Alias: strings.TrimSpace(name), Platform: runtime.GOOS, Architecture: runtime.GOARCH,
-				WorkspaceRoot: workspaceRoot, PublicIdentityKey: publicIdentityKey,
+				DeviceType: devicedetect.Detect(), WorkspaceRoot: workspaceRoot, PublicIdentityKey: publicIdentityKey,
 				RuntimeVersions: map[string]string{"pb": buildinfo.Version}, AliasExplicit: aliasExplicit,
 			})
 			if err != nil {

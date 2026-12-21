@@ -1,5 +1,6 @@
 "use client"
 
+import { DeviceIcon } from "@/components/device-icon"
 import { InfoIcon, LaptopIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
@@ -305,6 +306,7 @@ function MachineRow({
         <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
+              <DeviceIcon type={machine.device_type} />
               <Link
                 href={`/machines/${machine.id}`}
                 className="min-w-0 font-medium after:absolute after:inset-0"

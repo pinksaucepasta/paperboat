@@ -4,6 +4,7 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/page_cache.dart';
 import '../theme/space.dart';
+import '../widgets/device_icon.dart';
 import '../widgets/reason_card.dart';
 import 'browser_sheet.dart';
 import 'files/machine_files.dart';
@@ -133,7 +134,22 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     final canTerminal = _canTerminal;
     return Scaffold(
       appBar: AppBar(
-        title: Text(m.alias),
+        title: Row(
+          children: [
+            DeviceIcon(
+              m.deviceType,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: Space.x2),
+            Flexible(
+              child: Text(
+                m.alias,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Send files',

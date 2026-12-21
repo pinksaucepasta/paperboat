@@ -3,13 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
-import '../widgets/os_icon.dart';
+import '../widgets/device_icon.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction { terminal, browser, files, details, copyName }
+enum MachineAction { terminal, browser, files, details, changeIcon, copyName }
 
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
@@ -86,12 +86,12 @@ class _MachineRowState extends State<MachineRow> {
         minHeight: 72,
         child: Row(
           children: [
-            // One look for every machine, whatever its state: the icon is its operating system, and whether it is
+            // One look for every machine, whatever its state: the icon is its device type, and whether it is
             // online is the dot after its name.
             CircleAvatar(
               backgroundColor: cs.surfaceContainerHighest,
               foregroundColor: cs.onSurfaceVariant,
-              child: OsIcon(machine.platform),
+              child: DeviceIcon(machine.deviceType),
             ),
             const SizedBox(width: Space.x3),
             Expanded(
@@ -152,6 +152,11 @@ class _MachineRowState extends State<MachineRow> {
                   value: MachineAction.details,
                   child: Text('Details'),
                 ),
+                if (machine.canManage)
+                  const PopupMenuItem(
+                    value: MachineAction.changeIcon,
+                    child: Text('Change icon'),
+                  ),
                 if (name != null)
                   const PopupMenuItem(
                     value: MachineAction.copyName,

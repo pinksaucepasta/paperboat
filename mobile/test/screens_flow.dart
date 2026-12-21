@@ -218,6 +218,11 @@ Future<List<String>> screensFlow(
     core.emit(vpnOn);
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
+    await tap(find.text('Change icon'));
+    await shot('09b-machine-icon-picker');
+    await tester.tapAt(const Offset(10, 10)); // the scrim closes it
+    await settle();
+    await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Open in browser'));
     await shot('10-browser-http');
   });

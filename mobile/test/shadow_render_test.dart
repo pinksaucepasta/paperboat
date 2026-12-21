@@ -27,7 +27,9 @@ void main() {
       ),
     );
     final fab = tester.getRect(find.byType(FloatingActionButton));
-    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(key),
+    );
     final data = (await tester.runAsync(() async {
       final image = await boundary.toImage();
       return image.toByteData(format: ui.ImageByteFormat.rawRgba);
