@@ -106,7 +106,7 @@ export function CliSessions() {
               ) : (
                 <span className="truncate font-medium">{device.label}</span>
               )}
-              <span className="truncate text-muted-foreground">
+              <span className="text-muted-foreground sm:truncate">
                 {device.detail} · used <Time iso={device.lastUsed} relative />
                 {device.ids.length > 1 && ` · ${device.ids.length} sign-ins`}
               </span>
