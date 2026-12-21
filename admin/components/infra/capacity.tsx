@@ -1,8 +1,8 @@
 "use client"
 
 import { ErrorBlock } from "@/components/error-block"
-import { Mono } from "@/components/filters"
-import { Page, Stat } from "@/components/page"
+import { Mono } from "@/components/values"
+import { Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { type Data } from "@/lib/api"
@@ -25,12 +25,13 @@ function worst(node: Node): "critical" | "warning" | "info" | undefined {
   return node.warnings.map((w) => w.severity).sort((a, b) => severityRank[a] - severityRank[b])[0]
 }
 
-export default function CapacityPage() {
+/** Every node's CPU, memory and traffic against the warning thresholds. */
+export function Capacity() {
   const filters = useMemo(() => ({}), [])
   const capacity = useCursorList<Capacity>("/v1/admin/infrastructure/capacity", filters, "after", 15_000)
   const data = capacity.data
   return (
-    <Page title="Capacity">
+    <>
       {capacity.isError ? (
         <ErrorBlock what="node capacity" error={capacity.error} retry={() => capacity.refetch()} />
       ) : !data ? (
@@ -38,9 +39,9 @@ export default function CapacityPage() {
       ) : (
         <div className="flex flex-col gap-4" data-capacity-ready>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <Stat label="Nodes" value={data.total} note={`${data.summary.edges} edges · ${data.summary.relays} relays · ${data.summary.servers} servers`} />
+            <Stat label="Nodes" value={data.total} href="/infrastructure" note={`${data.summary.edges} edges · ${data.summary.relays} relays · ${data.summary.servers} servers`} />
             <Stat label="Need attention" value={data.summary.attention} />
-            <Stat label="Throttled workspaces" value={data.summary.throttled_workspaces} note="Edge and relay traffic slowed past fair use; lift one on its workspace page" />
+            <Stat label="Throttled workspaces" value={data.summary.throttled_workspaces} info="Workspaces past fair use, slowed on edges and relays. Lift one on its user or team page." />
             <Stat label="Monthly allowance per server" value={formatBytes(data.thresholds.monthly_traffic_bytes)} note={`Warns at ${Math.round(data.thresholds.traffic_warn_fraction * 100)}%`} />
             <Stat label="Edge CPU warning" value={`${data.thresholds.edge_cpu_warn_percent}%`} note={`For ${Math.round(data.thresholds.cpu_sustained_seconds / 60)} min · relay memory ${memory(data.thresholds.relay_rss_warn_bytes)}`} />
           </div>
@@ -93,11 +94,11 @@ export default function CapacityPage() {
               </tbody>
             </table>
           </div>
-          <PagerBar page={capacity.page} count={data.items.length} total={data.total} hasNext={capacity.hasNext} go={capacity.go} />
           {data.items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No server has reported yet.</p>}
+          <PagerBar page={capacity.page} count={data.items.length} total={data.total} hasNext={capacity.hasNext} go={capacity.go} />
           <p className="text-xs text-muted-foreground">Observed <Time iso={data.observed_at} relative /> · days in UTC, month from {data.month_start}</p>
         </div>
       )}
-    </Page>
+    </>
   )
 }

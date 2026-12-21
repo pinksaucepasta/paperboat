@@ -3,7 +3,7 @@ import { installCommand, nodeName } from "@/components/infra/selfhost"
 import { enrollNodeCommand } from "@/components/infra/server-nodes"
 import { dateVersion } from "@/components/releases"
 import { ApiError, operatorAction, referencePattern } from "@/lib/api"
-import { sectionsFor } from "@/lib/sections"
+import { sectionsFor, abuseTabs, fleetTabs } from "@/lib/sections"
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -74,8 +74,15 @@ test("release versions are real calendar dates with a build number", () => {
 })
 
 test("only administrators see the release pages", () => {
-  const has = (role: "admin" | "support" | "billing" | "operations") => sectionsFor(role).some((s) => s.href === "/releases")
+  const has = (role: "admin" | "support" | "billing" | "operations") => fleetTabs(role).some(([tab]) => tab === "floor" || tab === "authority")
   expect([has("admin"), has("support"), has("billing"), has("operations")]).toEqual([true, false, false, false])
+})
+
+test("only administrators see network blocks and keys", () => {
+  for (const role of ["admin", "support", "billing", "operations"] as const) {
+    expect(abuseTabs(role).some(([tab]) => tab === "networks")).toBe(role === "admin")
+    expect(sectionsFor(role).some((s) => s.href === "/keys")).toBe(role === "admin")
+  }
 })
 
 test("only administrators see the operators page", () => {

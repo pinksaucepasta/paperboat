@@ -4,17 +4,14 @@ import {
   ClockCounterClockwiseIcon,
   CoinsIcon,
   CreditCardIcon,
-  GaugeIcon,
-  ArrowsLeftRightIcon,
   HardDrivesIcon,
-  RocketLaunchIcon,
   LaptopIcon,
   LifebuoyIcon,
   MegaphoneIcon,
-  ProhibitIcon,
+  KeyIcon,
   BugIcon,
-  EnvelopeSimpleIcon,
   HeartbeatIcon,
+  PulseIcon,
   TreeStructureIcon,
   WarningIcon,
   UserIcon,
@@ -27,40 +24,57 @@ import type { Operator } from "@/lib/api"
 export type Section = { href: `/${string}`; title: string; icon: Icon; roles: Operator["role"][] }
 
 const all: Operator["role"][] = ["admin", "support", "billing", "operations"]
+const people: Operator["role"][] = ["admin", "support", "billing"]
+const infra: Operator["role"][] = ["admin", "operations"]
 
 /** The server decides every read; the roles here only hide pages that role would be refused (403). */
 export const sections: Section[] = [
   { href: "/overview", title: "Overview", icon: ChartBarIcon, roles: ["admin"] },
-  { href: "/analytics", title: "Analytics", icon: ChartLineUpIcon, roles: ["admin"] },
-  { href: "/money", title: "Money", icon: CoinsIcon, roles: ["admin", "billing"] },
-  { href: "/users", title: "Users", icon: UserIcon, roles: ["admin", "support", "billing"] },
-  { href: "/teams", title: "Teams", icon: UsersThreeIcon, roles: ["admin", "support", "billing"] },
+  { href: "/users", title: "Users", icon: UserIcon, roles: people },
+  { href: "/teams", title: "Teams", icon: UsersThreeIcon, roles: people },
   { href: "/machines", title: "Machines", icon: LaptopIcon, roles: all },
-  { href: "/support", title: "Lookup", icon: LifebuoyIcon, roles: ["admin", "support", "billing"] },
-  { href: "/sentry", title: "Errors", icon: BugIcon, roles: ["admin", "support", "billing"] },
-  { href: "/abuse", title: "Abuse reports", icon: WarningIcon, roles: ["admin", "operations"] },
-  { href: "/capacity", title: "Capacity", icon: GaugeIcon, roles: ["admin", "operations"] },
-  { href: "/traffic", title: "Traffic", icon: ArrowsLeftRightIcon, roles: ["admin", "operations"] },
-  { href: "/status", title: "Status page", icon: HeartbeatIcon, roles: ["admin", "operations"] },
-  { href: "/infrastructure", title: "Servers", icon: HardDrivesIcon, roles: ["admin", "operations"] },
-  { href: "/billing", title: "Billing", icon: CreditCardIcon, roles: ["admin", "support", "billing"] },
-  { href: "/fleet", title: "Fleet", icon: TreeStructureIcon, roles: ["admin", "operations"] },
-  { href: "/releases", title: "Releases", icon: RocketLaunchIcon, roles: ["admin"] },
+  { href: "/billing", title: "Billing", icon: CreditCardIcon, roles: people },
+  { href: "/support", title: "Lookup", icon: LifebuoyIcon, roles: people },
+  { href: "/sentry", title: "Errors", icon: BugIcon, roles: people },
+  { href: "/abuse", title: "Abuse", icon: WarningIcon, roles: infra },
+  { href: "/health", title: "Health", icon: PulseIcon, roles: infra },
+  { href: "/infrastructure", title: "Nodes", icon: HardDrivesIcon, roles: infra },
+  { href: "/fleet", title: "Fleet", icon: TreeStructureIcon, roles: infra },
+  { href: "/status", title: "Status page", icon: HeartbeatIcon, roles: infra },
+  { href: "/money", title: "Money", icon: CoinsIcon, roles: ["admin", "billing"] },
+  { href: "/analytics", title: "Analytics", icon: ChartLineUpIcon, roles: ["admin"] },
   { href: "/announcements", title: "Announcements", icon: MegaphoneIcon, roles: ["admin"] },
-  { href: "/notices", title: "Customer notices", icon: EnvelopeSimpleIcon, roles: ["admin"] },
-  { href: "/ip-blocks", title: "IP blocks", icon: ProhibitIcon, roles: ["admin"] },
   { href: "/operators", title: "Operators", icon: UserGearIcon, roles: ["admin"] },
+  { href: "/keys", title: "Keys", icon: KeyIcon, roles: ["admin"] },
   { href: "/audit", title: "Audit log", icon: ClockCounterClockwiseIcon, roles: ["admin"] },
+]
+
+type Tabs<T extends string> = [T, string][]
+
+/** Releases are an administrator's: the version floor and the release authority sit on the Fleet page. */
+export const fleetTabs = (role?: Operator["role"]): Tabs<"versions" | "rollouts" | "offline" | "floor" | "authority"> => [
+  ["versions", "Versions"],
+  ["rollouts", "Rollouts"],
+  ["offline", "Offline"],
+  ...(role === "admin" ? ([["floor", "Minimum version"], ["authority", "Release authority"]] as Tabs<"floor" | "authority">) : []),
+]
+
+/** Network blocks are an administrator's; operations handles reports and hostnames. */
+export const abuseTabs = (role?: Operator["role"]): Tabs<"reports" | "hostnames" | "networks"> => [
+  ["reports", "Reports"],
+  ["hostnames", "Blocked hostnames"],
+  ...(role === "admin" ? ([["networks", "Blocked networks"]] as Tabs<"networks">) : []),
 ]
 
 export const sectionsFor = (role: Operator["role"]) => sections.filter((s) => s.roles.includes(role))
 
 const groups: { label?: string; hrefs: Section["href"][] }[] = [
-  { hrefs: ["/overview", "/analytics", "/money"] },
+  { hrefs: ["/overview"] },
   { label: "Customers", hrefs: ["/users", "/teams", "/machines", "/billing"] },
   { label: "Support", hrefs: ["/support", "/sentry", "/abuse"] },
-  { label: "Infrastructure", hrefs: ["/infrastructure", "/capacity", "/traffic", "/status", "/fleet", "/releases"] },
-  { label: "Admin", hrefs: ["/announcements", "/notices", "/ip-blocks", "/operators", "/audit"] },
+  { label: "Infrastructure", hrefs: ["/health", "/infrastructure", "/fleet", "/status"] },
+  { label: "Business", hrefs: ["/money", "/analytics"] },
+  { label: "Admin", hrefs: ["/announcements", "/operators", "/keys", "/audit"] },
 ]
 
 /** The sidebar's groups, each holding only the pages this role can open. */

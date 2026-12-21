@@ -2,7 +2,6 @@
 
 import { Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 
 /** ↑/↓ percent against the range before, "new" when there was nothing before, nothing when both are zero. */
@@ -109,16 +108,5 @@ export function Observed({ at, online, url }: { at: string; online: number; url?
       <span>Updated <Time iso={at} relative /></span>
       {url && <a href={url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">Open in PostHog</a>}
     </p>
-  )
-}
-
-/** A two- or three-way choice shown as joined buttons (a range, an app). */
-export function Toggle<T extends string>({ values, value, onChange }: { values: [T, string][]; value: T; onChange: (next: T) => void }) {
-  return (
-    <ToggleGroup value={[value]} onValueChange={(next) => next[0] && onChange(next[0] as T)} variant="outline" spacing={0}>
-      {values.map(([v, label]) => (
-        <ToggleGroupItem key={v} value={v}>{label}</ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   )
 }

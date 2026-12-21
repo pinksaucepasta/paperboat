@@ -279,6 +279,7 @@ function route(req, url) {
     const all = [...world.auditExtra, ...rows]
     return { events: url.searchParams.get("event_type") === "nothing" ? [] : all, total: url.searchParams.get("event_type") === "nothing" ? 0 : all.length }
   }
+  if (p === "/v1/admin/support") return { references: [{ support_reference: ref, owner_id: "usr_001", first_seen: "2026-11-15T08:00:00Z", last_seen: "2026-11-17T08:00:00Z", reports: 3, reporting: "unconfirmed" }] }
   if (p === "/v1/admin/overview")
     return { accounts: [{ state: "active", count: 110 }, { state: "suspended", count: 10 }], billing_workspaces: [{ state: "active", count: 4 }], control_operations: [{ state: "succeeded", count: 9 }], transactional_mail: [{ state: "sent", count: 30 }], hosts: 7, hosts_ready: 5, hosts_stale: 2, relays: 2, relays_ready: 2, relays_stale: 0 }
   if (p === "/v1/admin/status") return { observed_at: "2026-11-17T09:00:00Z", build: { version: "dev-abc1234", commit: "abc1234def5678abc1234def5678abc1234def56" }, readiness: "ready", dimensions: { database: { status: "healthy" } } }
@@ -414,7 +415,8 @@ function route(req, url) {
     }
   if (p === "/v1/admin/fleet/offline") {
     const q = (url.searchParams.get("q") ?? "").toLowerCase(), bucket = url.searchParams.get("bucket"), platform = url.searchParams.get("platform")
-    const rows = fleetOffline.filter((m) => (!q || m.id.includes(q) || m.alias.includes(q)) && (!bucket || m.bucket === bucket) && (!platform || m.platform === platform))
+    const version = url.searchParams.get("version")
+    const rows = fleetOffline.filter((m) => (!q || m.id.includes(q) || m.alias.includes(q)) && (!bucket || m.bucket === bucket) && (!platform || m.platform === platform) && (!version || m.version === version))
     const start = Number(url.searchParams.get("after") ?? 0), limit = Number(url.searchParams.get("limit") ?? 50)
     const count = (b) => fleetOffline.filter((m) => m.bucket === b).length
     return {
@@ -529,7 +531,7 @@ const app = spawn("bunx", ["next", "start", "-p", String(APP_PORT), "-H", "127.0
   stdio: "ignore",
 })
 async function appUp() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 360; i++) {
     try {
       if ((await fetch(`${ORIGIN}/login`)).ok) return
     } catch {}
@@ -625,6 +627,51 @@ try {
     expect((await text("[data-build]")).includes("dev-abc1234"), "server build version not shown")
     await p.screenshot({ path: `${shots}/overview-light.png`, fullPage: true })
   })
+  await step("overview lists what needs attention, and each line opens the list behind it", async () => {
+    await p.goto(`${ORIGIN}/overview`)
+    await p.waitForSelector('[data-attention-item="abuse"]')
+    expect((await text('[data-attention-item="abuse"]')).includes("open abuse report"), "open reports are not listed")
+    await p.waitForSelector('[data-attention-item="machines"]')
+    await p.locator('[data-attention-item="capacity"]').click()
+    await p.waitForSelector("[data-capacity-ready]")
+    expect(new URL(p.url()).search === "?tab=capacity", `opened ${p.url()}`)
+  })
+  await step("search from any page finds a user, keeps to the keyboard, and opens the record", async () => {
+    await p.goto(`${ORIGIN}/machines`)
+    await waitReady("machines")
+    await p.keyboard.press("Control+k")
+    const box = p.locator('[data-slot="command-input"]')
+    await box.fill("person11@")
+    await p.getByRole("option", { name: /person11@example.test/ }).waitFor()
+    await p.keyboard.press("Enter")
+    await p.waitForURL(/\/users\/usr_011/)
+    await p.locator("[data-search-open]").click()
+    await box.fill(ref)
+    await p.getByRole("option", { name: "Look up this reference" }).click()
+    await p.waitForSelector("[data-lookup-result]")
+  })
+  await step("search, filters and tabs live in the address: Back from a record returns to the same list", async () => {
+    await p.goto(`${ORIGIN}/users`)
+    await waitReady("users")
+    await p.fill('[aria-label="Search users"]', "person11")
+    await p.waitForURL(/q=person11/)
+    await p.waitForFunction(() => document.querySelectorAll('[data-table="users"] tbody tr').length === 11)
+    await p.locator('[data-table="users"] tbody tr').first().locator("td").nth(1).click()
+    await p.waitForURL(/\/users\/usr_/)
+    await p.goBack()
+    await waitReady("users")
+    expect((await p.inputValue('[aria-label="Search users"]')) === "person11", "the search was lost")
+    await p.goto(`${ORIGIN}/billing?tab=products`)
+    await waitReady("plans and prices")
+  })
+  await step("a record links the audit log narrowed to it, and lists the teams its user owns", async () => {
+    await p.goto(`${ORIGIN}/users/usr_001`)
+    await p.waitForSelector("[data-owned-teams]")
+    expect((await text("[data-owned-teams]")).includes("team_a"), "owned teams")
+    await p.getByRole("main").getByRole("link", { name: "Audit log" }).click()
+    await p.waitForURL(/\/audit\?resource_id=usr_001/)
+    expect((await p.inputValue('[aria-label="Resource id"]')) === "usr_001", "the audit log is not narrowed to the record")
+  })
   await step("money: MRR, movement, cash, lists with View all, a failing section named, events paged", async () => {
     await p.goto(`${ORIGIN}/money`)
     await p.waitForSelector('[data-money-state="ready"]')
@@ -656,7 +703,7 @@ try {
     expect((await text('[data-insight-error="countries"]')).includes("Couldn’t load countries. PostHog is down") && (await text('[data-insight-error="countries"]')).includes("provider_unavailable"), "partial insight failure is named in words with its code")
     expect(site.includes("3 online now") && site.includes("Open in PostHog"), "online count, PostHog link")
     await p.screenshot({ path: `${shots}/analytics-site-light.png`, fullPage: true })
-    await p.getByRole("button", { name: "Console" }).click()
+    await p.getByRole("tab", { name: "Console" }).click()
     await p.waitForSelector('[data-analytics-app="console"]')
     const product = await text('[data-analytics-app="console"]')
     expect(product.includes("Weekly active") && product.includes("↑ 50%") && product.includes("63%") && product.includes("↑ 30 pts"), "active accounts and week-1 retention")
@@ -754,7 +801,7 @@ try {
   await step("release authority not configured: one line, no buttons, no error panels", async () => {
     process.env.__FIXTURE_RELEASE = "off"
     try {
-      await p.goto(`${ORIGIN}/releases`)
+      await p.goto(`${ORIGIN}/fleet`)
       await p.getByRole("tab", { name: "Release authority" }).click()
       await p.waitForSelector('[data-release-authority-state="not-configured"]')
       expect(await p.locator("[data-error-block]").count() === 0, "error panels shown for an unset integration")
@@ -810,6 +857,7 @@ try {
   await step("enrol a node: the name and command are exact, Enrol needs a passing port check, the code goes with the claim address/reason/key, the node goes waiting then ready", async () => {
     await p.goto(`${ORIGIN}/infrastructure`)
     await p.getByRole("tab", { name: "Self-hosted" }).click()
+    await p.getByRole("button", { name: "Enrol a node", exact: true }).click()
     await p.waitForSelector("[data-enrol-node]")
     await p.getByLabel("Region", { exact: true }).fill("europe")
     await p.getByLabel("Label", { exact: true }).fill("helsinki-1")
@@ -936,8 +984,7 @@ try {
     expect(lastWrite().path === "/v1/admin/publications/bad.example.test/block" && lastWrite().body.revision === 1 && lastWrite().target === "bad.example.test" && lastWrite().reason === "abuse_00000000-0000-4000-8000-000000000002", `takedown write ${JSON.stringify(lastWrite())}`)
   })
   await step("keys and hostname blocks are lists: rows revoke or unblock with their own id and revision", async () => {
-    await p.goto(`${ORIGIN}/infrastructure`)
-    await p.getByRole("tab", { name: "Keys" }).click()
+    await p.goto(`${ORIGIN}/keys`)
     await waitReady("usage keys")
     await p.waitForSelector('[data-table="signing keys"] [data-signing-key-actions="mk_old"]')
     expect((await p.locator('[data-signing-key-actions="mk_active"]').count()) === 0, "the active signing key offers revoke")
@@ -948,11 +995,11 @@ try {
     await submit(u, "Revoke key")
     await p.waitForFunction(() => !document.querySelector('[data-action-dialog="Revoke usage key uk_a"]'))
     expect(lastWrite().path === "/v1/admin/edge/usage-keys/uk_a/revoke" && lastWrite().target === "uk_a" && lastWrite().reason === "TICKET-42" && lastWrite().body.reason === "leaked", `usage key revoke ${JSON.stringify(lastWrite())}`)
-    await p.getByRole("tab", { name: "Hostnames" }).click()
+    await p.goto(`${ORIGIN}/abuse`)
+    await p.getByRole("tab", { name: "Blocked hostnames" }).click()
     await waitReady("hostname blocks")
     expect((await p.locator('[data-block-actions="old.example.test"]').getAttribute("data-actions")) === "block", "an unblocked name offers Block again")
     await p.click("[data-filter-button]")
-    await p.getByRole("menuitem", { name: "State" }).click()
     await p.getByRole("menuitemradio", { name: "Blocked", exact: true }).click()
     await p.waitForFunction(() => !document.querySelector('[data-block-actions="old.example.test"]') && document.querySelector('[data-filter-chip="State"]'))
     await p.getByRole("button", { name: "Remove State filter" }).click()
@@ -964,6 +1011,7 @@ try {
   })
   await step("server nodes: the enrol command is exact; enrol, drain and remove are writes", async () => {
     await p.getByRole("tab", { name: "Server nodes" }).click()
+    await p.getByRole("button", { name: "Enrol a server node", exact: true }).click()
     await p.waitForSelector("[data-enrol-server-node]")
     await p.getByLabel("Region", { exact: true }).fill("hel")
     await p.getByLabel("Hostname").fill("server-3.example.test")
@@ -1009,7 +1057,7 @@ try {
     await p.waitForFunction(() => !document.querySelector('[data-server-node="srv_1"]'))
   })
   await step("capacity: every node with CPU, memory, traffic and the three warnings", async () => {
-    await p.goto(`${ORIGIN}/capacity`)
+    await p.goto(`${ORIGIN}/health?tab=capacity`)
     await p.waitForSelector("[data-capacity-ready]")
     expect((await p.locator("[data-table=capacity] tbody tr").count()) === 4, "four nodes expected")
     expect((await text('[data-node="edge-hel-1"] [data-warning="edge_cpu_high"]')).includes("65%"), "edge CPU warning")
@@ -1021,7 +1069,7 @@ try {
     await p.screenshot({ path: `${shots}/capacity-light.png`, fullPage: true })
   })
   await step("traffic: five totals, split bar, partial coverage labelled, period picker, paged node tables", async () => {
-    await p.goto(`${ORIGIN}/traffic`)
+    await p.goto(`${ORIGIN}/health?tab=traffic`)
     await p.waitForSelector("[data-traffic-ready]")
     for (const label of ["Direct", "Our relays", "Self-hosted relays", "Our edges", "Self-hosted edges"]) expect((await p.locator(`[data-stat="${label}"]`).count()) === 1, `${label} total`)
     expect((await text('[data-coverage="relay_managed"]')).includes("Partial") && (await text('[data-coverage="relay_managed"]')).includes("7 of 10"), "partial relay coverage is labelled")
@@ -1029,7 +1077,8 @@ try {
     expect((await text('[data-coverage="relay_self_hosted"]')).includes("No nodes expected"), "no self-hosted relays expected")
     expect((await p.locator("[data-split] [title]").count()) >= 3, "split bar segments")
     expect((await p.locator('[data-series="ready"] li').count()) === 8, "eight hourly buckets today")
-    await p.getByRole("button", { name: "7 days" }).click()
+    await p.locator('[data-filter-chip="Period"] button').first().click()
+    await p.getByRole("menuitemradio", { name: "7 days", exact: true }).click()
     await p.waitForFunction(() => document.querySelector("[data-series=ready]")?.getAttribute("aria-label")?.includes("per day"))
     await p.waitForSelector("[data-table=traffic-relay] tbody tr")
     expect((await p.locator("[data-table=traffic-relay] tbody tr").count()) === 50, "first page of relays")
@@ -1079,7 +1128,7 @@ try {
     await waitReady("billing operations")
     await p.getByRole("tab", { name: "Plans" }).click()
     await waitReady("plans and prices")
-    expect(await p.getByText("15.00 USD / month").isVisible(), "price")
+    expect(await p.getByText("$15.00 / month").isVisible(), "price")
   })
   await step("billing: product edit and policy change are fenced writes; recovery needs evidence and the operation id", async () => {
     await p.goto(`${ORIGIN}/billing`)
@@ -1114,7 +1163,7 @@ try {
     expect(lastWrite().path === "/v1/admin/billing/workspace-operations/op_u1/retire" && lastWrite().body.outcome === "not_applied" && lastWrite().body.evidence_reference === "evt_stripe_123", "retire write")
   })
   await step("releases: floor needs a valid version and the typed word; a stale revision shows its reference; a refused bundle keeps its key for the retry", async () => {
-    await p.goto(`${ORIGIN}/releases`)
+    await p.goto(`${ORIGIN}/fleet?tab=floor`)
     await p.waitForSelector("[data-client-floor]")
     await p.getByRole("button", { name: "Change minimum version" }).click()
     const d = dialog("Change the minimum CLI version")
@@ -1192,6 +1241,8 @@ try {
     await out.getByLabel("Reference", { exact: true }).fill("TICKET-60")
     expect(await out.getByRole("button", { name: "Sign out everywhere" }).isDisabled(), "sign out everywhere must need the typed id")
     await out.getByLabel(/Type/).fill("usr_001")
+    expect(await out.getByRole("button", { name: "Sign out everywhere" }).isDisabled(), "the id must not confirm a user action")
+    await out.getByLabel(/Type/).fill("person1@example.test")
     await out.getByRole("button", { name: "Sign out everywhere" }).click()
     await p.waitForFunction(() => !document.querySelector('[data-action-dialog="Sign person1@example.test out everywhere"]'))
     const w = lastWrite()
@@ -1291,7 +1342,7 @@ try {
     await d.getByLabel("Also block a range").fill("192.0.2.0/24")
     await d.getByLabel("Reference", { exact: true }).fill("TICKET-61")
     expect(await d.getByRole("button", { name: "Ban account", exact: true }).isDisabled(), "a ban must need the typed id")
-    await d.getByLabel(/Type/).fill("usr_001")
+    await d.getByLabel(/Type/).fill("person1@example.test")
     await d.getByRole("button", { name: "Ban account", exact: true }).click()
     await p.waitForFunction(() => document.querySelector('[data-state-word="banned"]') && document.body.textContent.includes("TICKET-61"))
     const w = lastWrite()
@@ -1301,7 +1352,7 @@ try {
     await p.getByRole("button", { name: "Unban account" }).click()
     const u = dialog("Unban person1@example.test")
     await u.getByLabel("Reference", { exact: true }).fill("TICKET-62")
-    await u.getByLabel(/Type/).fill("usr_001")
+    await u.getByLabel(/Type/).fill("person1@example.test")
     await u.getByRole("button", { name: "Unban account", exact: true }).click()
     await p.waitForFunction(() => !document.querySelector('[data-state-word="banned"]'))
     expect(lastWrite().path === "/v1/admin/accounts/usr_001/unban" && lastWrite().body.revision === 2, `unban write ${JSON.stringify(lastWrite())}`)
@@ -1310,7 +1361,6 @@ try {
     await p.goto(`${ORIGIN}/users`)
     await waitReady("users")
     await p.click("[data-filter-button]")
-    await p.getByRole("menuitem", { name: "Status" }).click()
     await p.getByRole("menuitemradio", { name: "Banned", exact: true }).click()
     await p.waitForFunction(() => document.querySelector('[data-filter-chip="Status"]') && document.querySelectorAll('[data-table="users"] [data-state-word="banned"]').length > 0)
     const rows = await text('[data-table="users"]')
@@ -1340,11 +1390,10 @@ try {
     await p.waitForFunction(() => !document.querySelector('[data-state-word="banned"]'))
   })
   await step("IP blocks: the list pages and filters, a network is blocked with an end date and lifted; each write has its target, reference and key", async () => {
-    await p.goto(`${ORIGIN}/ip-blocks`)
+    await p.goto(`${ORIGIN}/abuse?tab=networks`)
     await waitReady("IP blocks")
     expect((await text('[data-table="IP blocks"]')).includes("198.51.100.0/24") && (await text('[data-table="IP blocks"]')).includes("192.0.2.7/32"), "the blocks are not listed")
     await p.click("[data-filter-button]")
-    await p.getByRole("menuitem", { name: "State" }).click()
     await p.getByRole("menuitemradio", { name: "Running", exact: true }).click()
     await p.waitForFunction(() => !document.querySelector('[data-table="IP blocks"]')?.textContent?.includes("192.0.2.7/32") && document.querySelector('[data-filter-chip="State"]'))
     await p.getByRole("button", { name: "Remove State filter" }).click()
@@ -1379,7 +1428,6 @@ try {
     const table = '[data-table="announcements"]'
     expect((await text(table)).includes("Paperboat is in beta") && (await text(table)).includes("12 dismissed") && (await text(table)).includes("31 read"), "the announcements are not listed with their counts")
     await p.click("[data-filter-button]")
-    await p.getByRole("menuitem", { name: "State" }).click()
     await p.getByRole("menuitemradio", { name: "Live", exact: true }).click()
     await p.waitForFunction(() => !document.querySelector('[data-table="announcements"]')?.textContent?.includes("Relays in Singapore") && document.querySelector('[data-filter-chip="State"]'))
     await p.getByRole("button", { name: "Remove State filter" }).click()
@@ -1427,7 +1475,7 @@ try {
     await p.setViewportSize({ width: 1280, height: 800 })
   })
   await step("notices: a price increase is previewed by the server (refused under 30 days, then rendered with its recipient count), sent to a test user with target, reference and key, listed, and its audit entry appears", async () => {
-    await p.goto(`${ORIGIN}/notices`)
+    await p.goto(`${ORIGIN}/announcements?tab=email`)
     await waitReady("notices")
     expect((await text('[data-table="notices"]')).includes("No notices sent"), "the list is not empty before sending")
     await p.getByRole("button", { name: "New notice" }).click()

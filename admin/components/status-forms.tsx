@@ -5,6 +5,7 @@ import { Panel } from "@/components/page"
 import { SelectField, TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -155,6 +156,7 @@ function NewMaintenance({ s, refresh }: { s: Snapshot; refresh: () => void }) {
 export function StatusMaintenance({ s, refresh }: { s: Snapshot; refresh: () => void }) {
   const names = new Map(s.public.components.map((c) => [c.id, c.name]))
   const [error, setError] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState<Maint>()
   async function cancel(id: string) {
     try { await send("POST", `/status/maintenance/${id}/cancel`, {}); refresh() } catch (e) { setError(e instanceof ApiError ? e.message : "The request failed.") }
   }
@@ -168,11 +170,23 @@ export function StatusMaintenance({ s, refresh }: { s: Snapshot; refresh: () => 
           {s.public.maintenance.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-3" data-status-maintenance={m.id}>
               <span><span className="font-medium">{m.title}</span> <span className="text-xs text-muted-foreground">{m.components.map((c) => names.get(c) ?? c).join(", ")} · <Time iso={iso(m.starts)} /> to <Time iso={iso(m.ends)} /></span></span>
-              <Button size="sm" variant="outline" onClick={() => cancel(m.id)}>Cancel</Button>
+              <Button size="sm" variant="outline" onClick={() => setCancelling(m)}>Cancel…</Button>
             </div>
           ))}
         </div>
       )}
+      <AlertDialog open={cancelling !== undefined} onOpenChange={(open) => !open && setCancelling(undefined)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel “{cancelling?.title}”?</AlertDialogTitle>
+            <AlertDialogDescription>It is removed from the public status page, and downtime counts again.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => { const id = cancelling!.id; setCancelling(undefined); void cancel(id) }}>Cancel maintenance</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Panel>
   )
 }
