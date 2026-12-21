@@ -51,13 +51,19 @@ class MachineInfo extends StatelessWidget {
             ),
       children: [
         _Field('Owner', m.shared ? 'Shared with you' : 'You'),
-        // Where each address opens: the name and the VPN address from this phone (VPN on), the local one only
-        // on a computer with Paperboat (it is that computer's loopback).
+        // Where each address opens, as icons: the name on both, the VPN address on this phone (VPN on), the local one
+        // only on a computer running pb (it is that computer's loopback).
         if (m.dnsName != null)
-          _AddressRow('Address', m.dnsName!, onPhone: true),
-        if (m.address != null) _AddressRow('IP', m.address!, onPhone: true),
+          _AddressRow('Address', m.dnsName!, phone: true, computer: true),
+        if (m.address != null)
+          _AddressRow('IP', m.address!, phone: true, computer: false),
         if (m.localAddress != null)
-          _AddressRow('Local address', m.localAddress!, onPhone: false),
+          _AddressRow(
+            'Local address',
+            m.localAddress!,
+            phone: false,
+            computer: true,
+          ),
         if (os.isNotEmpty) _Field('OS', os),
         if (m.version != null) _Field('Version', m.version!, mono: true),
         if (m.workspaceRoot != null)
@@ -120,14 +126,23 @@ class _Field extends StatelessWidget {
   }
 }
 
-/// An address with where it opens: [onPhone] ones open from this phone while the VPN is on; the others only from a
-/// computer running Paperboat. Tailscale's app sorts its addresses by kind; here the kind is where they work.
+/// An address with where it works, as icons next to its label: a phone (this phone, while the VPN is on; dimmed
+/// when it is off) and a computer (one running pb). Each icon says so to a screen reader and on a long press.
 class _AddressRow extends StatelessWidget {
-  const _AddressRow(this.label, this.value, {required this.onPhone});
+  const _AddressRow(
+    this.label,
+    this.value, {
+    required this.phone,
+    required this.computer,
+  });
 
   final String label;
   final String value;
-  final bool onPhone;
+  final bool phone;
+  final bool computer;
+
+  static const phoneHint = 'Works on this phone with the VPN on';
+  static const computerHint = 'Works on a computer with pb';
 
   @override
   Widget build(BuildContext context) {
@@ -138,21 +153,23 @@ class _AddressRow extends StatelessWidget {
       listenable: models.vpn,
       builder: (context, _) {
         final vpnOn = models.vpn.state.phase == VpnPhase.on;
-        final works = onPhone && vpnOn;
-        final (icon, tag, hint) = !onPhone
-            ? (
-                Icons.computer,
-                'Computer',
-                'Opens on a computer with Paperboat, not on this phone',
-              )
-            : vpnOn
-            ? (Icons.smartphone, 'This phone', 'Opens from this phone')
-            : (
-                Icons.cable,
-                'Needs VPN',
-                'Opens from this phone once the VPN is on',
-              );
-        final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+        Widget mark(IconData icon, String hint, {bool dim = false}) => Padding(
+          padding: const EdgeInsets.only(left: Space.x2),
+          child: Tooltip(
+            message: hint,
+            child: Semantics(
+              label: dim ? '$hint. The VPN is off' : hint,
+              excludeSemantics: true,
+              child: Icon(
+                icon,
+                size: 16,
+                color: dim
+                    ? cs.onSurfaceVariant.withValues(alpha: 0.35)
+                    : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        );
         return Container(
           constraints: const BoxConstraints(minHeight: 56),
           padding: const EdgeInsets.only(left: Space.x4),
@@ -164,41 +181,22 @@ class _AddressRow extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(label, style: muted),
-                        const SizedBox(width: Space.x2),
-                        Tooltip(
-                          message: hint,
-                          child: Semantics(
-                            label: '$label: $hint',
-                            excludeSemantics: true,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  icon,
-                                  size: 14,
-                                  color: works ? cs.primary : cs.outline,
-                                ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  tag,
-                                  style: text.labelSmall?.copyWith(
-                                    color: works ? cs.primary : cs.outline,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        Text(
+                          label,
+                          style: text.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
+                        if (phone)
+                          mark(Icons.smartphone, phoneHint, dim: !vpnOn),
+                        if (computer) mark(Icons.computer, computerHint),
                       ],
                     ),
                     Text(
                       value,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.mono().copyWith(
-                        color: onPhone ? cs.onSurface : cs.onSurfaceVariant,
-                      ),
+                      style: AppText.mono().copyWith(color: cs.onSurface),
                     ),
                   ],
                 ),

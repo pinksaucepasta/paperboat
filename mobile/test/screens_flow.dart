@@ -241,7 +241,7 @@ Future<List<String>> screensFlow(
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
     await tap(find.text('Connected'));
-    await shot('13d-machine-info');
+    await shot('13d-machine-info-addresses-vpn-off');
     core.emit(vpnOn);
     await shot('13f-machine-info-addresses-vpn-on');
     await tap(find.textContaining('Files').first);

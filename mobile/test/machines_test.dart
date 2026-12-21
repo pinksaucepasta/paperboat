@@ -487,9 +487,10 @@ void main() {
     expect(find.text('Install or update Paperboat on pi.'), findsOneWidget);
   });
 
-  testWidgets('Details says which addresses open from this phone', (
+  testWidgets('Details marks each address with where it works, as icons', (
     tester,
   ) async {
+    final handle = tester.ensureSemantics();
     final core = FakeCore();
     await pumpApp(tester, core);
     await tester.tap(find.byTooltip('Actions for nas'));
@@ -498,16 +499,36 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Connected').first);
     await settle(tester);
-    // The VPN is off: the name and the 100.127 address wait for it, the local one is for computers.
-    expect(find.text('Needs VPN'), findsNWidgets(2));
-    expect(find.text('Computer'), findsOneWidget);
+    // The name works on both, the VPN address on the phone, the local address on a computer; no words.
+    expect(
+      find.byTooltip('Works on this phone with the VPN on'),
+      findsNWidgets(2),
+    );
+    expect(find.byTooltip('Works on a computer with pb'), findsNWidgets(2));
     expect(find.text('This phone'), findsNothing);
-
+    expect(find.text('Computer'), findsNothing);
+    expect(find.text('Needs VPN'), findsNothing);
+    double phoneAlpha() =>
+        tester.widgetList<Icon>(find.byIcon(Icons.smartphone)).first.color!.a;
+    // With the VPN off the phone icon is dimmed; the computer icons are not.
+    final dimmed = phoneAlpha();
+    expect(
+      find.bySemanticsLabel(
+        'Works on this phone with the VPN on. The VPN is off',
+      ),
+      findsNWidgets(2),
+    );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
-    expect(find.text('This phone'), findsNWidgets(2));
-    expect(find.text('Needs VPN'), findsNothing);
-    expect(find.text('Computer'), findsOneWidget);
+    expect(phoneAlpha(), greaterThan(dimmed));
+    // A screen reader hears the same, and that the VPN is off while it is.
+    expect(
+      find.bySemanticsLabel(
+        'Works on this phone with the VPN on. The VPN is off',
+      ),
+      findsNothing,
+    );
+    handle.dispose();
   });
 
   testWidgets('the menu holds the other actions, and a long press opens it', (
