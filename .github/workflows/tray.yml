@@ -143,6 +143,24 @@ jobs:
               swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log" || echo "real click: swift failed" >>"$out/app.log"
               sleep 2
               screencapture -x "$out/connected-realclick-$theme.png"
+              # The same click with the app not active, as on a user's Mac: another app frontmost, then that app full
+              # screen. The switch must still be in the accent colour.
+              osascript -e 'tell application "System Events" to key code 53' 2>>"$out/app.log" || true
+              open -a TextEdit; sleep 3
+              osascript -e 'tell application "TextEdit" to make new document' -e 'tell application "TextEdit" to activate' 2>>"$out/app.log" || true
+              sleep 2
+              swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log"; sleep 2
+              screencapture -x "$out/connected-inactive-$theme.png"
+              osascript -e 'tell application "System Events" to key code 53' -e 'tell application "TextEdit" to activate' -e 'delay 1' \
+                -e 'tell application "System Events" to keystroke "f" using {control down, command down}' 2>>"$out/app.log" || true
+              sleep 4
+              # Full screen hides the menu bar: the pointer at the top edge shows it, then the click.
+              printf 'import CoreGraphics\nimport Foundation\nCGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: %s, y: 0), mouseButton: .left)!.post(tap: .cghidEventTap)\nsleep(2)\n' "$x" >"$RUNNER_TEMP/reveal.swift"
+              swift "$RUNNER_TEMP/reveal.swift" 2>>"$out/app.log"
+              swift "$RUNNER_TEMP/click.swift" 2>>"$out/app.log"; sleep 2
+              screencapture -x "$out/connected-fullscreen-$theme.png"
+              osascript -e 'tell application "System Events" to key code 53' -e 'tell application "TextEdit" to quit saving no' 2>>"$out/app.log" || true
+              sleep 3
             fi
             kill $pid; wait $pid 2>/dev/null || true
             # Notifications as installed: the app in /Applications, registered with Launch Services, started directly (the
