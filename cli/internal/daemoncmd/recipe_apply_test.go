@@ -110,7 +110,7 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 		}
 	}
 	sort.Strings(ran[:2]) // services come from a map: their order is not promised
-	want := "service publish runner-7 192.168.1.20 --json --name nas --ports 22,80\nservice publish runner-7 3000 --json --name app\nexit offer runner-7 --json"
+	want := "service publish runner-7 192.168.1.20 --json --name nas --ports 22,80\nservice publish runner-7 3000 --json --name app\nexit offer runner-7 --json\nenv hook --install --system"
 	if strings.Join(ran, "\n") != want {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}

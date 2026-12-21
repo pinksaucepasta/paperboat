@@ -17,8 +17,8 @@ func numericBrowserLabel(label string) bool {
 	return err == nil && port > 0 && port <= 65535 && strconv.Itoa(port) == label
 }
 
-// A named service may target only one exact numeric registration in the same
-// machine and namespace. There are no recursive alias chains.
+// A named port may target only one exact numeric registration in the same machine and namespace; a published LAN
+// service targets the gateway itself. There are no recursive alias chains.
 func browserAliasTarget(aliases map[string]string, name, domain string) string {
 	wildcard := strings.HasPrefix(name, "*.")
 	parseName := name
