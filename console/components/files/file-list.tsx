@@ -4,7 +4,7 @@ import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { ApiError, meQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import {
   decideRequest,
   deleteInboxFile,
@@ -351,7 +351,6 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
 function Requests({ scope }: { scope?: string | null }) {
   const workspace = useWorkspace()
   const { data: me } = useApiQuery(meQuery)
-  const machines = useMachines()
   const requests = useApiQuery({ ...requestsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const waiting = (requests.data ?? []).filter(
     (request) =>
@@ -360,24 +359,20 @@ function Requests({ scope }: { scope?: string | null }) {
       (!scope || request.destination_machine_id === scope),
   )
   if (!waiting.length) return null
-  const aliasOf = (id: string) => machines.data?.find((entry) => entry.id === id)?.alias ?? "your machine"
   return (
     <div className="flex flex-col gap-2">
       <SectionHeading title="Waiting for you" />
       <div className="flex flex-col divide-y divide-divider rounded-lg bg-surface px-4">
         {waiting.map((request) => (
-          <RequestRow
-            key={request.request_id}
-            request={request}
-            destination={aliasOf(request.destination_machine_id)}
-          />
+          <RequestRow key={request.request_id} request={request} />
         ))}
       </div>
     </div>
   )
 }
 
-function RequestRow({ request, destination }: { request: InboxRequest; destination: string }) {
+function RequestRow({ request }: { request: InboxRequest }) {
+  const destination = useMachine(request.destination_machine_id).data?.alias ?? "your machine"
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const decide = useMutation({

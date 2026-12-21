@@ -3,6 +3,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query"
 import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
+import { queryKeys } from "@/lib/query-keys"
 import { pauseTunnelById, stopPreview } from "@/lib/tunnels"
 
 /*
@@ -36,7 +37,7 @@ const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
 
 export const networkKeys = {
   installations: (scope: string) => ["selfhost", "installations", scope] as const,
-  regions: (scope: string) => ["selfhost", "regions", scope] as const,
+  regions: queryKeys.regions,
   pool: (capability: Capability, scope: string) => ["selfhost", "pool", capability, scope] as const,
 }
 

@@ -64,8 +64,8 @@ export function MachineTable() {
   const pages = usePages(query, tab)
   // Every tab is listed with the same search and filters: the other tab's first page gives its count.
   const filters = Object.fromEntries(applied)
-  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct")
-  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
+  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct", tab === "direct")
+  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe", tab === "recipes")
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
@@ -196,8 +196,14 @@ function useMachineList(
   filters: Filters,
   page: number,
   source: MachineSource,
+  open: boolean,
 ) {
-  return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
+  return useApiQuery({
+    ...machineListQuery(workspace ?? "", text, filters, page, source),
+    enabled: Boolean(workspace),
+    // The other tab only shows its count.
+    ...(!open && { refetchInterval: 30_000 }),
+  })
 }
 
 function useAppList(workspace: string | undefined, text: string, enabled: boolean) {

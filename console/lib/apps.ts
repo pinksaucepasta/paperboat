@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 import { api, type App, type Data } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
+import { queryKeys } from "@/lib/query-keys"
 
 /** One signed-in Paperboat app (a phone) as its device page shows it. */
 export type AppDevice = Data<"/v1/apps/{app_id}">
@@ -16,7 +17,7 @@ export const waitingFiles = (app: App) => `${app.waiting_files} ${app.waiting_fi
 
 export const appQuery = (id: string) =>
   queryOptions({
-    queryKey: ["machines", "app", id] as const,
+    queryKey: queryKeys.app(id),
     queryFn: ({ signal }) => api<AppDevice>(`apps/${encodeURIComponent(id)}`, { signal }),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,

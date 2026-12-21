@@ -4,7 +4,7 @@ import { PencilSimpleIcon, PlugsIcon, PlusIcon, TrashIcon } from "@phosphor-icon
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { clientConfigQuery, machinesQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
 import {
   portNameAddress,
   portNamePattern,
@@ -148,7 +148,8 @@ function NameRow({ name, domain, wide }: { name: PortName; domain: string; wide:
   const address = portNameAddress(name, domain)
   const machineScoped = name.scope === "machine"
   // Machine names are managed by whoever manages that machine; wide names by owners and admins.
-  const machine = useMachine(machineScoped && !wide ? name.machine_id : undefined).data
+  const machines = useApiQuery({ ...machinesQuery(workspace?.id ?? ""), enabled: machineScoped && !wide && Boolean(workspace) })
+  const machine = machines.data?.items.find((entry) => entry.id === name.machine_id)
   const canChange = machineScoped ? wide || machine?.can_manage === true : wide
   const entries: Entry[] = [
     { kind: "item", label: "Change port", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },

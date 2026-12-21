@@ -1,6 +1,6 @@
 "use client"
 
-import { queryOptions, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query"
+import { queryOptions, useQuery, useQueryClient, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query"
 import { hashKey } from "@tanstack/react-query"
 import { createContext, useContext } from "react"
 import type { components, paths } from "@/lib/api-schema"
@@ -550,15 +550,22 @@ export function useMachines() {
   })
 }
 
-/** One machine: from the loaded page when it is there, otherwise fetched on its own. */
+/**
+ * One machine, asked for on its own (never the workspace's whole list). A list that already has it shows it at once.
+ * With no id there is nothing to load: `isPending` is false.
+ */
 export function useMachine(id: string | null | undefined) {
-  const machines = useMachines()
-  const listed = id ? machines.data?.find((machine) => machine.id === id) : undefined
-  const single = useApiQuery({ ...machineQuery(id ?? ""), enabled: Boolean(id) && machines.isSuccess && !listed })
-  // The machine page's server read seeds this machine alone; show it until the list has it.
-  if (id && !listed && single.data) return single
-  if (!id || listed || machines.isPending || machines.isError) return { ...machines, data: listed }
-  return single
+  const queryClient = useQueryClient()
+  const query = useApiQuery({
+    ...machineQuery(id ?? ""),
+    enabled: Boolean(id),
+    placeholderData: () =>
+      queryClient
+        .getQueriesData<{ items?: Machine[] }>({ queryKey: ["machines"] })
+        .flatMap(([, page]) => page?.items ?? [])
+        .find((machine) => machine.id === id),
+  })
+  return { ...query, isPending: Boolean(id) && query.isPending }
 }
 
 /** A team as `GET /v1/teams/{team_id}` returns it. */
