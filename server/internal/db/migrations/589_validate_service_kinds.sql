@@ -1,5 +1,5 @@
 -- +goose Up
--- Validates the checks 571 added NOT VALID (SHARE UPDATE EXCLUSIVE: writers keep going).
+-- Validates the checks 588 added NOT VALID (SHARE UPDATE EXCLUSIVE: writers keep going).
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.machine_port_names VALIDATE CONSTRAINT machine_port_names_kind_check;
 ALTER TABLE paperboat.machine_port_names VALIDATE CONSTRAINT machine_port_names_kind_fields_check;

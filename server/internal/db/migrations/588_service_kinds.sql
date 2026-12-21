@@ -7,7 +7,7 @@ SET LOCAL lock_timeout = '5s';
 -- ("22,80,8000-8100"; NULL until known, never "all"); ports_check_requested_at is set while the publishing machine
 -- checks a host's common ports (probe_host); address is the server's preferred client address of a host service
 -- (127.100.128.1 to 127.100.255.254, unique per workspace, allocate_service_address); mac comes from discovery.
--- The checks are added NOT VALID and validated by 572.
+-- The checks are added NOT VALID and validated by 589.
 ALTER TABLE paperboat.machine_port_names
  ADD COLUMN kind text NOT NULL DEFAULT 'port',
  ADD COLUMN target text,

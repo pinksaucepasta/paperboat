@@ -1,7 +1,7 @@
 -- +goose Up
 -- Unpublishing a LAN service ends the sessions granted to it at once, as a policy change does
 -- (revoke_invalid_team_machine_access): the revoked rows wake the machine, which closes the flows, instead of
--- waiting for its next authorize poll. 588 does the same for an exit node offer that ends.
+-- waiting for its next authorize poll. 602 does the same for an exit node offer that ends.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

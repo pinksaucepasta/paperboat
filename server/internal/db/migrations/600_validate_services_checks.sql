@@ -1,5 +1,5 @@
 -- +goose Up
--- Validates the checks 581-584 added NOT VALID (SHARE UPDATE EXCLUSIVE: writers keep going).
+-- Validates the checks 595-598 added NOT VALID (SHARE UPDATE EXCLUSIVE: writers keep going).
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.workspace_policy_rules VALIDATE CONSTRAINT workspace_policy_rules_target_kind_check;
 ALTER TABLE paperboat.api_token_scope_rules VALIDATE CONSTRAINT api_token_scope_rules_target_kind_check;
