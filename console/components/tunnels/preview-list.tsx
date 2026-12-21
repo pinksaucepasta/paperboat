@@ -20,7 +20,7 @@ import { ListPager } from "@/components/list-pager"
 import { formatRelative } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { NewPreviewButton, NewPreviewDialog } from "@/components/tunnels/new-preview"
-import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
@@ -108,7 +108,8 @@ export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
 
 function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; onNew: () => void }) {
   const workspace = useWorkspace()
-  const { scope, machine, aliasOf } = useListScope(tabMachine)
+  const { scope, machine } = useListScope(tabMachine)
+  const aliasOf = useMachineAlias()
   const now = useNow(30_000)
   const [view, setView] = useShellState<View>("tunnels/preview-list.tsx:view", "live")
   const [search, setSearch] = useShellState("tunnels/preview-list.tsx:search", "")

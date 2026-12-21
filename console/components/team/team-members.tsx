@@ -91,7 +91,15 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const [view, setView] = useShellState<"members" | "invitations">("team/team-members.tsx:view", "members")
   const [search, setSearch] = useShellState("team/team-members.tsx:search", "")
   const [inviting, setInviting] = useShellState("team/team-members.tsx:inviting", false)
-  const tabParam = useSearchParams().get("tab")
+  const params = useSearchParams()
+  const tabParam = params.get("tab")
+  // `?q=` (a person found in search) starts the search; typing takes over.
+  const linked = params.get("q") ?? ""
+  const [seenLink, setSeenLink] = useState("")
+  if (linked !== seenLink) {
+    setSeenLink(linked)
+    setSearch(linked)
+  }
   const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
 
   if (team.isPending || me.isPending) return <TeamSkeleton />

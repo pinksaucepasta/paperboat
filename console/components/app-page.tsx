@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { appQuery, appSystem, waitingFiles, type AppDevice } from "@/lib/apps"
 import { formatBytes } from "@/lib/format"
+import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 import { AppDot, SignOutApp, useRenameApp } from "@/components/app-rows"
 import { Detail } from "@/components/machine-overview"
@@ -30,6 +31,7 @@ export function AppPage({ id }: { id: string }) {
   const query = useApiQuery(appQuery(id))
   const app = query.data
   const missing = query.error instanceof ApiError && query.error.status === 404
+  useRemember(app && { type: "phone", id: app.id, name: app.label, href: `/apps/${app.id}` })
   return (
     <>
       <PageHeader>
@@ -195,7 +197,7 @@ function AppTitle({ app }: { app: AppDevice }) {
           onChange={(event) => setName(event.target.value)}
           aria-invalid={!final}
           size={Math.max(name.length, 4)}
-          className={`${inPlace} w-auto min-w-0 max-w-full py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />

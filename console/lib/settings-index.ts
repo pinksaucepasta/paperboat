@@ -1,0 +1,74 @@
+/**
+ * Every setting a person may look for by name, and the section it lives in: search (⌘K) finds these beside the pages
+ * of `navigationGroups`. A section's anchor is its title in lower case with dashes (SectionHeading).
+ */
+export type SettingEntry = {
+  title: string
+  /** The page it is on, shown beside it. */
+  page: string
+  href: `/${string}`
+  /** Other words people use for it. */
+  words?: string
+  /** Only in a team workspace. */
+  team?: true
+}
+
+export const settingsIndex: SettingEntry[] = [
+  { title: "Profile", page: "Account", href: "/account#profile", words: "name email" },
+  {
+    title: "Privacy",
+    page: "Account",
+    href: "/account#privacy",
+    words: "hide my email share usage statistics analytics",
+  },
+  { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode" },
+  {
+    title: "Signed-in devices",
+    page: "Account",
+    href: "/account#signed-in-devices",
+    words: "sessions phones computers cli sign out",
+  },
+  { title: "Delete account", page: "Account", href: "/account/delete", words: "close remove" },
+
+  { title: "Members", page: "Team", href: "/team", words: "people invite invitations roles seats", team: true },
+  { title: "Team settings", page: "Team", href: "/team#settings", words: "rename delete leave", team: true },
+  {
+    title: "Security",
+    page: "Team",
+    href: "/team?tab=security",
+    words: "sso saml single sign-on scim directory sync domains",
+    team: true,
+  },
+  {
+    title: "Recording settings",
+    page: "Team",
+    href: "/team?tab=recordings",
+    words: "recording key session retention",
+    team: true,
+  },
+  { title: "Storage", page: "Team", href: "/team?tab=storage", words: "bucket s3", team: true },
+
+  { title: "Policy file", page: "Access", href: "/access", words: "permissions rules acl grants ssh" },
+  { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
+  { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
+
+  { title: "Port names", page: "Network", href: "/network", words: "local addresses" },
+  { title: "Default domains", page: "Network", href: "/network/domains#default-domains", words: "addresses subdomain" },
+  {
+    title: "Your domains",
+    page: "Network",
+    href: "/network/domains#domains",
+    words: "custom hostname dns certificate",
+  },
+  { title: "Regions", page: "Network", href: "/network/regions", words: "edges relays self-host" },
+  { title: "Routing", page: "Network", href: "/network/regions#routing", words: "relay edge primary backup" },
+
+  { title: "Plan", page: "Billing", href: "/billing#plan", words: "subscription upgrade invoice card payment" },
+  { title: "Seats", page: "Billing", href: "/billing#seats", words: "members", team: true },
+  { title: "Add bandwidth", page: "Billing", href: "/billing#add-bandwidth", words: "top up traffic data" },
+
+  { title: "Activity", page: "Logs", href: "/logs", words: "audit events" },
+  { title: "Network connections", page: "Logs", href: "/logs?view=network", words: "flow log traffic" },
+  { title: "Vault", page: "Environment", href: "/environment#vault", words: "password recovery code lock unlock" },
+  { title: "Repositories", page: "Config sync", href: "/config#repositories", words: "github git dotfiles" },
+]

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
 import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
 import { LoadError } from "@/components/load-error"
@@ -41,6 +42,8 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
   const me = useApiQuery(meQuery).data
   const personalOwner = useWorkspaceId() === "personal" && Boolean(me) && machine?.owner_account === me?.id
+
+  useRemember(machine && { type: "machine", id: machine.id, name: machine.alias, href: `/machines/${machine.id}` })
 
   const base = `/machines/${machineId}`
   const tab = pathname.slice(base.length).replace(/^\//, "").split("/")[0] ?? ""

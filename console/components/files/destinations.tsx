@@ -51,7 +51,7 @@ export const appDestination = (app: App): Destination => ({
 /** Every machine and phone of the workspace, and the machines that can take an upload now. */
 export function useDestinations() {
   const workspace = useWorkspace()
-  const machines = useMachines()
+  const machines = useMachines(true)
   // Phones belong to the account: a team workspace has none.
   const apps = useApiQuery({ ...appListQuery(workspace?.id ?? "", ""), enabled: workspace?.kind === "personal" })
   const receiving = (apps.data?.items ?? []).filter((app) => app.capabilities.includes("file_receive"))

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -169,7 +170,13 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 			}
 			limit = n
 		}
-		page, err := tokens.List(r.Context(), account, ws, r.URL.Query().Get("state"), limit, r.URL.Query().Get("cursor"))
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if len(q) > 160 || !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
+			writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
+			return
+		}
+		ctx := workspace.WithInventoryFilters(r.Context(), workspace.InventoryFilters{Q: q})
+		page, err := tokens.List(ctx, account, ws, r.URL.Query().Get("state"), limit, r.URL.Query().Get("cursor"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
 			return
