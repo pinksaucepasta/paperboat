@@ -28,7 +28,7 @@ rcflow() { # FILE [KEY=VAL...]: a helper flow of the current case
   for kv in "$@"; do args+=(-e "$kv"); done
   maestro test "${menv[@]}" -e "TAG=$rc_tag" "${args[@]}" --test-output-dir "$rc_dir/${file%.yaml}" "$flows/$file" >"$rc_dir/${file%.yaml}.log" 2>&1
   local st=$?
-  find "$rc_dir/${file%.yaml}" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
+  find "$rc_dir/${file%.yaml}" -path '*/takeScreenshot/*.png' -exec cp {} "$out/shots/" \; 2>/dev/null
   return $st
 }
 m_big() { machine bash -c "find '$rc_m_inbox' -type f -printf '%s\n' 2>/dev/null | sort -n | tail -1"; }

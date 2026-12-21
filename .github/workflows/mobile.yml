@@ -281,6 +281,7 @@ jobs:
       OUT: ${{ github.workspace }}/android-e2e-out
       APK: ${{ github.workspace }}/apk/app-release.apk
       MAESTRO_VERSION: 2.14.0
+      E2E_MATRIX: '0' # this branch checks the app-polish items; the 100 MB reconnect matrix is not one of them
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

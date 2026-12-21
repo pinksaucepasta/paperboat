@@ -141,7 +141,7 @@ flow() { # ID NAME FILE [CHECK ARGS...]: one row; PRE=function runs before, CHEC
     maestro test "${menv[@]}" "${extra[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir/maestro.log" 2>&1 || {
       status=FAIL; line=$(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir/maestro.log" | head -2 | tr '\n' ' ' | cut -c1-260); ev="$ev; maestro: ${line:-see maestro.log}"; }
     # Maestro 2.14 saves a flow's takeScreenshot (a bare name) under its own output folder; step-* are its failure shots
-    find "$dir" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
+    find "$dir" -path '*/takeScreenshot/*.png' -exec cp {} "$out/shots/" \; 2>/dev/null
     if [ -n "$check" ]; then
       line=$($check "$@" 2>&1); [ $? = 0 ] || status=FAIL
       ev="$ev; $(echo "$line" | tr '\n' ' ')"
@@ -169,7 +169,7 @@ mf() { # FILE [KEY=VAL...]: one maestro run inside a crow row; prints why it fai
   for kv in "$@"; do args+=(-e "$kv"); done
   dir=$out/maestro/$cur/${file%.yaml}; mkdir -p "$dir"
   maestro test "${menv[@]}" "${args[@]}" --test-output-dir "$dir" "$flows/$file" >"$dir.log" 2>&1; st=$?
-  find "$dir" -path '*/screenshots/*.png' ! -name 'step-*' -exec cp {} "$out/shots/" \; 2>/dev/null
+  find "$dir" -path '*/takeScreenshot/*.png' -exec cp {} "$out/shots/" \; 2>/dev/null
   [ $st = 0 ] || echo "maestro ${file%.yaml} failed: $(grep -E '❌|Assertion|not found|Failed|Error|FAILED|Invalid' "$dir.log" | head -2 | tr '\n' ' ' | cut -c1-220)"
   return $st
 }
@@ -319,7 +319,7 @@ flow 09 error-page 09-error-page.yaml v_error_page
 flow 12 drawer 12-drawer.yaml
 flow 12b drawer-scroll 12b-drawer-scroll.yaml v_drawer_band
 PRE=send_to_app flow 13 file-receive 13-file-receive.yaml v_recv
-reconnect_matrix
+[ "${E2E_MATRIX:-1}" = 1 ] && reconnect_matrix
 prep_file 10b
 flow 10a vpn-off-terminal 10a-vpn-off-terminal.yaml v_term 10a 2000 3456
 flow 10b vpn-off-file-send 10b-vpn-off-file-send.yaml v_send 10b

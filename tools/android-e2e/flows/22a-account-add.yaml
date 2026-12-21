@@ -12,7 +12,7 @@ appId: cloud.paperboat.app
       notVisible: "Server: .*e2e-server.*"
     commands:
       - tapOn: "Use a different server|Change server"
-      - tapOn: "Server address"
+      - tapOn: {text: "https://paperboat.example.com", optional: true}
       - inputText: ${SERVER_URL}
       - tapOn: "Use server"
       - extendedWaitUntil: {visible: "Server: .*", timeout: 30000}

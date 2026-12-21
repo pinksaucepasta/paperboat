@@ -6,7 +6,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Sign in to Paperboat", timeout: 60000}
 - takeScreenshot: 01-sign-in
 - tapOn: "Use a different server|Change server"
-- tapOn: "Server address"
+- tapOn: {text: "https://paperboat.example.com", optional: true}
 - inputText: ${SERVER_URL}
 - takeScreenshot: 01-server-dialog
 - tapOn: "Use server"
