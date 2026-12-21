@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 // policyAPI is the workspace policy (PLAN F18; contract in shared/policy/README.md).
