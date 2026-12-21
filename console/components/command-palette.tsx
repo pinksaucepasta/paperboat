@@ -33,8 +33,8 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
+  loadedMachines,
   machineSearchQuery,
-  machinesQuery,
   meQuery,
   useApiQuery,
   useWorkspace,
@@ -261,7 +261,6 @@ function Palette({
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
   const team = workspace?.kind === "team"
-  const loadedMachines = ws ? (client.getQueryData(machinesQuery(ws).queryKey)?.items ?? []) : []
   const recents = readRecents(account, ws).filter((item) => !typed || has(`${item.name} ${item.detail ?? ""}`))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
   const shownPages = pages.filter((page) => !typed || has(page.title))
@@ -288,7 +287,8 @@ function Palette({
     const items = (all ?? group)?.items ?? []
     if (answered) return { items, more: !all && Boolean(group?.more) }
     const earlier = items.filter((item) => has(itemText(item)))
-    const loaded = type === "machine" && typed ? loadedMachines.filter((machine) => has(machineText(machine))) : []
+    const loaded =
+      type === "machine" && typed ? loadedMachines(client, ws).filter((machine) => has(machineText(machine))) : []
     const seen = new Set(earlier.map((item) => item.id))
     return {
       items: [

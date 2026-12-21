@@ -62,7 +62,7 @@ export function NewTerminalButton({ machine, variant }: { machine?: Machine; var
 
 function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => void }) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
-  const machines = useMachines()
+  const machines = useMachines(open)
   const eligible = machines.data?.filter(canHostTerminal) ?? []
   const others = (machines.data?.length ?? 0) - eligible.length
 

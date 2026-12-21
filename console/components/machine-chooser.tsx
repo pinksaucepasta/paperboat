@@ -9,7 +9,7 @@ import { useLastCount } from "@/lib/last-count"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
-import { SearchField } from "@/components/list-toolbar"
+import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/machine-status"
 import { TableRowsSkeleton } from "@/components/skeletons"
@@ -23,7 +23,7 @@ import { TableRowsSkeleton } from "@/components/skeletons"
  */
 export function MachineChooser({ href, action }: { href: (id: string) => string; action?: React.ReactNode }) {
   const router = useRouter()
-  const machines = useMachines()
+  const machines = useMachines(true)
   const { date } = useTimeFormat()
   const [search, setSearch] = useState("")
   const q = useDeferredValue(search.trim().toLowerCase())
@@ -50,10 +50,9 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
 
   return (
     <section className="flex flex-col gap-3" onKeyDown={move}>
-      <div className="flex items-center gap-2">
-        <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
-        {action && <div className="ml-auto flex items-center gap-2">{action}</div>}
-      </div>
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
+        {action}
+      </ListToolbar>
       <table className="w-full table-fixed text-sm">
         <colgroup>
           <col />

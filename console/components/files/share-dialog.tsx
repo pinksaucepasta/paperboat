@@ -235,7 +235,7 @@ function UploadBody({
   registerCancel: (cancel: (() => void) | undefined) => void
 }) {
   const workspace = useWorkspace()
-  const machines = useMachines()
+  const machines = useMachines(true)
   const destinations = destinationsOf(machines.data ?? [])
   const [chosen, setChosen] = useShellState<string | null>("files/share-dialog.tsx:chosen", () =>
     source.machine ? `machine:${source.machine.id}` : rememberedDestination(),

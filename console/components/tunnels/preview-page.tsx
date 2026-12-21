@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useApiQuery, useMachines } from "@/lib/api"
+import { useApiQuery, useMachine } from "@/lib/api"
 import { hostOf, isRouting, originLabel, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
 import { BindingDns } from "@/components/domains/dns-records"
@@ -68,8 +68,7 @@ const domainStates: Record<string, string> = {
 
 function Loaded({ preview }: { preview: Preview }) {
   const now = useNow(30_000)
-  const machines = useMachines()
-  const machine = machines.data?.find((entry) => entry.id === preview.owner_machine_id)
+  const machine = useMachine(preview.owner_machine_id).data
   const over = ended(preview, now)
   const host = hostOf(preview.endpoint)
   return (

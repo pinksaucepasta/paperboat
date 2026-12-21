@@ -30,7 +30,7 @@ export function MachineChoice({
   usable: (machine: Machine) => boolean
 }) {
   const [open, setOpen] = useState(false)
-  const machines = useMachines()
+  const machines = useMachines(open)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
