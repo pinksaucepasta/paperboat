@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
+import '../../state/settings.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/section_header.dart';
@@ -9,14 +11,15 @@ import 'extra_keys_editor_screen.dart';
 import 'terminal_prefs.dart';
 import 'terminal_themes.dart';
 
-/// The terminal's own settings: the colour theme, the bell, the volume keys and the extra-keys row. Opened from the terminal's menu;
-/// Settings links here too, next to the text size.
+/// The terminal's own settings: the text size, the colour theme, the bell, the volume keys and the extra-keys row. Opened
+/// from the terminal's menu and from Settings.
 class TerminalSettingsScreen extends StatelessWidget {
   const TerminalSettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final prefs = AppScope.of(context).terminalPrefs;
+    final models = AppScope.of(context);
+    final prefs = models.terminalPrefs;
     const padding = EdgeInsets.symmetric(horizontal: Space.x4);
     return Scaffold(
       appBar: AppBar(title: const Text('Terminal settings')),
@@ -26,7 +29,12 @@ class TerminalSettingsScreen extends StatelessWidget {
           final bell = prefs.bell;
           return ListView(
             children: [
-              const SectionHeader('Colours'),
+              const SectionHeader('Text and colours'),
+              ListenableBuilder(
+                listenable: models.settings,
+                builder: (context, _) =>
+                    _FontSize(settings: models.settings, models: models),
+              ),
               ListTile(
                 contentPadding: padding,
                 leading: _ThemeSwatch(_chosen(context, prefs)),
@@ -251,6 +259,69 @@ class _ThemeSwatch extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Terminal text size: A−, the size, A+.
+class _FontSize extends StatelessWidget {
+  const _FontSize({required this.settings, required this.models});
+
+  final Settings settings;
+  final AppModels models;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final size = settings.fontSize;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.only(left: Space.x4, right: Space.x2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Text size',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Smaller terminal text',
+            onPressed: size <= Settings.minFontSize
+                ? null
+                : () {
+                    models.haptics.selection();
+                    settings.setFontSize(
+                      Settings.steppedFontSize(
+                        settings.fontSize,
+                        larger: false,
+                      ),
+                    );
+                  },
+            icon: const Text('A−'),
+          ),
+          Semantics(
+            label: 'Terminal text size ${size.round()}',
+            excludeSemantics: true,
+            child: Text(
+              '${size.round()}',
+              style: AppText.mono().copyWith(color: cs.onSurface),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Larger terminal text',
+            onPressed: size >= Settings.maxFontSize
+                ? null
+                : () {
+                    models.haptics.selection();
+                    settings.setFontSize(
+                      Settings.steppedFontSize(settings.fontSize, larger: true),
+                    );
+                  },
+            icon: const Text('A+'),
+          ),
+        ],
       ),
     );
   }

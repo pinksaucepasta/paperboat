@@ -9,6 +9,7 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
+import 'open_url.dart';
 
 /// About: what is installed (version, revision, server, device) with one button that copies it for support, the
 /// privacy policy, and the open-source licences (Tailscale AboutView.kt:83-103, NetBird AboutFragment.java).
@@ -44,14 +45,6 @@ class _AboutScreenState extends State<AboutScreen> {
     }
   }
 
-  Future<void> _openPolicy(String url) async {
-    try {
-      await AppScope.of(context).core.openBrowser(url);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
-  }
-
   /// One block support can read: what is installed, nothing about the person.
   String _details(AppInfo? info) => [
     if (info != null) 'Paperboat ${info.version} (${info.build})',
@@ -84,7 +77,7 @@ class _AboutScreenState extends State<AboutScreen> {
       title: 'Privacy policy',
       subtitle: Uri.tryParse(about.privacyUrl)?.host,
       external: true,
-      onTap: () => _openPolicy(about.privacyUrl),
+      onTap: () => openUrl(context, about.privacyUrl),
     );
   }
 
@@ -99,7 +92,7 @@ class _AboutScreenState extends State<AboutScreen> {
           builder: (context, _) {
             final info = models.session.appInfo;
             return ListView(
-              padding: const EdgeInsets.only(bottom: Space.x8),
+              padding: Space.list(context),
               children: [
                 const SectionHeader('This app'),
                 if (info != null)

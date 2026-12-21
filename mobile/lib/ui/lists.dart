@@ -2,54 +2,81 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
-import '../state/errors.dart';
-import '../widgets/copy.dart';
 import 'format.dart';
 import 'machine_actions.dart';
+import 'open_url.dart';
 import 'paged_list.dart';
 
 /// The console's Terminals, Previews and Tunnels lists. With a [machine] they are that machine's tabs; without, the
 /// whole account's pages. Each is a [PagedList]: the server searches and pages them.
 
-Future<void> _openUrl(BuildContext context, String url) async {
-  try {
-    await AppScope.of(context).core.openBrowser(url);
-  } catch (e) {
-    if (context.mounted) showMessage(context, errorText(e));
-  }
-}
+/// A state in the console's words, and how it is doing.
+typedef StateText = (String, Tone);
+
+/// components/terminal/terminal-list.tsx: a terminal is in use (someone is attached), idle, or its machine is away.
+StateText terminalState(String state, Machine? machine) => switch (state) {
+  'attached' => ('In use', Tone.good),
+  'detached' => ('Idle', Tone.idle),
+  'unavailable' => (
+    machine?.online == true ? 'Machine not answering' : 'Machine offline',
+    Tone.warn,
+  ),
+  'closed' => ('Closed', Tone.idle),
+  _ => ('', Tone.idle),
+};
+
+StateText previewState(String state) => switch (state) {
+  'ready' || 'active' => ('Live', Tone.good),
+  'ended' => ('Ended', Tone.idle),
+  'owner_disconnected' => ('Machine disconnected', Tone.warn),
+  'origin_unavailable' => ('App not responding', Tone.warn),
+  _ => ('Starting', Tone.idle),
+};
+
+/// [state] is what was asked for (active, paused, deleted), [status] how it is going.
+StateText tunnelState(String state, String status) => switch (state) {
+  'paused' => ('Paused', Tone.idle),
+  'deleted' => ('Deleted', Tone.idle),
+  _ => switch (status) {
+    'ready' || 'healthy' => ('Healthy', Tone.good),
+    'pending' || 'connecting' => ('Connecting', Tone.idle),
+    'route_unavailable' ||
+    'origin_unreachable' => ('Can’t reach the service', Tone.warn),
+    'custom_domain_required' => ('Needs a domain', Tone.warn),
+    'expired' || 'tunnel_expired' => ('Expired', Tone.warn),
+    _ => ('Not ready', Tone.warn),
+  },
+};
+
+String _bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
 
 String _machineName(BuildContext context, String id) =>
-    AppScope.of(context).machines.byId(id)?.alias ?? '';
+    AppScope.read(context).machines.byId(id)?.alias ?? '';
 
 class TerminalsList extends StatelessWidget {
-  const TerminalsList({super.key, this.machine, this.onTotal, this.onOpened});
+  const TerminalsList({super.key, this.machine, this.onTotal});
 
   final Machine? machine;
   final void Function(int total)? onTotal;
-
-  /// After a terminal opened from the list was left.
-  final VoidCallback? onOpened;
 
   Future<void> _open(BuildContext context, TerminalRow t) async {
     final m = AppScope.read(context).machines.byId(t.machineId);
     if (m == null) return;
     if (!m.terminalReady) {
-      await showWhyBlocked(context, m, files: false);
-      return;
+      return showWhyBlocked(context, m, files: false);
     }
-    await openTerminal(context, m, sessionId: t.id);
-    onOpened?.call();
+    await openTerminal(context, m, sessionId: t.id, name: t.name);
   }
 
   @override
   Widget build(BuildContext context) {
-    final core = AppScope.read(context).core;
-    final now = DateTime.now();
+    final models = AppScope.read(context);
+    final core = models.core;
     return PagedList<TerminalRow>(
       cacheKey: 'terminals:${machine?.id ?? ''}',
       noun: 'terminals',
       alwaysSearch: machine == null,
+      fab: true,
       failedTitle: 'Couldn’t load terminals',
       onTotal: onTotal,
       filters: const [
@@ -58,9 +85,7 @@ class TerminalsList extends StatelessWidget {
       ],
       empty: (filter) => filter == 'closed'
           ? 'No closed terminals'
-          : machine == null
-          ? 'No terminals yet. Open one from a machine.'
-          : 'No terminals running. Start one with New terminal.',
+          : 'No terminals are open. Start one with New terminal.',
       kept: (filter) => core.keptTerminals(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -72,22 +97,27 @@ class TerminalsList extends StatelessWidget {
         offset: int.tryParse(next ?? '') ?? 0,
       ),
       toItem: (t) {
-        final closed = t.state == 'closed';
         final seen = t.lastActiveAt;
+        final (state, tone) = terminalState(
+          t.state,
+          machine ?? models.machines.byId(t.machineId),
+        );
         return ListItem(
           title: t.name,
           subtitle: [
             if (machine == null) t.machine,
             if (t.folder.isNotEmpty) t.folder,
           ].join(' · '),
-          state: t.state,
+          state: state,
+          tone: tone,
           note: [
-            if (t.running != null) t.running!,
+            ?t.running,
             if (t.shared) 'Shared with you',
-            if (seen != null) 'Used ${relativeTime(seen, now)}',
+            if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · '),
-          semantics: closed ? '' : 'Attach to ${t.name}',
-          onTap: closed || t.shared ? null : () => _open(context, t),
+          onTap: t.state == 'closed' || t.shared
+              ? null
+              : () => _open(context, t),
         );
       },
     );
@@ -108,7 +138,6 @@ class PreviewsList extends StatelessWidget {
       noun: 'previews',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load previews',
-      openIcon: Icons.open_in_new,
       onTotal: onTotal,
       filters: const [
         (value: 'active', label: 'Live'),
@@ -126,17 +155,22 @@ class PreviewsList extends StatelessWidget {
         cursor: next,
       ),
       toItem: (p) {
-        final open = isLive(p.state) && p.url.isNotEmpty;
-        final title = p.url.isEmpty ? p.target : bareUrl(p.url);
+        final (state, tone) = previewState(p.state);
+        final url = p.state == 'ended' ? '' : p.url;
+        final ends = p.endsAt;
         return ListItem(
-          title: title,
+          title: p.url.isEmpty ? p.target : _bareUrl(p.url),
           subtitle: [
             if (p.url.isNotEmpty) p.target,
             if (machine == null) _machineName(context, p.machineId),
           ].where((s) => s.isNotEmpty).join(' · '),
-          state: p.state,
-          semantics: open ? 'Open preview $title' : '',
-          onTap: open ? () => _openUrl(context, p.url) : null,
+          state: state,
+          tone: tone,
+          note: ends == null || p.state == 'ended'
+              ? ''
+              : 'Ends ${untilText(ends, DateTime.now())}',
+          url: url,
+          onTap: url.isEmpty ? null : () => openUrl(context, url),
         );
       },
     );
@@ -157,7 +191,6 @@ class TunnelsList extends StatelessWidget {
       noun: 'tunnels',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load tunnels',
-      openIcon: Icons.open_in_new,
       onTotal: onTotal,
       empty: (_) => machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
@@ -166,16 +199,16 @@ class TunnelsList extends StatelessWidget {
       fetch: (q, filter, next) =>
           core.tunnelsList(machineId: machine?.id, q: q, cursor: next),
       toItem: (t) {
+        final (state, tone) = tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
-        final open = t.state == 'active' && t.url.isNotEmpty;
-        final title = t.name.isEmpty ? bareUrl(t.url) : t.name;
+        final url = t.state == 'active' ? t.url : '';
         return ListItem(
-          title: title,
-          subtitle: t.name.isEmpty ? '' : bareUrl(t.url),
-          state: t.state,
-          note: t.status.isEmpty ? '' : stateWord(t.status),
-          semantics: open ? 'Open tunnel $title' : '',
-          onTap: open ? () => _openUrl(context, t.url) : null,
+          title: t.name.isEmpty ? _bareUrl(t.url) : t.name,
+          subtitle: t.name.isEmpty ? '' : _bareUrl(t.url),
+          state: state,
+          tone: tone,
+          url: url,
+          onTap: url.isEmpty ? null : () => openUrl(context, url),
         );
       },
     );

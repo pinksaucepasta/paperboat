@@ -67,7 +67,7 @@ class TerminalHub extends ChangeNotifier {
 
   /// The session to resume when a machine is opened without choosing one: the newest running there, or null when
   /// none runs (or the list cannot be read), which starts a new one.
-  Future<String?> resumable(String machineId) async {
+  Future<TerminalSession?> resumable(String machineId) async {
     try {
       final sessions = await _core.terminalSessions(machineId);
       if (sessions.isEmpty) return null;
@@ -77,14 +77,19 @@ class TerminalHub extends ChangeNotifier {
         final best = newest.createdAt;
         if (at != null && (best == null || at.isAfter(best))) newest = s;
       }
-      return newest.id;
+      return newest;
     } catch (_) {
       return null;
     }
   }
 
   /// Opens a session, or selects it when it is already open on this device.
-  Future<TerminalTab> open(Machine machine, {String? sessionId}) async {
+  /// [name] is the session's, when the caller knows it.
+  Future<TerminalTab> open(
+    Machine machine, {
+    String? sessionId,
+    String name = '',
+  }) async {
     if (sessionId != null) {
       for (final t in _tabs) {
         if (t.machineId == machine.id && t.sessionId == sessionId) {
@@ -98,7 +103,7 @@ class TerminalHub extends ChangeNotifier {
       handle: opened.handle,
       machineId: machine.id,
       sessionId: opened.sessionId,
-      name: opened.sessionName,
+      name: opened.sessionName.isEmpty ? name : opened.sessionName,
     );
     _tabs.add(tab);
     select(machine.id, tab.handle);

@@ -28,8 +28,8 @@ const (
 	eventsEmptyGap = time.Second
 )
 
-// topicKinds is what the app reads again when an account topic moves. stored_files and team_inbox are not waited on:
-// the app's Inbox screens read them when opened. The server has no terminals topic; the terminal list changes with a
+// topicKinds is what the app reads again when an account topic moves. stored_files is not waited on: the app's Inbox
+// screens read it when opened. The server has no terminals topic; the terminal list changes with a
 // machine's state and access, so those say "terminals" too.
 // shortcut: the server's wait covers the account's own personal machines only: a teammate's or a team's machine (their
 // previews, tunnels, files and access) does not wake it (migration 470 publishes per machine), so the app also reads its
@@ -41,6 +41,7 @@ var topicKinds = map[string][]string{
 	"previews":         {"previews"},
 	"private_routes":   {"previews"},
 	"tunnels":          {"tunnels"},
+	"team_inbox":       {"files"},
 }
 
 // errInterrupted ends the wait in flight because the loop must look again (backgrounded, or another workspace).

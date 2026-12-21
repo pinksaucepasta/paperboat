@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/machines_model.dart' show LoadState;
 import 'package:paperboat/theme/motion.dart';
-import 'package:paperboat/ui/files/machine_order.dart';
+import 'package:paperboat/ui/machine_order.dart';
 import 'package:paperboat/widgets/async_content.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 

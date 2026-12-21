@@ -13,10 +13,13 @@ import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
 import '../../widgets/row_skeletons.dart';
+import '../../widgets/search_field.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
+import '../open_url.dart';
+import '../paged_list.dart' show searchFrom;
 import 'file_icon.dart';
 
 /// A machine's Inbox: search, download, share link and delete, as the console's Files page has them.
@@ -31,7 +34,6 @@ class RemoteInboxSection extends StatefulWidget {
 }
 
 class _RemoteInboxSectionState extends State<RemoteInboxSection> {
-  final _selected = <String>{};
   Timer? _debounce;
 
   late final _model = AppScope.read(context).files.remoteFor(widget.machineId);
@@ -56,42 +58,23 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     });
   }
 
-  void _toggle(String id) => setState(() {
-    if (!_selected.remove(id)) _selected.add(id);
-  });
-
   Future<void> _delete(
     BuildContext context,
     String alias,
     List<RemoteFile> files,
   ) async {
-    final ok = await showAppDialog<bool>(
+    final ok = await confirm(
       context,
-      builder: (d) => AlertDialog(
-        title: Text(
-          files.length == 1
-              ? 'Delete ${files.first.name}?'
-              : 'Delete ${files.length} files?',
-        ),
-        content: Text(
+      title: files.length == 1
+          ? 'Delete ${files.first.name}?'
+          : 'Delete ${files.length} files?',
+      body:
           '${files.length == 1 ? 'It’s' : 'They’re'} removed from $alias’s Inbox. This can’t be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(d).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      action: 'Delete',
     );
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     try {
       final result = await _model.delete([for (final f in files) f.id]);
-      if (mounted) setState(() => _selected.removeAll(result.deleted));
       if (result.failed.isNotEmpty && context.mounted) {
         showMessage(
           context,
@@ -149,34 +132,30 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
         final alias = models.machines.byId(id)?.alias ?? 'this machine';
         final selected = [
           for (final f in _model.inbox.items)
-            if (_selected.contains(f.id)) f,
+            if (_model.selected.contains(f.id)) f,
         ];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (selected.isNotEmpty)
-              _SelectionBar(
-                count: selected.length,
-                onClear: () => setState(_selected.clear),
-                onDelete: () => _delete(context, alias, selected),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  Space.x2,
-                  Space.x4,
-                  Space.x1,
-                ),
-                child: SearchBar(
-                  hintText: 'Search files',
-                  elevation: const WidgetStatePropertyAll(0),
-                  leading: const Icon(Icons.search),
-                  onChanged: _search,
-                ),
-              ),
-            ..._body(context, _model, id, alias),
-          ],
+        // Back ends a selection before it leaves the page.
+        return PopScope(
+          canPop: selected.isEmpty || !Visibility.of(context),
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _model.clearSelection();
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (selected.isNotEmpty)
+                _SelectionBar(
+                  count: selected.length,
+                  onClear: _model.clearSelection,
+                  onDelete: () => _delete(context, alias, selected),
+                )
+              // Search shows once the list is long enough to need it (and stays while one is typed).
+              else if (_model.query.isNotEmpty ||
+                  _model.inbox.items.length > searchFrom)
+                SearchField(hint: 'Search files', onChanged: _search),
+              ..._body(context, _model, id, alias),
+            ],
+          ),
         );
       },
     );
@@ -205,7 +184,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                 model.query.isEmpty
                     ? '$alias’s Inbox is empty'
                     : 'No files match “${model.query}”',
-                style: text.titleMedium,
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -227,9 +206,9 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
             _RemoteRow(
               key: ValueKey(f.id),
               file: f,
-              selecting: _selected.isNotEmpty,
-              selected: _selected.contains(f.id),
-              onToggle: () => _toggle(f.id),
+              selecting: model.selected.isNotEmpty,
+              selected: model.selected.contains(f.id),
+              onToggle: () => model.toggle(f.id),
               onOpen: () => _download(context, id, f, open: true),
               onDownload: () => _download(context, id, f),
               onShare: () => showShareDialog(context, id, f),
@@ -367,6 +346,22 @@ class _RemoteRow extends StatelessWidget {
     return TapRow(
       onTap: selecting ? onToggle : onOpen,
       onLongPress: onToggle,
+      trailing: selecting
+          ? null
+          : PopupMenuButton<_Action>(
+              tooltip: 'Actions for ${file.name}',
+              icon: const Icon(Icons.more_vert),
+              onSelected: (a) => switch (a) {
+                _Action.download => onDownload(),
+                _Action.share => onShare(),
+                _Action.delete => onDelete(),
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(value: _Action.download, child: Text('Download')),
+                PopupMenuItem(value: _Action.share, child: Text('Share link…')),
+                PopupMenuItem(value: _Action.delete, child: Text('Delete')),
+              ],
+            ),
       child: Row(
         children: [
           if (selecting)
@@ -399,21 +394,6 @@ class _RemoteRow extends StatelessWidget {
               ],
             ),
           ),
-          if (!selecting)
-            PopupMenuButton<_Action>(
-              tooltip: 'Actions for ${file.name}',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (a) => switch (a) {
-                _Action.download => onDownload(),
-                _Action.share => onShare(),
-                _Action.delete => onDelete(),
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: _Action.download, child: Text('Download')),
-                PopupMenuItem(value: _Action.share, child: Text('Share link…')),
-                PopupMenuItem(value: _Action.delete, child: Text('Delete')),
-              ],
-            ),
         ],
       ),
     );
@@ -475,15 +455,6 @@ class _ShareDialogState extends State<_ShareDialog> {
     }
   }
 
-  Future<void> _open(String url) async {
-    final core = AppScope.of(context).core;
-    try {
-      await core.openBrowser(url);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final link = _link;
@@ -512,7 +483,7 @@ class _ShareDialogState extends State<_ShareDialog> {
             ]
           : [
               TextButton(
-                onPressed: () => _open(link.url),
+                onPressed: () => openUrl(context, link.url),
                 child: const Text('Open'),
               ),
               FilledButton(

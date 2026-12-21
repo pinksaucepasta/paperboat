@@ -8,28 +8,19 @@ import '../state/errors.dart';
 import '../state/list_refresh.dart';
 import '../state/machines_model.dart';
 import '../state/page_cache.dart';
-import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/async_content.dart';
+import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 import '../widgets/row_skeletons.dart';
+import '../widgets/search_field.dart';
+import '../widgets/shown.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
+import 'format.dart';
 
-String bareUrl(String url) => url.replaceFirst(RegExp('^https?://'), '');
-
-String stateWord(String state) => state.isEmpty
-    ? ''
-    : state[0].toUpperCase() + state.substring(1).replaceAll('_', ' ');
-
-bool isLive(String state) => const {
-  'active',
-  'online',
-  'connected',
-  'running',
-  'ready',
-  'up',
-}.contains(state);
+/// How a row's state dot looks: working, nothing going on, or something to look at.
+enum Tone { good, idle, warn }
 
 /// One line of a terminals, previews or tunnels list.
 class ListItem {
@@ -37,21 +28,25 @@ class ListItem {
     required this.title,
     this.subtitle = '',
     this.state = '',
+    this.tone = Tone.idle,
     this.note = '',
+    this.url = '',
     this.onTap,
-    this.semantics = '',
   });
 
   final String title;
   final String subtitle;
+
+  /// What it is doing, in the console's words, next to a dot in [tone].
   final String state;
+  final Tone tone;
   final String note;
-  final String semantics;
+
+  /// The link the row stands for: its ⋮ menu opens, copies and shares it. Empty for none.
+  final String url;
 
   /// Null when the item cannot be opened (a stopped tunnel).
   final VoidCallback? onTap;
-
-  bool get live => isLive(state);
 }
 
 /// Past this many items a short list gets search; a handful is shorter than the control.
@@ -61,7 +56,7 @@ const searchFrom = 8;
 typedef ListFilter = ({String value, String label});
 
 /// One of the console's lists on a phone: the server searches and pages, so it works at hundreds of items. Rows are
-/// compact and lazy; "Show more" fetches the next page; loading, failure and empty each say so once.
+/// compact and lazy; the next page is read as the end comes near; loading, failure and empty each say so once.
 class PagedList<T> extends StatefulWidget {
   const PagedList({
     super.key,
@@ -75,8 +70,7 @@ class PagedList<T> extends StatefulWidget {
     this.filters = const [],
     this.alwaysSearch = false,
     this.onTotal,
-    this.footer,
-    this.openIcon = Icons.chevron_right,
+    this.fab = false,
   });
 
   /// What this list is (kind and machine), for the pages kept of it: with the filter and search it names the first
@@ -104,15 +98,16 @@ class PagedList<T> extends StatefulWidget {
 
   /// The total of the default view, for a tab's count; not called while searching or filtering.
   final void Function(int total)? onTotal;
-  final String? footer;
-  final IconData openIcon;
+
+  /// The page has a floating button: the last row scrolls clear of it.
+  final bool fab;
 
   @override
   State<PagedList<T>> createState() => _PagedListState<T>();
 }
 
 class _PagedListState<T> extends State<PagedList<T>>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, Shown {
   var _q = '';
   late var _filter = widget.filters.isEmpty ? '' : widget.filters.first.value;
   var _state = LoadState.loading;
@@ -129,6 +124,9 @@ class _PagedListState<T> extends State<PagedList<T>>
   late final PageCache _cache;
   late final ListRefresh _lists;
   var _pagedFurther = false;
+
+  /// The list was asked to read again while it was not on screen: it does once it is.
+  var _behind = false;
 
   /// Why the refresh behind a list shown from memory failed; the rows stay.
   String? _refreshError;
@@ -156,9 +154,22 @@ class _PagedListState<T> extends State<PagedList<T>>
   /// person has paged further keeps its rows (it would jump back to the first page).
   void _listsMoved() {
     final kind = widget.cacheKey.split(':').first;
-    if (_lists.covers(kind) && !_pagedFurther) {
+    if (!_lists.covers(kind) || _pagedFurther) return;
+    if (shown) {
       unawaited(_load(keep: true));
+    } else {
+      _behind = true;
     }
+  }
+
+  @override
+  void onShown() {
+    if (!_behind) return;
+    _behind = false;
+    // Not while the tree is being built, which is when a list learns it is on screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_load(keep: true));
+    });
   }
 
   @override
@@ -310,24 +321,17 @@ class _PagedListState<T> extends State<PagedList<T>>
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
     final searchable = widget.alwaysSearch || _wasLong || _q.isNotEmpty;
+    // A tab says its count itself; the line under it is for what the tab does not say.
+    final counted =
+        widget.onTotal == null ||
+        _q.isNotEmpty ||
+        _filter != _defaultFilter ||
+        _items.length < _total;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (searchable)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Space.x4,
-              Space.x2,
-              Space.x4,
-              Space.x1,
-            ),
-            child: SearchBar(
-              hintText: 'Search ${widget.noun}',
-              elevation: const WidgetStatePropertyAll(0),
-              leading: const Icon(Icons.search),
-              onChanged: _search,
-            ),
-          ),
+          SearchField(hint: 'Search ${widget.noun}', onChanged: _search),
         if (widget.filters.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(
@@ -370,20 +374,32 @@ class _PagedListState<T> extends State<PagedList<T>>
               ],
             ),
           ),
-        if (_state == LoadState.ready && _total > 0)
+        if (_state == LoadState.ready && _total > 0 && counted)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: Space.x4,
               vertical: Space.x1,
             ),
             child: Text(
-              _items.length < _total
-                  ? 'Showing ${_items.length} of $_total ${widget.noun}'
-                  : '$_total ${widget.noun}',
+              shownOf(_items.length, _total, widget.noun),
               style: muted,
             ),
           ),
-        Expanded(child: _body(cs, text, muted)),
+        Expanded(
+          child: Stack(
+            children: [
+              _body(cs, text, muted),
+              // Another filter or search is on its way and the old rows still show.
+              if (_state == LoadState.ready &&
+                  _shownKey != _key &&
+                  _refreshError == null)
+                const Align(
+                  alignment: Alignment.topCenter,
+                  child: LinearProgressIndicator(),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -407,126 +423,157 @@ class _PagedListState<T> extends State<PagedList<T>>
   }
 
   Widget _rows(ColorScheme cs, TextTheme text, TextStyle? muted) {
-    if (_items.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.all(Space.x4),
-        children: [
-          Text(
-            _q.isNotEmpty
-                ? 'No ${widget.noun} match “$_q”'
-                : widget.empty(_filter),
-            style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
-      );
-    }
-    final tail = (_next != null ? 1 : 0) + (widget.footer == null ? 0 : 1);
+    final more = _next != null;
     return RefreshIndicator(
       onRefresh: () => _load(keep: true),
       child: ListView.builder(
-        itemCount: _items.length + tail,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: Space.list(context, bottom: widget.fab ? Space.fab : Space.x4),
+        itemCount: _items.isEmpty ? 1 : _items.length + (more ? 1 : 0),
         itemBuilder: (context, i) {
-          if (i < _items.length) {
-            return _Row(item: widget.toItem(_items[i]), icon: widget.openIcon);
+          if (_items.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.all(Space.x4),
+              child: Text(
+                _q.isNotEmpty
+                    ? 'No ${widget.noun} match “$_q”'
+                    : widget.empty(_filter),
+                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            );
           }
-          if (_next != null && i == _items.length) return _moreRow(muted);
-          return Padding(
-            padding: const EdgeInsets.all(Space.x4),
-            child: Text(widget.footer!, style: muted),
-          );
+          if (i < _items.length) return _Row(item: widget.toItem(_items[i]));
+          return _moreRow(muted);
         },
       ),
     );
   }
 
-  Widget _moreRow(TextStyle? muted) => Padding(
-    padding: const EdgeInsets.all(Space.x2),
-    child: Column(
-      children: [
-        if (_moreError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Space.x1),
-            child: Text(_moreError!, style: muted),
-          ),
-        if (_moreBusy)
-          const Padding(
-            padding: EdgeInsets.all(Space.x2),
-            child: SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
+  /// The end of what is loaded came near: it reads the next page by itself, and asks only after a failure.
+  Widget _moreRow(TextStyle? muted) {
+    if (_moreError == null && !_moreBusy) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_moreBusy && _next != null && _moreError == null) {
+          unawaited(_more());
+        }
+      });
+    }
+    return Padding(
+      padding: const EdgeInsets.all(Space.x2),
+      child: _moreError == null
+          ? const Center(
+              child: SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          : Column(
+              children: [
+                Text(_moreError!, style: muted),
+                TextButton(onPressed: _more, child: const Text('Try again')),
+              ],
             ),
-          )
-        else
-          TextButton(
-            onPressed: _more,
-            child: Text(
-              _moreError == null
-                  ? 'Show more (${_total - _items.length} left)'
-                  : 'Try again',
-            ),
-          ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
+enum _LinkAction { open, copy, share }
+
 class _Row extends StatelessWidget {
-  const _Row({required this.item, required this.icon});
+  const _Row({required this.item});
 
   final ListItem item;
-  final IconData icon;
+
+  Future<void> _share(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await AppScope.of(context).core.shareLink(item.url);
+    } catch (e) {
+      showMessageOn(messenger, errorText(e));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final enabled = item.onTap != null;
-    return Opacity(
-      opacity: enabled ? 1 : 0.6,
-      child: Semantics(
-        hint: item.semantics.isEmpty ? null : item.semantics,
-        child: TapRow(
-          onTap: item.onTap,
-          minHeight: 56,
-          child: Row(
-            children: [
-              if (item.state.isNotEmpty) ...[
-                StatusDot(on: item.live),
-                const SizedBox(width: Space.x3),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.mono().copyWith(color: cs.onSurface),
-                    ),
-                    if (item.subtitle.isNotEmpty)
-                      Text(
-                        item.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted,
-                      ),
-                    if (item.note.isNotEmpty || item.state.isNotEmpty)
-                      Text(
-                        [
-                          if (item.state.isNotEmpty) stateWord(item.state),
-                          if (item.note.isNotEmpty) item.note,
-                        ].join(' · '),
-                        style: muted,
-                      ),
-                  ],
+    return TapRow(
+      onTap: item.onTap,
+      minHeight: 64,
+      trailing: item.url.isEmpty
+          ? null
+          : PopupMenuButton<_LinkAction>(
+              tooltip: 'Actions for ${item.title}',
+              icon: const Icon(Icons.more_vert),
+              onSelected: (a) => switch (a) {
+                _LinkAction.open => item.onTap?.call(),
+                _LinkAction.copy => copyText(context, item.url, 'link'),
+                _LinkAction.share => _share(context),
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: _LinkAction.open,
+                  child: Text('Open in browser'),
                 ),
-              ),
-              if (enabled) Icon(icon, size: 20, color: cs.onSurfaceVariant),
-            ],
+                PopupMenuItem(
+                  value: _LinkAction.copy,
+                  child: Text('Copy link'),
+                ),
+                PopupMenuItem(value: _LinkAction.share, child: Text('Share')),
+              ],
+            ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium?.copyWith(
+                    color: enabled ? null : cs.onSurfaceVariant,
+                  ),
+                ),
+                if (item.subtitle.isNotEmpty)
+                  Text(
+                    item.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                if (item.state.isNotEmpty || item.note.isNotEmpty)
+                  Row(
+                    children: [
+                      if (item.state.isNotEmpty) ...[
+                        StatusDot(
+                          on: item.tone == Tone.good,
+                          color: item.tone == Tone.warn ? cs.warning : null,
+                        ),
+                        const SizedBox(width: Space.x2),
+                      ],
+                      Expanded(
+                        child: Text(
+                          [
+                            if (item.state.isNotEmpty) item.state,
+                            if (item.note.isNotEmpty) item.note,
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           ),
-        ),
+          if (enabled && item.url.isEmpty)
+            Icon(Icons.chevron_right, size: 20, color: cs.onSurfaceVariant),
+        ],
       ),
     );
   }

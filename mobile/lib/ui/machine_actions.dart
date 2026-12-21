@@ -11,81 +11,144 @@ import 'browser_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
 import 'machine_icon_sheet.dart';
+import 'machine_info.dart';
+import 'machine_picker.dart';
 import 'machine_row.dart';
+import 'open_url.dart';
 import 'terminal/terminal_screen.dart';
 
-/// A tap on a machine: its page, as the console's machine page. A terminal opens from that page's New terminal or Terminals tab.
-void openMachine(BuildContext context, Machine machine) =>
-    openDetails(context, machine);
-
+/// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
 Future<void> openTerminal(
   BuildContext context,
   Machine machine, {
   String? sessionId,
+  String name = '',
   bool newSession = false,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => TerminalScreen(
-      machineId: machine.id,
-      sessionId: sessionId,
-      newSession: newSession,
+}) async {
+  final lists = AppScope.of(context).lists;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => TerminalScreen(
+        machineId: machine.id,
+        sessionId: sessionId,
+        name: name,
+        newSession: newSession,
+      ),
     ),
-  ),
-);
+  );
+  // What was opened, renamed or closed there shows in the lists behind it.
+  lists.refresh({'terminals'});
+}
 
-Future<void> openDetails(BuildContext context, Machine machine) =>
+/// New terminal from a place that names no machine: asks which, unless only one can open one.
+Future<void> newTerminal(BuildContext context) async {
+  final ready = AppScope.of(context).machines.machines
+      .where((m) => m.terminalReady)
+      .toList();
+  if (ready.length == 1) {
+    return openTerminal(context, ready.single, newSession: true);
+  }
+  await showMachinePicker(
+    context,
+    title: 'New terminal on',
+    files: false,
+    onChosen: (m) => openTerminal(context, m, newSession: true),
+  );
+}
+
+/// A tap on a machine: its page, as the console's machine page.
+Future<void> openMachine(BuildContext context, Machine machine) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MachineDetailScreen(machineId: machine.id),
       ),
     );
 
-/// Picks files and sends them to [machine]; says why instead when it cannot take them.
-Future<void> sendFilesTo(BuildContext context, Machine machine) async {
-  if (!machine.filesReady) return showWhyBlocked(context, machine, files: true);
+/// Sends [files] to [machine] and says so, with a way to the progress; true when the transfer started.
+Future<bool> startSending(
+  BuildContext context,
+  Machine machine,
+  List<LocalFile> files,
+) async {
   final models = AppScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
   try {
-    final files = await models.files.pick();
-    if (files.isEmpty || !context.mounted) return;
     await models.files.send(machine, files);
-    if (context.mounted) showMessage(context, 'Sending to ${machine.alias}');
+    showMessageOn(messenger, 'Sending to ${machine.alias}');
+    return true;
+  } catch (e) {
+    showMessageOn(messenger, errorText(e));
+    return false;
+  }
+}
+
+/// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
+Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
+  if (!machine.filesReady) {
+    await showWhyBlocked(context, machine, files: true);
+    return false;
+  }
+  try {
+    final files = await AppScope.of(context).files.pick();
+    if (files.isEmpty || !context.mounted) return false;
+    return await startSending(context, machine, files);
   } catch (e) {
     if (context.mounted) showMessage(context, errorText(e));
+    return false;
   }
 }
 
 /// What stops [machine] from opening a terminal or taking files, and what the person can do about it.
+class WhyBlocked extends StatelessWidget {
+  const WhyBlocked({super.key, required this.machine, required this.files});
+
+  final Machine machine;
+  final bool files;
+
+  @override
+  Widget build(BuildContext context) {
+    final why = files ? machine.filesWhy : machine.terminalWhy;
+    final workspace = AppScope.of(context).workspace.current;
+    final text = blockedText(
+      machine,
+      why,
+      what: files ? 'files' : 'terminal',
+      workspace: workspace,
+    );
+    return ReasonCard(
+      icon: switch (why) {
+        Blocked.offline => Icons.cloud_off,
+        Blocked.notSetUp => Icons.system_update_alt,
+        _ => Icons.lock_outline,
+      },
+      title: text.title,
+      fix: text.fix,
+      action: why != Blocked.notAllowed
+          ? null
+          : OutlinedButton(
+              onPressed: () => openConsole(
+                context,
+                workspace?.kind == 'team' ? '/team' : '/access',
+              ),
+              child: const Text('Open console'),
+            ),
+    );
+  }
+}
+
 Future<void> showWhyBlocked(
   BuildContext context,
   Machine machine, {
   required bool files,
-}) {
-  final why = files ? machine.filesWhy : machine.terminalWhy;
-  final text = blockedText(
-    machine,
-    why,
-    what: files ? 'files' : 'terminal',
-    workspace: AppScope.of(context).workspace.current,
-  );
-  return showSheet<void>(
-    context,
-    builder: (sheet) => Padding(
+}) => showSheet<void>(
+  context,
+  builder: (sheet) => SafeArea(
+    child: Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
-      child: ReasonCard(
-        icon: why == Blocked.offline ? Icons.cloud_off : Icons.lock_outline,
-        title: text.title,
-        fix: text.fix,
-        action: Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton(
-            onPressed: () => Navigator.of(sheet).pop(),
-            child: const Text('Close'),
-          ),
-        ),
-      ),
+      child: WhyBlocked(machine: machine, files: files),
     ),
-  );
-}
+  ),
+);
 
 /// Runs a ⋮-menu action on [machine].
 Future<void> runMachineAction(
@@ -105,7 +168,7 @@ Future<void> runMachineAction(
     case MachineAction.files:
       await sendFilesTo(context, machine);
     case MachineAction.details:
-      await openDetails(context, machine);
+      await showMachineDetails(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
     case MachineAction.copyName:

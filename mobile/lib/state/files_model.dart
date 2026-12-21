@@ -9,13 +9,38 @@ import '../theme/motion.dart';
 import 'errors.dart';
 import 'machines_model.dart';
 import 'remote_inbox_model.dart';
+import 'settings.dart';
 
 /// Transfers to machines, the inbox, and files shared into the app that wait for a machine.
 class FilesModel extends ChangeNotifier {
-  FilesModel(this._core, this._haptics);
+  FilesModel(this._core, this._haptics, this._settings);
 
   final Core _core;
   final Haptics _haptics;
+  final Settings _settings;
+
+  /// What the Files entry counts: requests that wait for an answer and files received since the page was last open.
+  int get waiting {
+    final seen = _settings.filesSeen;
+    return requests.length +
+        inbox.where((f) {
+          final at = f.receivedAt;
+          return at != null && (seen == null || at.isAfter(seen));
+        }).length;
+  }
+
+  /// The person is looking at the Files page: nothing on it is new any more.
+  void markSeen() {
+    var newest = _settings.filesSeen;
+    for (final f in _inbox) {
+      final at = f.receivedAt;
+      if (at != null && (newest == null || at.isAfter(newest))) newest = at;
+    }
+    if (newest != null && newest != _settings.filesSeen) {
+      _settings.setFilesSeen(newest);
+      notifyListeners();
+    }
+  }
 
   /// Newest first.
   List<Transfer> transfers = const [];
@@ -140,28 +165,68 @@ class FilesModel extends ChangeNotifier {
   List<FileRequest> requests = const [];
   List<ServerTransfer> serverTransfers = const [];
 
-  /// Requests, then transfers; one failing keeps what the other shows.
-  Future<void> loadShared() async {
-    try {
-      requests = await _core.teamRequests();
-      requestsState = LoadState.ready;
-    } catch (e) {
-      if (requestsState != LoadState.ready) requestsState = LoadState.failed;
-    }
-    try {
-      serverTransfers = await _core.teamTransfers();
-    } catch (_) {
-      // The next refresh tries again; the requests above are what needs an answer.
-    }
-    notifyListeners();
+  Future<void>? _sharedLoad;
+
+  /// Requests and transfers, together; one failing keeps what the other shows. A call while one runs is that one.
+  Future<void> loadShared() {
+    final running = _sharedLoad;
+    if (running != null) return running;
+    late final Future<void> started;
+    started = _loadShared().whenComplete(() {
+      if (identical(_sharedLoad, started)) _sharedLoad = null;
+    });
+    return _sharedLoad = started;
   }
+
+  /// [loadShared] for something that has just changed: a load already on its way may have read before the change.
+  Future<void> _reloadShared() {
+    _sharedLoad = null;
+    return loadShared();
+  }
+
+  Future<void> _loadShared() async {
+    final epoch = _epoch;
+    Future<void> read<T>(
+      Future<T> Function() call,
+      void Function(T) set,
+      void Function() failed,
+    ) async {
+      try {
+        final value = await call();
+        if (epoch == _epoch) set(value);
+      } catch (_) {
+        if (epoch == _epoch) failed();
+      }
+    }
+
+    await Future.wait([
+      read(
+        _core.teamRequests,
+        (list) {
+          requests = list;
+          requestsState = LoadState.ready;
+        },
+        () {
+          if (requestsState == LoadState.loading) {
+            requestsState = LoadState.failed;
+          }
+        },
+      ),
+      // The next refresh tries again; the requests are what needs an answer.
+      read(_core.teamTransfers, (list) => serverTransfers = list, () {}),
+    ]);
+    if (epoch == _epoch) notifyListeners();
+  }
+
+  /// Counts [clear]s: an answer that left before one belongs to an account or workspace no longer shown.
+  int _epoch = 0;
 
   /// Approves or declines; a request that changed meanwhile is re-read so the next tap uses its new state.
   Future<void> decide(FileRequest request, {required bool approve}) async {
     try {
       await _core.teamDecide(request.id, approve, request.generation);
     } catch (_) {
-      await loadShared();
+      await _reloadShared();
       rethrow;
     }
     requests = [
@@ -169,7 +234,7 @@ class FilesModel extends ChangeNotifier {
         if (r.id != request.id) r,
     ];
     notifyListeners();
-    unawaited(loadShared());
+    unawaited(_reloadShared());
   }
 
   // A machine's Inbox: [scope] is the one the Files page shows, null for this device's own.
@@ -179,7 +244,11 @@ class FilesModel extends ChangeNotifier {
   RemoteInboxModel remoteFor(String machineId) =>
       _remotes.putIfAbsent(machineId, () => RemoteInboxModel(_core, machineId));
 
+  /// Files are picked in the shown machine's Inbox.
+  bool get selecting => _remotes[scope]?.selected.isNotEmpty ?? false;
+
   void chooseScope(String? machineId) {
+    _remotes[scope]?.selected.clear();
     scope = machineId;
     notifyListeners();
   }
@@ -247,13 +316,24 @@ class FilesModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// True when a transfer has ended and [clearEnded] would take it off the list.
+  bool get hasEnded => transfers.any((t) => !t.active);
+
+  void clearEnded() {
+    transfers = [
+      for (final t in transfers)
+        if (t.active) t,
+    ];
+    notifyListeners();
+  }
+
   Future<void> cancel(String id) => _core.filesCancel(id);
   Future<void> retry(String id) => _core.filesRetry(id);
   Future<void> open(String id) => _core.inboxOpen(id);
   Future<void> share(String id) => _core.inboxShare(id);
 
-  /// Copies a received file to the device's Downloads; returns the name it got there.
-  Future<String> saveToDevice(String id) => _core.inboxSave(id);
+  /// Copies a received file to the folder chosen in Settings; returns the name it got and the folder.
+  Future<SavedFile> saveToDevice(String id) => _core.inboxSave(id);
 
   /// Hides a file while its delete can still be undone.
   void hide(String id) {
@@ -283,6 +363,8 @@ class FilesModel extends ChangeNotifier {
   /// Drops everything this model holds. A switch of workspace keeps what is the device's, not the workspace's: files
   /// shared into the app that wait for a machine, and the transfers (the core has cancelled those with its reason).
   void clear({bool keepDevice = false}) {
+    _epoch++;
+    _sharedLoad = null;
     if (!keepDevice) {
       transfers = const [];
       incoming = const [];

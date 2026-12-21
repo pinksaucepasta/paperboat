@@ -8,7 +8,6 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/settings.dart';
-import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
@@ -22,32 +21,18 @@ import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
 import 'workspace_switcher.dart';
 
-/// Settings: account, appearance, browser HTTPS, terminal text size, Help (permissions, report a problem, about), Sign out.
+/// Settings: account and device, appearance, terminal, files, browser HTTPS, help and privacy, Sign out.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
   Future<void> _signOut(BuildContext context) async {
     final models = AppScope.of(context);
-    final sure = await showAppDialog<bool>(
+    final sure = await confirm(
       context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Sign out of Paperboat on this device?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(dialog).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
+      title: 'Sign out of Paperboat on this device?',
+      action: 'Sign out',
     );
-    if (sure != true) return;
+    if (!sure) return;
     models.haptics.medium();
     try {
       await models.signOut();
@@ -72,7 +57,6 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     return ListenableBuilder(
       listenable: Listenable.merge([
         models.settings,
@@ -87,29 +71,33 @@ class SettingsScreen extends StatelessWidget {
         final info = models.session.appInfo;
         return FocusTraversalGroup(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: Space.x8),
+            padding: Space.list(context),
             children: [
               if (account != null) _AccountCard(account: account),
               if (info != null && info.deviceName.isNotEmpty)
                 _DeviceName(fallback: info.deviceName),
               if (models.vpn.state.address != null)
                 CopyRow(label: 'VPN address', value: models.vpn.state.address!),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  Space.x2,
-                  Space.x4,
-                  0,
-                ),
-                child: Text(
-                  'Signed in on this device as the Paperboat app',
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
               const SectionHeader('Appearance'),
               _ThemePicker(settings: settings, models: models),
-              if (models.files.transferMode != null) ...[
-                const SectionHeader('File transfers'),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                ),
+                title: const Text('Vibration feedback'),
+                value: settings.haptics,
+                onChanged: settings.setHaptics,
+              ),
+              const SectionHeader('Terminal'),
+              NavRow(
+                icon: Icons.terminal,
+                title: 'Terminal settings',
+                subtitle: 'Text size, theme, bell, volume keys and extra keys',
+                onTap: () => _push(context, const TerminalSettingsScreen()),
+              ),
+              const SectionHeader('Files'),
+              const _SaveFolderRow(),
+              if (models.files.transferMode != null)
                 RadioGroup<TransferMode>(
                   groupValue: models.files.transferMode,
                   onChanged: (mode) {
@@ -129,39 +117,9 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),
-              const SectionHeader('Received files'),
-              const _SaveFolderRow(),
-              const SectionHeader('Terminal'),
-              _FontSize(settings: settings, models: models),
-              NavRow(
-                icon: Icons.keyboard_outlined,
-                title: 'Terminal settings',
-                subtitle: 'Theme, bell, volume keys and extra keys',
-                onTap: () => _push(context, const TerminalSettingsScreen()),
-              ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: Space.x4,
-                ),
-                title: const Text('Vibration feedback'),
-                value: settings.haptics,
-                onChanged: settings.setHaptics,
-              ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: Space.x4,
-                ),
-                title: const Text('Send error reports'),
-                subtitle: const Text(
-                  'Crash and error reports help fix problems. They never hold your files or terminal text.',
-                ),
-                value: settings.errorReports,
-                onChanged: settings.setErrorReports,
-              ),
-              const SectionHeader('Help'),
+              const SectionHeader('Help and privacy'),
               NavRow(
                 icon: Icons.admin_panel_settings_outlined,
                 title: 'Permissions',
@@ -174,6 +132,17 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Send support what Paperboat recorded',
                 onTap: () => _push(context, const ReportProblemScreen()),
               ),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                ),
+                title: const Text('Send error reports'),
+                subtitle: const Text(
+                  'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                ),
+                value: settings.errorReports,
+                onChanged: settings.setErrorReports,
+              ),
               NavRow(
                 icon: Icons.info_outline,
                 title: 'About Paperboat',
@@ -182,20 +151,14 @@ class SettingsScreen extends StatelessWidget {
                     : 'Version ${info.version} (${info.build}), privacy policy and licences',
                 onTap: () => _push(context, const AboutScreen()),
               ),
-              Padding(
-                padding: const EdgeInsets.all(Space.x4),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: cs.error,
-                      side: BorderSide(color: cs.error.withValues(alpha: 0.5)),
-                    ),
-                    onPressed: () => _signOut(context),
-                    icon: const Icon(Icons.logout, size: 20),
-                    label: const Text('Sign out'),
-                  ),
-                ),
+              const Divider(height: Space.x6),
+              NavRow(
+                icon: Icons.logout,
+                iconColor: cs.error,
+                title: 'Sign out',
+                titleColor: cs.error,
+                opens: false,
+                onTap: () => _signOut(context),
               ),
             ],
           ),
@@ -384,14 +347,22 @@ class _Value extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return TapRow(
       onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Text(
-            label,
-            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                Text(value, style: text.bodyLarge),
+              ],
+            ),
           ),
-          Text(value, style: text.bodyMedium),
+          if (onTap != null)
+            Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
         ],
       ),
     );
@@ -460,69 +431,6 @@ class _ThemePicker extends StatelessWidget {
                 ),
         ),
       ],
-    );
-  }
-}
-
-/// Terminal text size: A−, the size, A+.
-class _FontSize extends StatelessWidget {
-  const _FontSize({required this.settings, required this.models});
-
-  final Settings settings;
-  final AppModels models;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final size = settings.fontSize;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.only(left: Space.x4, right: Space.x2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Terminal text size',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Smaller terminal text',
-            onPressed: size <= Settings.minFontSize
-                ? null
-                : () {
-                    models.haptics.selection();
-                    settings.setFontSize(
-                      Settings.steppedFontSize(
-                        settings.fontSize,
-                        larger: false,
-                      ),
-                    );
-                  },
-            icon: const Text('A−'),
-          ),
-          Semantics(
-            label: 'Terminal text size ${size.round()}',
-            excludeSemantics: true,
-            child: Text(
-              '${size.round()}',
-              style: AppText.mono().copyWith(color: cs.onSurface),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Larger terminal text',
-            onPressed: size >= Settings.maxFontSize
-                ? null
-                : () {
-                    models.haptics.selection();
-                    settings.setFontSize(
-                      Settings.steppedFontSize(settings.fontSize, larger: true),
-                    );
-                  },
-            icon: const Text('A+'),
-          ),
-        ],
-      ),
     );
   }
 }

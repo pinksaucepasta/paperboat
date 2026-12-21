@@ -1,0 +1,204 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/models.dart';
+import '../state/app_models.dart';
+import '../state/list_refresh.dart';
+import '../theme/motion.dart';
+import '../theme/space.dart';
+import '../widgets/section_header.dart';
+import '../widgets/shown.dart';
+import 'machine_actions.dart';
+
+/// How many cards the strip shows; See all has the rest.
+const _most = 10;
+
+/// The Terminals page's own first page (paged_list.dart).
+const _key = 'terminals:|open|';
+
+/// The terminals that are running, most recently used first, as a row of cards at the top of Home: one tap is back in a
+/// session, from a cold start too. It shows the first page of the Terminals list, and nothing at all while there are
+/// none (or they cannot be read: that page says why).
+class OpenTerminals extends StatefulWidget {
+  const OpenTerminals({super.key, required this.onAll});
+
+  final VoidCallback onAll;
+
+  @override
+  State<OpenTerminals> createState() => _OpenTerminalsState();
+}
+
+class _OpenTerminalsState extends State<OpenTerminals> with Shown {
+  late final AppModels _models = AppScope.read(context);
+  late final ListRefresh _lists;
+  List<TerminalRow> _rows = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _lists = _models.lists..addListener(_moved);
+    final seen = _models.pages.read<TerminalRow>(_key);
+    if (seen != null) _rows = seen.items;
+    unawaited(_load(kept: seen == null));
+  }
+
+  @override
+  void dispose() {
+    _lists.removeListener(_moved);
+    super.dispose();
+  }
+
+  void _moved() {
+    if (!_lists.covers('terminals')) return;
+    if (shown) {
+      unawaited(_load());
+    } else {
+      _behind = true;
+    }
+  }
+
+  /// The list moved while Home was not on screen.
+  var _behind = false;
+
+  @override
+  void onShown() {
+    if (!_behind) return;
+    _behind = false;
+    unawaited(_load());
+  }
+
+  Future<void> _load({bool kept = false}) async {
+    final scope = _models.pages.scope;
+    void show(Paged<TerminalRow>? page) {
+      final shown = _models.workspace.current?.id;
+      if (page == null || !mounted || scope != _models.pages.scope) return;
+      if (shown != null && page.workspace != null && page.workspace != shown) {
+        return;
+      }
+      setState(() => _rows = page.items);
+    }
+
+    try {
+      if (kept) show(await _models.core.keptTerminals());
+      final page = await _models.core.terminalsList();
+      show(page);
+      // The Terminals page opens on it.
+      _models.pages.write(_key, page, scope: scope);
+    } catch (_) {
+      // What showed stays; the Terminals page says what is wrong.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _models.machines,
+      builder: (context, _) {
+        final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+        final open =
+            [
+              for (final t in _rows)
+                if (!t.shared)
+                  if (_models.machines.byId(t.machineId) case final Machine m
+                      when m.terminalReady)
+                    (t, m),
+            ]..sort(
+              (a, b) => (b.$1.lastActiveAt ?? epoch).compareTo(
+                a.$1.lastActiveAt ?? epoch,
+              ),
+            );
+        return AnimatedSize(
+          duration: Motion.of(context, Motion.short4),
+          alignment: Alignment.topCenter,
+          child: open.isEmpty
+              ? const SizedBox(width: double.infinity)
+              : _strip(context, open),
+        );
+      },
+    );
+  }
+
+  Widget _strip(BuildContext context, List<(TerminalRow, Machine)> open) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            'Open terminals',
+            trailing: TextButton(
+              onPressed: widget.onAll,
+              child: const Text('See all'),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (t, m) in open.take(_most))
+                    Padding(
+                      padding: const EdgeInsets.only(right: Space.x2),
+                      child: _Card(terminal: t, machine: m),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.terminal, required this.machine});
+
+  final TerminalRow terminal;
+  final Machine machine;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final running = terminal.running ?? terminal.title;
+    return Semantics(
+      button: true,
+      child: Card.outlined(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openTerminal(
+            context,
+            machine,
+            sessionId: terminal.id,
+            name: terminal.name,
+          ),
+          child: Container(
+            width: min(200, MediaQuery.sizeOf(context).width * 0.6),
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.all(Space.x3),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  terminal.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleSmall,
+                ),
+                Text(
+                  [machine.alias, ?running].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

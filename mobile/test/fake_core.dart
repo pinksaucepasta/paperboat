@@ -526,9 +526,9 @@ class FakeCore implements Core {
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
 
   @override
-  Future<String> inboxSave(String id) async {
+  Future<SavedFile> inboxSave(String id) async {
     calls.add('inbox.save $id');
-    return 'saved-$id';
+    return (name: 'saved-$id', folder: 'Downloads/Paperboat');
   }
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
