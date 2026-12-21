@@ -1,6 +1,5 @@
 "use client"
 
-import { InfoIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
@@ -10,7 +9,7 @@ import { AllowanceBar, AllowanceLegend, useHostedSplit } from "@/components/usag
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/info-tip"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
 

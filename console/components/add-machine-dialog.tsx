@@ -4,7 +4,15 @@ import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phos
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
-import { ApiError, machineOverviewQuery, machinesQuery, useApiQuery, useWorkspace, workspacesQuery, type Workspace } from "@/lib/api"
+import {
+  ApiError,
+  machineOverviewQuery,
+  machinesQuery,
+  useApiQuery,
+  useWorkspace,
+  workspacesQuery,
+  type Workspace,
+} from "@/lib/api"
 import {
   cancelEnrollment,
   enrollmentQuery,
@@ -389,8 +397,8 @@ export function CommandBlock({
 }: {
   command: string
   label?: string
-  /** Wrap a long value (a code shown once) instead of scrolling it sideways. */
-  wrap?: boolean
+  /** Wrap a long value (a code shown once) or a text in `words` instead of scrolling it sideways. */
+  wrap?: boolean | "words"
 }) {
   const { copied, copy } = useCopy(command)
   // The text stays readable (screen readers read the command); only the copy icon is the labelled
@@ -403,7 +411,11 @@ export function CommandBlock({
       <code
         className={cn(
           "no-scrollbar min-w-0 flex-1 py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
-          wrap ? "break-all whitespace-normal" : "overflow-x-auto whitespace-pre",
+          wrap === "words"
+            ? "break-words whitespace-pre-wrap"
+            : wrap
+              ? "break-all whitespace-normal"
+              : "overflow-x-auto whitespace-pre",
         )}
       >
         {command}

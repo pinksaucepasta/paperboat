@@ -106,7 +106,6 @@ function RequestList({
             <BellIcon />
           </EmptyMedia>
           <EmptyTitle>Nothing waiting</EmptyTitle>
-          <EmptyDescription>Requests and news from Paperboat show up here.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )

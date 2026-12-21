@@ -396,7 +396,6 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
           <CommandBlock command="pb config sync apply" />
         </>
       )}
-      {rule.state === "connected" && <p className="text-sm text-muted-foreground">The repository is connected.</p>}
     </section>
   )
 }

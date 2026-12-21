@@ -118,11 +118,6 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
               </CommandGroup>
             )}
           </CommandList>
-          {!searching && total > machines.length && (
-            <p className="border-t border-divider px-3 py-2 text-xs text-muted-foreground">
-              Type to search all {total} machines
-            </p>
-          )}
         </Command>
       </PopoverContent>
     </Popover>

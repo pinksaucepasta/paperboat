@@ -1,10 +1,9 @@
 "use client"
 
 import { DeviceIcon } from "@/components/device-icon"
-import { InfoIcon, LaptopIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
+import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
-import { cn } from "@/lib/utils"
 import {
   useApiQuery,
   machineOwner,
@@ -16,10 +15,9 @@ import {
   type Me,
   type RunningCounts,
 } from "@/lib/api"
-import { formatCount } from "@/lib/billing"
 import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { parseQuery, type FilterKey, type Filters } from "@/lib/machine-filter"
+import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { appListQuery } from "@/lib/app-list"
 import { shownTabs } from "@/lib/machine-tab"
@@ -90,7 +88,10 @@ export function MachineTable() {
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, shown && shown.length + appRows.length)
+  const lastRows = useLastCount(
+    `machines:${workspaceId}:${tab}:${query}:${pages.page}`,
+    shown && shown.length + appRows.length,
+  )
   const total = list.data?.total ?? 0
 
   return (
@@ -114,63 +115,65 @@ export function MachineTable() {
         <AddMachineDialog />
       </ListToolbar>
 
-      <div
-        {...(showTabs && tabPanelProps(tab, "machines"))}
-      >
+      <div {...(showTabs && tabPanelProps(tab, "machines"))}>
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
         <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col />
-              {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-              <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
-              <col className="hidden w-[20%] lg:table-column" />
-              <col className="hidden w-[15%] lg:table-column" />
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Machine</th>
-                {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
-                <th className="hidden md:table-cell">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="trim-cap">Address</span>
-                    <InfoTip label="About addresses">
-                      Open it from any of your machines with Paperboat, by name or IP.
-                    </InfoTip>
-                  </span>
-                </th>
-                <th className="hidden lg:table-cell">Running</th>
-                <th className="hidden lg:table-cell">Version</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider">
-              {isPending && (
-                <TableRowsSkeleton
-                  rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
-                  columns={[
-                    { bar: "w-28", dot: true },
-                    ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                    { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
-                    { className: "hidden lg:table-cell", bar: "w-32" },
-                    { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
-                    { empty: true },
-                  ]}
-                />
-              )}
-              {shown?.map((machine) => (
-                <MachineRow
-                  key={machine.id}
-                  machine={machine}
-                  me={me}
-                  showRecipe={recipeTab}
-                  running={runningFailed ? null : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))}
-                />
-              ))}
-              {appRows.map((app) => (
-                <AppRow key={app.id} app={app} />
-              ))}
-            </tbody>
+          <colgroup>
+            <col />
+            {recipeTab && <col className="hidden w-[16%] md:table-column" />}
+            <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
+            <col className="hidden w-[20%] lg:table-column" />
+            <col className="hidden w-[15%] lg:table-column" />
+            <col className="w-12" />
+          </colgroup>
+          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <th>Machine</th>
+              {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
+              <th className="hidden md:table-cell">
+                <span className="inline-flex items-center gap-1">
+                  <span className="trim-cap">Address</span>
+                  <InfoTip label="About addresses">
+                    Open it from any of your machines with Paperboat, by name or IP.
+                  </InfoTip>
+                </span>
+              </th>
+              <th className="hidden lg:table-cell">Running</th>
+              <th className="hidden lg:table-cell">Version</th>
+              <th className="w-12" aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-divider">
+            {isPending && (
+              <TableRowsSkeleton
+                rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
+                columns={[
+                  { bar: "w-28", dot: true },
+                  ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
+                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
+                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
+                  { empty: true },
+                ]}
+              />
+            )}
+            {shown?.map((machine) => (
+              <MachineRow
+                key={machine.id}
+                machine={machine}
+                me={me}
+                showRecipe={recipeTab}
+                running={
+                  runningFailed
+                    ? null
+                    : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))
+                }
+              />
+            ))}
+            {appRows.map((app) => (
+              <AppRow key={app.id} app={app} />
+            ))}
+          </tbody>
         </table>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
@@ -178,16 +181,20 @@ export function MachineTable() {
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
         {list.data && total === 0 && filtered && !appRows.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            No machines match these filters
-          </p>
+          <p className="py-12 text-center text-sm text-muted-foreground">No machines match these filters</p>
         )}
       </div>
     </section>
   )
 }
 
-function useMachineList(workspace: string | undefined, text: string, filters: Filters, page: number, source: MachineSource) {
+function useMachineList(
+  workspace: string | undefined,
+  text: string,
+  filters: Filters,
+  page: number,
+  source: MachineSource,
+) {
   return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
 }
 
@@ -220,10 +227,7 @@ function MachineRow({
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
               <DeviceIcon type={machine.device_type} />
-              <Link
-                href={`/machines/${machine.id}`}
-                className="min-w-0 font-medium after:absolute after:inset-0"
-              >
+              <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
                 <span className="block truncate-x trim-cap">{machine.alias}</span>
               </Link>
               <MachineDot machine={machine} />
@@ -302,7 +306,8 @@ function Running({ counts }: { counts: RunningCounts | null | undefined }) {
 /** The empty tab with no search: the first-machine prompt only when the account has no machines at all. */
 function NoMachinesInTab({ tab, otherTotal }: { tab: MachineTab; otherTotal: number }) {
   if (tab === "direct" && otherTotal === 0) return <NoMachines />
-  const text = tab === "direct" ? "All your machines were added through recipes" : "No machines were added through a recipe"
+  const text =
+    tab === "direct" ? "All your machines were added through recipes" : "No machines were added through a recipe"
   return <p className="py-12 text-center text-sm text-muted-foreground">{text}</p>
 }
 

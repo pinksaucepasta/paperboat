@@ -13,6 +13,7 @@ import {
   type Policy,
 } from "@/lib/policy"
 import { recipesQuery } from "@/lib/recipes"
+import { NativeSelect } from "@/components/native-select"
 import { Section } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -20,9 +21,6 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-
-const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
 
 /** "May this person do this here, and why": explain against the saved policy or the unsaved draft. */
 export function PolicyTest({ workspace, policy, draft }: { workspace: string; policy: Policy; draft?: string }) {
@@ -94,44 +92,34 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
       >
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-who">Who</FieldLabel>
-          <select id="test-who" className={selectClass} value={who} onChange={(event) => setSrc(event.target.value)}>
+          <NativeSelect id="test-who" value={who} onChange={(event) => setSrc(event.target.value)}>
             {users.map((user) => (
               <option key={user} value={user}>
                 {user}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field className="gap-1.5">
-          <FieldLabel htmlFor="test-target">Machine</FieldLabel>
-          <select
-            id="test-target"
-            className={selectClass}
-            value={where}
-            onChange={(event) => setDst(event.target.value)}
-          >
-            {targets.length === 0 && <option value="">No machines yet</option>}
+          <FieldLabel htmlFor="test-target">Where</FieldLabel>
+          <NativeSelect id="test-target" value={where} onChange={(event) => setDst(event.target.value)}>
+            {targets.length === 0 && <option value="">Nothing to test yet</option>}
             {targets.map((target) => (
               <option key={target} value={target}>
                 {target.replace(/^machine:/, "")}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field className="gap-1.5">
           <FieldLabel htmlFor="test-action">Action</FieldLabel>
-          <select
-            id="test-action"
-            className={selectClass}
-            value={chosen}
-            onChange={(event) => setAction(event.target.value)}
-          >
+          <NativeSelect id="test-action" value={chosen} onChange={(event) => setAction(event.target.value)}>
             {actions.map((id) => (
               <option key={id} value={id}>
                 {actionLabels[id] ?? id}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         {chosen === "private_access" && (
           <Field className="gap-1.5">
@@ -153,19 +141,14 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldLabel htmlFor="test-token" className="flex justify-between">
               API token <span className="font-normal text-muted-foreground">Optional</span>
             </FieldLabel>
-            <select
-              id="test-token"
-              className={selectClass}
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-            >
+            <NativeSelect id="test-token" value={token} onChange={(event) => setToken(event.target.value)}>
               <option value="">None</option>
               {live.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
             {tokens.hasNextPage && (
               <Button
                 type="button"
@@ -184,19 +167,14 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
             <FieldLabel htmlFor="test-recipe" className="flex justify-between">
               Recipe <span className="font-normal text-muted-foreground">Optional</span>
             </FieldLabel>
-            <select
-              id="test-recipe"
-              className={selectClass}
-              value={recipe}
-              onChange={(event) => setRecipe(event.target.value)}
-            >
+            <NativeSelect id="test-recipe" value={recipe} onChange={(event) => setRecipe(event.target.value)}>
               <option value="">None</option>
               {recipes.map((r) => (
                 <option key={r.id} value={r.name}>
                   {r.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
