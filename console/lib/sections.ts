@@ -62,7 +62,7 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
 export const networkTabs: { slug: string; title: string }[] = [
   { slug: "", title: "Regions" },
   { slug: "addresses", title: "Addresses" },
-  { slug: "port-names", title: "Port names" },
+  { slug: "services", title: "Services" },
 ]
 
 /** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */
@@ -71,6 +71,7 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "terminals", title: "Terminals" },
   { slug: "previews", title: "Previews" },
   { slug: "tunnels", title: "Tunnels" },
+  { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },
   { slug: "config", title: "Config sync" },

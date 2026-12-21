@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: sections.network.title }
 export default function Page() {
   return (
     <SectionPage id="network">
-      <NetworkPage tab="port-names" />
+      <NetworkPage tab="services" />
     </SectionPage>
   )
 }

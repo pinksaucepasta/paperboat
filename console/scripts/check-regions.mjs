@@ -159,8 +159,8 @@ try {
   check("no 'Your servers' section or Add server button any more", (await page.getByText("Your servers").count()) === 0 && (await page.getByRole("button", { name: "Add server" }).count()) === 0)
 
   const tabs = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-  check("tabs: Regions, Addresses, Port names (a route each)", JSON.stringify(tabs) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Port names", "/network/port-names"]]), JSON.stringify(tabs))
-  check("tabs: the Regions tab has no addresses or port names on it", (await page.getByText("Default addresses").count()) === 0 && (await page.locator("section#port-names").count()) === 0)
+  check("tabs: Regions, Addresses, Services (a route each)", JSON.stringify(tabs) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Services", "/network/services"]]), JSON.stringify(tabs))
+  check("tabs: the Regions tab has no addresses or services on it", (await page.getByText("Default addresses").count()) === 0 && (await page.locator("section#services").count()) === 0)
 
   // 2. New region "Home lab".
   await page.getByRole("button", { name: "New region" }).first().click()
