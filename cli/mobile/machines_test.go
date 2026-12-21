@@ -81,7 +81,7 @@ func TestSetDeviceTypePatchesTheMachine(t *testing.T) {
 	refuseWith = "Only an owner can change this machine."
 	_, err := c.Call("machine.setDeviceType", `{"machineId":"mch_1","deviceType":"server"}`)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") || !strings.Contains(err.Error(), "could not change this machine's icon") ||
-		!strings.Contains(err.Error(), refuseWith) {
-		t.Fatalf("a refusal = %v, want the step and the server's sentence", err)
+		!strings.Contains(err.Error(), "Check your permissions") {
+		t.Fatalf("a refusal = %v, want the step and the core's standard permission text (403 text is fixed, see refusalText)", err)
 	}
 }

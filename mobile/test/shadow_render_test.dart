@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart'
+    show RenderRepaintBoundary, debugDisableShadows;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,8 +45,8 @@ void main() {
   ) async {
     // The binding's default: shadows are painted as solid blocks.
     final solid = await redJustOutsideFab(tester);
-    addTearDown(() => tester.binding.shadowsEnabled = false);
-    tester.binding.shadowsEnabled = true;
+    addTearDown(() => debugDisableShadows = true);
+    debugDisableShadows = false;
     final soft = await redJustOutsideFab(tester);
     expect(solid, lessThan(40), reason: 'a solid black block next to the FAB');
     expect(soft, greaterThan(solid + 40), reason: 'a soft shadow is lighter');

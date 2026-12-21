@@ -39,7 +39,9 @@ class Strips {
 
   Future<AppModels> boot(FakeCore core, {bool settleFirst = true}) async {
     // flutter_test paints every elevation shadow (the FAB's, the menu's) as a solid black block; a device draws them soft.
-    tester.binding.shadowsEnabled = true;
+    // (the binding checks that the flag is back to its default, solid shadows, when the test ends)
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = true);
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch; // a phone is in touch mode
     final models = AppModels(
