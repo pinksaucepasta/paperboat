@@ -1,5 +1,6 @@
 "use client"
 
+import { InfoIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
@@ -9,6 +10,19 @@ import { AllowanceBar, AllowanceHeadline, AllowanceLegend, useHostedSplit } from
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+
+type Fair = NonNullable<ReturnType<typeof fairUse>>
+
+/** What the allowance covers and what happens past it: the card's one explanation, kept in its ⓘ. */
+function explanation(fair: Fair) {
+  if (fair.ownEdges)
+    return "Traffic through your own edges and relays is never counted or limited. Previews and tunnels on them have no plan limits."
+  const seats = fair.seats
+    ? ` (${formatBytes(fair.seats.perSeat)} × ${fair.seats.count} seat${fair.seats.count === 1 ? "" : "s"}, shared by the team)`
+    : ""
+  return `${formatBytes(fair.amount)} a month${seats}, shared by previews, tunnels and relayed connections, plus files uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, speed drops to ${formatSpeed(fair.mbit)} until the next billing date; nothing is cut off or billed extra. Until then relays run at up to ${formatSpeed(fair.relay.mbit)}, edges at full speed.`
+}
 
 /**
  * Traffic through Paperboat's edges and relays (one pool): what is included, what is used of it and, past it, the reduced speed and when full
@@ -34,38 +48,37 @@ export function FairUse() {
       data-throttled={fair.throttled}
       data-own-edges={fair.ownEdges}
       aria-label="Hosted allowance"
-      className="flex flex-col gap-3 rounded-lg border border-divider bg-surface p-4"
+      className="surface-pattern flex flex-col gap-3 p-5"
     >
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5 font-medium">
+          Hosted traffic
+          <Tooltip>
+            <TooltipTrigger
+              render={<span className="inline-flex hover:text-foreground" aria-label="About hosted traffic" />}
+            >
+              <InfoIcon className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent className="flex max-w-80 flex-col items-start gap-1 py-2">
+              <span className="font-medium">What counts</span>
+              <span className="opacity-80">{explanation(fair)}</span>
+            </TooltipContent>
+          </Tooltip>
+        </span>
+        {!fair.ownEdges && <span>This billing month{until && ` · resets ${until}`}</span>}
+      </div>
       {fair.ownEdges ? (
-        <>
-          <span className="text-2xl font-medium tracking-tight">Unlimited (your own edges)</span>
-          <p className="text-sm text-muted-foreground">
-            Traffic through your own edges and relays is never counted or limited by Paperboat. Previews and tunnels on them have no plan
-            limits.
-          </p>
-        </>
+        <span className="font-heading text-3xl font-semibold tracking-tight">Unlimited</span>
       ) : (
         <>
           <AllowanceHeadline fair={fair} until={until} speed={formatSpeed(fair.mbit)} />
           <div className="flex flex-col gap-2.5">
             <AllowanceBar fair={fair} split={split.byPath} />
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span className="tabular-nums">{`${formatBytes(fair.used)} of ${formatBytes(fair.amount)}`}</span>
-              {until && <span>Resets {until}</span>}
+              <AllowanceLegend split={split} />
             </div>
-            <AllowanceLegend split={split} />
           </div>
-          <p className="text-sm text-muted-foreground">
-            {formatBytes(fair.amount)} a month of traffic included
-            {fair.seats ? ` (${formatBytes(fair.seats.perSeat)} × ${fair.seats.count} seat${fair.seats.count === 1 ? "" : "s"}, shared by the team)` : ""}
-            . Edges and relays share it: previews, tunnels and relayed connections count.
-            Files you upload through a console terminal count too; typing and terminal output do not, and are never slowed by it. After that, speed is
-            reduced to {formatSpeed(fair.mbit)} until your next billing date. Never cut off, never billed extra.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Until then relayed connections run at up to {formatSpeed(fair.relay.mbit)} and edges at full speed. Direct connections are not
-            counted. Run your own edge or relay (free, open source): no limits.
-          </p>
         </>
       )}
       {nearly && canBuy && (

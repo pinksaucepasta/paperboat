@@ -214,7 +214,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       <IpRules kind="tunnel" id={tunnel.id} />
 
-      {!tunnel.owner_team_id && <ShareWithTeam kind="tunnel" id={tunnel.id} />}
+      <ShareWithTeam kind="tunnel" id={tunnel.id} ownerTeam={tunnel.owner_team_id} />
 
       <DangerZone
         title="Delete tunnel"

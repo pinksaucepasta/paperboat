@@ -130,21 +130,21 @@ try {
       const text0 = text
       check(`${name}/${s}: no asterisks`, !/\*/.test(text0))
       if (s === "team") {
-        check(`${name}/${s}: a team's included traffic is per seat, pooled: 100 GB × 4 seats = 400 GB`, /400 GB a month of traffic included \(100 GB × 4 seats, shared by the team\)/.test(text) && /150 GB of 400 GB/.test(spaced), text.slice(0, 160))
+        check(`${name}/${s}: a team's pool is per seat, pooled: 100 GB × 4 seats = 400 GB`, /150 GB of 400 GB/.test(spaced), text.slice(0, 160))
       } else if (s === "own") {
-        check(`${name}/${s}: it says Unlimited (your own edges) and that nothing is counted`, /Unlimited \(your own edges\)/.test(text) && /never counted or limited by Paperboat/.test(text), text.slice(0, 90))
+        check(`${name}/${s}: it says Unlimited, with no meter`, /Unlimited/.test(text) && (await live.locator("[role=meter]").count()) === 0, text.slice(0, 90))
         check(`${name}/${s}: no upsell, no banner`, (await live.locator("a").count()) === 0 && !(await page.$("[data-quota-banner]")))
       } else {
         const used = { under: 40, nearly: 85, throttled: 104 }[s]
         const re = (gb) => `${Math.floor(gb + 1e-6)}\\.?\\d* GB`
         check(`${name}/${s}: it shows what is used of the amount`, new RegExp(`${re(used)} of 100 GB`).test(spaced), spaced.slice(0, 90))
-        check(`${name}/${s}: it says plainly what happens after: reduced speed, billing date, never cut off or billed extra`, /100 GB a month of traffic included/.test(text) && /Edges and relays share it: previews, tunnels and relayed connections count\. Files you upload through a console terminal count too; typing and terminal output do not, and are never slowed by it/.test(text) && /speed is reduced to 1 Mbit\/s until your next billing date\. Never cut off, never billed extra\./.test(text) && /Until then relayed connections run at up to 100 Mbit\/s and edges at full speed\./.test(text) && /Run your own edge or relay \(free, open source\): no limits\./.test(text))
+        check(`${name}/${s}: no prose on the card (the explanation is in its info tooltip), the period is named`, (await live.locator("p").count()) === 0 && /This billing month/.test(text), text.slice(0, 120))
         // Hosted allowance: "<X> left" (or the slowed state in its place), a bar split relay/edge, "<used> of <total>", "Resets <date>", legend.
         const legend = new RegExp(`Relay ${re(used * 0.6)} Edge ${re(used * 0.4)} `)
         check(`${name}/${s}: legend shows relay and edge hosted traffic only (self-hosted never counts)`, legend.test(spaced) && !/\b7\.?\d* GB/.test(spaced), spaced.slice(0, 120))
         const bars = await live.locator("[role=meter] > div").evaluateAll((d) => d.map((e) => ({ w: parseFloat(e.style.width), c: e.className })))
         check(`${name}/${s}: the bar is split relay/edge 60/40 of the used share`, bars.length === 2 && /relay/.test(bars[0].c) && /edge/.test(bars[1].c) && Math.abs(bars[0].w / (bars[0].w + bars[1].w) - 0.6) < 0.01 && Math.abs(bars[0].w + bars[1].w - Math.min(100, used)) < 0.5, `${JSON.stringify(bars)} | wait: ${panelWait || "ok"} | ${trace.join(" | ")}`)
-        check(`${name}/${s}: it says when the period resets`, /Resets [A-Za-z0-9 ]+/.test(text))
+        check(`${name}/${s}: it says when the period resets`, /resets [A-Za-z0-9 ]+/.test(text))
         const card = await homeCard(name, s)
         check(`${name}/${s}: home card is titled Hosted allowance`, card.title === "Hosted allowance", card.title)
         check(`${name}/${s}: home card shows <used> of <total>, Resets <date>, legend, nothing truncated`, new RegExp(`${re(used)} of 100 GB Resets .+ Relay ${re(used * 0.6)} Edge ${re(used * 0.4)}$`).test(card.text) && !card.clipped, `${card.text}${card.clipped ? " (clipped)" : ""} | wait: ${waitError || "ok"}`)
@@ -157,7 +157,7 @@ try {
           check(`${name}/${s}: the banner is calm: slowed, never cut off`, /Slowed to 1 Mbit\/s until/.test(bannerText) && /Never cut off, never billed extra/.test(bannerText) && !/paused|stopped|exhausted|\*/i.test(bannerText), bannerText.slice(0, 80))
         } else {
           const left = { under: 60, nearly: 15 }[s]
-          check(`${name}/${s}: it says what is left, no banner`, new RegExp(`^${re(left)} left`).test(spaced) && !(await page.$("[data-quota-banner]")), spaced.slice(0, 40))
+          check(`${name}/${s}: it says what is left, no banner`, new RegExp(`${re(left)} left`).test(spaced) && !(await page.$("[data-quota-banner]")), spaced.slice(0, 40))
           check(`${name}/${s}: home card says what is left`, new RegExp(`^Hosted allowance ${re(left)} left`).test(card.text), card.text.slice(0, 50))
           const links = await live.locator("a").count()
           check(`${name}/${s}: ${s === "nearly" ? "past 80% it offers add bandwidth" : "no upsell below 80%"}`, s === "nearly" ? links === 2 : links === 0, `${links} links`)

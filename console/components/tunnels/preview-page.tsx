@@ -169,7 +169,7 @@ function Loaded({ preview }: { preview: Preview }) {
 
       <IpRules kind="preview" id={preview.id} />
 
-      {!over && !preview.owner_team_id && <ShareWithTeam kind="preview" id={preview.id} />}
+      {!over && <ShareWithTeam kind="preview" id={preview.id} ownerTeam={preview.owner_team_id} />}
     </>
   )
 }
