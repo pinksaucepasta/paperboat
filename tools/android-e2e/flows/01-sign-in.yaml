@@ -13,6 +13,7 @@ appId: cloud.paperboat.app
 - extendedWaitUntil: {visible: "Server: .*", timeout: 30000}
 - tapOn: "Sign in"
 - extendedWaitUntil: {visible: "Waiting for approval", timeout: 60000}
+- runFlow: _close-sign-in-tab.yaml
 - copyTextFrom: "Sign-in code.*"
 - takeScreenshot: 01-sign-in-code
 - runScript:

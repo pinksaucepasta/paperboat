@@ -1,0 +1,11 @@
+appId: cloud.paperboat.app
+---
+# Signing in opens the approval page in a Chrome Custom Tab over the app (since 12-17; the script approves instead): close it
+# with Back, which leaves the sign-in running, and the app shows its code.
+- extendedWaitUntil: {visible: "Privacy error|Your connection is not private|Sign-in code.*", timeout: 30000}
+- runFlow:
+    when:
+      notVisible: "Sign-in code.*"
+    commands:
+      - pressKey: Back
+- extendedWaitUntil: {visible: "Sign-in code.*", timeout: 30000}
