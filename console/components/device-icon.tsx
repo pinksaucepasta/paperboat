@@ -16,9 +16,12 @@ import type { DeviceType } from "@/lib/device-type"
 
 type Glyph = ComponentType<ComponentProps<"svg">>
 
-const logo =
-  (id: OsLogo): Glyph =>
-  (props) => <OsLogoIcon logo={id} {...props} />
+function logo(id: OsLogo): Glyph {
+  function Logo(props: ComponentProps<"svg">) {
+    return <OsLogoIcon logo={id} {...props} />
+  }
+  return Logo
+}
 
 /** The one map from a device type id to its icon (a test keeps it equal to the server's list). */
 export const DEVICE_ICONS: Record<DeviceType, Glyph> = {
