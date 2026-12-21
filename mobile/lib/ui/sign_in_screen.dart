@@ -44,9 +44,12 @@ class _SignInScreenState extends State<SignInScreen> {
     super.initState();
     // The model name is the first suggestion; the person may type over it before it arrives.
     unawaited(
-      AppScope.read(context).core.appInfo().then((info) {
-        if (mounted && _name.text.isEmpty) _name.text = info.deviceName;
-      }).catchError((Object _) {}),
+      AppScope.read(context).core
+          .appInfo()
+          .then((info) {
+            if (mounted && _name.text.isEmpty) _name.text = info.deviceName;
+          })
+          .catchError((Object _) {}),
     );
   }
 

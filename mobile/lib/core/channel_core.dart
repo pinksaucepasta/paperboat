@@ -46,9 +46,7 @@ class ChannelCore implements Core {
   @override
   Future<SignInStart> signInStart({String? deviceName}) async =>
       SignInStart.fromJson(
-        await _call('signIn.start', {
-          if (deviceName != null) 'deviceName': deviceName,
-        }),
+        await _call('signIn.start', {'deviceName': ?deviceName}),
       );
 
   @override
