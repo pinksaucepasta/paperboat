@@ -17,7 +17,7 @@ describe("device types", () => {
   test("the server lists twelve ids and the console has an icon and a label for each", () => {
     expect(serverIds).toHaveLength(12)
     expect(Object.keys(DEVICE_ICONS).sort()).toEqual([...serverIds].sort())
-    expect([...DEVICE_KINDS, ...DEVICE_LOGOS].map((type) => type.id)).toEqual(serverIds)
+    expect([...DEVICE_KINDS, ...DEVICE_LOGOS].map((type): string => type.id)).toEqual(serverIds)
     for (const id of serverIds) expect(deviceLabel(id)).not.toBe("")
   })
 
