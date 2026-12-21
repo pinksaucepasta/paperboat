@@ -99,12 +99,17 @@ class _AccountSheetState extends State<_AccountSheet> {
 
   /// Uses the account [id], or signs in one more for ''; the accounts already signed in stay.
   Future<void> _use(String id) async {
+    if (_busy != null) return;
     setState(() {
       _busy = id.isEmpty ? '+' : id;
       _error = null;
     });
     try {
       await widget.models.switchAccount(id);
+      if (mounted)
+        setState(
+          () => _busy = null,
+        ); // a switch already running ignores this one
     } catch (e) {
       if (!mounted) return;
       setState(() {

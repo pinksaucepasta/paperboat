@@ -286,7 +286,9 @@ class FilesModel extends ChangeNotifier {
     if (!keepDevice) {
       transfers = const [];
       incoming = const [];
+      receiveError = null;
     }
+    inboxError = null;
     _inbox = const [];
     inboxQuery = '';
     _hidden.clear();
