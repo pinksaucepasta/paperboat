@@ -110,14 +110,10 @@ void main() {
     // The first account's list pages are gone from the cache.
     expect(models.pages.scope, greaterThan(cacheScope));
     expect(inSheet, findsNothing);
-    // Settings stays open, and its card now shows the account switched to.
-    expect(
-      find.descendant(
-        of: find.byType(SettingsScreen),
-        matching: find.text('grace@example.test'),
-      ),
-      findsOneWidget,
-    );
+    // The app starts over in the account switched to, as at launch: Settings showed the account left, so it closes
+    // with the sheet (it used to look open only because the animated pop outlasted the test's wait).
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(find.byTooltip('Account and settings'), findsOneWidget);
   });
 
   // ListTile.selected paints the row's text in the primary colour; the check marks the account, the text stays normal.

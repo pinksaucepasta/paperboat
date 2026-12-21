@@ -489,6 +489,11 @@ class _ShareDialogState extends State<_ShareDialog> {
     final link = _link;
     final cs = Theme.of(context).colorScheme;
     return AlertDialog(
+      // Wider than the default so "Anyone with the link can open it · expires 1 Jan 2030" stays on one line.
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x6,
+      ),
       title: Text('Share ${widget.file.name}'),
       content: SingleChildScrollView(
         child: link == null ? _form(context) : _done(context, link, cs),

@@ -33,6 +33,8 @@ class Strips {
   }
 
   Future<AppModels> boot(FakeCore core, {bool settleFirst = true}) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTouch; // a phone is in touch mode
     final models = AppModels(
       core: core,
       settings: await Settings.load(
@@ -151,16 +153,13 @@ Future<void> motionStrips(Strips s) async {
   await s.strip('cold-start-answer', [16, 100, 200]);
   await s.settle();
 
-  // Home -> terminal (a tap on the machine opens it).
+  // Home -> the machine's page (a tap on the machine), then its New terminal.
   await s.boot(_home());
   await s.tap(find.text('nas'));
-  await s.strip('home-to-terminal', [16, 60, 120, 200, 300, 400]);
-
-  // Home -> the machine's page, from its menu.
-  await s.boot(_home());
-  await s.tapAndSettle(find.byTooltip('Actions for nas'));
-  await s.tap(find.text('Details'));
-  await s.strip('home-to-machine-page', [16, 60, 120, 200, 300, 400]);
+  await s.strip('home-to-machine', [16, 60, 120, 200, 300, 400]);
+  await s.settle();
+  await s.tap(find.text('New terminal'));
+  await s.strip('machine-to-terminal', [16, 60, 120, 200, 300, 400]);
 
   // The drawer opens, and a destination is chosen: the page behind it changes while the drawer closes.
   await s.boot(_home());

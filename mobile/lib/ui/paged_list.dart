@@ -391,7 +391,7 @@ class _PagedListState<T> extends State<PagedList<T>>
   Widget _body(ColorScheme cs, TextTheme text, TextStyle? muted) {
     return AsyncContent(
       state: _state,
-      skeleton: const TwoLineListSkeleton(),
+      skeleton: const ListSkeleton(),
       failed: (context) => ListView(
         padding: const EdgeInsets.all(Space.x4),
         children: [

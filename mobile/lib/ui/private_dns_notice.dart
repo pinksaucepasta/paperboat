@@ -50,6 +50,8 @@ class PrivateDnsNotice extends StatelessWidget {
             child: TextButton(
               onPressed: () => _open(context),
               style: TextButton.styleFrom(
+                padding:
+                    EdgeInsets.zero, // its label lines up with the text above
                 foregroundColor: Theme.of(context)
                     .colorScheme
                     .onTertiaryContainer,

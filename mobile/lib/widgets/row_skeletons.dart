@@ -111,3 +111,56 @@ class LinesSkeleton extends StatelessWidget {
     ),
   );
 }
+
+/// A row of the Terminals, Previews and Tunnels lists: a status dot and three lines (name, where, state).
+class ListRowSkeleton extends StatelessWidget {
+  const ListRowSkeleton({super.key, required this.widthFactor});
+
+  final double widthFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    return TapRow(
+      child: Row(
+        children: [
+          const Skeleton(width: 8, height: 8),
+          const SizedBox(width: Space.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FractionallySizedBox(
+                  widthFactor: 0.3 * widthFactor,
+                  child: const Skeleton(height: 16),
+                ),
+                const SizedBox(height: Space.x2),
+                FractionallySizedBox(
+                  widthFactor: 0.55 * widthFactor,
+                  child: const Skeleton(height: 13),
+                ),
+                const SizedBox(height: 6),
+                FractionallySizedBox(
+                  widthFactor: 0.4 * widthFactor,
+                  child: const Skeleton(height: 13),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Six list rows, for a PagedList's first load.
+class ListSkeleton extends StatelessWidget {
+  const ListSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var i = 0; i < 6; i++)
+        ListRowSkeleton(widthFactor: i.isEven ? 1 : 0.8),
+    ],
+  );
+}

@@ -33,6 +33,9 @@ Future<List<String>> screensFlow(
     FakeCore core, {
     Map<String, String> stored = const {},
   }) async {
+    // A phone is in touch mode: no keyboard focus highlight (the tests default to traditional mode, which draws it).
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTouch;
     final models = AppModels(
       core: core,
       settings: await Settings.load(
