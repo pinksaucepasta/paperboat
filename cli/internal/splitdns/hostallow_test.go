@@ -75,7 +75,7 @@ func serve(proxy *Proxy, method, host, path string) *httptest.ResponseRecorder {
 	return recorder
 }
 
-// A dev server with a Host allow-list refuses the browser's *.ppr.boats-style name; the gateway must reach it
+// A dev server with a Host allow-list refuses the browser's private-name host (*.<browser domain>); the gateway must reach it
 // without the user editing its config: the first GET is sent again with localhost, and the service keeps being sent it.
 func TestGatewayReachesDevServerThatRefusesTheBrowserHostName(t *testing.T) {
 	for name, refusal := range map[string]struct {
