@@ -270,7 +270,7 @@ function UsageTable({ perMachine, children }: { perMachine: boolean; children: R
         <col className="hidden w-[24%] lg:table-column" />
         <col className="hidden w-[12%] sm:table-column" />
         <col className="hidden w-[12%] sm:table-column" />
-        <col className="w-[14%]" />
+        <col className="w-24" />
       </colgroup>
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
