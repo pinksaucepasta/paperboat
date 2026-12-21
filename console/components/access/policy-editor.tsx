@@ -14,6 +14,7 @@ import {
   type Validation,
 } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
+import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { ErrorMessage } from "@/components/error-reference"
@@ -54,24 +55,30 @@ export function PolicyEditor({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span className="flex-1">
+        <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
           {savedBy(policy)}
         </span>
         {editable && (
           <>
+            <SchemaHelp file="policy" />
             <Button
               variant="outline"
+              size="lg"
               disabled={!formattable}
               title={formattable ? undefined : "Format works on a file without comments that parses"}
               onClick={() => onChange(JSON.stringify(parsePolicy(text), null, 2) + "\n")}
             >
               Format
             </Button>
-            <Button variant="outline" onClick={() => (checked === text ? validation.refetch() : setChecked(text))}>
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => (checked === text ? validation.refetch() : setChecked(text))}
+            >
               Validate
             </Button>
-            <Button variant="outline" disabled={!dirty} onClick={() => onChange(policy.policy)}>
+            <Button variant="outline" size="lg" disabled={!dirty} onClick={() => onChange(policy.policy)}>
               Discard
             </Button>
             <Button size="lg" disabled={!dirty} onClick={() => setReviewing(true)}>
@@ -81,10 +88,6 @@ export function PolicyEditor({
         )}
       </div>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
-      <p className="text-xs text-muted-foreground">
-        Sections: groups, tags, rules, tests and config_sync (the repository machines sync config with, for all machines
-        or a tag).
-      </p>
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
       <ValidationResult
         validation={validation.data}

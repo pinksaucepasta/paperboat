@@ -783,6 +783,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 	required := map[string][]string{
 		"/.well-known/jwks.json":                                             {"get"},
 		"/v1/client-configuration":                                           {"get"},
+		"/v1/schemas/{name}":                                                 {"get"},
 		"/healthz":                                                           {"get"},
 		"/v1/server-version":                                                 {"get"},
 		"/v1/client-caps":                                                    {"get"},

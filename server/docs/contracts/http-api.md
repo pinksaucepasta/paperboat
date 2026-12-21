@@ -67,6 +67,7 @@ Responses:
 
 - `GET /.well-known/jwks.json`
 - `GET /v1/client-configuration`
+- `GET /v1/schemas/{name}`: the JSON Schema of the `policy`, `recipe` or `config-sync` file, public, without the envelope
 - `GET /healthz`
 - `GET /readyz`
 

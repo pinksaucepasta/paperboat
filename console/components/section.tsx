@@ -1,8 +1,7 @@
 "use client"
 
-import { InfoIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/info-tip"
 import { cn } from "@/lib/utils"
 
 type Heading = {
@@ -25,22 +24,10 @@ export function SectionHeading({ title, id, info, action, className }: Heading &
       <h2 id={id} className={cn("flex items-center gap-1.5 text-sm font-medium", className)}>
         <span className="trim-cap">{title}</span>
         {info && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className="inline-flex text-muted-foreground hover:text-foreground"
-                  aria-label={`About ${title.toLowerCase()}`}
-                />
-              }
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-72 flex-col items-start gap-1 py-2">
-              <span className="font-medium">{info.title}</span>
-              <span className="opacity-80">{info.body}</span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTip label={`About ${title.toLowerCase()}`}>
+            <span className="font-medium">{info.title}</span>
+            <span className="text-muted-foreground">{info.body}</span>
+          </InfoTip>
         )}
       </h2>
       {action && <div className="ml-auto">{action}</div>}

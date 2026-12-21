@@ -18,13 +18,13 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
+import { cn } from "@/lib/utils"
 
 /*
  * Pieces shared by the machine-scoped lists (Terminals, Previews, Tunnels), so they look and
- * behave the same: the search field, the view toggle with counts, the machine scope, and the
+ * behave the same: the toolbar (search, filters, actions), the machine scope, and the
  * confirmation for destructive row actions.
  */
 
@@ -155,35 +155,45 @@ export function SearchField({
   )
 }
 
-/** Two or three views of one list (Open / Closed, Live / Ended) with their counts. */
-export function ViewToggle<View extends string>({
-  value,
-  onChange,
-  views,
+/**
+ * The row above every list (DESIGN.md, Tabs and filters): search, Filter, and the list's actions on the right;
+ * the applied filters are chips on the line below, with `summary` after them ("12 machines"). On a phone the
+ * search takes its own line when there is more than one control beside it.
+ */
+export function ListToolbar({
+  search,
+  filters = [],
+  summary,
+  children,
 }: {
-  value: View
-  onChange: (view: View) => void
-  views: { value: View; label: string; count?: number }[]
+  search?: { value: string; onChange: (value: string) => void; placeholder: string }
+  filters?: ListFilter[]
+  summary?: React.ReactNode
+  /** The list's actions, at the right end. */
+  children?: React.ReactNode
 }) {
+  const applied = filters.filter((filter) => filter.value)
+  const menu = filters.some((filter) => !filter.required)
   return (
-    <ToggleGroup
-      value={[value]}
-      onValueChange={(next) => next[0] && onChange(next[0] as View)}
-      variant="outline"
-      spacing={0}
-    >
-      {views.map((view) => (
-        <ToggleGroupItem key={view.value} value={view.value} className="gap-1.5">
-          {view.label}{" "}
-          {"count" in view && view.count === undefined ? (
-            // The count is coming: hold its place so the toggle doesn't widen when it lands.
-            <Skeleton className="h-2.5 w-3" />
-          ) : (
-            <span className="text-muted-foreground tabular-nums">{view.count ?? ""}</span>
-          )}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {search && (
+          <div className={cn("sm:w-auto sm:max-w-sm sm:flex-1", menu && children ? "w-full" : "min-w-0 flex-1")}>
+            <SearchField {...search} />
+          </div>
+        )}
+        {menu && <FilterMenu filters={filters} />}
+        {children && <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>}
+      </div>
+      {applied.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-applied-filters>
+          {applied.map((filter) => (
+            <FilterChip key={filter.key} filter={filter} />
+          ))}
+          {summary && <span className="px-1 text-xs text-muted-foreground tabular-nums">{summary}</span>}
+        </div>
+      )}
+    </div>
   )
 }
 

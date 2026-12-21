@@ -254,6 +254,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
 		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))
 		if opts.MintKeys != nil {

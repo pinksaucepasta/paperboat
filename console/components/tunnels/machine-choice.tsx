@@ -72,7 +72,7 @@ export function MachineChoice({
                       <span className="truncate-x trim-cap">{machine.alias}</span>
                       <StatusDot online={machine.online} />
                     </span>
-                    {!ok && <span className="text-xs">{machine.online ? "Not supported" : "Offline"}</span>}
+                    {!ok && <span className="shrink-0 text-xs">{machine.online ? "Not supported" : "Offline"}</span>}
                   </CommandItem>
                 )
               })}

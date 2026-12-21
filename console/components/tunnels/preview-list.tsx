@@ -20,7 +20,8 @@ import { ListPager } from "@/components/list-pager"
 import { formatRelative } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { NewPreviewButton, NewPreviewDialog } from "@/components/tunnels/new-preview"
-import { ConfirmAction, SearchField, useListScope, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -149,81 +150,78 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   const remembered = lastEmpty === undefined && counts.isPending && !q
 
   const list = (
-    <section className="flex flex-col gap-3">
-      {/* On a phone the search takes its own line, so the toggle and buttons keep their size. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full sm:w-auto sm:max-w-sm sm:flex-1">
-          <SearchField value={search} onChange={setSearch} placeholder="Search previews" />
-        </div>
-        <ViewToggle
-          value={view}
-          onChange={setView}
-          views={[
-            { value: "live", label: "Live", count: counts.data?.live },
-            { value: "ended", label: "Ended", count: counts.data?.ended },
-          ]}
-        />
-        <div className="ml-auto flex gap-2">
+    <section className="flex flex-col gap-6">
+      <PageTabs
+        label="Previews"
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: "live", title: "Live", count: counts.data?.live },
+          { id: "ended", title: "Ended", count: counts.data?.ended },
+        ]}
+      />
+      <div {...tabPanelProps(view)} className="flex flex-col gap-3">
+        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}>
           <NewPreviewButton machine={machine} onOpen={onNew} />
-        </div>
-      </div>
-
-      <div>
-        <table className="w-full table-fixed text-sm">
-          <colgroup>
-            <col />
-            {!scope && <col className="hidden w-[14%] md:table-column" />}
-            <col className="hidden w-[18%] lg:table-column" />
-            <col className="hidden w-[14%] sm:table-column" />
-            {view === "live" && <col className="hidden w-[18%] md:table-column" />}
-            <col className="w-12" />
-          </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Address</th>
-              {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden lg:table-cell">Forwards to</th>
-              <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
-              {view === "live" && <th className="hidden md:table-cell">Status</th>}
-              <th className="w-12" aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {query.isPending ? (
-              <TableRowsSkeleton
-                rows={
-                  lastRows ?? Math.min((view === "live" ? counts.data?.live : counts.data?.ended) ?? 12, cursorPageSize)
-                }
-                columns={[
-                  { bar: "w-56" },
-                  !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                  { className: "hidden lg:table-cell", bar: "w-32" },
-                  { className: "hidden sm:table-cell", bar: "w-20" },
-                  view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
-                  { empty: true },
-                ]}
-              />
-            ) : (
-              shown.map((preview) => (
-                <Row
-                  key={preview.id}
-                  preview={preview}
-                  now={now}
-                  machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
+        </ListToolbar>
+        <div>
+          <table className="w-full table-fixed text-sm">
+            <colgroup>
+              <col />
+              {!scope && <col className="hidden w-[14%] md:table-column" />}
+              <col className="hidden w-[18%] lg:table-column" />
+              <col className="hidden w-[14%] sm:table-column" />
+              {view === "live" && <col className="hidden w-[18%] md:table-column" />}
+              <col className="w-12" />
+            </colgroup>
+            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                <th>Address</th>
+                {!scope && <th className="hidden md:table-cell">Machine</th>}
+                <th className="hidden lg:table-cell">Forwards to</th>
+                <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
+                {view === "live" && <th className="hidden md:table-cell">Status</th>}
+                <th className="w-12" aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-divider border-b border-divider">
+              {query.isPending ? (
+                <TableRowsSkeleton
+                  rows={
+                    lastRows ??
+                    Math.min((view === "live" ? counts.data?.live : counts.data?.ended) ?? 12, cursorPageSize)
+                  }
+                  columns={[
+                    { bar: "w-56" },
+                    !scope && { className: "hidden md:table-cell", bar: "w-20" },
+                    { className: "hidden lg:table-cell", bar: "w-32" },
+                    { className: "hidden sm:table-cell", bar: "w-20" },
+                    view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
+                    { empty: true },
+                  ]}
                 />
-              ))
-            )}
-          </tbody>
-        </table>
-        {query.data && (
-          <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
-        )}
-        {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
-        {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {q ? `No previews match “${q}”` : view === "live" ? "Nothing is live." : "No ended previews"}
-          </p>
-        )}
+              ) : (
+                shown.map((preview) => (
+                  <Row
+                    key={preview.id}
+                    preview={preview}
+                    now={now}
+                    machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
+                  />
+                ))
+              )}
+            </tbody>
+          </table>
+          {query.data && (
+            <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
+          )}
+          {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
+          {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              {q ? `No previews match “${q}”` : view === "live" ? "Nothing is live." : "No ended previews"}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   )

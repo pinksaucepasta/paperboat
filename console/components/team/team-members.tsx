@@ -34,7 +34,8 @@ import { TeamSecurity } from "@/components/team/team-security"
 import { RecordingSettings } from "@/components/recordings/recording-settings"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { ConfirmAction, SearchField, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
 import { DangerZone as DangerZonePanel, Section, SettingRow } from "@/components/section"
@@ -172,21 +173,17 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
       {team.data.suspended && <SuspendedNotice owner={actor === "owner"} />}
 
       {tabs.length > 1 && (
-        <nav className="-mb-4 flex gap-1 border-b border-divider" aria-label="Team">
-          {tabs.map((value) => (
-            <Link
-              key={value}
-              href={value === "members" ? "/team" : `/team?team=${encodeURIComponent(team.data.team_id)}&tab=${value}`}
-              scroll={false}
-              className={cn(
-                "-mb-px border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground hover:text-foreground",
-                tab === value && "border-foreground text-foreground",
-              )}
-            >
-              {tabTitles[value]}
-            </Link>
-          ))}
-        </nav>
+        <div className="-mb-4">
+          <PageTabs
+            label="Team"
+            value={tab}
+            tabs={tabs.map((id) => ({
+              id,
+              title: tabTitles[id],
+              href: id === "members" ? "/team" : `/team?team=${encodeURIComponent(team.data.team_id)}&tab=${id}`,
+            }))}
+          />
+        </div>
       )}
       {securityTab && tab === "security" ? (
         <TeamSecurity team={team.data} emails={emails} />
@@ -199,32 +196,32 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           <MachineRequests team={team.data} admin={admin} me={me.data} />
           <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
 
-          <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <ViewToggle
-                value={view}
-                onChange={setView}
-                views={[
-                  { value: "members", label: "Members", count: members.length },
-                  ...(admin ? [{ value: "invitations" as const, label: "Invitations", count: pending.length }] : []),
-                ]}
-              />
-              <div className="ml-auto w-full max-w-sm">
-                <SearchField value={search} onChange={setSearch} placeholder="Search by name or email" />
-              </div>
+          <section className="flex flex-col gap-6">
+            <PageTabs
+              id="people"
+              label="People"
+              value={view}
+              onChange={setView}
+              tabs={[
+                { id: "members", title: "Members", count: members.length },
+                ...(admin ? [{ id: "invitations" as const, title: "Invitations", count: pending.length }] : []),
+              ]}
+            />
+            <div {...tabPanelProps(view, "people")} className="flex flex-col gap-3">
+              <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search by name or email" }} />
+              {view === "members" ? (
+                <MembersTable team={team.data} members={shownMembers} emails={emails} me={me.data} actor={actor} />
+              ) : invitations.isError ? (
+                <div className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
+                  Couldn’t load invitations.
+                  <Button variant="outline" size="sm" onClick={() => invitations.refetch()}>
+                    Retry
+                  </Button>
+                </div>
+              ) : (
+                <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
+              )}
             </div>
-            {view === "members" ? (
-              <MembersTable team={team.data} members={shownMembers} emails={emails} me={me.data} actor={actor} />
-            ) : invitations.isError ? (
-              <div className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
-                Couldn’t load invitations.
-                <Button variant="outline" size="sm" onClick={() => invitations.refetch()}>
-                  Retry
-                </Button>
-              </div>
-            ) : (
-              <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
-            )}
           </section>
 
           {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
@@ -278,21 +275,19 @@ function TeamSkeleton() {
           Invite members
         </Button>
       </header>
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <ViewToggle
-            value="members"
-            onChange={() => {}}
-            views={[
-              { value: "members", label: "Members" },
-              { value: "invitations", label: "Invitations" },
-            ]}
-          />
-          <div className="ml-auto w-full max-w-sm">
-            <SearchField value="" onChange={() => {}} placeholder="Search by name or email" />
-          </div>
+      <section className="flex flex-col gap-6">
+        <PageTabs
+          label="People"
+          value="members"
+          tabs={[
+            { id: "members", title: "Members", count: undefined },
+            { id: "invitations", title: "Invitations", count: undefined },
+          ]}
+        />
+        <div className="flex flex-col gap-3">
+          <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
+          <ListSkeleton rows={4} />
         </div>
-        <ListSkeleton rows={4} />
       </section>
     </div>
   )

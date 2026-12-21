@@ -17,9 +17,8 @@ import {
 import { teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { Choice } from "@/components/choice"
 import { ListPager } from "@/components/list-pager"
-import { useListScope, useUrlFilter } from "@/components/list-toolbar"
+import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
@@ -84,19 +83,17 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   return (
     <section className="flex flex-col gap-3">
       <RecordingAccess teamId={teamId} />
-      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        Show
-        <Choice
-          name="recording-kind"
-          label={kind ? `${recordingKinds[kind]}s` : "All recordings"}
-          value={kind ?? "all"}
-          options={[
-            { value: "all", label: "All recordings" },
-            ...Object.entries(recordingKinds).map(([value, label]) => ({ value, label: `${label}s` })),
-          ]}
-          onChange={setKind}
-        />
-      </span>
+      <ListToolbar
+        filters={[
+          {
+            key: "kind",
+            label: "Kind",
+            value: kind,
+            options: { terminal: "Terminals", exec: "Commands" },
+            onChange: (next) => setKind(next ?? "all"),
+          },
+        ]}
+      />
       <table className="w-full table-fixed text-sm" data-recordings>
         <colgroup>
           {!scope && <col className="w-[22%]" />}

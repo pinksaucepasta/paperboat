@@ -24,7 +24,7 @@ import { SendFilesButton, SendFilesDialog, SendToMachineDialog } from "@/compone
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
-import { ConfirmAction, SearchField, useListScope } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
 import { MachineChooser } from "@/components/machine-chooser"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -158,24 +158,21 @@ function MachineInbox({ machineId }: { machineId: string }) {
         </Empty>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <SearchField value={search} onChange={setSearch} placeholder="Search files" />
-            <div className="ml-auto flex items-center gap-2">
-              {selectedRows.length > 0 && (
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  className="text-destructive"
-                  onClick={() => setDeletingSelected(true)}
-                >
-                  <TrashIcon data-icon="inline-start" />
-                  Delete {selectedRows.length}
-                </Button>
-              )}
-              <ShareFileButton machine={machine} />
-              <SendFilesButton machine={machine} />
-            </div>
-          </div>
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search files" }}>
+            {selectedRows.length > 0 && (
+              <Button
+                variant="secondary"
+                size="lg"
+                className="text-destructive"
+                onClick={() => setDeletingSelected(true)}
+              >
+                <TrashIcon data-icon="inline-start" />
+                Delete {selectedRows.length}
+              </Button>
+            )}
+            <ShareFileButton machine={machine} />
+            <SendFilesButton machine={machine} />
+          </ListToolbar>
 
           <table className="w-full table-fixed text-sm">
             <colgroup>

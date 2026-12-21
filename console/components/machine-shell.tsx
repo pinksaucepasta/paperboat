@@ -7,11 +7,11 @@ import { createContext, useContext } from "react"
 import { meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
-import { cn } from "@/lib/utils"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
 import { CrumbLink, PageHeader } from "@/components/page-header"
+import { PageTabs } from "@/components/page-tabs"
 import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
@@ -112,39 +112,18 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   )
 }
 
-/* The machine page's tabs; the Network page passes its own `tabs`. The divider is on a wrapper and the row overlaps it by 1px, so the active underline sits on the
-   line without the tabs overflowing (which, with sideways scrolling on, made the row scroll vertically too). */
-export function MachineTabs({
-  base,
-  tab,
-  tabs = machineTabs,
-}: {
-  base?: string
-  tab?: string
-  tabs?: { slug: string; title: string }[]
-}) {
-  const tabClass = (slug: string) =>
-    cn(
-      "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
-      tab === slug && "border-foreground text-foreground",
-    )
+/** The machine page's tabs. Without a machine yet (the prerendered shell) they keep their place as labels. */
+function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
-    <div className="border-b border-divider">
-      <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden">
-        {tabs.map(({ slug, title }) =>
-          // Without a machine yet (the prerendered shell) the tabs keep their place as labels.
-          base === undefined ? (
-            <span key={slug} className={tabClass(slug)}>
-              {title}
-            </span>
-          ) : (
-            <Link key={slug} href={slug ? `${base}/${slug}` : base} className={tabClass(slug)}>
-              {title}
-            </Link>
-          ),
-        )}
-      </nav>
-    </div>
+    <PageTabs
+      label="Machine"
+      value={tab}
+      tabs={machineTabs.map(({ slug, title }) => ({
+        id: slug,
+        title,
+        href: base && (slug ? `${base}/${slug}` : base),
+      }))}
+    />
   )
 }
 
