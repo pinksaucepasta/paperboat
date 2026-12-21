@@ -218,6 +218,18 @@ func newFailureTrace(t *testing.T) *failureTrace {
 	return tr
 }
 
+// seen reports whether a logged line contains text.
+func (tr *failureTrace) seen(text string) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for _, line := range tr.lines {
+		if strings.Contains(line, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func (tr *failureTrace) logf(label string) logger.Logf {
 	return func(format string, args ...any) {
 		line := time.Now().Format("15:04:05.000000") + " " + label + " " + fmt.Sprintf(format, args...)

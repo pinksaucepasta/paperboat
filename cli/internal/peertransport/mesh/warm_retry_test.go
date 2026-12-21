@@ -60,6 +60,14 @@ func TestFailedDialKeepsThePeerAndRestartsOnlyAnUnansweredHandshake(t *testing.T
 		t.Fatal(err)
 	}
 	waitState(device.PeerSessionHandshake)
+	// The host's handshake worker looks the peer up some milliseconds after the packet arrives. Lifting the refusal
+	// or restarting the client before it did let the host answer a handshake the client had dropped, and the
+	// client's next initiation then fell inside wireguard-go's 20 ms flood limit: 5 s until the next one (macOS CI).
+	for deadline := time.Now().Add(5 * time.Second); !trace.seen("host wg: [v2] Received invalid initiation message"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the host never refused the client's initiation")
+		}
+	}
 	_ = c.Close()
 	client.RestartUnansweredHandshake(peer)
 	waitState(device.PeerSessionNone)
