@@ -75,7 +75,9 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
+    // Online machines first, always; then by name.
     int byName(Machine a, Machine b) {
+      if (a.online != b.online) return a.online ? -1 : 1;
       final c = a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
       return c != 0 ? c : a.id.compareTo(b.id);
     }

@@ -4,6 +4,8 @@ import '../../state/app_models.dart';
 import '../../theme/space.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/tap_row.dart';
+import '../format.dart';
+import '../machine_row.dart';
 import 'choose_machine_sheet.dart';
 import 'machine_order.dart';
 
@@ -117,16 +119,16 @@ class _ScopeSheetState extends State<_ScopeSheet> {
                   onTap: m.filesReady ? () => widget.onChosen(m.id) : null,
                   child: Row(
                     children: [
+                      Icon(
+                        platformIcon(m.platform),
+                        color: cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: Space.x3),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              m.alias,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.titleMedium,
-                            ),
+                            MachineName(m),
                             if (!m.filesReady)
                               Text(
                                 filesReason(

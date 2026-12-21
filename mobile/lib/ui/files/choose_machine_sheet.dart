@@ -7,9 +7,9 @@ import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/sheets.dart';
-import '../../widgets/status_dot.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
+import '../machine_row.dart';
 import 'machine_order.dart';
 
 String _filesWord(List<LocalFile> files) =>
@@ -104,16 +104,16 @@ class _ChooseMachineState extends State<_ChooseMachine> {
                     onTap: m.filesReady ? () => widget.onChosen(m) : null,
                     child: Row(
                       children: [
+                        Icon(
+                          platformIcon(m.platform),
+                          color: cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: Space.x3),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                m.alias,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.titleMedium,
-                              ),
+                              MachineName(m),
                               if (!m.filesReady)
                                 Text(
                                   filesReason(
@@ -128,18 +128,6 @@ class _ChooseMachineState extends State<_ChooseMachine> {
                             ],
                           ),
                         ),
-                        if (m.filesReady) ...[
-                          const SizedBox(width: Space.x2),
-                          const StatusDot(on: true),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Connected',
-                            style: text.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ],
                     ),
                   ),
               ],

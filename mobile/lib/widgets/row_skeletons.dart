@@ -7,7 +7,7 @@ import 'tap_row.dart';
 /// The skeletons of the app's row types, each built from the real row's own layout (same height, same lines), so the
 /// content that replaces one does not move. Nothing else in the app builds a [Skeleton].
 
-/// A machine row: the avatar tile and two lines.
+/// A machine row: the avatar tile and three lines (name, name address, IP).
 class MachineRowSkeleton extends StatelessWidget {
   const MachineRowSkeleton({super.key, required this.widthFactor});
 
@@ -32,7 +32,12 @@ class MachineRowSkeleton extends StatelessWidget {
                 const SizedBox(height: Space.x2),
                 FractionallySizedBox(
                   widthFactor: 0.6 * widthFactor,
-                  child: const Skeleton(height: 14),
+                  child: const Skeleton(height: 13),
+                ),
+                const SizedBox(height: 6),
+                FractionallySizedBox(
+                  widthFactor: 0.45 * widthFactor,
+                  child: const Skeleton(height: 13),
                 ),
               ],
             ),

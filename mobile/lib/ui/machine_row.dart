@@ -10,6 +10,38 @@ import 'format.dart';
 /// What the ⋮ menu (and a long press) offers on a machine.
 enum MachineAction { terminal, browser, files, details, copyName }
 
+/// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
+/// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
+class MachineName extends StatelessWidget {
+  const MachineName(this.machine, {super.key});
+
+  final Machine machine;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            machine.alias,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        const SizedBox(width: Space.x2),
+        Tooltip(
+          message: machineStatus(machine, DateTime.now()),
+          child: Semantics(
+            label: machine.online ? 'Connected' : 'Offline',
+            child: StatusDot(on: machine.online),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// A machine: tap opens its terminal at once (ConnectBot, Termius); the ⋮ menu or a long press holds the rest
 /// (Tailscale). The leading tile says a terminal is ready; a line under the name says why one is not.
 class MachineRow extends StatefulWidget {
@@ -44,6 +76,7 @@ class _MachineRowState extends State<MachineRow> {
     final ready = machine.terminalReady;
     final name = machine.dnsName ?? machine.address;
     final why = machine.online ? blockedWord(machine.terminalWhy) : null;
+    final mono = AppText.mono(size: 13).copyWith(color: cs.onSurfaceVariant);
     return Semantics(
       hint: ready ? 'Opens terminal' : 'Opens details',
       child: TapRow(
@@ -52,54 +85,36 @@ class _MachineRowState extends State<MachineRow> {
         minHeight: 72,
         child: Row(
           children: [
-            // One look for every machine: whether it is online is the dot and the word beside its name, not a colour here.
+            // One look for every machine, whatever its state: the icon is its operating system, and whether it is
+            // online is the dot after its name.
             CircleAvatar(
               backgroundColor: cs.surfaceContainerHighest,
               foregroundColor: ready ? cs.onSurface : cs.onSurfaceVariant,
-              child: const Icon(Icons.terminal),
+              child: Icon(platformIcon(machine.platform)),
             ),
             const SizedBox(width: Space.x3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    machine.alias,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
-                  ),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: Space.x2,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          StatusDot(on: machine.online),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              machineStatus(machine, DateTime.now()),
-                              style: muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (machine.platform.isNotEmpty) ...[
-                        Text('·', style: muted),
-                        Text(platformName(machine.platform), style: muted),
-                      ],
-                    ],
-                  ),
-                  if (name != null)
+                  MachineName(machine),
+                  if (machine.dnsName != null)
                     Text(
-                      name,
+                      machine.dnsName!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.mono(size: 13)
-                          .copyWith(color: cs.onSurfaceVariant),
+                      style: mono,
                     ),
+                  if (machine.address != null)
+                    Text(
+                      machine.address!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mono,
+                    ),
+                  // A machine waiting for approval or revoked is not "offline": the dot cannot say so.
+                  if (machine.state == 'pending' || machine.state == 'revoked')
+                    Text(machineStatus(machine, DateTime.now()), style: muted),
                   if (widget.openTerminals > 0)
                     Text(
                       widget.openTerminals == 1

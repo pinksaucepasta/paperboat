@@ -19,11 +19,40 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     expect(find.text('nas'), findsOneWidget);
-    expect(find.text('Connected'), findsOneWidget);
     expect(find.text('nas.example.test'), findsOneWidget);
-    expect(find.text('Linux'), findsOneWidget);
+    expect(find.text('100.127.0.5'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    // The status and the system are no words on the row: a dot after the name and an icon for the operating system.
+    expect(find.text('Connected'), findsNothing);
+    expect(find.text('Linux'), findsNothing);
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget); // nas, Linux
+    expect(find.byIcon(Icons.laptop_mac), findsOneWidget); // laptop, macOS
+  });
+
+  testWidgets(
+    'the dot after the name says Connected or Offline, and when it was seen',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, FakeCore());
+      expect(find.bySemanticsLabel('Connected'), findsOneWidget);
+      expect(find.bySemanticsLabel('Offline'), findsOneWidget);
+      expect(find.byTooltip('Connected'), findsOneWidget);
+      expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
+      handle.dispose();
+    },
+  );
+
+  testWidgets('online machines come first, then by name', (tester) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([laptop, desk, nas, pi]);
+    await pumpApp(tester, core);
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('desk'), lessThan(top('nas')));
+    expect(top('nas'), lessThan(top('pi')));
+    expect(
+      top('pi'),
+      lessThan(top('laptop')),
+    ); // offline last, though "laptop" sorts before "nas"
   });
 
   testWidgets('shows placeholders only once the list has loaded for a while', (
