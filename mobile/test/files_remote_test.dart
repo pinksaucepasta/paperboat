@@ -5,7 +5,6 @@ import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/remote_inbox_model.dart';
-import 'package:paperboat/theme/motion.dart';
 import 'package:paperboat/ui/files/remote_inbox.dart';
 import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/widgets/skeleton.dart';
@@ -224,8 +223,6 @@ void main() {
       of: find.byType(RemoteInboxSection),
       matching: find.byType(Skeleton),
     );
-    expect(loading, findsNothing);
-    await tester.pump(Motion.skeletonDelay + const Duration(milliseconds: 50));
     expect(loading, findsWidgets);
 
     await tester.pump(RemoteInboxModel.loadTimeout);

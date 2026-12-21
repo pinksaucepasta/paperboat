@@ -458,19 +458,10 @@ void main() {
       expect(find.text('Automatic: Paperboat Light'), findsOneWidget);
       await tester.tap(find.text('Theme'));
       await settle(tester);
-      await tester.scrollUntilVisible(
-        find.text('Nord'),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(DraggableScrollableSheet),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.ensureVisible(find.text('Nord'));
-      await tester.tap(find.text('Nord'));
+      await tester.tap(find.text('Dracula'));
       await settle(tester);
-      expect(models.terminalPrefs.themeId, 'nord');
-      expect(find.text('Nord'), findsOneWidget);
+      expect(models.terminalPrefs.themeId, 'dracula');
+      expect(find.text('Dracula'), findsOneWidget);
     });
 
     testWidgets(

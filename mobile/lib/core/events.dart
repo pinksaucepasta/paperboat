@@ -31,6 +31,12 @@ sealed class CoreEvent {
           for (final k in kinds)
             if (k is String) k,
       }),
+      'workspace' => WorkspaceEvent(
+        id: asText(j['id']) ?? '',
+        name: asText(j['name']) ?? '',
+        message: asText(j['message']),
+        error: asText(j['error']),
+      ),
       _ => null,
     };
   }

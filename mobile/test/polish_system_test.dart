@@ -145,10 +145,23 @@ void main() {
     (tester) async {
       final core = FakeCore();
       await pumpApp(tester, core);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      // The framework only allows the steps in order: resumed, inactive, hidden, paused, and back the same way.
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       await tester.pump();
       expect(core.calls, contains('app.foreground false'));
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       await tester.pump();
       expect(core.calls.last, isNot('app.foreground false'));
       expect(core.calls, contains('app.foreground true'));

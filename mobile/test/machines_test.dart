@@ -55,14 +55,10 @@ void main() {
     ); // offline last, though "laptop" sorts before "nas"
   });
 
-  testWidgets('shows placeholders only once the list has loaded for a while', (
-    tester,
-  ) async {
+  testWidgets('shows placeholders while the list loads', (tester) async {
     final core = FakeCore()..onMachines = () => Completer<MachineList>().future;
     await pumpApp(tester, core);
-    // A reply faster than the delay never flashes a skeleton.
-    expect(find.byType(Skeleton), findsNothing);
-    await tester.pump(Motion.skeletonDelay + const Duration(milliseconds: 50));
+    // pumpApp ran past the delay: the placeholders are up (that none show before it is polish_system_test's).
     expect(find.byType(Skeleton), findsWidgets);
     expect(find.text('nas'), findsNothing);
   });

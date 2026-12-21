@@ -151,11 +151,12 @@ class _PagedListState<T> extends State<PagedList<T>>
     if (seen == null) unawaited(_showKept());
   }
 
-  /// The app asks for a quiet read: it came back to the front, or the core says this kind of list moved. A list the
+  /// The app asks for a read: it came back to the front, a page was chosen again, or the core says this kind of list
+  /// moved. Quiet when there are rows (they stay); a list that never loaded or failed reads again too. A list the
   /// person has paged further keeps its rows (it would jump back to the first page).
   void _listsMoved() {
     final kind = widget.cacheKey.split(':').first;
-    if (_lists.covers(kind) && !_pagedFurther && _state == LoadState.ready) {
+    if (_lists.covers(kind) && !_pagedFurther) {
       unawaited(_load(keep: true));
     }
   }

@@ -9,7 +9,6 @@ import 'package:paperboat/app.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/state/app_models.dart';
-import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
 import 'harness.dart' show FakeTerminalController;
