@@ -1,0 +1,277 @@
+//go:build darwin || linux || windows
+
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/shared/admission"
+)
+
+type lanAuthorityAnswer struct {
+	kind, target string // empty kind: no service in the answer (exit)
+	err          error
+}
+
+// lanTestDialer returns a dialer whose server answer, DNS answers and dials the test controls; dialed records every
+// address it was asked to connect to.
+func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *[]string) *lanDialer {
+	d := newLANDialer(func(context.Context, nativeprivate.Binding) (nativePrivateAuthority, error) {
+		if answer.err != nil {
+			return nativePrivateAuthority{}, answer.err
+		}
+		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second)}
+		if answer.kind != "" {
+			authority.Service = &struct {
+				Kind   string `json:"kind"`
+				Target string `json:"target"`
+			}{answer.kind, answer.target}
+		}
+		return authority, nil
+	}, "machine_a", "boot_a", 7)
+	d.lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		var addrs []netip.Addr
+		for _, text := range dns[host] {
+			addrs = append(addrs, netip.MustParseAddr(text))
+		}
+		if len(addrs) == 0 {
+			return nil, errors.New("no such host")
+		}
+		return addrs, nil
+	}
+	d.interfaces = func() ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("fd12::10/64")}, nil
+	}
+	d.dial = func(_ context.Context, network, address string) (net.Conn, error) {
+		*dialed = append(*dialed, address)
+		client, peer := net.Pipe()
+		_ = peer.Close()
+		return client, nil
+	}
+	return d
+}
+
+func lanDialBinding(kind, target string) nativeprivate.Binding {
+	_, port, _ := net.SplitHostPort(target)
+	return nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: kind, ResourceID: "machine_a", OwnerEndpointID: "machine_a", RouteID: "tcp:" + port, ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1,
+		Protocol: "tcp", TargetScheme: "tcp", TargetAddress: target, ExpiresAt: time.Now().Add(time.Minute), InstallationGeneration: 7, BootID: "boot_a", PolicyGeneration: 2, AnnouncementGeneration: 3,
+		UserID: "user_a", CLIClientSessionID: "cli_a", AccessSessionID: "access_a"}
+}
+
+// admitAndDial runs the validator then the dialer, as ServeNativePrivateTCP does.
+func admitAndDial(d *lanDialer, b nativeprivate.Binding) error {
+	if err := d.validate(context.Background(), b); err != nil {
+		return err
+	}
+	conn, err := d.Dial(context.Background(), b)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	return err
+}
+
+func TestLANDialHostNameResolvesOnThisMachineAndDialsTheCheckedLiteral(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "nas.example.test"}, map[string][]string{"nas.example.test": {"192.168.1.20"}}, &dialed)
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "nas.example.test:445")); err != nil {
+		t.Fatal(err)
+	}
+	if len(dialed) != 1 || dialed[0] != "192.168.1.20:445" {
+		t.Fatalf("dialed %v, want the checked literal only", dialed)
+	}
+}
+
+func TestLANDialRefusesNamesResolvingToBlockedAddresses(t *testing.T) {
+	for name, answers := range map[string][]string{
+		"loopback":         {"127.0.0.1"},
+		"loopback v6":      {"::1"},
+		"metadata":         {"169.254.169.254"},
+		"metadata v6":      {"fd00:ec2::254"},
+		"alibaba metadata": {"100.100.100.200"},
+		"link-local":       {"169.254.10.1"},
+		"link-local v6":    {"fe80::1"},
+		"own address":      {"192.168.1.10"},
+		"own address v6":   {"fd12::10"},
+		"own broadcast":    {"192.168.1.255"},
+		"broadcast":        {"255.255.255.255"},
+		"unspecified":      {"0.0.0.0"},
+		"multicast":        {"224.0.0.251"},
+		"mapped loopback":  {"::ffff:127.0.0.1"},
+		"nat64 metadata":   {"64:ff9b::a9fe:a9fe"},
+		"mixed answers":    {"192.168.1.20", "127.0.0.1"},
+		"mixed metadata":   {"169.254.169.254", "192.168.1.20"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var dialed []string
+			d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "nas.example.test"}, map[string][]string{"nas.example.test": answers}, &dialed)
+			err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "nas.example.test:22"))
+			if !errors.Is(err, errLANTargetRefused) || !errors.Is(err, server.ErrNativePrivateBinding) || len(dialed) != 0 {
+				t.Fatalf("err=%v dialed=%v, want a refusal before any dial", err, dialed)
+			}
+		})
+	}
+}
+
+// DNS rebinding: the name resolves to a LAN address once, then to loopback. The flow dials the address checked when
+// it was admitted, and a later flow is checked again.
+func TestLANDialDialsTheCheckedLiteralUnderRebinding(t *testing.T) {
+	var dialed []string
+	dns := map[string][]string{"nas.example.test": {"192.168.1.20"}}
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "host", target: "nas.example.test"}, dns, &dialed)
+	lookups := 0
+	lookup := d.lookup
+	d.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		lookups++
+		addrs, err := lookup(ctx, host)
+		dns["nas.example.test"] = []string{"127.0.0.1"} // the next answer rebinds to loopback
+		return addrs, err
+	}
+	b := lanDialBinding(nativeprivate.KindLANService, "nas.example.test:22")
+	if err := admitAndDial(d, b); err != nil || lookups != 1 || len(dialed) != 1 || dialed[0] != "192.168.1.20:22" {
+		t.Fatalf("err=%v lookups=%d dialed=%v", err, lookups, dialed)
+	}
+	if err := admitAndDial(d, b); !errors.Is(err, errLANTargetRefused) || len(dialed) != 1 {
+		t.Fatalf("rebound answer: err=%v dialed=%v", err, dialed)
+	}
+}
+
+func TestLANDialSubnetContainment(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "subnet", target: "192.168.1.0/24"}
+	d := lanTestDialer(answer, nil, &dialed)
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:80")); err != nil || len(dialed) != 1 || dialed[0] != "192.168.1.20:80" {
+		t.Fatalf("inside the subnet: err=%v dialed=%v", err, dialed)
+	}
+	for _, target := range []string{"192.168.2.20:80", "10.0.0.1:80", "nas.example.test:80"} {
+		if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); !errors.Is(err, admission.ErrRevoked) {
+			t.Errorf("%s outside the subnet admitted: %v", target, err)
+		}
+	}
+	// The machine's own address and the subnet's broadcast are inside the CIDR and still refused.
+	for _, target := range []string{"192.168.1.10:80", "192.168.1.255:80"} {
+		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, target)); !errors.Is(err, errLANTargetRefused) {
+			t.Errorf("%s: err=%v, want refused", target, err)
+		}
+	}
+	answer.target = "192.168.1.0/16" // not canonical
+	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:80")); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("non-canonical subnet admitted: %v", err)
+	}
+}
+
+func TestLANDialHostMustBeThePublishedTarget(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "host", target: "192.168.1.20"}
+	d := lanTestDialer(answer, map[string][]string{"nas.example.test": {"192.168.1.20"}}, &dialed)
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22")); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"192.168.1.21:22", "nas.example.test:22"} {
+		if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); !errors.Is(err, admission.ErrRevoked) {
+			t.Errorf("%s admitted for the published host 192.168.1.20: %v", target, err)
+		}
+	}
+	answer.kind, answer.target = "", ""
+	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22")); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("LAN binding admitted without a service in the answer: %v", err)
+	}
+}
+
+func TestLANDialExitRefusesPrivateAddresses(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{}, map[string][]string{"www.example.test": {"203.0.113.5"}, "intranet.example.test": {"203.0.113.5", "10.0.0.8"}}, &dialed)
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "www.example.test:443")); err != nil || len(dialed) != 1 || dialed[0] != "203.0.113.5:443" {
+		t.Fatalf("public exit target: err=%v dialed=%v", err, dialed)
+	}
+	for _, target := range []string{"10.0.0.8:443", "172.16.0.1:443", "192.168.1.20:443", "100.64.0.1:443", "[fd00::1]:443", "intranet.example.test:443"} {
+		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, target)); !errors.Is(err, errLANTargetRefused) {
+			t.Errorf("exit to %s: err=%v, want refused", target, err)
+		}
+	}
+	if len(dialed) != 1 {
+		t.Fatalf("refused exit targets were dialed: %v", dialed)
+	}
+}
+
+func TestLANDialRequiresAdmissionAndThisMachine(t *testing.T) {
+	var dialed []string
+	answer := &lanAuthorityAnswer{kind: "subnet", target: "192.168.1.0/24"}
+	d := lanTestDialer(answer, nil, &dialed)
+	b := lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22")
+	if _, err := d.Dial(context.Background(), b); !errors.Is(err, server.ErrNativePrivateBinding) || len(dialed) != 0 {
+		t.Fatalf("unadmitted binding dialed: err=%v dialed=%v", err, dialed)
+	}
+	for _, change := range []func(*nativeprivate.Binding){func(b *nativeprivate.Binding) { b.OwnerEndpointID, b.ResourceID = "machine_b", "machine_b" },
+		func(b *nativeprivate.Binding) { b.BootID = "boot_b" }, func(b *nativeprivate.Binding) { b.InstallationGeneration = 8 }, func(b *nativeprivate.Binding) { b.ResourceKind = "machine_service" }} {
+		mutated := b
+		change(&mutated)
+		if err := d.validate(context.Background(), mutated); !errors.Is(err, admission.ErrRevoked) {
+			t.Errorf("foreign binding admitted: %v", err)
+		}
+	}
+	answer.err = admission.ErrRevoked
+	if err := d.validate(context.Background(), b); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("server revocation not passed on: %v", err)
+	}
+}
+
+// One access session cannot fill the machine's admission table; other sessions still get in.
+func TestLANDialScopesAreBoundedPerAccessSession(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{kind: "subnet", target: "192.168.0.0/16"}, nil, &dialed)
+	for index := range lanScopesPerGrant {
+		target := netip.AddrPortFrom(netip.AddrFrom4([4]byte{192, 168, 2, byte(index + 1)}), 22).String()
+		if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, target)); err != nil {
+			t.Fatalf("admission %d: %v", index, err)
+		}
+	}
+	if err := d.validate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")); err == nil || errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("admission past the per-session bound: %v", err)
+	}
+	other := lanDialBinding(nativeprivate.KindLANService, "192.168.3.1:22")
+	other.AccessSessionID = "access_b"
+	if err := d.validate(context.Background(), other); err != nil {
+		t.Fatalf("another session was locked out: %v", err)
+	}
+}
+
+// Loopback kinds dial their signed target unchanged.
+func TestLANDialLeavesLoopbackKindsAlone(t *testing.T) {
+	var dialed []string
+	d := lanTestDialer(&lanAuthorityAnswer{}, nil, &dialed)
+	b := lanDialBinding("machine_service", "127.0.0.1:5432")
+	if conn, err := d.Dial(context.Background(), b); err != nil || len(dialed) != 1 || dialed[0] != "127.0.0.1:5432" {
+		t.Fatalf("err=%v dialed=%v", err, dialed)
+	} else {
+		_ = conn.Close()
+	}
+}
+
+// The authorize call carries the LAN kind and returns the published service.
+func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Expected nativeprivate.Binding `json:"expected"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Expected.ResourceKind != nativeprivate.KindLANService || body.Expected.TargetAddress != "192.168.1.20:22" {
+			t.Error("wrong expected binding", body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"expires_at": time.Now().Add(time.Minute), "service": map[string]any{"kind": "host", "target": "192.168.1.20"}}})
+	}))
+	defer srv.Close()
+	s := &runtimeObservationSender{endpoint: srv.URL + "/v1/runtime-observations", machineID: "machine_a", environmentID: "env_a", tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: srv.Client()}
+	authority, err := s.authorizeNativePrivate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22"))
+	if err != nil || authority.Service == nil || authority.Service.Kind != "host" || authority.Service.Target != "192.168.1.20" {
+		t.Fatalf("authority=%+v err=%v", authority, err)
+	}
+}

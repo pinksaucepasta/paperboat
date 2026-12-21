@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -295,6 +298,68 @@ func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
 			}
 			if len(observed) != len(tc.want) || len(tc.want) == 1 && observed[0] != tc.want[0] {
 				t.Fatalf("carrier observed %v, want %v", observed, tc.want)
+			}
+		})
+	}
+}
+
+// A failed target dial answers with a reply byte naming why, and is not a flow-log denial (access was allowed).
+func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
+	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	target, _ := json.Marshal(binding)
+	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1024, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAddress := closed.Addr().String()
+	_ = closed.Close()
+	for _, tc := range []struct {
+		name string
+		dial func(ctx context.Context) error
+		want byte
+	}{
+		{"nothing listening", func(ctx context.Context) error {
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", closedAddress)
+			if conn != nil {
+				_ = conn.Close()
+			}
+			return err
+		}, nativeprivate.TargetRefused},
+		{"timed out", func(context.Context) error {
+			return &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("i/o timeout: %w", context.DeadlineExceeded)}
+		}, nativeprivate.TargetTimeout},
+		{"dial deadline", func(context.Context) error { return &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded} }, nativeprivate.TargetTimeout},
+		{"no route", func(context.Context) error {
+			return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}
+		}, nativeprivate.TargetUnreachable},
+		{"name not found", func(context.Context) error {
+			return &net.DNSError{Err: "no such host", Name: "nas.example.test", IsNotFound: true}
+		}, nativeprivate.TargetUnreachable},
+		{"safety check", func(context.Context) error { return errors.Join(ErrNativePrivateBinding, ErrPrivateTargetBlocked) }, nativeprivate.TargetBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marked := false
+			markFlowDenied = func(net.Conn, string) bool { marked = true; return true }
+			t.Cleanup(func() { markFlowDenied = bandwidth.MarkDenied })
+			client, peer := net.Pipe()
+			defer peer.Close()
+			done := make(chan error, 1)
+			go func() {
+				done <- ServeNativePrivateTCP(context.Background(), header, client, func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
+					return binding.ExpiresAt, nil, nil
+				}, func(ctx context.Context, _, _ string) (net.Conn, error) { return nil, tc.dial(ctx) })
+				_ = client.Close()
+			}()
+			var reply [1]byte
+			if _, err := io.ReadFull(peer, reply[:]); err != nil || reply[0] != tc.want {
+				t.Fatalf("reply = %d (%v), want %d", reply[0], err, tc.want)
+			}
+			if err := <-done; err == nil || marked {
+				t.Fatalf("err=%v marked=%v", err, marked)
 			}
 		})
 	}

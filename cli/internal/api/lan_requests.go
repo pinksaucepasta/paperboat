@@ -1,0 +1,21 @@
+package api
+
+import (
+	"context"
+	"net/http"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+)
+
+// MachineLANRequests takes the LAN work the server queued for this machine (topic lan_requests): the pending
+// discovery, common-port checks of published hosts and Wake-on-LAN packets. Fetching hands the wakes over.
+func (c *Client) MachineLANRequests(ctx context.Context, operation string) (wire.LANRequests, error) {
+	var out wire.LANRequests
+	err := c.doWithHeaders(ctx, http.MethodGet, "/v1/runtime-lan-requests", nil, &out, http.Header{"Idempotency-Key": {operation}})
+	return out, err
+}
+
+// ReportLANDiscovery posts the result of a discovery or, with report.Probe set, of a common-port check.
+func (c *Client) ReportLANDiscovery(ctx context.Context, operation string, report wire.DiscoveryReport) error {
+	return c.doWithHeaders(ctx, http.MethodPost, "/v1/runtime-discoveries", report, nil, http.Header{"Idempotency-Key": {operation}})
+}

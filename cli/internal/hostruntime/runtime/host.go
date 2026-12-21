@@ -21,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -50,7 +49,6 @@ import (
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -523,16 +521,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 				if dispatchConfig.Current == nil || dispatchConfig.DialPrivate == nil {
 					return server.ErrNativePrivateBinding
 				}
-				binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
-				if err != nil {
-					return err
-				}
-				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, func(ctx context.Context, network, address string) (net.Conn, error) {
-					if network != "tcp" || address != binding.TargetAddress {
-						return nil, server.ErrNativePrivateBinding
-					}
-					return dispatchConfig.DialPrivate(ctx, binding)
-				})
+				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, bindingTCPDial(header, dispatchConfig.DialPrivate))
 			default:
 				return ErrHostInvalid
 			}

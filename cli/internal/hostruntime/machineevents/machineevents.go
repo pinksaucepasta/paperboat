@@ -16,14 +16,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	jitterrand "math/rand/v2"
 
@@ -56,6 +57,9 @@ const (
 	TopicRecipe Topic = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for this account or changes state.
 	TopicTeamInbox Topic = "team_inbox"
+	// TopicLANRequests moves when the server queues LAN work for this machine: a discovery, a Wake-on-LAN or a
+	// common-port check of a published host (GET /v1/runtime-lan-requests).
+	TopicLANRequests Topic = "lan_requests"
 )
 
 const (

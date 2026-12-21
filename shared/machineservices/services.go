@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // Service kinds: one of the machine's own ports, a LAN host (+ ports) reached through the machine, or a LAN range.
@@ -190,38 +192,6 @@ type ExitNode struct {
 	Offered bool `json:"offered"`
 }
 
-var blockedPrefixes = func() []netip.Prefix {
-	var out []netip.Prefix
-	for _, s := range []string{
-		"0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "100.100.100.200/32",
-		"::/128", "::1/128", "fe80::/10", "ff00::/8", "fd00:ec2::254/128",
-	} {
-		out = append(out, netip.MustParsePrefix(s))
-	}
-	return out
-}()
-
-// BlockedAddress reports loopback, link-local, cloud metadata, unspecified, multicast and broadcast addresses
-// (IPv4-mapped IPv6 is checked as IPv4): never a LAN service target.
-func BlockedAddress(a netip.Addr) bool {
-	a = a.Unmap()
-	for _, p := range blockedPrefixes {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
-}
-
-func blockedPrefix(p netip.Prefix) bool {
-	for _, b := range blockedPrefixes {
-		if b.Overlaps(p) {
-			return true
-		}
-	}
-	return false
-}
-
 // ParseTarget reads what a user publishes (`pb service publish <machine> <port|ip|host|cidr>`, a recipe's
 // services target): a port number, a CIDR, an IP literal or a DNS name. The target comes back canonical.
 func ParseTarget(s string) (kind string, port int, target string, err error) {
@@ -250,7 +220,7 @@ func CanonicalHost(s string) (string, error) {
 		if a.Zone() != "" {
 			return "", ErrInvalid
 		}
-		if BlockedAddress(a) {
+		if _, refused := lanaddr.Blocked(a); refused {
 			return "", ErrTargetRefused
 		}
 		return a.Unmap().String(), nil
@@ -281,7 +251,7 @@ func CanonicalSubnet(s string) (string, error) {
 	if (p.Addr().Is4() && p.Bits() < 16) || (p.Addr().Is6() && p.Bits() < 48) {
 		return "", ErrInvalid
 	}
-	if blockedPrefix(p) {
+	if lanaddr.BlockedRange(p) {
 		return "", ErrTargetRefused
 	}
 	return s, nil

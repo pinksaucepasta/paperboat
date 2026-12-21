@@ -6,16 +6,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
-	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
 
 // validateMachineService revalidates the exact signed actor/session/target at the
@@ -41,13 +42,31 @@ func (s *runtimeObservationSender) validateMachineService(ctx context.Context, b
 	if !announced {
 		return admission.ErrRevoked
 	}
-	return s.machineServiceGrants.check(ctx, binding, func(ctx context.Context) (time.Time, error) {
-		return s.authorizeMachineService(ctx, binding)
+	_, err := s.nativePrivateGrant(ctx, binding)
+	return err
+}
+
+// nativePrivateGrant is authorizeNativePrivate through the coalescing cache: concurrent flows and lease polls of one
+// binding ask the server once per machineServiceGrantFreshness, and a machine event drops every remembered answer.
+func (s *runtimeObservationSender) nativePrivateGrant(ctx context.Context, binding nativeprivate.Binding) (nativePrivateAuthority, error) {
+	return s.machineServiceGrants.check(ctx, binding, func(ctx context.Context) (nativePrivateAuthority, error) {
+		return s.authorizeNativePrivate(ctx, binding)
 	})
 }
 
-// authorizeMachineService asks the server whether the exact binding is still granted and until when.
-func (s *runtimeObservationSender) authorizeMachineService(ctx context.Context, binding nativeprivate.Binding) (time.Time, error) {
+// nativePrivateAuthority is the server's answer for a live private flow. Service is set for machine_lan_service:
+// the published service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+type nativePrivateAuthority struct {
+	ExpiresAt time.Time `json:"expires_at"`
+	Service   *struct {
+		Kind   string `json:"kind"`
+		Target string `json:"target"`
+	} `json:"service,omitempty"`
+}
+
+// authorizeNativePrivate asks the server whether the binding's exact actor, session and target are still allowed
+// (published, policy, fences); 401/403/404 revoke the flow.
+func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, binding nativeprivate.Binding) (nativePrivateAuthority, error) {
 	// Outer fields identify the authenticated accessor; the expected target uses
 	// the existing runtime authorization schema, without the duplicated actor IDs.
 	expected := binding
@@ -63,11 +82,11 @@ func (s *runtimeObservationSender) authorizeMachineService(ctx context.Context, 
 		Expected           nativeprivate.Binding `json:"expected"`
 	}{s.environmentID, s.machineID, binding.UserID, binding.CLIClientSessionID, binding.AccessSessionID, expected})
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	endpoint, err := url.Parse(s.endpoint)
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	endpoint.Path = "/v1/runtime-machine-services/authorize"
 	endpoint.RawQuery = ""
@@ -76,44 +95,42 @@ func (s *runtimeObservationSender) authorizeMachineService(ctx context.Context, 
 	defer cancel()
 	token, err := s.tokens.Token(callCtx)
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	operation, err := s.operationID()
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	proof, err := s.proofs.Proof(callCtx, operation, http.MethodPost, endpoint.Path, body)
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	req, err := http.NewRequestWithContext(callCtx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return time.Time{}, err
+		return nativePrivateAuthority{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
-		return time.Time{}, admission.ErrRevoked
+		return nativePrivateAuthority{}, admission.ErrRevoked
 	}
 	if resp.StatusCode != http.StatusOK {
-		return time.Time{}, errorreport.HTTPStatusFailure(resp)
+		return nativePrivateAuthority{}, errorreport.HTTPStatusFailure(resp)
 	}
 	var result struct {
-		Data struct {
-			ExpiresAt time.Time `json:"expires_at"`
-		} `json:"data"`
+		Data nativePrivateAuthority `json:"data"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 4097))
 	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF || result.Data.ExpiresAt.IsZero() {
-		return time.Time{}, errMachineServiceAuthorityInvalid
+		return nativePrivateAuthority{}, errMachineServiceAuthorityInvalid
 	}
-	return result.Data.ExpiresAt, nil
+	return result.Data, nil
 }
 
 // machineServiceAnnounced reports whether the announced set holds the loopback target address

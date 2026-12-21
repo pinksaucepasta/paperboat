@@ -117,6 +117,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry
 github.com/pinksaucepasta/paperboat/cli/internal/inbox
 github.com/pinksaucepasta/paperboat/cli/internal/inspector
+github.com/pinksaucepasta/paperboat/cli/internal/lanscan
 github.com/pinksaucepasta/paperboat/cli/internal/liveconnections
 github.com/pinksaucepasta/paperboat/cli/internal/loadsim
 github.com/pinksaucepasta/paperboat/cli/internal/localapi
@@ -378,6 +379,7 @@ github.com/pinksaucepasta/paperboat/shared/httpaccess
 github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/jwks
+github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices

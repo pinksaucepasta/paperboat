@@ -227,12 +227,14 @@ all-machines
 all-members
 all_machines
 all_members
+all_services
 allocate
 allocated
 allocation
 allocation_state
 allow
 allow-sleep
+allow_only
 allow_or_deny
 allow_private_access
 allow_sleep
@@ -383,6 +385,7 @@ arguments
 arguments_sha256
 argv
 arm
+arp
 array
 arrival_date
 artifact
@@ -1687,6 +1690,7 @@ denied
 denied_by_rule
 density
 deny
+deny_only
 dependencies
 dependency
 dependency_health
@@ -2334,6 +2338,8 @@ exists
 exit
 exit-status
 exit_code
+exit_node
+exit_node_offered
 exit_status
 exited
 exited_at
@@ -3458,7 +3464,13 @@ label_value_rejected
 labels
 lacks
 lag
+lan
+lan_requests
+lan_service
+lan_services
+lanaddr
 landed_revision
+lanscan
 large
 larger
 last
@@ -3543,12 +3555,14 @@ lifted
 light
 like
 limit
+limit_reached
 limited
 limits
 line
 line_items
 link
 link_id
+link_local
 link_url
 linked
 linking
@@ -3744,6 +3758,7 @@ machine_environment_unavailable
 machine_events
 machine_events_answer
 machine_events_forbidden
+machine_exit
 machine_generation
 machine_grant
 machine_grants
@@ -3773,6 +3788,7 @@ machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
+machine_lan_service
 machine_lifetime
 machine_limit
 machine_limit_reached
@@ -4003,6 +4019,8 @@ maximum_dirty_delay
 maximum_version
 may
 mbit_s
+mdns
+mdns_services
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4160,8 +4178,8 @@ mutual
 mutually
 mux
 name
-name_id
 name_is_machine
+name_taken
 named
 named-pipe
 names
@@ -4205,6 +4223,7 @@ needs_action
 needs_login
 negative
 negotiate
+neighbour
 neither
 nested
 nesting
@@ -4280,6 +4299,7 @@ no_fresh_probe
 no_heartbeat
 no_holder
 no_live_admission
+no_mac
 no_match
 no_metrics
 no_mutually_reachable_node
@@ -4478,6 +4498,7 @@ opaque
 opaque_native_connection
 open
 open_at_login
+open_ports
 open_ssh
 open_streams
 openat
@@ -5180,6 +5201,7 @@ portable
 portal
 portmapping
 ports
+ports_checking
 ports_need_private_access
 ports_unreachable
 positional
@@ -5566,6 +5588,7 @@ publication_unblock
 publicationdns
 publications
 publish
+publish_service
 publish_url
 publish_validation
 published
@@ -5626,6 +5649,7 @@ query
 queryex
 queue
 queue_full
+queued
 queued_bytes
 quic
 quic_certificate_fingerprint
@@ -5674,6 +5698,7 @@ re-pairing
 re-place
 reach
 reachable
+reachable_by_you
 reached
 reaches
 read
@@ -6533,6 +6558,7 @@ safe
 safe_metadata
 safego
 safely
+safety
 safety_code
 said
 same
@@ -6754,10 +6780,12 @@ service_enabled
 service_error
 service_failed
 service_failure
+service_id
 service_install
 service_installed
 service_lifecycle
 service_not_announced
+service_not_published
 service_not_running
 service_readiness
 service_ready
@@ -7215,6 +7243,8 @@ subject_kind
 subject_mismatch
 subjects_digest
 sublayer
+subnet
+subnets
 subprotocol
 subprotocol_mismatch
 subprotocol_required
@@ -7320,6 +7350,7 @@ target_name
 target_or_authority_unavailable
 target_path
 target_port
+target_refused
 target_register
 target_removed
 target_route_id
@@ -7536,6 +7567,7 @@ they
 third_party
 third_party_checklist
 this
+this_network
 thread
 throttle_lift
 throttle_lifted
@@ -7885,6 +7917,7 @@ unknown_op
 unknown_recipe
 unknown_repository
 unknown_role
+unknown_service
 unknown_subject
 unknown_tag
 unknown_target
@@ -8193,6 +8226,7 @@ waiting_for_dns
 waiting_for_parent
 waits
 wake
+wake-on-lan
 wakes
 want
 warm

@@ -3,34 +3,55 @@
 // dials. Callers check names themselves; this package answers for one address.
 package lanaddr
 
-import "net/netip"
+import (
+	"net/netip"
+	"slices"
+)
 
 type prefix struct {
 	reason string
 	p      netip.Prefix
 }
 
-// Checked before the netip classes, so a metadata address is named as such rather than as link-local. The IPv6 forms
-// that carry an IPv4 address a gateway may translate (NAT64, 6to4, IPv4-compatible) are refused whole: a blocked IPv4
-// address could hide inside one.
+// Checked before the netip classes, so a metadata address is named as such rather than as link-local.
 var blocked = []prefix{
 	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::254/128")},
-	{"metadata", netip.MustParsePrefix("100.100.100.200/32")},
+	{"metadata", netip.MustParsePrefix("100.100.100.200/32")}, {"metadata", netip.MustParsePrefix("168.63.129.16/32")}, // Alibaba, Azure WireServer
 	{"this_network", netip.MustParsePrefix("0.0.0.0/8")}, {"broadcast", netip.MustParsePrefix("255.255.255.255/32")},
-	{"translated", netip.MustParsePrefix("64:ff9b::/96")}, {"translated", netip.MustParsePrefix("64:ff9b:1::/48")},
-	{"translated", netip.MustParsePrefix("2002::/16")}, {"translated", netip.MustParsePrefix("::/96")},
+	{"reserved", netip.MustParsePrefix("240.0.0.0/4")},
+	// Local-use NAT64 (the embedded IPv4 position varies) and the unspecified, loopback and IPv4-compatible forms.
+	{"translated", netip.MustParsePrefix("64:ff9b:1::/48")}, {"translated", netip.MustParsePrefix("::/96")},
 }
 
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+var (
+	cgnat     = netip.MustParsePrefix("100.64.0.0/10")
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+)
+
+// reached returns the IPv4 address an IPv4-mapped, NAT64 or 6to4 address ends at, else ip: a blocked IPv4 address
+// could hide inside one.
+func reached(ip netip.Addr) netip.Addr {
+	ip = ip.Unmap()
+	raw := ip.As16()
+	switch {
+	case nat64.Contains(ip):
+		return netip.AddrFrom4([4]byte(raw[12:]))
+	case sixToFour.Contains(ip):
+		return netip.AddrFrom4([4]byte(raw[2:6]))
+	}
+	return ip
+}
 
 // Blocked reports whether a LAN service may never reach ip, and why: loopback, link_local, metadata, unspecified,
-// multicast, broadcast, this_network, translated or invalid. An IPv4-mapped IPv6 address is judged as its IPv4 address.
-func Blocked(ip netip.Addr) (reason string, blocked bool) {
-	ip = ip.Unmap()
+// multicast, broadcast, reserved, this_network, translated or invalid. An IPv4-mapped, NAT64 or 6to4 address is judged as
+// the IPv4 address it reaches.
+func Blocked(ip netip.Addr) (reason string, refused bool) {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return "invalid", true
 	}
-	for _, b := range blockedPrefixes() {
+	ip = reached(ip)
+	for _, b := range blocked {
 		if b.p.Contains(ip) {
 			return b.reason, true
 		}
@@ -48,16 +69,25 @@ func Blocked(ip netip.Addr) (reason string, blocked bool) {
 	return "", false
 }
 
+// BlockedRange reports whether any address of p is one Blocked refuses, so a range holding one is never published.
+func BlockedRange(p netip.Prefix) bool {
+	if _, refused := Blocked(p.Addr()); refused {
+		return true
+	}
+	return slices.ContainsFunc(append([]prefix{
+		{p: netip.MustParsePrefix("127.0.0.0/8")}, {p: netip.MustParsePrefix("169.254.0.0/16")}, {p: netip.MustParsePrefix("224.0.0.0/4")},
+		{p: netip.MustParsePrefix("fe80::/10")}, {p: netip.MustParsePrefix("ff00::/8")}, {p: nat64}, {p: sixToFour},
+	}, blocked...), func(b prefix) bool { return b.p.Overlaps(p) })
+}
+
 // PublicOnly is Blocked for an exit node, which is for the internet: it also refuses private addresses (RFC 1918,
 // fc00::/7 and CGNAT 100.64.0.0/10), reason private.
 func PublicOnly(ip netip.Addr) (reason string, blocked bool) {
 	if reason, blocked := Blocked(ip); blocked {
 		return reason, true
 	}
-	if ip = ip.Unmap(); ip.IsPrivate() || cgnat.Contains(ip) {
+	if ip = reached(ip); ip.IsPrivate() || cgnat.Contains(ip) {
 		return "private", true
 	}
 	return "", false
 }
-
-func blockedPrefixes() []prefix { return blocked }
