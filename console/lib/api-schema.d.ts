@@ -14297,6 +14297,8 @@ export interface components {
             data: components["schemas"]["AccountPreferences"];
         };
         AccountPreferencesUpdate: {
+            /** @description The account's name, 1 to 64 characters with no control characters; surrounding spaces are trimmed. The sign-in provider's name only fills an empty one. */
+            display_name?: string;
             /** @enum {string} */
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;

@@ -1,13 +1,18 @@
 "use client"
 
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
-import { meQuery, useApiQuery } from "@/lib/api"
+import { useState } from "react"
+import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
 import { CliSessions } from "@/components/cli-sessions"
 import { Email } from "@/components/email"
+import { ErrorMessage } from "@/components/error-reference"
 import { TransferModeSection } from "@/components/transfer-mode"
 import { DangerZone, Section, SettingRow } from "@/components/section"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 
@@ -19,8 +24,16 @@ export function Account() {
   return (
     <>
       <Section title="Profile">
-        <SettingRow label="Name">{me ? me.display_name || "Not set" : <Skeleton className="h-4 w-32" />}</SettingRow>
-        <SettingRow label="Email">{me ? <Email value={me.email} revealable /> : <Skeleton className="h-4 w-48" />}</SettingRow>
+        {me ? (
+          <ProfileName me={me} />
+        ) : (
+          <SettingRow label="Name">
+            <Skeleton className="h-7 w-[17rem]" />
+          </SettingRow>
+        )}
+        <SettingRow label="Email">
+          {me ? <Email value={me.email} revealable /> : <Skeleton className="h-4 w-48" />}
+        </SettingRow>
       </Section>
       <Section title="Privacy">
         <SettingRow
@@ -47,6 +60,53 @@ export function Account() {
           action="Delete account…"
           onAction={() => router.push("/account/delete")}
         />
+      )}
+    </>
+  )
+}
+
+/** The account's name, edited in place like the team name (PATCH /v1/me/preferences). */
+function ProfileName({ me }: { me: Me }) {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState(me.display_name)
+  const save = useMutation({
+    mutationFn: () =>
+      api("me/preferences", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ display_name: name.trim() }),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
+  })
+  const changed = name.trim() !== me.display_name
+  return (
+    <>
+      <SettingRow label="Name" htmlFor="profile-name">
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (changed && name.trim()) save.mutate()
+          }}
+        >
+          <Input
+            id="profile-name"
+            className="w-56"
+            value={name}
+            maxLength={64}
+            placeholder="Your name"
+            autoComplete="name"
+            onChange={(event) => setName(event.target.value)}
+          />
+          <Button type="submit" variant="outline" disabled={!changed || !name.trim() || save.isPending}>
+            Save
+          </Button>
+        </form>
+      </SettingRow>
+      {save.isError && (
+        <p className="py-2 text-sm text-destructive">
+          <ErrorMessage error={save.error} />
+        </p>
       )}
     </>
   )

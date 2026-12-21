@@ -17075,6 +17075,12 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The account's name, 1 to 64 characters with no control characters; surrounding spaces are trimmed. The sign-in provider's name only fills an empty one."
+          },
           "file_transfer_mode": {
             "type": "string",
             "enum": [

@@ -1,10 +1,13 @@
-// Package accountprefs owns an account's preferences: today its default file transfer mode.
+// Package accountprefs owns an account's preferences: its display name and default file transfer mode.
 package accountprefs
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
@@ -17,8 +20,10 @@ const (
 )
 
 var (
-	ErrInvalid  = errors.New("preference value is invalid")
-	ErrNotFound = errors.New("account not found")
+	ErrInvalid = errors.New("preference value is invalid")
+	// ErrInvalidName: a display name is empty, too long, or holds control characters.
+	ErrInvalidName = errors.New("display name is invalid")
+	ErrNotFound    = errors.New("account not found")
 )
 
 type Preferences struct {
@@ -27,8 +32,12 @@ type Preferences struct {
 	ENVNamesListable bool `json:"env_names_listable"`
 }
 
+// MaxDisplayNameLength bounds a display name in characters.
+const MaxDisplayNameLength = 64
+
 // Update is a partial change; a nil field keeps its value.
 type Update struct {
+	DisplayName      *string `json:"display_name"`
 	FileTransferMode *string `json:"file_transfer_mode"`
 	ENVNamesListable *bool   `json:"env_names_listable"`
 }
@@ -50,8 +59,15 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 	if mode := update.FileTransferMode; mode != nil && *mode != TransferModeAutomatic && *mode != TransferModeUnlimited {
 		return Preferences{}, ErrInvalid
 	}
-	if update.FileTransferMode != nil || update.ENVNamesListable != nil {
-		result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable) WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable)
+	if update.DisplayName != nil {
+		name := strings.TrimSpace(*update.DisplayName)
+		if !ValidDisplayName(name) {
+			return Preferences{}, ErrInvalidName
+		}
+		update.DisplayName = &name
+	}
+	if update.FileTransferMode != nil || update.ENVNamesListable != nil || update.DisplayName != nil {
+		result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable),display_name=coalesce($4,display_name),updated_at=CASE WHEN $4::text IS NULL THEN updated_at ELSE now() END WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable, update.DisplayName)
 		if err != nil {
 			return Preferences{}, err
 		}
@@ -63,4 +79,12 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 		}
 	}
 	return s.Get(ctx, accountID)
+}
+
+// ValidDisplayName: 1 to MaxDisplayNameLength characters of trimmed, printable UTF-8.
+func ValidDisplayName(name string) bool {
+	if name == "" || name != strings.TrimSpace(name) || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxDisplayNameLength {
+		return false
+	}
+	return strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }

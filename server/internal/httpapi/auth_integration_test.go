@@ -477,3 +477,36 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 		t.Fatalf("cookie patch without CSRF: %d", rec.Code)
 	}
 }
+
+func TestAccountDisplayNamePostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t)
+	login := "name:name@example.com:Provider Name"
+	cookies := loginCookies(t, router, login)
+	call := func(cookies []*http.Cookie, method, path, body string) (int, string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		addCookies(req, cookies)
+		if method == http.MethodPatch {
+			req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
+		}
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := call(cookies, http.MethodGet, "/v1/me", ""); code != http.StatusOK || !strings.Contains(body, `"display_name":"Provider Name"`) {
+		t.Fatalf("provider name: %d %s", code, body)
+	}
+	for _, bad := range []string{`{"display_name":"  "}`, `{"display_name":"` + strings.Repeat("a", 65) + `"}`, `{"display_name":"a\u0007b"}`} {
+		if code, body := call(cookies, http.MethodPatch, "/v1/me/preferences", bad); code != http.StatusBadRequest || !strings.Contains(body, "invalid_display_name") {
+			t.Fatalf("patch %s: %d %s", bad, code, body)
+		}
+	}
+	if code, body := call(cookies, http.MethodPatch, "/v1/me/preferences", `{"display_name":"  Ada Lovelace "}`); code != http.StatusOK {
+		t.Fatalf("set name: %d %s", code, body)
+	}
+	// Signing in again keeps the name set here; the provider's name only fills an empty one.
+	again := loginCookies(t, router, login)
+	if code, body := call(again, http.MethodGet, "/v1/me", ""); code != http.StatusOK || !strings.Contains(body, `"display_name":"Ada Lovelace"`) {
+		t.Fatalf("name after a new sign-in: %d %s", code, body)
+	}
+}
