@@ -36,7 +36,7 @@ final files = [
 ];
 
 Future<void> openNasInbox(WidgetTester tester) async {
-  await tester.tap(find.text('Inbox of This device'));
+  await tester.tap(find.byTooltip('Show another Inbox'));
   await settle(tester);
   await tester.tap(
     find.descendant(of: find.byType(BottomSheet), matching: find.text('nas')),
@@ -174,7 +174,7 @@ void main() {
       find.text('It’s removed from nas’s Inbox. This can’t be undone.'),
       findsOneWidget,
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f2'));
     expect(find.text('notes.txt'), findsNothing);
@@ -196,7 +196,7 @@ void main() {
     await tester.tap(find.byTooltip('Delete selected files'));
     await settle(tester);
     expect(find.text('Delete 2 files?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });

@@ -109,47 +109,53 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
               models.machines.byId(id)?.alias ?? 'a machine';
           return RefreshIndicator(
             onRefresh: () => _refresh(files),
-            child: ListView(
+            child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: Space.list(context, bottom: Space.fab),
-              children: [
-                if (noMachineTakesFiles(models.machines))
-                  _NoMachineCard(machines: models.machines.machines),
-                if (files.requests.isNotEmpty) ...[
-                  const SectionHeader('Waiting for you'),
-                  for (final r in files.requests)
-                    RequestRow(key: ValueKey(r.id), request: r),
-                ],
-                if (files.transfers.isNotEmpty ||
-                    files.serverTransfers.isNotEmpty) ...[
-                  TransfersHeader(files: files),
-                  for (final tr in files.transfers)
-                    TransferRow(
-                      transfer: tr,
-                      machineName: machineName(tr.machineId),
-                      download: files.isDownload(tr.id),
+              slivers: [
+                SliverList.list(
+                  children: [
+                    if (noMachineTakesFiles(models.machines))
+                      _NoMachineCard(machines: models.machines.machines),
+                    if (files.requests.isNotEmpty) ...[
+                      const SectionHeader('Waiting for you'),
+                      for (final r in files.requests)
+                        RequestRow(key: ValueKey(r.id), request: r),
+                    ],
+                    if (files.transfers.isNotEmpty ||
+                        files.serverTransfers.isNotEmpty) ...[
+                      TransfersHeader(files: files),
+                      for (final tr in files.transfers)
+                        TransferRow(
+                          transfer: tr,
+                          machineName: machineName(tr.machineId),
+                          download: files.isDownload(tr.id),
+                        ),
+                      for (final t in files.serverTransfers)
+                        ServerTransferRow(key: ValueKey(t.id), transfer: t),
+                    ],
+                    SectionHeader(
+                      'Inbox',
+                      trailing: _Scope(
+                        name: files.scope == null
+                            ? 'This device'
+                            : machineName(files.scope!),
+                      ),
                     ),
-                  for (final t in files.serverTransfers)
-                    ServerTransferRow(key: ValueKey(t.id), transfer: t),
-                ],
-                SectionHeader(
-                  'Inbox',
-                  trailing: _Scope(
-                    name: files.scope == null
-                        ? 'This device'
-                        : machineName(files.scope!),
-                  ),
+                    if (files.receiving && files.scope == null)
+                      const _Receiving(),
+                    if (files.scope == null) ...[
+                      if (files.receiveError != null)
+                        _ReceiveError(message: files.receiveError!),
+                      ..._inbox(context, files),
+                    ],
+                  ],
                 ),
-                if (files.receiving && files.scope == null) const _Receiving(),
-                if (files.scope == null) ...[
-                  if (files.receiveError != null)
-                    _ReceiveError(message: files.receiveError!),
-                  ..._inbox(context, files),
-                ] else
+                if (files.scope != null)
                   RemoteInboxSection(
                     key: ValueKey(files.scope),
                     machineId: files.scope!,
                   ),
+                SliverPadding(padding: Space.list(context, bottom: Space.fab)),
               ],
             ),
           );

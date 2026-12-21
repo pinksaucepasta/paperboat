@@ -39,7 +39,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openFiles(tester);
     expect(find.text('This device’s Inbox is empty'), findsOneWidget);
-    expect(find.byTooltip('Send files'), findsOneWidget);
+    expect(find.text('Send files'), findsOneWidget);
   });
 
   testWidgets('the Inbox lists received files', (tester) async {
@@ -91,7 +91,10 @@ void main() {
     await tester.tap(find.text('Save to device'));
     await settle(tester);
     expect(core.calls, contains('inbox.save f1'));
-    expect(find.text('Saved to Downloads as saved-f1'), findsOneWidget);
+    expect(
+      find.text('Saved to Downloads/Paperboat as saved-f1'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('an Inbox that cannot load offers Retry', (tester) async {
@@ -111,15 +114,12 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
 
-    await tester.tap(find.byTooltip('Send files'));
+    await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(find.text('Send photo.jpg to'), findsOneWidget);
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(
-      find.text('Turn it on and connect it to the internet, then try again.'),
-      findsOneWidget,
-    );
+    expect(find.text('Last seen 3 h ago'), findsOneWidget);
 
     await tester.tap(find.text('nas'));
     await settle(tester);
@@ -160,6 +160,9 @@ void main() {
     await settle(tester);
     expect(find.text('To nas · Sent'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.tap(find.text('Clear finished'));
+    await settle(tester);
+    expect(find.text('To nas · Sent'), findsNothing);
   });
 
   testWidgets('a receiving error shows what failed and can be copied', (
@@ -276,7 +279,7 @@ void main() {
       );
       expect(
         find.text(
-          'Your access rules do not let this device receive files on desk. '
+          'Your access rules do not let this device send files to desk. '
           'You can change them in the console under Access, in the policy file.',
         ),
         findsOneWidget,
@@ -288,13 +291,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      final send = tester.widget<IconButton>(
-        find.ancestor(
-          of: find.byTooltip('Send files'),
-          matching: find.byType(IconButton),
-        ),
-      );
-      expect(send.onPressed, isNull);
+      expect(find.text('Send files'), findsNothing); // nothing to send to
     });
 
     testWidgets('a shared file lists every machine with its reason', (
@@ -343,6 +340,44 @@ void main() {
       tester.getTopLeft(find.text('nas')).dy,
       lessThan(tester.getTopLeft(find.text('desk')).dy),
     );
+  });
+
+  testWidgets('a tapped file notification opens Files, whatever was open', (
+    tester,
+  ) async {
+    final core = FakeCore()..onInbox = () async => InboxList([report]);
+    await pumpApp(tester, core);
+    await tester.tap(find.text('nas'));
+    await settle(tester);
+    core.emit(CoreEvent.parse({'type': 'open', 'page': 'files'})!);
+    await settle(tester);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.text('Terminals · 0'), findsNothing);
+  });
+
+  testWidgets('a file request shows when the core says one arrived', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    core.requests = [
+      const FileRequest(
+        id: 'r1',
+        sourceName: 'laptop',
+        destinationId: 'm1',
+        destinationName: 'nas',
+        files: [(name: 'invoice.pdf', size: 10)],
+      ),
+    ];
+    core.emit(const DataChangedEvent({'files'}));
+    await settle(tester);
+    // On Home the menu button carries a dot; Files has the request.
+    expect(
+      tester.widget<Badge>(find.byType(Badge).first).isLabelVisible,
+      isTrue,
+    );
+    await openFiles(tester);
+    expect(find.text('invoice.pdf'), findsOneWidget);
   });
 
   testWidgets('a file being received shows as Receiving, not as a send', (

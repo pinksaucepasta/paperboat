@@ -35,26 +35,30 @@ class MachineFiles extends StatelessWidget {
           ];
           return RefreshIndicator(
             onRefresh: () => Future.wait([files.loadShared(), inbox.load()]),
-            child: ListView(
+            child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: Space.list(context),
-              children: [
-                if (waiting.isNotEmpty) ...[
-                  const SectionHeader('Waiting for you'),
-                  for (final r in waiting)
-                    RequestRow(key: ValueKey(r.id), request: r),
-                ],
-                if (transfers.isNotEmpty) ...[
-                  TransfersHeader(files: files),
-                  for (final t in transfers)
-                    TransferRow(
-                      transfer: t,
-                      machineName: machine.alias,
-                      download: files.isDownload(t.id),
-                    ),
-                ],
-                const SectionHeader('Inbox'),
+              slivers: [
+                SliverList.list(
+                  children: [
+                    if (waiting.isNotEmpty) ...[
+                      const SectionHeader('Waiting for you'),
+                      for (final r in waiting)
+                        RequestRow(key: ValueKey(r.id), request: r),
+                    ],
+                    if (transfers.isNotEmpty) ...[
+                      TransfersHeader(files: files),
+                      for (final t in transfers)
+                        TransferRow(
+                          transfer: t,
+                          machineName: machine.alias,
+                          download: files.isDownload(t.id),
+                        ),
+                    ],
+                    const SectionHeader('Inbox'),
+                  ],
+                ),
                 RemoteInboxSection(machineId: machine.id),
+                SliverPadding(padding: Space.list(context)),
               ],
             ),
           );

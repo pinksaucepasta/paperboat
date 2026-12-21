@@ -674,8 +674,14 @@ class FakeCore implements Core {
   Future<void> openSecuritySettings() async =>
       calls.add('settings.openSecurity');
 
+  /// Thrown by `browser.open` while set (a TV has no browser).
+  Object? browserError;
+
   @override
-  Future<void> openBrowser(String url) async => calls.add('browser.open $url');
+  Future<void> openBrowser(String url) async {
+    calls.add('browser.open $url');
+    if (browserError case final Object e) throw e;
+  }
 
   @override
   Future<List<LocalFile>> sharePending() async => const [];

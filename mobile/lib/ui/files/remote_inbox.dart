@@ -23,7 +23,7 @@ import '../paged_list.dart' show searchFrom;
 import 'file_icon.dart';
 
 /// A machine's Inbox: search, download, share link and delete, as the console's Files page has them.
-/// Keyed by the machine, so search and selection start over with it.
+/// Keyed by the machine, so search and selection start over with it. A sliver: only the rows on screen are built.
 class RemoteInboxSection extends StatefulWidget {
   const RemoteInboxSection({super.key, required this.machineId});
 
@@ -140,20 +140,41 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _model.clearSelection();
           },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (selected.isNotEmpty)
-                _SelectionBar(
-                  count: selected.length,
-                  onClear: _model.clearSelection,
-                  onDelete: () => _delete(context, alias, selected),
-                )
-              // Search shows once the list is long enough to need it (and stays while one is typed).
-              else if (_model.query.isNotEmpty ||
-                  _model.inbox.items.length > searchFrom)
-                SearchField(hint: 'Search files', onChanged: _search),
-              ..._body(context, _model, id, alias),
+          child: SliverMainAxisGroup(
+            slivers: [
+              SliverList.list(
+                children: [
+                  if (selected.isNotEmpty)
+                    _SelectionBar(
+                      count: selected.length,
+                      onClear: _model.clearSelection,
+                      onDelete: () => _delete(context, alias, selected),
+                    )
+                  // Search shows once the list is long enough to need it (and stays while one is typed).
+                  else if (_model.query.isNotEmpty ||
+                      _model.inbox.items.length > searchFrom)
+                    SearchField(hint: 'Search files', onChanged: _search),
+                  ..._head(context, _model, alias),
+                ],
+              ),
+              if (_model.state == LoadState.ready)
+                SliverList.builder(
+                  itemCount: _model.inbox.items.length,
+                  itemBuilder: (context, i) {
+                    final f = _model.inbox.items[i];
+                    return _RemoteRow(
+                      key: ValueKey(f.id),
+                      file: f,
+                      selecting: _model.selected.isNotEmpty,
+                      selected: _model.selected.contains(f.id),
+                      onToggle: () => _model.toggle(f.id),
+                      onOpen: () => _download(context, id, f, open: true),
+                      onDownload: () => _download(context, id, f),
+                      onShare: () => showShareDialog(context, id, f),
+                      onDelete: () => _delete(context, alias, [f]),
+                    );
+                  },
+                ),
             ],
           ),
         );
@@ -161,10 +182,10 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     );
   }
 
-  List<Widget> _body(
+  /// What stands above the rows, or instead of them.
+  List<Widget> _head(
     BuildContext context,
     RemoteInboxModel model,
-    String id,
     String alias,
   ) {
     final cs = Theme.of(context).colorScheme;
@@ -201,18 +222,6 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
                 'Showing the newest 200 files of $alias’s Inbox.',
                 style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
-            ),
-          for (final f in items)
-            _RemoteRow(
-              key: ValueKey(f.id),
-              file: f,
-              selecting: model.selected.isNotEmpty,
-              selected: model.selected.contains(f.id),
-              onToggle: () => model.toggle(f.id),
-              onOpen: () => _download(context, id, f, open: true),
-              onDownload: () => _download(context, id, f),
-              onShare: () => showShareDialog(context, id, f),
-              onDelete: () => _delete(context, alias, [f]),
             ),
         ];
     }

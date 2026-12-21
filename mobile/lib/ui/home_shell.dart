@@ -115,13 +115,17 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _show(Destination d) {
-    if (d != _page) {
-      _models.lists.refresh({d.name});
-      if (d == Destination.machines) {
-        unawaited(_models.machines.load(silent: true));
-      }
-    }
+    if (d == _page) return;
+    final again = _visited.contains(d);
     setState(() => _page = d);
+    if (d == Destination.machines) {
+      unawaited(_models.machines.load(silent: true));
+    } else if (again) {
+      // Once it is the page on screen: only what shows reads, and a page opened for the first time does so anyway.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _models.lists.refresh({d.name}),
+      );
+    }
   }
 
   void _select(Destination d) {
