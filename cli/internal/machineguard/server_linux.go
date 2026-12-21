@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"golang.org/x/sys/unix"
 	"maps"
 	"net"
 	"os"
@@ -16,10 +19,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
-	"golang.org/x/sys/unix"
 )
 
 const defaultSocket = "/run/paperboat-machineguard/control.sock"
@@ -158,7 +157,6 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	// Replies can target the protected gateway address itself. Only a marked
 	// broker socket in an already admitted connection may bypass the UID check.
 	fmt.Fprintf(&script, "meta mark %d ct mark %d ct state established,related accept\n", guardMark, guardMark)
-	script.WriteString(localDNSAccept)
 	for _, cidr := range nftPrefixes() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
@@ -173,20 +171,12 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	}
 	// Return traffic inherits the connection mark installed on an owned SYN.
 	fmt.Fprintf(&script, "ct mark %d ct state established,related accept\n", guardMark)
-	script.WriteString(localDNSAccept)
 	for _, cidr := range nftPrefixes() {
 		fmt.Fprintf(&script, "ip daddr %s reject\n", cidr)
 	}
 	script.WriteString("}\n}\n")
 	return script.String(), nil
 }
-
-// localDNSAccept admits queries to the guard's local DNS server from every uid (systemd-resolved, its own uid, asks
-// it for the local access domain) and only the replies of those (established) back: a socket another program binds
-// at that address opens nothing. Only from lo: the input chain rejects the range arriving elsewhere first.
-var localDNSAccept = fmt.Sprintf("ip daddr %[1]s meta l4proto { tcp, udp } th dport %[2]d accept\nip saddr %[1]s meta l4proto { tcp, udp } th sport %[2]d ct state established accept\n",
-	machineloopback.LocalDNS.Addr(), machineloopback.LocalDNS.Port())
-
 func shutdownListener(listener net.Listener) error {
 	if route, ok := listener.(*gatewayRoute); ok {
 		return route.release()

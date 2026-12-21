@@ -134,8 +134,6 @@ type RuntimeStatus struct {
 	ActiveLeases int    `json:"active_leases"`
 	// GatewayRefusals counts gateway connections not handed to a daemon, by reason (a fixed set).
 	GatewayRefusals map[string]uint64 `json:"gateway_refusals,omitempty"`
-	// LocalDNS is empty while the local DNS server and the OS split DNS for the domain work, else why not.
-	LocalDNS string `json:"local_dns,omitempty"`
 	// Features names the protocol additions this guard understands; a client sends a request field only when
 	// its guard lists the feature, since an older guard decodes requests strictly.
 	Features []string `json:"features,omitempty"`

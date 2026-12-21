@@ -69,10 +69,10 @@ func TestWindowsProtectedListenerReservedPort(t *testing.T) {
 	}
 }
 
-// Services listeners: a host service's address in the reserved /17 and the local DNS server's TCP port bind as plain
-// specific-address sockets, like machine addresses (no loopback alias on Windows).
-func TestWindowsProtectedListenerBindsServiceAndDNSAddresses(t *testing.T) {
-	for _, address := range []string{"127.100.128.7:0", "127.100.255.254:0", "127.100.0.53:53"} {
+// A LAN host service address in the reserved /17 binds as a plain
+// specific-address socket, like a machine address (no loopback alias on Windows).
+func TestWindowsProtectedListenerBindsServiceAddresses(t *testing.T) {
+	for _, address := range []string{"127.100.128.7:0", "127.100.255.254:0"} {
 		listener, err := listenProtected(t.Context(), address, "127.100.0.0/16")
 		if err != nil {
 			t.Fatalf("bind %s: %v", address, err)

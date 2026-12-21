@@ -63,7 +63,6 @@ type guardServer struct {
 	storedNames     int    // sum of the leases' storedName
 	persisted       []byte // last reservations written; an unchanged state is not rewritten
 	claims          *claimBook
-	dns             *localDNS
 	leases          map[string]*guardedLease
 	gateways        map[int]*sharedGateway
 	names           map[controlConn]map[string]string
@@ -178,8 +177,6 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	// After the rules, which admit the DNS address: names work as soon as daemons publish them.
-	defer g.startLocalDNS(ctx)()
 	defer func() {
 		// Only paperboatd stopping (ctx ended: a restart or an update) hands the sockets to the next process; a guard
 		// that failed inside a running paperboatd closes them, and the next guard binds its own.
@@ -490,11 +487,7 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 			}
 		}
 	}
-	localDNS := ""
-	if g.dns != nil {
-		localDNS = g.dns.state()
-	}
-	return &RuntimeStatus{LocalDNS: localDNS, BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -670,7 +663,6 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
 			return nil, errors.New("too many machine names")
 		}
-		defer g.publishDNS()
 		domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
 		if err != nil && len(in.Names) > 0 {
 			return nil, err
@@ -767,7 +759,6 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 		}
 	}
 	delete(g.names, conn)
-	g.publishDNS()
 	delete(g.aliases, conn)
 	delete(g.certificates, conn)
 	delete(g.previewPAC, conn)
@@ -806,9 +797,7 @@ func (g *guardServer) releaseLeases(ctx context.Context, conn controlConn, lease
 		g.forget(lease)
 		retired = append(retired, lease.listener)
 	}
-	if g.removeUnservedNames(conn) {
-		g.publishDNS()
-	}
+	g.removeUnservedNames(conn)
 	if closeAfterRules {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

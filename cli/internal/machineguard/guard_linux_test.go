@@ -19,8 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
-
 	"golang.org/x/sys/unix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -90,14 +88,8 @@ func TestLinuxProtectionDeniesTheMachineRange(t *testing.T) {
 	if !strings.Contains(string(data), cfg.LoopbackCIDR) {
 		t.Errorf("nft rules omit protected range %s", cfg.LoopbackCIDR)
 	}
-	if strings.Contains(string(data), "53535") {
+	if strings.Contains(string(data), "53535") || strings.Contains(string(data), "dport 53 accept") {
 		t.Fatal("machine guard retained DNS allow rules")
-	}
-	// The one DNS rule pair is the guard's own local DNS server (published service names).
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.Contains(line, " 53 ") && !strings.Contains(line, machineloopback.LocalDNS.Addr().String()) {
-			t.Fatalf("a DNS rule beyond the local DNS server: %q", line)
-		}
 	}
 }
 func TestLinuxMachineGuardNamespace(t *testing.T) {

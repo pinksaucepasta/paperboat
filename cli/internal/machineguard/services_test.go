@@ -5,13 +5,11 @@ package machineguard
 import (
 	"errors"
 	"net/netip"
-	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
-	"golang.org/x/net/dns/dnsmessage"
 )
 
 type serviceTestConn struct {
@@ -50,7 +48,7 @@ func TestServiceClaimsAreInTheServiceBlock(t *testing.T) {
 	if err != nil || other != "127.100.128.1" {
 		t.Fatalf("another uid at a held address: %q %v", other, err)
 	}
-	for i, preferred := range []string{"127.100.1.9", "127.100.0.53", "127.100.128.0", "127.100.200.255"} {
+	for i, preferred := range []string{"127.100.1.9", "127.100.0.1", "127.100.128.0", "127.100.200.255"} {
 		value, err := book.assign(claimKey{UID: "1000", Account: "acct", Machine: ServiceClaimPrefix + strconv.Itoa(i)}, netip.MustParseAddr(preferred), now)
 		if err != nil || !validServiceAddress(netip.MustParseAddr(value)) || value == preferred {
 			t.Fatalf("preferred %s gave %q %v", preferred, value, err)
@@ -98,7 +96,7 @@ func TestGuardRefusesInvalidServiceListenerRequests(t *testing.T) {
 		"other domain":                      {Hostname: "nas.home.example.org", IP: "127.100.128.5", Port: 22},
 		"three labels":                      {Hostname: "a.nas.home." + testBrowserDomain, IP: "127.100.128.5", Port: 22},
 		"service name at a machine address": {Hostname: name, IP: "127.100.1.5", Port: 22},
-		"dns address":                       {Hostname: name, IP: "127.100.0.53", Port: 22},
+		"gateway address":                   {Hostname: name, IP: "127.100.0.1", Port: 22},
 		"port 0":                            {Hostname: name, IP: "127.100.128.5", Port: 0},
 		"port 65536":                        {Hostname: name, IP: "127.100.128.5", Port: 65536},
 	} {
@@ -112,60 +110,19 @@ func TestGuardRefusesInvalidServiceListenerRequests(t *testing.T) {
 	}
 }
 
-// A served service name is published with its /17 address and answered by the local DNS server; a service name at
-// a machine address is refused, and a withdrawn connection takes its names out of DNS.
-func TestServiceNamesArePublishedAndAnsweredByTheLocalDNS(t *testing.T) {
+// A served service name is published with its /17 address only.
+func TestServiceNamesArePublishedAtServiceAddresses(t *testing.T) {
 	g := newServiceTestGuard(t)
-	g.dns = &localDNS{domain: make(chan string, 1)}
-	a, b := &serviceTestConn{id: 1}, &serviceTestConn{id: 2}
-	g.connections[a], g.connections[b] = "1000", "1001"
+	conn := &serviceTestConn{id: 1}
+	g.connections[conn] = "1000"
 	name := "nas.home." + testBrowserDomain
-	g.leases["a"] = &guardedLease{hostname: name, ip: "127.100.128.5", port: 22, owner: a, uid: "1000"}
-	g.leases["b"] = &guardedLease{hostname: name, ip: "127.100.128.9", port: 22, owner: b, uid: "1001"}
-	if _, err := g.handle(t.Context(), a, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.1.5"}}); err == nil {
+	g.leases["a"] = &guardedLease{hostname: name, ip: "127.100.128.5", port: 22, owner: conn, uid: "1000"}
+	if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.1.5"}}); err == nil {
 		t.Fatal("a service name at a machine address was published")
 	}
-	for conn, ip := range map[controlConn]string{a: "127.100.128.5", b: "127.100.128.9"} {
-		if _, err := g.handle(t.Context(), conn, g.connections[conn], request{Operation: "names", Names: map[string]string{name: ip}}); err != nil {
-			t.Fatalf("publish %s: %v", ip, err)
-		}
+	if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.128.5"}}); err != nil || g.names[conn][name] != "127.100.128.5" {
+		t.Fatalf("names %v: %v", g.names[conn], err)
 	}
-	if got := answerA(t, g, name); !slices.Equal(got, []string{"127.100.128.5", "127.100.128.9"}) {
-		t.Fatalf("answers %v", got)
-	}
-	if domain := <-g.dns.domain; domain != testBrowserDomain {
-		t.Fatalf("configured domain %q", domain)
-	}
-	if _, err := g.handle(t.Context(), a, "1000", request{Operation: "names", Names: map[string]string{}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := answerA(t, g, name); !slices.Equal(got, []string{"127.100.128.9"}) {
-		t.Fatalf("after withdrawal: %v", got)
-	}
-	// Another OS user routes the same name as a named port: it keeps the gateway answer for everyone.
-	g.aliases = map[controlConn]map[string]string{&serviceTestConn{id: 3}: {name: "8080.home." + testBrowserDomain}}
-	g.publishDNS()
-	if got := answerA(t, g, name); !slices.Equal(got, []string{"127.100.0.1"}) {
-		t.Fatalf("a service took over another user's named port: %v", got)
-	}
-}
-
-func answerA(t *testing.T, g *guardServer, name string) []string {
-	t.Helper()
-	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 7, RecursionDesired: true})
-	_ = builder.StartQuestions()
-	_ = builder.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name + "."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET})
-	query, _ := builder.Finish()
-	var reply dnsmessage.Message
-	if err := reply.Unpack(g.dns.server.Answer(query)); err != nil || reply.RCode != dnsmessage.RCodeSuccess {
-		t.Fatalf("reply %+v %v", reply.Header, err)
-	}
-	var got []string
-	for _, answer := range reply.Answers {
-		a := answer.Body.(*dnsmessage.AResource).A
-		got = append(got, netip.AddrFrom4(a).String())
-	}
-	return got
 }
 
 // A service's name is also its browser alias (the gateway serves <port>.<service>.<machine> at any port): the alias

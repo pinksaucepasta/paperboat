@@ -22,15 +22,13 @@ func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err
 	}
-	// The split DNS goes first: its journal is in the state directory purgeLinux removes.
-	resolverErr := removeResolverConfig(ctx, DefaultStateDir)
-	return errors.Join(resolverErr, purgeLinux(ctx, linuxPurge{
+	return purgeLinux(ctx, linuxPurge{
 		StateDir:   DefaultStateDir,
 		RuntimeDir: filepath.Dir(DefaultSocket()),
 		TrustDir:   "/usr/local/share/ca-certificates",
 		SweepDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
 		Run:        runGuardPurgeCommand,
-	}))
+	})
 }
 
 // linuxPurge carries every external effect so the purge order can be tested against temporary roots.

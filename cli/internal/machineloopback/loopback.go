@@ -36,9 +36,6 @@ func ServiceHost(address netip.Addr) bool {
 	return b[2] >= 128 && b[3] >= 1 && b[3] <= 254
 }
 
-// LocalDNS is where the guard answers DNS for the local access domain (OS split DNS points that domain here).
-var LocalDNS = netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 100, 0, 53}), 53)
-
 // NormalizeCIDR accepts one complete, normalized 127.N/16 projection. 127.0/16
 // remains reserved for conventional localhost use and 127.255/16 is excluded
 // so the configurable range has unambiguous inclusive bounds.

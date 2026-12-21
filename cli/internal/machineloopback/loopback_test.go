@@ -57,12 +57,9 @@ func TestServiceHostIsTheServiceBlock(t *testing.T) {
 			t.Errorf("%s refused", value)
 		}
 	}
-	for _, value := range []string{"127.100.0.53", "127.100.1.1", "127.100.127.254", "127.100.128.0", "127.100.128.255", "127.100.255.255", "::1"} {
+	for _, value := range []string{"127.100.0.1", "127.100.1.1", "127.100.127.254", "127.100.128.0", "127.100.128.255", "127.100.255.255", "::1"} {
 		if ServiceHost(netip.MustParseAddr(value)) {
 			t.Errorf("%s accepted", value)
 		}
-	}
-	if MachineHost(LocalDNS.Addr()) || ServiceHost(LocalDNS.Addr()) {
-		t.Fatal("the local DNS address is inside a machine or service block")
 	}
 }

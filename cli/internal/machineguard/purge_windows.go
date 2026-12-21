@@ -53,7 +53,6 @@ func Purge(ctx context.Context) error {
 	} else if !os.IsNotExist(err) {
 		result = errors.Join(result, cleanupFailure(CleanupStateInspect, err))
 	}
-	result = errors.Join(result, cleanupFailure(CleanupUninstall, removeResolverConfig(ctx, DefaultStateDir)))
 	result = errors.Join(result, cleanupFailure(CleanupWFPRemove, wfp.Remove(ctx)))
 	result = errors.Join(result, cleanupFailure(CleanupCertificatesCleanup, removeGuardRoots(ctx, stateExists)))
 	release()

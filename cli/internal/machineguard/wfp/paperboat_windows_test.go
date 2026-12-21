@@ -4,11 +4,9 @@ package wfp
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -18,13 +16,6 @@ import (
 
 	"golang.org/x/sys/windows"
 )
-
-// Every Apply here is enforced machine-wide, so the DNS server's filters use a test address: the localdns tests bind
-// machineloopback.LocalDNS in a package running beside this one.
-func TestMain(m *testing.M) {
-	dnsAddress = netip.MustParseAddr("127.100.254.53")
-	os.Exit(m.Run())
-}
 
 // Real WFP objects with unique sublayers and a single unused loopback address.
 // No installed guard or foreign system filter is changed by this fixture.
@@ -177,7 +168,7 @@ func TestApplyRetiresTheFiltersOfAWithdrawnLease(t *testing.T) {
 }
 
 // A user without a lease reaches the browser gateway's ports, so the gateway can answer it with the refusal page
-// (X-44), and the local DNS server's port; every other address of the range stays blocked for it.
+// (X-44); every other address of the range stays blocked for it.
 func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("requires elevated native WFP access")
@@ -212,179 +203,6 @@ func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	}
 	if !denied("127.100.1.9:80") {
 		t.Fatal("the gateway permit opened another address of the range")
-	}
-}
-
-// The local DNS server's address: any user connects to its TCP port, nobody but the guard binds the address, and a
-// wildcard socket gets no UDP queries. This test process is an elevated user, not the guard as SYSTEM, so it plays
-// both the DNS client and the squatter (dnsAddress is the test address, see TestMain).
-func TestApplyLetsOnlyTheGuardServeDNS(t *testing.T) {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("requires elevated native WFP access")
-	}
-	assertDNSPolicy(t)
-	prior := sublayerKey
-	if len(installedIn(t, prior)) != 0 {
-		t.Log("a guard is installed: checked the policy only")
-		return
-	}
-	sublayerKey = guidFor(fmt.Sprintf("paperboat-dns-test-%d", os.Getpid()))
-	t.Cleanup(func() {
-		if err := Remove(context.Background()); err != nil {
-			t.Error(err)
-		}
-		sublayerKey = prior
-	})
-	// Before the policy a wildcard socket on port 53 is the squatter; without one free, skip that part.
-	squatter, squatErr := net.ListenPacket("udp4", "0.0.0.0:53")
-	if squatErr == nil {
-		t.Cleanup(func() { squatter.Close() })
-	}
-	if err := Apply(nil, "127.100.0.0/16"); err != nil {
-		t.Fatal(err)
-	}
-	dns := dnsAddress.String()
-	conn, err := net.DialTimeout("tcp4", net.JoinHostPort(dns, "53"), 2*time.Second)
-	if err == nil {
-		conn.Close()
-	} else if errors.Is(err, windows.WSAEACCES) {
-		t.Fatal("a user is blocked from the local DNS server over TCP")
-	}
-	if conn, err := net.DialTimeout("tcp4", net.JoinHostPort(dns, "54"), 2*time.Second); err == nil || !errors.Is(err, windows.WSAEACCES) {
-		if conn != nil {
-			conn.Close()
-		}
-		t.Fatalf("the DNS permit opened another port of its address: %v", err)
-	}
-	for _, network := range []string{"udp4", "tcp4"} {
-		var bindErr error
-		if network == "udp4" {
-			var c net.PacketConn
-			if c, bindErr = net.ListenPacket(network, net.JoinHostPort(dns, "0")); c != nil {
-				c.Close()
-			}
-		} else {
-			var l net.Listener
-			if l, bindErr = net.Listen(network, net.JoinHostPort(dns, "0")); l != nil {
-				l.Close()
-			}
-		}
-		if !errors.Is(bindErr, windows.WSAEACCES) {
-			t.Fatalf("a program other than the guard bound the DNS address over %s: %v", network, bindErr)
-		}
-	}
-	// A DNS client's query leaves, and the reply path to its own port is not the blocked port 53.
-	client, err := net.Dial("udp4", net.JoinHostPort(dns, "53"))
-	if err != nil {
-		t.Fatalf("a user cannot send a DNS query: %v", err)
-	}
-	defer client.Close()
-	if _, err := client.Write([]byte("query")); err != nil {
-		t.Fatalf("a user cannot send a DNS query: %v", err)
-	}
-	t.Logf("a query to %s:53 leaves from %s", dns, client.LocalAddr())
-	if squatErr != nil {
-		t.Logf("no free wildcard port 53 (%v): wildcard squatting not checked", squatErr)
-		return
-	}
-	if received(t, squatter, client) {
-		t.Fatal("a wildcard socket received a DNS query sent to the guard's address")
-	}
-	other, err := net.Dial("udp4", dnsAddress.Next().String()+":53")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	if !received(t, squatter, other) {
-		t.Fatal("the DNS receive block reaches beyond its address")
-	}
-}
-
-// received reports whether server gets a datagram sent through client.
-func received(t *testing.T, server net.PacketConn, client net.Conn) bool {
-	t.Helper()
-	if _, err := client.Write([]byte("query")); err != nil {
-		t.Fatalf("send through %s: %v", client.LocalAddr(), err)
-	}
-	_ = server.SetReadDeadline(time.Now().Add(time.Second))
-	_, _, err := server.ReadFrom(make([]byte, 16))
-	return err == nil
-}
-
-// assertDNSPolicy reads back, in an aborted transaction, the DNS server's filters in every layer.
-func assertDNSPolicy(t *testing.T) {
-	t.Helper()
-	policy, err := desiredPolicy(nil, "127.100.0.0/16")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var engine uintptr
-	if err := fwpmEngineOpen0(nil, cRPC_C_AUTHN_WINNT, nil, nil, unsafe.Pointer(&engine)); err != nil {
-		t.Fatal(err)
-	}
-	defer fwpmEngineClose0(engine)
-	getByKey := windows.NewLazySystemDLL("fwpuclnt.dll").NewProc("FwpmFilterGetByKey0")
-	layers := map[windows.GUID]string{cFWPM_LAYER_ALE_AUTH_CONNECT_V4: "connect", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4: "receive", cFWPM_LAYER_ALE_RESOURCE_ASSIGNMENT_V4: "bind"}
-	var rules []string
-	inspected := errors.New("inspected")
-	err = runTransaction(engine, func(engine uintptr) error {
-		if err := policy(engine); err != nil {
-			return err
-		}
-		keys, err := sublayerFilterKeys(t.Context(), engine, []windows.GUID{sublayerKey})
-		if err != nil {
-			return err
-		}
-		for i := range keys {
-			var filter *wtFwpmFilter0
-			if result, _, _ := getByKey.Call(engine, uintptr(unsafe.Pointer(&keys[i])), uintptr(unsafe.Pointer(&filter))); result != 0 {
-				return windows.Errno(result)
-			}
-			var described []string
-			dns := false
-			for _, condition := range unsafe.Slice(filter.filterCondition, int(filter.numFilterConditions)) {
-				value := condition.conditionValue.value
-				switch condition.fieldKey {
-				case cFWPM_CONDITION_IP_PROTOCOL:
-					described = append(described, fmt.Sprintf("protocol=%d", uint8(value)))
-				case cFWPM_CONDITION_IP_LOCAL_PORT, cFWPM_CONDITION_IP_REMOTE_PORT:
-					described = append(described, fmt.Sprintf("port=%d", uint16(value)))
-				case cFWPM_CONDITION_IP_LOCAL_ADDRESS, cFWPM_CONDITION_IP_REMOTE_ADDRESS:
-					if b := dnsAddress.As4(); condition.conditionValue._type == cFWP_UINT32 && uint32(value) == binary.BigEndian.Uint32(b[:]) {
-						dns = true
-						described = append(described, "address=dns")
-					}
-				case cFWPM_CONDITION_ALE_APP_ID:
-					described = append(described, "app")
-				case cFWPM_CONDITION_ALE_USER_ID:
-					described = append(described, "system")
-				}
-			}
-			if dns {
-				slices.Sort(described)
-				action := "block"
-				if filter.action._type == cFWP_ACTION_PERMIT {
-					action = "permit"
-				}
-				rules = append(rules, fmt.Sprintf("%s %s %d: %s", layers[filter.layerKey], action, filter.weight.value, strings.Join(described, " ")))
-			}
-			fwpmFreeMemory0(unsafe.Pointer(&filter))
-		}
-		return inspected
-	})
-	if !errors.Is(err, inspected) {
-		t.Fatal(err)
-	}
-	slices.Sort(rules)
-	want := []string{
-		"bind block 12: address=dns",
-		"bind permit 14: address=dns app system",
-		"connect permit 14: address=dns port=53 protocol=6",
-		"receive block 12: address=dns port=53 protocol=17",
-		"receive permit 14: address=dns app port=53 protocol=17 system",
-	}
-	if !slices.Equal(rules, want) {
-		t.Fatalf("DNS filters =\n%s\nwant\n%s", strings.Join(rules, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -458,10 +276,9 @@ func assertGatewayConnectPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(permits)
-	dnsBytes := dnsAddress.As4()
-	wantPermits := []string{"address=7f640001 port=443 protocol=6", "address=7f640001 port=80 protocol=6", fmt.Sprintf("address=%08x port=53 protocol=6", binary.BigEndian.Uint32(dnsBytes[:]))}
+	wantPermits := []string{"address=7f640001 port=443 protocol=6", "address=7f640001 port=80 protocol=6"}
 	if !slices.Equal(permits, wantPermits) {
-		t.Fatalf("connect permits = %q, want only the gateway's and the DNS server's ports for any user: %q", permits, wantPermits)
+		t.Fatalf("connect permits = %q, want only the gateway's ports for any user: %q", permits, wantPermits)
 	}
 	if want := []string{"protocol=6 range=7f640000/ffff0000"}; !slices.Equal(blocks, want) {
 		t.Fatalf("connect blocks = %q, want %q", blocks, want)

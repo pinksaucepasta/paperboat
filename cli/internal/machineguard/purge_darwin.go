@@ -27,9 +27,7 @@ func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err
 	}
-	// The split DNS goes first: its journal is in the state directory purgeDarwin removes.
-	resolverErr := removeResolverConfig(ctx, DefaultStateDir)
-	return errors.Join(resolverErr, purgeDarwin(ctx, darwinPurge{
+	return purgeDarwin(ctx, darwinPurge{
 		Paths: darwinPurgePaths{
 			StateDir:  DefaultStateDir,
 			SocketDir: filepath.Dir(DefaultSocket()),
@@ -37,7 +35,7 @@ func Purge(ctx context.Context) error {
 		},
 		Run:          runDarwinTrustRemoval,
 		RestoreProxy: func(ctx context.Context) error { return removePreviewProxy(ctx, DefaultStateDir) },
-	}))
+	})
 }
 
 type darwinPurgePaths struct {
