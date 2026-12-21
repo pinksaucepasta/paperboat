@@ -75,7 +75,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           onChange={(event) => edit.setName(event.target.value)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
-          className={`${inPlace} w-auto py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />

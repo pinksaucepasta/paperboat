@@ -67,7 +67,7 @@ type AppDevice struct {
 	AppVersion string `json:"app_version,omitempty"`
 }
 
-// appColumns is an app as scanApp reads it, from cli_client_sessions s; $1 is always the account.
+// appColumns is an app as scanApp reads it, from cli_client_sessions s.
 const appColumns = `s.id,s.client_label,s.os,s.last_used_at,s.approved_at,coalesce(s.app_model,''),coalesce(s.app_os_version,''),coalesce(s.app_version,''),
  coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'')`
 

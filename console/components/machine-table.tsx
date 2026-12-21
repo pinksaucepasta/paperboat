@@ -5,6 +5,7 @@ import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import {
+  MACHINE_PRESENCE_POLL_MS,
   useApiQuery,
   machineOwner,
   machineSummaryQuery,
@@ -207,7 +208,12 @@ function useMachineList(
 }
 
 function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
-  return useApiQuery({ ...appListQuery(workspace ?? "", text), enabled: enabled && Boolean(workspace) })
+  return useApiQuery({
+    ...appListQuery(workspace ?? "", text),
+    enabled: enabled && Boolean(workspace),
+    // Most accounts have no phone: nothing to keep live, only a first sign-in to notice.
+    refetchInterval: (query) => (query.state.data?.total === 0 ? 30_000 : MACHINE_PRESENCE_POLL_MS),
+  })
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }

@@ -49,8 +49,10 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })
-  const pool = useApiQuery(poolQuery("relay", scope))
-  const ownRelays = useInfiniteQuery(poolServersQuery("relay", scope, ""))
+  // Without a region of yours there is no relay of yours to ask about.
+  const hasRegions = Boolean(regions.data?.length)
+  const pool = useApiQuery({ ...poolQuery("relay", scope), enabled: hasRegions })
+  const ownRelays = useInfiniteQuery({ ...poolServersQuery("relay", scope, ""), enabled: hasRegions })
   const ownIds = (ownRelays.data?.pages.flatMap((page) => page.items) ?? []).map((server) => server.installation_id)
   const only = pool.data?.mode === "self-hosted-only"
   const save = useMutation({
@@ -72,7 +74,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   const loading = regions.isPending || pair.isPending
   // While loading the rows keep their place (labels are real, values are placeholders); with no region of yours it goes.
   if (!loading && !regions.data?.length && !own) return null
-  const relaysLoading = pool.isPending || ownRelays.isPending
+  const relaysLoading = regions.isPending || (hasRegions && (pool.isPending || ownRelays.isPending))
   const names = own
     ? [pair.data?.primary, pair.data?.fallback]
         .filter((region) => region !== undefined)
