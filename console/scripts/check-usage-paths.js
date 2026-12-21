@@ -25,7 +25,7 @@
   for (const mode of ["direct", "relay", "edge"]) {
     const label = mode[0].toUpperCase() + mode.slice(1)
     const card = cards.find((c) => c.innerText.startsWith(label))
-    const shown = card ? parse(card.innerText.split("\n")[1] ?? "") : NaN
+    const shown = card ? parse(card.innerText.split("\n").slice(1).join(" ")) : NaN
     // The page rounds to three digits and its window ends a little earlier than this read.
     const ok = Math.abs(shown - week[mode]) <= Math.max(0.05 * week[mode], 1e3)
     check(`${label} card matches the API`, ok, `page ${shown} bytes, API ${week[mode]} bytes`)

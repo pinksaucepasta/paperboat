@@ -166,7 +166,7 @@ function Teams() {
                 className="flex h-16 items-center gap-3 px-3 text-left text-sm hover:bg-surface"
               >
                 <Avatar className="size-9 rounded-md">
-                  <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary">
+                  <AvatarFallback className="rounded-md bg-primary/12 font-semibold text-primary dark:text-foreground">
                     {team.name.slice(0, 1).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>

@@ -74,6 +74,10 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     status.data ? environments.length : undefined,
   )
 
+  // Remembered, so the notice above the list and the line below it are there before the answer is.
+  const lastConflicts = useLastCount("config-conflicts", conflicts.data?.total)
+  const lastIdle = useLastCount("config-idle", idle.data && !q ? idle.data.total : undefined)
+
   if (status.isPending && scope) return <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
@@ -94,12 +98,12 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           total={status.data?.total ?? 0}
           page={pages.page}
           go={pages.go}
-          conflicted={conflicts.data?.total ?? 0}
+          conflicted={conflicts.data?.total ?? lastConflicts ?? 0}
           search={search}
           setSearch={setSearch}
           idle={{
             environments: idle.data?.items ?? [],
-            total: idle.data?.total ?? 0,
+            total: idle.data?.total ?? lastIdle ?? 0,
             page: idlePage,
             go: (page) => setIdleAt({ q, page }),
           }}
@@ -245,7 +249,7 @@ function MachineTable(props: {
             <TableRowsSkeleton
               rows={props.lastRows}
               columns={[
-                { bar: "w-28" },
+                { bar: "w-28", second: "w-20 md:hidden" },
                 { className: "hidden md:table-cell", bar: "w-40" },
                 { className: "hidden lg:table-cell", bar: "w-20" },
                 { className: "hidden xl:table-cell", bar: "w-16" },

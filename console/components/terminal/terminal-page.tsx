@@ -281,16 +281,16 @@ export function TerminalRoom({
             )}
             {!over && (
               <>
-                <span className="mx-1.5 h-5 w-px bg-border" aria-hidden />
+                <span className="mx-1.5 h-5 w-px bg-border max-sm:hidden" aria-hidden />
                 <button
                   type="button"
                   onClick={() => setPeopleOpen(!peopleOpen)}
                   aria-pressed={peopleOpen}
                   aria-label={`People (${people.length})`}
                   className={cn(
-                    "flex h-8 items-center gap-1.5 rounded-md pr-2.5 pl-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm sm:pr-2.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
                     peopleOpen && "bg-accent",
-                    people.length === 0 && "pl-2.5",
+                    people.length === 0 && "px-2.5",
                   )}
                 >
                   {people.length > 0 ? (
@@ -306,7 +306,7 @@ export function TerminalRoom({
                   ) : (
                     <UsersIcon className="size-4" />
                   )}
-                  <span className="text-muted-foreground tabular-nums">{people.length}</span>
+                  <span className={cn("text-muted-foreground tabular-nums", people.length > 0 && "max-sm:hidden")}>{people.length}</span>
                 </button>
               </>
             )}
@@ -319,7 +319,7 @@ export function TerminalRoom({
         }
       >
         {!guest && (
-          <BreadcrumbLink className="truncate" render={<Link href="/terminals" />}>
+          <BreadcrumbLink className="shrink-0 sm:truncate" render={<Link href="/terminals" />}>
             <ListIcon aria-hidden className="size-4 sm:hidden" />
             <span className="max-sm:sr-only">Terminals</span>
           </BreadcrumbLink>

@@ -229,7 +229,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                     Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
                   }
                   columns={[
-                    { bar: "w-48" },
+                    { bar: "w-48", second: "w-32 sm:hidden" },
                     !scope && { className: "hidden md:table-cell", bar: "w-20" },
                     running && { className: "hidden lg:table-cell", bar: "w-16" },
                     { className: "hidden lg:table-cell", bar: "w-28" },

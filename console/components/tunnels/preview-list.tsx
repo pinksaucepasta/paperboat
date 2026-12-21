@@ -202,7 +202,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
                     Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
                   }
                   columns={[
-                    { bar: "w-56" },
+                    { bar: "w-56", second: "w-32 sm:hidden" },
                     !scope && { className: "hidden md:table-cell", bar: "w-20" },
                     view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
                     { className: "hidden sm:table-cell", bar: "w-20" },

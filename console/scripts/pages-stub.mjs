@@ -45,9 +45,9 @@ function sample(schema, depth = 0) {
 const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
 const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
-  schema: item.get?.responses?.["200"]?.content?.["application/json"]?.schema,
+  schema: (method) => ["200", "201"].map((code) => item[method]?.responses?.[code]?.content?.["application/json"]?.schema).find(Boolean),
 }))
-const schemaOf = (path) => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema)?.schema
+const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
 /** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
 function complete(schema, value) {
   schema = deref(schema)
@@ -316,7 +316,7 @@ const billing = (over) =>
     cancel_at_period_end: false,
     members: 1,
     usage_bytes: 1.4 * GB,
-    allowance_bytes: 5 * GB,
+    allowance_bytes: 8 * GB,
     allowance_period_start: ago(18 * day),
     allowance_period_end: ahead(12 * day),
     relay_mbit: 100,
@@ -451,8 +451,10 @@ function answer(path, url, scenario, wrote) {
       return { items: [] }
     case "usage":
       return empty ? { ...usage, series: usage.series.map((p) => ({ ...p, upload_bytes: 0, download_bytes: 0, by_path: [] })), resources: [], totals: { upload_bytes: 0, download_bytes: 0, by_path: [] } } : usage
+    case "domains":
+      return { items: empty ? [] : [named("WorkspaceDomain", { id: "domain_1", hostname: "example.test", workspace: "personal", state: "verified", records: [], observed_records: [], used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }], created_at: ago(9 * day) })] }
     case "billing/workspaces/personal":
-      return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : freeBilling
+      return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : { ...freeBilling, usage_bytes: usage.totals.by_path.filter((p) => p.mode !== "direct").reduce((sum, p) => sum + p.upload_bytes + p.download_bytes, 0) }
     case "billing/workspaces/personal/products":
       return { items: personalProducts }
     case "billing/workspaces/teams/acme":
@@ -524,7 +526,7 @@ function change(method, path, body) {
     const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
     state.previews = [created, ...state.previews]
     state.lastPreview = body
-    return { kind: "preview", id: created.id }
+    return created
   }
   if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(state.previews.find((row) => row.id === m[1]), { state: "stopped", endpoint_state: "ended" })
@@ -537,7 +539,7 @@ function change(method, path, body) {
     const at = routes.findIndex((row) => row.id === m[2])
     if (method === "POST") {
       routes.push(route(`r${Date.now()}`, body.host_match, { ...body, tunnel_id: m[1] }))
-      return { kind: "route", id: routes.at(-1).id }
+      return routes.at(-1)
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
@@ -576,7 +578,7 @@ export const server = createServer((request, response) => {
     if (wrote) {
       const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
-      if (changed) return send(200, { data: changed })
+      if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
     const data = answer(path, url, scenario, wrote)

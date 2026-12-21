@@ -94,7 +94,7 @@ export function PersonAvatar({ name, className }: { accountId?: string; name: st
     <span
       aria-hidden
       className={cn(
-        "flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-[11px] font-semibold text-primary",
+        "flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/12 text-[11px] font-semibold text-primary dark:text-foreground",
         className,
       )}
     >

@@ -101,7 +101,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
               <TableRowsSkeleton
                 rows={lastRows}
                 columns={[
-                  { bar: "w-36" },
+                  { bar: "w-36", second: "w-32 sm:hidden" },
                   { className: "hidden lg:table-cell", bar: "w-56" },
                   !scope && { className: "hidden md:table-cell", bar: "w-20" },
                   { className: "hidden sm:table-cell", bar: "w-16" },

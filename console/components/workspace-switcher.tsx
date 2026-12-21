@@ -88,7 +88,7 @@ function WorkspaceAvatar({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary/12 text-[10px] font-semibold text-primary"
+      className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary/12 text-[10px] font-semibold text-primary dark:text-foreground"
     >
       {name.slice(0, 1).toUpperCase()}
     </span>

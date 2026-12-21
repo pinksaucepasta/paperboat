@@ -145,7 +145,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-4">
         <Avatar className="size-12 rounded-lg">
-          <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary">
+          <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary dark:text-foreground">
             {name.slice(0, 1).toUpperCase()}
           </AvatarFallback>
         </Avatar>
@@ -268,8 +268,8 @@ function TeamSkeleton() {
       <header className="flex flex-wrap items-center gap-4">
         <Skeleton className="size-12 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <Skeleton className="my-1 h-6 w-48" />
-          <Skeleton className="my-0.5 h-4 w-64" />
+          <Skeleton className="my-1 h-6 w-48 max-w-full" />
+          <Skeleton className="my-0.5 h-4 w-64 max-w-full" />
         </div>
         <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
           Invite members
@@ -546,10 +546,10 @@ function InvitationsTable({
               ? "You"
               : (invitation.created_by_email ?? emails.get(invitation.created_by) ?? "—")
           return (
-            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3">
+            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
               <td>
                 <Person email={invitation.email} />
-                <span className="block pl-11 text-xs text-muted-foreground sm:hidden">
+                <span className="block text-xs text-muted-foreground sm:hidden">
                   {roleLabels[invitation.role] ?? invitation.role}
                 </span>
                 {teamLive.mail && <Delivery invitation={invitation} />}
@@ -602,7 +602,7 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
   return (
     <span
       className={cn(
-        "block pl-11 text-xs",
+        "block text-xs sm:pl-11",
         invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
       )}
     >
