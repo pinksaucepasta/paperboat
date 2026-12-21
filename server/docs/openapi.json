@@ -58850,17 +58850,35 @@
         ]
       }
     },
-    "/v1/policy/schema": {
+    "/v1/schemas/{name}": {
       "get": {
-        "operationId": "get_v1_policy_schema",
-        "summary": "Workspace policy JSON Schema",
+        "operationId": "get_v1_file_schema",
+        "summary": "JSON Schema of a file users write",
+        "description": "Public, for editors and AI agents; the policy, recipe or config sync file schema of this server's release, the same as pb policy schema, pb recipe schema and pb config sync schema print.",
         "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy",
+                "recipe",
+                "config-sync"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "JSON Schema 2020-12 of the policy file (application/schema+json)."
+            "description": "The JSON Schema 2020-12 document itself (application/json), without the data envelope."
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
-        },
-        "description": "Public; the policy file schema of this server's release, the same as pb policy schema prints."
+        }
       }
     },
     "/v1/workspaces/{ws}/policy": {

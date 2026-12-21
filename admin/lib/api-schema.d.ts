@@ -7701,7 +7701,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/policy/schema": {
+    "/v1/schemas/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -7709,10 +7709,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Workspace policy JSON Schema
-         * @description Public; the policy file schema of this server's release, the same as pb policy schema prints.
+         * JSON Schema of a file users write
+         * @description Public, for editors and AI agents; the policy, recipe or config sync file schema of this server's release, the same as pb policy schema, pb recipe schema and pb config sync schema print.
          */
-        get: operations["get_v1_policy_schema"];
+        get: operations["get_v1_file_schema"];
         put?: never;
         post?: never;
         delete?: never;
@@ -34529,22 +34529,25 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_policy_schema: {
+    get_v1_file_schema: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                name: "policy" | "recipe" | "config-sync";
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description JSON Schema 2020-12 of the policy file (application/schema+json). */
+            /** @description The JSON Schema 2020-12 document itself (application/json), without the data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            404: components["responses"]["Error"];
         };
     };
     get_v1_workspace_policy: {

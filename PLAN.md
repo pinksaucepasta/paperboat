@@ -780,7 +780,7 @@ JSON next to it. Unknown keys are errors. Full example and every field and error
 ```
 
 - **Schema:** JSON Schema 2020-12, `shared/policy/schema.json`, served at `GET
-  /v1/policy/schema`, printed by `pb policy schema`; a test keeps schema, parser and README
+  /v1/schemas/policy`, printed by `pb policy schema`; a test keeps schema, parser and README
   in step.
 - **Tests** name one `src` user and one `dst`; `allow`/`deny` list actions,
   `private_access:<port>` for one port. A failing test stops the save.
