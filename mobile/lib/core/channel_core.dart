@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core.dart';
 import 'events.dart';
@@ -67,9 +71,39 @@ class ChannelCore implements Core {
   @override
   Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
+  static const _machinesKey = 'cache.machines';
+  final _prefs = SharedPreferencesAsync();
+  var _forgets = 0;
+
   @override
-  Future<MachineList> machines() async =>
-      MachineList.fromJson(await _call('machines.list'));
+  Future<MachineList> machines() async {
+    final forgotten = _forgets;
+    final j = await _call('machines.list');
+    // A reply that was on its way when the cache was forgotten (a sign-out, a switch) is the old scope's: not kept.
+    if (forgotten == _forgets) {
+      unawaited(
+        _prefs.setString(_machinesKey, jsonEncode(j)).catchError((Object _) {}),
+      );
+    }
+    return MachineList.fromJson(j);
+  }
+
+  @override
+  Future<MachineList?> cachedMachines() async {
+    final kept = await _prefs.getString(_machinesKey);
+    if (kept == null) return null;
+    try {
+      return MachineList.fromJson(asJson(jsonDecode(kept)));
+    } catch (_) {
+      return null; // an unreadable copy is no copy: the network answer replaces it
+    }
+  }
+
+  @override
+  Future<void> forgetCached() {
+    _forgets++;
+    return _prefs.remove(_machinesKey);
+  }
 
   @override
   Future<List<TerminalSession>> terminalSessions(String machineId) async => [

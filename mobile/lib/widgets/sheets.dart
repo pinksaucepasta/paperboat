@@ -2,6 +2,27 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/space.dart';
 
+/// The app's sheets and dialogs: every one opens through here, so they look and move alike.
+
+/// A sheet that is as tall as its content (and scrolls itself when that is more than the screen): Material 3's modal
+/// bottom sheet with its drag handle, below the status bar.
+Future<T?> showSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: builder,
+);
+
+/// A dialog: Material 3's, with the theme's shape and motion.
+Future<T?> showAppDialog<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => showDialog<T>(context: context, builder: builder);
+
 const _minSize = 0.25;
 const _maxSize = 0.9;
 

@@ -36,6 +36,13 @@ abstract class Core {
 
   Future<MachineList> machines();
 
+  /// The machine list as it was when last read, kept on the device so the app opens on it before the network answers;
+  /// null when nothing is kept.
+  Future<MachineList?> cachedMachines();
+
+  /// Forgets what [cachedMachines] keeps: it belongs to the account and workspace that were in use.
+  Future<void> forgetCached();
+
   Future<List<TerminalSession>> terminalSessions(String machineId);
 
   /// One page of the console's Terminals list; [offset] is the previous page's `next`. [closed] lists closed ones.

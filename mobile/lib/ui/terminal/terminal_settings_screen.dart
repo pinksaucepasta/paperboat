@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/space.dart';
-import '../../widgets/list_sheet.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/section_header.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys_editor_screen.dart';
@@ -213,14 +213,13 @@ class _ThemeSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color c(int rgb) => Color(0xFF000000 | rgb);
     return ExcludeSemantics(
       child: Container(
         width: 56,
         height: 40,
         padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
-          color: c(theme.background),
+          color: theme.backgroundColor,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: Theme.of(context).colorScheme.outlineVariant,
@@ -233,7 +232,7 @@ class _ThemeSwatch extends StatelessWidget {
             Text(
               'Aa',
               style: TextStyle(
-                color: c(theme.foreground),
+                color: theme.foregroundColor,
                 fontSize: 12,
                 height: 1,
                 fontWeight: FontWeight.w600,
@@ -246,7 +245,7 @@ class _ThemeSwatch extends StatelessWidget {
                     width: 6,
                     height: 6,
                     margin: const EdgeInsets.only(right: 1),
-                    color: c(theme.ansi[i]),
+                    color: theme.ansiColor(i),
                   ),
               ],
             ),

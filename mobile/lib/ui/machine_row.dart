@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
-import '../widgets/skeleton.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
@@ -146,42 +145,6 @@ class _MachineRowState extends State<MachineRow> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A row-shaped placeholder while the list loads: same height, same lines.
-class MachineRowSkeleton extends StatelessWidget {
-  const MachineRowSkeleton({super.key, required this.widthFactor});
-
-  final double widthFactor;
-
-  @override
-  Widget build(BuildContext context) {
-    return TapRow(
-      minHeight: 72,
-      child: Row(
-        children: [
-          const Skeleton(width: 40, height: 40),
-          const SizedBox(width: Space.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FractionallySizedBox(
-                  widthFactor: 0.4 * widthFactor,
-                  child: const Skeleton(height: 16),
-                ),
-                const SizedBox(height: Space.x2),
-                FractionallySizedBox(
-                  widthFactor: 0.6 * widthFactor,
-                  child: const Skeleton(height: 14),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

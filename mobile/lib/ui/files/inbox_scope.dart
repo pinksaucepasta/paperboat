@@ -2,9 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/space.dart';
-import '../../widgets/list_sheet.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/tap_row.dart';
 import 'choose_machine_sheet.dart';
+import 'machine_order.dart';
 
 /// "Inbox of: This device ▾": whose Inbox the page shows. A sheet picks it, so a long machine list stays searchable.
 class ScopeButton extends StatelessWidget {
@@ -35,6 +36,7 @@ class ScopeButton extends StatelessWidget {
     final models = AppScope.of(context);
     await showListSheet<void>(
       context,
+      title: 'Show the Inbox of',
       builder: (sheet, controller) => _ScopeSheet(
         controller: controller,
         onChosen: (id) {
@@ -58,28 +60,30 @@ class _ScopeSheet extends StatefulWidget {
 
 class _ScopeSheetState extends State<_ScopeSheet> {
   String _q = '';
+  final _order = MachineOrder();
 
   @override
   Widget build(BuildContext context) {
+    // The list follows the machines (it may still be loading), in the order it was first shown.
+    return ListenableBuilder(
+      listenable: AppScope.of(context).machines,
+      builder: _build,
+    );
+  }
+
+  Widget _build(BuildContext context, Widget? _) {
     final models = AppScope.of(context);
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final all = models.machines.machines;
     final needle = _q.toLowerCase();
-    final shown = [
-      ...all.where((m) => m.filesReady),
-      ...all.where((m) => !m.filesReady),
-    ].where((m) => m.alias.toLowerCase().contains(needle)).toList();
+    final shown = _order
+        .of(all)
+        .where((m) => m.alias.toLowerCase().contains(needle))
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
-          child: Semantics(
-            header: true,
-            child: Text('Show the Inbox of', style: text.titleMedium),
-          ),
-        ),
         if (all.length > 6)
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),

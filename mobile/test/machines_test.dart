@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/theme/motion.dart';
 import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
@@ -25,9 +26,14 @@ void main() {
     expect(find.text('Last seen 3 h ago'), findsOneWidget);
   });
 
-  testWidgets('shows placeholders while the list loads', (tester) async {
+  testWidgets('shows placeholders only once the list has loaded for a while', (
+    tester,
+  ) async {
     final core = FakeCore()..onMachines = () => Completer<MachineList>().future;
     await pumpApp(tester, core);
+    // A reply faster than the delay never flashes a skeleton.
+    expect(find.byType(Skeleton), findsNothing);
+    await tester.pump(Motion.skeletonDelay + const Duration(milliseconds: 50));
     expect(find.byType(Skeleton), findsWidgets);
     expect(find.text('nas'), findsNothing);
   });
@@ -59,6 +65,34 @@ void main() {
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('Couldn’t load machines.'), findsNothing);
   });
+
+  testWidgets(
+    'opens on the machines the device kept while the server is slow',
+    (tester) async {
+      final core = FakeCore()
+        ..kept = MachineList([nas])
+        ..onMachines = () => Completer<MachineList>().future;
+      await pumpApp(tester, core);
+      expect(find.text('nas'), findsOneWidget);
+      await tester.pump(
+        Motion.skeletonDelay + const Duration(milliseconds: 50),
+      );
+      expect(find.byType(Skeleton), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the machines the device kept stay when the server cannot be reached',
+    (tester) async {
+      final core = FakeCore()
+        ..kept = MachineList([nas])
+        ..onMachines = () async => throw failure('network', 'offline');
+      await pumpApp(tester, core);
+      await settle(tester);
+      expect(find.text('nas'), findsOneWidget);
+      expect(find.text('Couldn’t load machines.'), findsNothing);
+    },
+  );
 
   testWidgets('the offline banner follows network events', (tester) async {
     final core = FakeCore();

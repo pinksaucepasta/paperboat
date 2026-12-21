@@ -28,6 +28,11 @@ class TerminalTheme {
   final int selection;
   final List<int> ansi;
 
+  /// The theme's colours for Flutter widgets (the card over the terminal, a swatch): the native view takes the ints.
+  Color get backgroundColor => Color(0xFF000000 | background);
+  Color get foregroundColor => Color(0xFF000000 | foreground);
+  Color ansiColor(int i) => Color(0xFF000000 | ansi[i]);
+
   /// The native view's form: colours as 0xRRGGBB.
   Map<String, Object> toChannel() => {
     'background': background,

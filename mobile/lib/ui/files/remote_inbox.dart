@@ -9,9 +9,11 @@ import '../../state/remote_inbox_model.dart';
 import '../../state/machines_model.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
+import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
-import '../../widgets/skeleton.dart';
+import '../../widgets/row_skeletons.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
@@ -63,8 +65,8 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     String alias,
     List<RemoteFile> files,
   ) async {
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await showAppDialog<bool>(
+      context,
       builder: (d) => AlertDialog(
         title: Text(
           files.length == 1
@@ -190,19 +192,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     final text = Theme.of(context).textTheme;
     switch (model.state) {
       case LoadState.loading:
-        return [
-          for (var i = 0; i < 3; i++)
-            const TapRow(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Skeleton(width: 160, height: 16),
-                  SizedBox(height: Space.x2),
-                  Skeleton(width: 100, height: 13),
-                ],
-              ),
-            ),
-        ];
+        return const [DelayedSkeleton(child: TwoLineListSkeleton(rows: 3))];
       case LoadState.failed:
         return [_RemoteFailure(alias: alias, model: model)];
       case LoadState.ready:
@@ -435,8 +425,8 @@ Future<void> showShareDialog(
   BuildContext context,
   String machineId,
   RemoteFile file,
-) => showDialog<void>(
-  context: context,
+) => showAppDialog<void>(
+  context,
   builder: (_) => _ShareDialog(machineId: machineId, file: file),
 );
 

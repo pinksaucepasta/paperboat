@@ -1,11 +1,10 @@
-import 'package:animations/animations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_models.dart';
 import '../state/session_model.dart';
-import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/brand_screen.dart';
+import '../widgets/screen_switcher.dart';
 import 'home_shell.dart';
 import 'sign_in_screen.dart';
 
@@ -35,21 +34,11 @@ class Gate extends StatelessWidget {
         // is open: back to the start.
         final startedOver = models.session.takeStartOver();
         if (models.session.phase != SessionPhase.signedIn || startedOver) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              Navigator.of(context).popUntil((route) => route.isFirst);
-            }
-          });
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => models.routes.closeAboveFirst(),
+          );
         }
-        return PageTransitionSwitcher(
-          duration: Motion.of(context, Motion.medium2),
-          transitionBuilder: (child, primary, secondary) =>
-              FadeThroughTransition(
-                animation: primary,
-                secondaryAnimation: secondary,
-                fillColor: Colors.transparent,
-                child: child,
-              ),
+        return ScreenSwitcher(
           child: KeyedSubtree(key: ValueKey(key), child: screen),
         );
       },

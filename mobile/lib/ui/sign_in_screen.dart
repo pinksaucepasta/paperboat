@@ -13,6 +13,7 @@ import '../widgets/copy.dart';
 import '../widgets/qr_view.dart';
 import '../widgets/protected_screen.dart';
 import '../widgets/reason_card.dart';
+import '../widgets/sheets.dart';
 import 'workspace_switcher.dart';
 
 enum _Step { idle, starting, waiting, failed }
@@ -78,8 +79,8 @@ class _SignInScreenState extends State<SignInScreen> {
 
   Future<void> _chooseServer() async {
     final models = _models;
-    await showDialog<void>(
-      context: context,
+    await showAppDialog<void>(
+      context,
       builder: (_) => AppScope(models: models, child: const _ServerDialog()),
     );
     // The dialog's scope is its own route's; the sign-in screen redraws the chosen server.

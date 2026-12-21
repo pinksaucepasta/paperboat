@@ -235,6 +235,18 @@ class FakeCore implements Core {
     errorReports = on;
   }
 
+  /// What the device kept of the machine list from an earlier run.
+  MachineList? kept;
+
+  @override
+  Future<MachineList?> cachedMachines() async => kept;
+
+  @override
+  Future<void> forgetCached() async {
+    calls.add('cached.forget');
+    kept = null;
+  }
+
   @override
   Future<MachineList> machines() async {
     calls.add('machines.list');

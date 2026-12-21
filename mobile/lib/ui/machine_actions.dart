@@ -6,6 +6,7 @@ import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
+import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
@@ -65,8 +66,8 @@ Future<void> showWhyBlocked(
     what: files ? 'files' : 'terminal',
     workspace: AppScope.of(context).workspace.current,
   );
-  return showModalBottomSheet<void>(
-    context: context,
+  return showSheet<void>(
+    context,
     builder: (sheet) => Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
       child: ReasonCard(

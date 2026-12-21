@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 
 String vpnWord(VpnState s) => switch (s.phase) {
@@ -37,8 +38,8 @@ Future<void> toggleVpn(BuildContext context) async {
   }
 }
 
-Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
-  context: context,
+Future<bool?> _explain(BuildContext context) => showSheet<bool>(
+  context,
   builder: (sheet) => Padding(
     padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
     child: Column(
@@ -74,8 +75,8 @@ Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
 );
 
 Future<void> _denied(BuildContext context, String message) async {
-  final again = await showDialog<bool>(
-    context: context,
+  final again = await showAppDialog<bool>(
+    context,
     builder: (dialog) => AlertDialog(
       title: const Text('VPN permission needed'),
       content: Text(message),

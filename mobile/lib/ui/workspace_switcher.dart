@@ -8,7 +8,7 @@ import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
-import '../widgets/list_sheet.dart';
+import '../widgets/sheets.dart';
 import '../widgets/states.dart';
 
 const ssoFirst = 'Sign in with SSO on the web console first';
@@ -58,13 +58,7 @@ class _AccountRow extends StatelessWidget {
 /// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
 Future<void> showAccountSheet(BuildContext context) {
   final models = AppScope.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (_) => _AccountSheet(models),
-  );
+  return showSheet<void>(context, builder: (_) => _AccountSheet(models));
 }
 
 class _AccountSheet extends StatefulWidget {

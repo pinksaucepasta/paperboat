@@ -4,6 +4,7 @@ import '../../state/app_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/section_header.dart';
+import '../../widgets/sheets.dart';
 import 'extra_key_defs.dart';
 
 /// Edit the extra-keys row: reorder, remove, add a key from the catalog or one of the person's own
@@ -13,10 +14,8 @@ class ExtraKeysEditorScreen extends StatelessWidget {
 
   Future<void> _add(BuildContext context) async {
     final prefs = AppScope.of(context).terminalPrefs;
-    final key = await showModalBottomSheet<Object>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+    final key = await showSheet<Object>(
+      context,
       builder: (sheet) => _KeyPicker(
         have: {for (final k in prefs.extraKeys) k.id},
         canBreak: extraKeyRows(prefs.extraKeys).length < ExtraKeyDef.maxRows,
@@ -30,9 +29,8 @@ class ExtraKeysEditorScreen extends StatelessWidget {
     final prefs = AppScope.of(context).terminalPrefs;
     final key = prefs.extraKeys[index];
     final swipe = key.popup;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
+    final choice = await showSheet<String>(
+      context,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -56,16 +54,14 @@ class ExtraKeysEditorScreen extends StatelessWidget {
     if (choice == null || !context.mounted) return;
     ExtraKeyDef? changed;
     if (choice == 'text') {
-      changed = await showDialog<ExtraKeyDef>(
-        context: context,
+      changed = await showAppDialog<ExtraKeyDef>(
+        context,
         builder: (dialog) => _CustomKeyDialog(initial: key),
       );
       changed = changed?.withPopup(swipe);
     } else {
-      final picked = await showModalBottomSheet<Object>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
+      final picked = await showSheet<Object>(
+        context,
         builder: (sheet) => const _KeyPicker(have: {}, popup: true),
       );
       if (picked == _noKey) {
@@ -281,8 +277,8 @@ class _KeyPicker extends StatelessWidget {
             title: const Text('Your own key'),
             subtitle: const Text('Text you type often, such as a command'),
             onTap: () async {
-              final key = await showDialog<ExtraKeyDef>(
-                context: context,
+              final key = await showAppDialog<ExtraKeyDef>(
+                context,
                 builder: (dialog) => const _CustomKeyDialog(),
               );
               if (key != null && context.mounted) {

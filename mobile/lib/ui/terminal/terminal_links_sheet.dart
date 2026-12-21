@@ -4,6 +4,7 @@ import '../../state/errors.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/sheets.dart';
 
 /// The web links found on the terminal's screen and in its scrollback, newest first (ConnectBot's URL scan,
 /// ui/components/UrlScanDialog.kt): tap one to open it, or copy it.
@@ -11,10 +12,8 @@ Future<void> showTerminalLinks(
   BuildContext context,
   List<String> links,
   Future<void> Function(String url) open,
-) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
+) => showSheet<void>(
+  context,
   builder: (sheet) => _LinksSheet(links: links, open: open),
 );
 

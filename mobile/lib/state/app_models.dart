@@ -14,6 +14,7 @@ import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
 import 'page_cache.dart';
+import 'route_stack.dart';
 import 'session_model.dart';
 import 'settings.dart';
 import 'terminal_hub.dart';
@@ -51,6 +52,7 @@ class AppModels {
 
   /// The app's navigator, for what comes from outside the widget tree (a tapped bell notification).
   final navigatorKey = GlobalKey<NavigatorState>();
+  final routes = RouteStack();
   late final terminalOpener = TerminalOpener(this, navigatorKey);
   final Haptics haptics;
   final SessionModel session = SessionModel();
@@ -228,6 +230,7 @@ class AppModels {
   }
 
   void _invalidate({bool switching = false}) {
+    unawaited(core.forgetCached().catchError((Object _) {}));
     terminals.clear();
     machines.clear();
     files.clear(keepDevice: switching);

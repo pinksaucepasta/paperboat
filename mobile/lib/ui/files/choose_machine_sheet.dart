@@ -6,10 +6,11 @@ import '../../state/errors.dart';
 import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
-import '../../widgets/list_sheet.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/status_dot.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
+import 'machine_order.dart';
 
 String _filesWord(List<LocalFile> files) =>
     files.length == 1 ? files.first.name : '${files.length} files';
@@ -28,6 +29,7 @@ Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   final models = AppScope.of(context);
   return showListSheet<void>(
     context,
+    title: 'Send ${_filesWord(files)} to',
     builder: (sheet, controller) => _ChooseMachine(
       files: files,
       controller: controller,
@@ -46,7 +48,7 @@ Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   );
 }
 
-class _ChooseMachine extends StatelessWidget {
+class _ChooseMachine extends StatefulWidget {
   const _ChooseMachine({
     required this.files,
     required this.controller,
@@ -56,6 +58,13 @@ class _ChooseMachine extends StatelessWidget {
   final List<LocalFile> files;
   final ScrollController controller;
   final void Function(Machine machine) onChosen;
+
+  @override
+  State<_ChooseMachine> createState() => _ChooseMachineState();
+}
+
+class _ChooseMachineState extends State<_ChooseMachine> {
+  final _order = MachineOrder();
 
   @override
   Widget build(BuildContext context) {
@@ -72,24 +81,10 @@ class _ChooseMachine extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final all = models.machines.machines;
     final loading = models.machines.state == LoadState.loading;
-    // Ready machines first, in list order; the rest keep theirs under them.
-    final machines = [
-      ...all.where((m) => m.filesReady),
-      ...all.where((m) => !m.filesReady),
-    ];
+    final machines = _order.of(all);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Send ${_filesWord(files)} to',
-              style: text.titleMedium,
-            ),
-          ),
-        ),
         if (machines.isEmpty)
           Padding(
             padding: const EdgeInsets.all(Space.x4),
@@ -101,12 +96,12 @@ class _ChooseMachine extends StatelessWidget {
         else
           Expanded(
             child: ListView(
-              controller: controller,
+              controller: widget.controller,
               children: [
                 for (final m in machines)
                   TapRow(
                     minHeight: 64,
-                    onTap: m.filesReady ? () => onChosen(m) : null,
+                    onTap: m.filesReady ? () => widget.onChosen(m) : null,
                     child: Row(
                       children: [
                         Expanded(

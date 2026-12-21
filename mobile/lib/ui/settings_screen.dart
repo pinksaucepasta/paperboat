@@ -13,6 +13,7 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
+import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
@@ -27,8 +28,8 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _signOut(BuildContext context) async {
     final models = AppScope.of(context);
-    final sure = await showDialog<bool>(
-      context: context,
+    final sure = await showAppDialog<bool>(
+      context,
       builder: (dialog) => AlertDialog(
         title: const Text('Sign out of Paperboat on this device?'),
         actions: [

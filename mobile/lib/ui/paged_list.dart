@@ -9,8 +9,9 @@ import '../state/machines_model.dart';
 import '../state/page_cache.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
+import '../widgets/async_content.dart';
 import '../widgets/reason_card.dart';
-import '../widgets/skeleton.dart';
+import '../widgets/row_skeletons.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 
@@ -116,6 +117,8 @@ class _PagedListState<T> extends State<PagedList<T>>
   var _moreBusy = false;
   String? _moreError;
   var _wasLong = false;
+  String? _shownKey; // what the rows on screen are the page of
+  String? _shownKey; // the search and filter the rows on screen are the page of
   var _generation = 0; // a late answer to an older search or filter is dropped
   Timer? _debounce;
   late final PageCache _cache;
@@ -143,8 +146,9 @@ class _PagedListState<T> extends State<PagedList<T>>
     super.dispose();
   }
 
-  /// Reads the first page again. What was seen for this search and filter shows meanwhile; with nothing seen, a
-  /// skeleton, unless [keep] (a pull to refresh) leaves the rows in place.
+  /// Reads the first page again. What was seen for this search and filter shows meanwhile; with nothing seen the rows
+  /// already on screen stay until the reply (a filter or search changes what they are, never to a skeleton and back),
+  /// and a list with nothing yet shows its skeleton.
   Future<void> _load({bool keep = false}) {
     final seen = _cache.read<T>(_key);
     setState(() {
@@ -152,7 +156,7 @@ class _PagedListState<T> extends State<PagedList<T>>
       _refreshError = null;
       if (seen != null) {
         _show(seen);
-      } else if (!keep) {
+      } else if (!keep && _state != LoadState.ready) {
         _state = LoadState.loading;
       }
     });
@@ -166,6 +170,7 @@ class _PagedListState<T> extends State<PagedList<T>>
     _next = page.next;
     _wasLong = _wasLong || page.total > searchFrom;
     _state = LoadState.ready;
+    _shownKey = _key;
     _refreshError = null;
     if (_q.isEmpty && _filter == _defaultFilter) {
       // A parent's count is set after the frame: this can run in initState.
@@ -199,7 +204,7 @@ class _PagedListState<T> extends State<PagedList<T>>
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        if (_state == LoadState.ready) {
+        if (_state == LoadState.ready && _shownKey == key) {
           _refreshError = errorText(
             e,
           ); // what is shown stays, and says it is not fresh
@@ -338,14 +343,10 @@ class _PagedListState<T> extends State<PagedList<T>>
   }
 
   Widget _body(ColorScheme cs, TextTheme text, TextStyle? muted) {
-    if (_state == LoadState.loading) {
-      return const Padding(
-        padding: EdgeInsets.all(Space.x4),
-        child: Skeleton(height: 16),
-      );
-    }
-    if (_state == LoadState.failed) {
-      return ListView(
+    return AsyncContent(
+      state: _state,
+      skeleton: const TwoLineListSkeleton(),
+      failed: (context) => ListView(
         padding: const EdgeInsets.all(Space.x4),
         children: [
           ProblemCard(
@@ -354,8 +355,12 @@ class _PagedListState<T> extends State<PagedList<T>>
             onRetry: _load,
           ),
         ],
-      );
-    }
+      ),
+      ready: (context) => _rows(cs, text, muted),
+    );
+  }
+
+  Widget _rows(ColorScheme cs, TextTheme text, TextStyle? muted) {
     if (_items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(Space.x4),

@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/protected_screen.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
@@ -162,18 +163,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
-    final machineId = widget.machineId;
+    final messenger = ScaffoldMessenger.of(context);
+    // The last tab: leave first, so the screen is not left empty while the session closes on the machine.
+    if (hub.tabsFor(widget.machineId).length == 1) Navigator.of(context).pop();
     try {
       await (end ? hub.end(tab.handle) : hub.close(tab.handle));
     } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
+      showMessageOn(messenger, errorText(e));
     }
-    if (mounted && hub.tabsFor(machineId).isEmpty) Navigator.of(context).pop();
   }
 
   Future<void> _confirmEnd(TerminalTab tab) async {
-    final sure = await showDialog<bool>(
-      context: context,
+    final sure = await showAppDialog<bool>(
+      context,
       builder: (context) => AlertDialog(
         title: const Text('End this session?'),
         content: const Text('Programs running in it stop.'),
@@ -286,6 +288,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
   ];
 
   Widget _body(BuildContext context, AppModels models, TerminalTab? tab) {
+    final theme = resolveTerminalTheme(
+      models.terminalPrefs.themeId,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
     if (tab == null) {
       if (_openError != null) {
         return LoadError(
@@ -294,12 +300,22 @@ class _TerminalScreenState extends State<TerminalScreen> {
           onRetry: _retry,
         );
       }
-      return const Center(child: CircularProgressIndicator());
+      // The terminal's own black from the first frame, so it does not turn from the app's colour to black on attach;
+      // a screen that is closing (no tab left, not opening) stays blank.
+      return ColoredBox(
+        color: theme.backgroundColor,
+        child: _opening
+            ? TerminalOverlay(
+                phase: TerminalPhase.connecting,
+                online: models.session.online,
+                onReconnect: () {},
+                onClose: () {},
+                background: theme.backgroundColor,
+                foreground: theme.foregroundColor,
+              )
+            : null,
+      );
     }
-    final theme = resolveTerminalTheme(
-      models.terminalPrefs.themeId,
-      dark: Theme.of(context).brightness == Brightness.dark,
-    );
     // Each terminal's native view has its own latch, so a tab switch shows it cleared.
     if (_latchHandle != tab.handle) {
       _latchHandle = tab.handle;
@@ -315,7 +331,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
         Expanded(
           child: Container(
-            color: Color(0xFF000000 | theme.background),
+            color: theme.backgroundColor,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -350,8 +366,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     online: models.session.online,
                     onReconnect: () => _reconnect(tab),
                     onClose: () => _closeTab(tab, end: false),
-                    background: Color(0xFF000000 | theme.background),
-                    foreground: Color(0xFF000000 | theme.foreground),
+                    background: theme.backgroundColor,
+                    foreground: theme.foregroundColor,
                   ),
                 ),
               ],

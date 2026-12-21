@@ -52,6 +52,7 @@ class _PaperboatAppState extends State<PaperboatApp>
                 : brandScheme(b);
             return MaterialApp(
               navigatorKey: widget.models.navigatorKey,
+              navigatorObservers: [widget.models.routes],
               title: 'Paperboat',
               debugShowCheckedModeBanner: false,
               theme: buildTheme(scheme(Brightness.light, lightDynamic)),
