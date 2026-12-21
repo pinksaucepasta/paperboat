@@ -11,7 +11,7 @@ import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
-import 'harness.dart' show FakeTerminalController;
+import 'harness.dart' show FakeTerminalController, machineNamed, reach;
 
 /// Every redesigned screen, in the order a person meets them, on the fake core. [capture] stores one picture; the same
 /// flow feeds the emulator screenshots (integration_test/screens_test.dart) and the fast widget renders
@@ -72,7 +72,7 @@ Future<List<String>> screensFlow(
 
   Future<void> tap(Finder finder) async {
     // Scrollable tab bars keep some tabs off screen until a swipe: bring the target into view first.
-    await tester.ensureVisible(finder.first);
+    await reach(tester, finder);
     await tester.tap(finder.first);
     await settle();
   }
@@ -252,7 +252,7 @@ Future<List<String>> screensFlow(
   await step(() async {
     core = home();
     await boot(core);
-    await tap(find.text('nas'));
+    await tap(machineNamed('nas'));
     await shot('13-details-terminals');
     await tap(find.textContaining('Previews').first);
     await shot('13b-details-previews');
@@ -268,17 +268,17 @@ Future<List<String>> screensFlow(
     await shot('13e-details-files');
     await tester.pageBack();
     await settle();
-    await tap(find.text('desk'));
+    await tap(machineNamed('desk'));
     await shot('14-details-not-allowed');
     await tester.pageBack();
     await settle();
-    await tap(find.text('pi'));
+    await tap(machineNamed('pi'));
     await shot('15-details-not-set-up');
     await tap(find.textContaining('Previews').first);
     await shot('15b-details-previews-empty');
     await tester.pageBack();
     await settle();
-    await tap(find.text('laptop'));
+    await tap(machineNamed('laptop'));
     await shot('16-details-offline');
   });
 
@@ -289,7 +289,7 @@ Future<List<String>> screensFlow(
         'Paperboat could not list your previews. Check the connection. Support reference: support_ab12.',
       );
     await boot(core);
-    await tap(find.text('nas'));
+    await tap(machineNamed('nas'));
     await tap(find.textContaining('Previews').first);
     await shot('16b-details-previews-error');
   });
@@ -307,7 +307,7 @@ Future<List<String>> screensFlow(
           ),
       ];
     await boot(core);
-    await tap(find.text('nas'));
+    await tap(machineNamed('nas'));
     await tap(find.textContaining('Tunnels').first);
     await shot('16c-details-tunnels-many');
     await tester.enterText(find.byType(TextField), 'service-11');
@@ -331,7 +331,7 @@ Future<List<String>> screensFlow(
           ),
       ];
     await boot(core);
-    await tap(find.text('nas'));
+    await tap(machineNamed('nas'));
     await shot('16e-details-terminals-50');
 
     // Files.
@@ -472,7 +472,7 @@ Future<List<String>> screensFlow(
   await step(() async {
     core = home();
     await boot(core);
-    await tap(find.text('nas'));
+    await tap(machineNamed('nas'));
     await tap(find.text('New terminal'));
     await shot('29-new-terminal');
     void phase(TerminalPhase phase, [String? message]) =>

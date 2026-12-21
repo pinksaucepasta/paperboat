@@ -219,7 +219,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final installed = info.installed;
     return ListView(
-      padding: Space.list(context),
+      padding: Space.screen(context),
       children: [
         _status(context, installed),
         if (installed == true)

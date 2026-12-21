@@ -76,7 +76,7 @@ class _PermissionsScreenState extends State<PermissionsScreen>
       appBar: AppBar(title: const Text('Permissions')),
       body: FocusTraversalGroup(
         child: ListView(
-          padding: Space.list(context),
+          padding: Space.screen(context),
           children: [
             Padding(
               padding: const EdgeInsets.all(Space.x4),

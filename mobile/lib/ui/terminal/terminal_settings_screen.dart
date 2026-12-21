@@ -28,6 +28,7 @@ class TerminalSettingsScreen extends StatelessWidget {
         builder: (context, _) {
           final bell = prefs.bell;
           return ListView(
+            padding: Space.screen(context),
             children: [
               const SectionHeader('Text and colours'),
               ListenableBuilder(

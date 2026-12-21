@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 
 import 'fake_core.dart';

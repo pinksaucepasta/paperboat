@@ -9,7 +9,7 @@ import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
 
 import 'fake_core.dart';
-import 'harness.dart' show placeholderTerminal;
+import 'harness.dart' show machineNamed, placeholderTerminal, reach;
 
 const _long = 'build-server-in-the-basement-of-the-old-office';
 
@@ -56,7 +56,7 @@ Future<List<String>> sizesFlow(
   }
 
   Future<void> tap(Finder finder) async {
-    await tester.ensureVisible(finder.first);
+    await reach(tester, finder);
     await tester.tap(finder.first);
     await settle();
   }
@@ -117,9 +117,12 @@ Future<List<String>> sizesFlow(
       tester.view.physicalSize.height / tester.view.devicePixelRatio >= 600;
   Future<void> goTo(String label) async {
     if (!pinned) await tap(find.byTooltip('Open navigation menu'));
-    await tap(
-      find.descendant(of: find.byType(Drawer), matching: find.text(label)),
+    final item = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.text(label),
     );
+    await reach(tester, item, within: find.byType(Drawer));
+    await tap(item);
   }
 
   await step(() async {
@@ -153,7 +156,7 @@ Future<List<String>> sizesFlow(
     await tester.binding.handlePopRoute();
     await settle();
     await goTo('Machines');
-    await tap(find.text(_long));
+    await tap(machineNamed(_long));
     await shot('09-machine-blocked');
     await tap(find.byTooltip('Details'));
     await shot('10-machine-details');

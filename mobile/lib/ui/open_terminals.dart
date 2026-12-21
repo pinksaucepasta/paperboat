@@ -33,15 +33,14 @@ class OpenTerminals extends StatefulWidget {
 class _OpenTerminalsState extends State<OpenTerminals> with Shown {
   late final AppModels _models = AppScope.read(context);
   late final ListRefresh _lists;
-  List<TerminalRow> _rows = const [];
+  Paged<TerminalRow>? _page;
 
   @override
   void initState() {
     super.initState();
     _lists = _models.lists..addListener(_moved);
-    final seen = _models.pages.read<TerminalRow>(_key);
-    if (seen != null) _rows = seen.items;
-    unawaited(_load(kept: seen == null));
+    _page = _models.pages.read<TerminalRow>(_key);
+    unawaited(_load(kept: _page == null));
   }
 
   @override
@@ -65,27 +64,36 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
   @override
   void onShown() {
     if (!_behind) return;
-    _behind = false;
-    unawaited(_load());
+    // The Terminals page may have read it meanwhile.
+    final seen = _models.pages.read<TerminalRow>(_key);
+    if (seen != null && !identical(seen, _page)) {
+      _behind = false;
+      _page = seen;
+    } else {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load({bool kept = false}) async {
+    _behind = false;
     final scope = _models.pages.scope;
-    void show(Paged<TerminalRow>? page) {
+    // False for a reply that crossed a workspace switch.
+    bool show(Paged<TerminalRow>? page) {
       final shown = _models.workspace.current?.id;
-      if (page == null || !mounted || scope != _models.pages.scope) return;
+      if (page == null || !mounted || scope != _models.pages.scope)
+        return false;
       if (shown != null && page.workspace != null && page.workspace != shown) {
-        return;
+        return false;
       }
-      setState(() => _rows = page.items);
+      setState(() => _page = page);
+      return true;
     }
 
     try {
       if (kept) show(await _models.core.keptTerminals());
       final page = await _models.core.terminalsList();
-      show(page);
       // The Terminals page opens on it.
-      _models.pages.write(_key, page, scope: scope);
+      if (show(page)) _models.pages.write(_key, page, scope: scope);
     } catch (_) {
       // What showed stays; the Terminals page says what is wrong.
     }
@@ -99,7 +107,7 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
         final epoch = DateTime.fromMillisecondsSinceEpoch(0);
         final open =
             [
-              for (final t in _rows)
+              for (final t in _page?.items ?? const <TerminalRow>[])
                 if (!t.shared)
                   if (_models.machines.byId(t.machineId) case final Machine m
                       when m.terminalReady)
@@ -133,7 +141,7 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+            padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

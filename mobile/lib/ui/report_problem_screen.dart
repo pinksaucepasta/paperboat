@@ -61,7 +61,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
             Space.x4,
             Space.x4,
             0,
-          ).add(Space.list(context)),
+          ).add(Space.screen(context)),
           children: [
             if (_step == _Step.sent) ...[
               const ReasonCard(

@@ -642,7 +642,7 @@ void main() {
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
-    await tester.tap(find.text('nas'));
+    await tester.tap(machineNamed('nas'));
     await settle(tester);
     expect(core.calls, isNot(contains('terminal.open new')));
     expect(find.text('Terminals · 0'), findsOneWidget);
@@ -659,7 +659,7 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     expect(find.text('1 terminal open'), findsNothing);
-    await tester.tap(find.text('nas'));
+    await tester.tap(machineNamed('nas'));
     await settle(tester);
     await tester.tap(find.text('New terminal'));
     await settle(tester);
@@ -796,7 +796,7 @@ void main() {
   group('terminals, previews and tunnels on a machine', () {
     Future<void> openDetails(WidgetTester tester, FakeCore core) async {
       await pumpApp(tester, core);
-      await tester.tap(find.text('nas'));
+      await tester.tap(machineNamed('nas'));
       await settle(tester);
     }
 
@@ -937,7 +937,7 @@ void main() {
         size: const Size(360, 800),
         textScale: 1.3,
       );
-      await tester.tap(find.text('nas'));
+      await tester.tap(machineNamed('nas'));
       await settle(tester);
       for (final label in [
         'Terminals · 0',
@@ -1180,8 +1180,8 @@ void main() {
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('work'), findsOneWidget);
     expect(find.byType(Skeleton), findsNothing);
-    // The rows are the cache's: the list was built again and its read is still pending.
-    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 2);
+    // The rows are the cache's and the read is still pending: Home's strip read once, the page twice.
+    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 3);
 
     core.listGate!.complete();
     await settle(tester);
@@ -1413,7 +1413,7 @@ void main() {
       await tester.pump(const Duration(seconds: 31));
       expect(listed(core), 2);
       // Under another page, or with the app in the background, nothing is read.
-      await tester.tap(find.text('nas'));
+      await tester.tap(machineNamed('nas'));
       await settle(tester);
       await tester.pump(const Duration(minutes: 2));
       expect(listed(core), 2);

@@ -165,10 +165,10 @@ class _PagedListState<T> extends State<PagedList<T>>
   @override
   void onShown() {
     if (!_behind) return;
-    _behind = false;
     // Not while the tree is being built, which is when a list learns it is on screen.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_load(keep: true));
+      // Choosing the page may have read it already.
+      if (mounted && _behind) unawaited(_load(keep: true));
     });
   }
 
@@ -183,6 +183,7 @@ class _PagedListState<T> extends State<PagedList<T>>
   /// already on screen stay until the reply (a filter or search changes what they are, never to a skeleton and back),
   /// and a list with nothing yet shows its skeleton.
   Future<void> _load({bool keep = false}) {
+    _behind = false;
     final seen = _cache.read<T>(_key);
     setState(() {
       _moreError = null;

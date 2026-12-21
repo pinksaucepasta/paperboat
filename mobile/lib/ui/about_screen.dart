@@ -92,7 +92,7 @@ class _AboutScreenState extends State<AboutScreen> {
           builder: (context, _) {
             final info = models.session.appInfo;
             return ListView(
-              padding: Space.list(context),
+              padding: Space.screen(context),
               children: [
                 const SectionHeader('This app'),
                 if (info != null)

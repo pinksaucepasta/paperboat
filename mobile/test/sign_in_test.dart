@@ -277,7 +277,7 @@ void main() {
     await tester.enterText(serverField, 'pb.example.test');
     await tester.tap(find.text('Use server'));
     await settle(tester);
-    expect(core.calls, contains('server.set pb.example.test'));
+    expect(core.calls, contains('server.set https://pb.example.test'));
     expect(find.text('Server: https://pb.example.test'), findsOneWidget);
 
     await tester.tap(find.text('Change server'));

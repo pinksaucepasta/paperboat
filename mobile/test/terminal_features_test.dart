@@ -16,6 +16,8 @@ Future<AppModels> openTerminal(WidgetTester tester) async {
   await settle(tester);
   await tester.tap(find.text('New terminal'));
   await settle(tester);
+  // It opened with the keyboard; the tests look at what comes after.
+  terminalControllers['h1']!.calls.clear();
   return models;
 }
 
@@ -513,6 +515,8 @@ void main() {
     ) async {
       final models = await openTerminal(tester);
       await openMenu(tester, 'Terminal settings');
+      await tester.ensureVisible(find.byType(Slider).last);
+      await settle(tester);
       await tester.drag(find.byType(Slider).last, const Offset(400, 0));
       await settle(tester);
       expect(models.terminalPrefs.keyScale, TerminalPrefs.maxKeyScale);

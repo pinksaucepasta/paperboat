@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
+import 'settings_test.dart' show reveal;
 
 Future<void> openBrowserHttps(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Account and settings'));
   await settle(tester);
+  await reveal(tester, find.text('Browser HTTPS'));
   await tester.tap(find.text('Browser HTTPS'));
   await settle(tester);
 }
@@ -18,6 +20,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Browser HTTPS'), findsOneWidget);
     expect(find.text('Certificate not installed'), findsOneWidget);
   });
@@ -26,6 +29,7 @@ void main() {
     await pumpApp(tester, FakeCore()..caInstalled = true);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Certificate installed'), findsOneWidget);
   });
 
@@ -35,6 +39,7 @@ void main() {
     await pumpApp(tester, FakeCore()..caInstalled = null);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Set up so Chrome trusts machine names'), findsOneWidget);
   });
 

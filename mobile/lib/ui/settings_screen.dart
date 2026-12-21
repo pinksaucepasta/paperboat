@@ -71,7 +71,7 @@ class SettingsScreen extends StatelessWidget {
         final info = models.session.appInfo;
         return FocusTraversalGroup(
           child: ListView(
-            padding: Space.list(context),
+            padding: Space.screen(context),
             children: [
               if (account != null) _AccountCard(account: account),
               if (info != null && info.deviceName.isNotEmpty)
@@ -378,6 +378,10 @@ class _ThemePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Three words beside three icons break "System" in two on a small phone or with large text.
+    final icons =
+        MediaQuery.sizeOf(context).width >=
+        MediaQuery.textScalerOf(context).scale(340);
     return Column(
       children: [
         Padding(
@@ -386,21 +390,21 @@ class _ThemePicker extends StatelessWidget {
             width: double.infinity,
             child: SegmentedButton<ThemeMode>(
               showSelectedIcon: false,
-              segments: const [
+              segments: [
                 ButtonSegment(
                   value: ThemeMode.system,
-                  icon: Icon(Icons.contrast),
-                  label: Text('System'),
+                  icon: icons ? const Icon(Icons.contrast) : null,
+                  label: const Text('System'),
                 ),
                 ButtonSegment(
                   value: ThemeMode.light,
-                  icon: Icon(Icons.light_mode_outlined),
-                  label: Text('Light'),
+                  icon: icons ? const Icon(Icons.light_mode_outlined) : null,
+                  label: const Text('Light'),
                 ),
                 ButtonSegment(
                   value: ThemeMode.dark,
-                  icon: Icon(Icons.dark_mode_outlined),
-                  label: Text('Dark'),
+                  icon: icons ? const Icon(Icons.dark_mode_outlined) : null,
+                  label: const Text('Dark'),
                 ),
               ],
               selected: {settings.themeMode},
