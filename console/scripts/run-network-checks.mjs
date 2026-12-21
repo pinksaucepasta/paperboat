@@ -44,8 +44,8 @@ const env = {
 const headers = { cookie: "pb-dev-session=stub; pb-workspace=personal" }
 for (const route of [
   "/network",
-  "/network/addresses",
-  "/network/port-names",
+  "/network/domains",
+  "/network/regions",
   "/network/regions/home-lab",
   "/machines/m1",
   "/terminals",
@@ -62,7 +62,7 @@ const checks = [
   ["check-network-latency", ["run-console-check.mjs", "check-network-latency.js", "/machines/m1"]],
   [
     "check-skeletons (Network tabs and a region)",
-    ["check-skeletons.mjs", "/network", "/network/addresses", "/network/port-names", "/network/regions/home-lab"],
+    ["check-skeletons.mjs", "/network", "/network/domains", "/network/regions", "/network/regions/home-lab"],
   ],
 ]
 // ONLY=<regex> runs just the checks whose name matches (VIEWPORT and SCHEME reach check-skeletons).

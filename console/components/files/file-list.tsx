@@ -11,7 +11,6 @@ import {
   displayRequestFiles,
   downloadUrl,
   fileKeys,
-  inboxLive,
   inboxQuery,
   requestsQuery,
   type InboxFile,
@@ -20,7 +19,7 @@ import {
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
-import { SendFilesButton, SendFilesDialog, SendToMachineDialog } from "@/components/files/file-dialogs"
+import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
@@ -51,7 +50,7 @@ const rowKey = (row: Row) => `${row.machine.id}/${row.file.id}`
  * One machine's Paperboat Inbox: files sent from here, dropped into a terminal, sent with `pb send`,
  * or approved from a teammate. Files are browsed one machine at a time (picked from the list or the
  * header); the machine answers for its own Inbox live, nothing is stored, and an offline machine's
- * Inbox is unavailable until it is back. Downloading and deleting wait for `inboxLive`.
+ * Inbox is unavailable until it is back.
  */
 export function FileList({ machine: tabMachine }: { machine?: Machine }) {
   const { scope } = useListScope(tabMachine)
@@ -69,7 +68,7 @@ function ChooseMachine() {
   const drop = usePageFileDrop()
   return (
     <>
-      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the machines" />}
+      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the devices" />}
       {drop.files.length > 0 && <SendFilesDialog choose files={drop.files} onClose={drop.clear} />}
       <MachineChooser
         href={filesOf}
@@ -273,22 +272,11 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
   const [dialog, setDialog] = useState<"share" | "send" | "delete" | null>(null)
   const href = downloadUrl(machine.id, file.id)
 
-  // Each action is answered live by the machine; it appears when its endpoint is deployed.
   const entries: Entry[] = [
-    ...(inboxLive.share
-      ? ([{ kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") }] satisfies Entry[])
-      : []),
-    ...(inboxLive.send
-      ? ([
-          { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
-        ] satisfies Entry[])
-      : []),
-    ...((inboxLive.share || inboxLive.send) && inboxLive.remove ? ([{ kind: "separator" }] satisfies Entry[]) : []),
-    ...(inboxLive.remove
-      ? ([
-          { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
-        ] satisfies Entry[])
-      : []),
+    { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
+    { kind: "item", label: "Send to…", icon: PaperPlaneTiltIcon, onSelect: () => setDialog("send") },
+    { kind: "separator" },
+    { kind: "item", label: "Delete", icon: TrashIcon, destructive: true, onSelect: () => setDialog("delete") },
   ]
   const rowOf = (actions: React.ReactNode) => (
     <tr
@@ -297,28 +285,20 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
     >
       {/* Above the row's download link, so ticking a box never starts a download. */}
       <td className="relative z-10">
-        {inboxLive.remove && (
-          <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
-        )}
+        <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
       </td>
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {inboxLive.content ? (
-            /* Clicking a file downloads it, streamed from the machine. */
-            <>
-              <a
-                href={href}
-                download={file.name}
-                className="truncate-x font-medium trim-cap after:absolute after:inset-0"
-                title={`Download ${file.name}`}
-              >
-                {file.name}
-              </a>
-              <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-            </>
-          ) : (
-            <span className="truncate-x font-medium trim-cap">{file.name}</span>
-          )}
+          {/* Clicking a file downloads it, streamed from the machine. */}
+          <a
+            href={href}
+            download={file.name}
+            className="truncate-x font-medium trim-cap after:absolute after:inset-0"
+            title={`Download ${file.name}`}
+          >
+            {file.name}
+          </a>
+          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         </div>
       </td>
       <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">
@@ -332,7 +312,6 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       <td className="text-right">{actions}</td>
     </tr>
   )
-  if (!entries.some((entry) => entry.kind === "item")) return rowOf(null)
   return (
     <RowMenus
       label={`Actions for ${file.name}`}
@@ -343,7 +322,7 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
           {dialog === "share" && (
             <ShareDialog source={{ kind: "inbox", machine, file }} onClose={() => setDialog(null)} />
           )}
-          {dialog === "send" && <SendToMachineDialog machine={machine} file={file} onClose={() => setDialog(null)} />}
+          {dialog === "send" && <SendFilesDialog inbox={{ machine, file }} onClose={() => setDialog(null)} />}
           <ConfirmAction
             open={dialog === "delete"}
             onOpenChange={(open) => setDialog(open ? "delete" : null)}

@@ -1,6 +1,5 @@
 "use client"
 
-import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -21,15 +20,15 @@ import {
   type Region,
 } from "@/lib/network"
 import { useShellState } from "@/lib/use-shell-state"
-import { pickerOption } from "@/components/crumb-picker"
+import { cn } from "@/lib/utils"
+import { InfoTip } from "@/components/info-tip"
 import { StatusDot } from "@/components/machine-status"
 import { Section, SettingRow } from "@/components/section"
 import { StopAndSwitch, SwitchedEdges } from "@/components/network/switch-edges"
 import { Button } from "@/components/ui/button"
-import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -123,83 +122,44 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   )
 }
 
-/** A region of yours to choose: name, slug when it differs, machine count, readiness, and Primary or Backup when it is one now. */
-function RegionLabel({ region, role }: { region: Region; role?: string }) {
+/**
+ * The two regions that serve, picked from yours. Both serve at once and every machine stays connected to both, so there
+ * is no first and second: with two picked the others wait until one is unticked.
+ */
+function RegionPair({ options, value, onChange }: { options: Region[]; value: string[]; onChange: (ids: string[]) => void }) {
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
-      <span className="min-w-0 flex-1 truncate">
-        {region.name}
-        {region.name !== region.id && <span className="font-mono text-xs text-muted-foreground"> {region.id}</span>}
-        <span className="text-muted-foreground">
-          {" · "}
-          {region.machines === 1 ? "1 machine" : `${region.machines} machines`}
-        </span>
-      </span>
-      {role && <span className="text-xs text-muted-foreground">{role}</span>}
-      <StatusDot online={region.ready > 0} />
-    </span>
-  )
-}
-
-/** The Primary or Backup region field: the console's picker (popover + list), like choosing a machine. */
-function RegionChoice({
-  id,
-  options,
-  value,
-  roleOf,
-  onChange,
-}: {
-  id: string
-  options: Region[]
-  value: string
-  roleOf: (region: Region) => string | undefined
-  onChange: (id: string) => void
-}) {
-  const [open, setOpen] = useShellState("network/routing-section.tsx:open", false)
-  const chosen = options.find((option) => option.id === value)
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            id={id}
-            type="button"
-            variant="outline"
-            className="h-auto min-h-12 w-full justify-between py-1.5 font-normal"
-          />
-        }
-      >
-        {chosen ? <RegionLabel region={chosen} /> : <span className="text-muted-foreground">Choose a region</span>}
-        <CaretUpDownIcon className="shrink-0 text-muted-foreground" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-(--anchor-width) gap-0 p-0">
-        <Command>
-          <CommandList>
-            <CommandEmpty>No regions</CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.id}
-                  value={option.id}
-                  className={pickerOption}
-                  onSelect={() => {
-                    onChange(option.id)
-                    setOpen(false)
-                  }}
-                >
-                  <RegionLabel region={option} role={roleOf(option)} />
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <ul className="flex max-h-72 flex-col divide-y divide-divider overflow-y-auto border-y border-divider">
+      {options.map((region) => {
+        const checked = value.includes(region.id)
+        const full = value.length >= 2 && !checked
+        return (
+          <li key={region.id} data-serving-region={region.id}>
+            <label className={cn("flex min-h-11 items-center gap-3 px-1 py-2 text-sm", full && "opacity-50")}>
+              <Checkbox
+                checked={checked}
+                disabled={full}
+                onCheckedChange={(on) => onChange(on ? [...value, region.id] : value.filter((id) => id !== region.id))}
+              />
+              <span className="min-w-0 flex-1 truncate">
+                {region.name}
+                {region.name !== region.id && (
+                  <span className="font-mono text-xs text-muted-foreground"> {region.id}</span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {region.machines === 1 ? "1 machine" : `${region.machines} machines`}
+              </span>
+              <StatusDot online={region.ready > 0} />
+            </label>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
 /**
- * Where tunnels and previews are served: Paperboat's edges, or two of your own regions (Primary and Backup).
+ * Where tunnels and previews are served: Paperboat's edges, or two of your own regions, both serving.
  * Paperboat's side takes the first two ready regions the server lists, which are not named here. Switching between
  * the two needs running previews and tunnels stopped first (409).
  */
@@ -220,10 +180,8 @@ function ChangeServingDialog({
   const options = (mine.data ?? []).filter((region) => region.machines > 0)
   const ownPair = current?.kind === "self_hosted" ? current : undefined
   const [from, setFrom] = useShellState<"paperboat" | "mine">("network/routing-section.tsx:from", "mine")
-  const [primary, setPrimary] = useShellState("network/routing-section.tsx:primary", ownPair?.primary.id ?? "")
-  const [fallback, setFallback] = useShellState("network/routing-section.tsx:fallback", ownPair?.fallback?.id ?? "")
-  const roleOf = (region: Region) =>
-    ownPair?.primary.id === region.id ? "Primary" : ownPair?.fallback?.id === region.id ? "Backup" : undefined
+  const serving = [ownPair?.primary.id, ownPair?.fallback?.id].filter((id) => id !== undefined)
+  const [regions, setRegions] = useShellState("network/routing-section.tsx:regions", serving)
   const listed = managed.data ?? []
   const [first, second] = (
     listed.filter((region) => region.status === "ready").length >= 2
@@ -233,13 +191,14 @@ function ChangeServingDialog({
   const choice = () =>
     from === "paperboat"
       ? { kind: "managed" as const, primaryRegion: first, fallbackRegion: second }
-      : { kind: "self_hosted" as const, primaryRegion: primary, fallbackRegion: fallback }
-  const problem = from === "mine" && primary && primary === fallback ? "Choose two different regions." : undefined
-  const unchanged = from === "paperboat" && current?.kind === "managed"
-  const ready =
-    !problem && !unchanged && (from === "paperboat" ? Boolean(first && second) : Boolean(primary && fallback))
+      : { kind: "self_hosted" as const, primaryRegion: regions[0], fallbackRegion: regions[1] }
+  const unchanged =
+    from === "paperboat"
+      ? current?.kind === "managed"
+      : serving.length === regions.length && regions.every((id) => serving.includes(id))
+  const ready = !unchanged && (from === "paperboat" ? Boolean(first && second) : regions.length === 2)
   const [switched, setSwitched] = useState<LiveItem[]>()
-  // Changing who serves strands domains and what runs, so it ends on the cutover view; a reorder just closes.
+  // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
   const changed = (pair: EdgePair, stopped: LiveItem[]) => {
     queryClient.setQueryData(edgePairQuery(workspace).queryKey, pair)
     queryClient.invalidateQueries({ queryKey: ["previews"] })
@@ -265,10 +224,6 @@ function ChangeServingDialog({
   const reset = () => {
     save.reset()
     stopAndSwitch.reset()
-  }
-  const pick = (set: (id: string) => void) => (id: string) => {
-    reset()
-    set(id)
   }
   if (switched)
     return (
@@ -308,31 +263,29 @@ function ChangeServingDialog({
             <ToggleGroupItem value="paperboat">Paperboat</ToggleGroupItem>
           </ToggleGroup>
         </Field>
-        {from === "mine" && (
-          <>
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="serve-primary">Primary region</FieldLabel>
-              <RegionChoice
-                id="serve-primary"
-                options={options}
-                value={primary}
-                roleOf={roleOf}
-                onChange={pick(setPrimary)}
-              />
-            </Field>
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="serve-backup">Backup region</FieldLabel>
-              <RegionChoice
-                id="serve-backup"
-                options={options}
-                value={fallback}
-                roleOf={roleOf}
-                onChange={pick(setFallback)}
-              />
-            </Field>
-          </>
+        {from === "mine" && mine.data && options.length < 2 && (
+          <p className="text-sm text-muted-foreground">
+            You need two regions with an edge in each. {options.length === 1 ? "One is set up." : "None is set up yet."}
+          </p>
         )}
-        {problem && <p className="text-sm text-destructive">{problem}</p>}
+        {from === "mine" && options.length >= 2 && (
+          <Field className="gap-1.5">
+            <FieldLabel className="flex items-center gap-1.5">
+              Choose two regions
+              <InfoTip label="About serving regions">
+                Every machine stays connected to both, and both serve your tunnels and previews.
+              </InfoTip>
+            </FieldLabel>
+            <RegionPair
+              options={options}
+              value={regions}
+              onChange={(ids) => {
+                reset()
+                setRegions(ids)
+              }}
+            />
+          </Field>
+        )}
         {failure && <p className="text-sm text-destructive">{failure}</p>}
         {live && live.items.length > 0 ? (
           <StopAndSwitch

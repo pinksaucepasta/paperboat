@@ -156,7 +156,7 @@ function WaitForMachine({
   const queryClient = useQueryClient()
   const ids = paired.map((installation) => installation.installation_id)
   const list = useApiQuery({
-    ...installationsQuery(scope, ids[0] ?? "", 1),
+    ...installationsQuery(scope, ids[0] ?? "", 1, region.id),
     refetchInterval: 3000,
   })
   const found =

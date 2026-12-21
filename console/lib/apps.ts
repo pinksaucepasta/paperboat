@@ -1,10 +1,18 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, type Data } from "@/lib/api"
+import { api, type App, type Data } from "@/lib/api"
+import { formatPlatform } from "@/lib/format"
 
 /** One signed-in Paperboat app (a phone) as its device page shows it. */
 export type AppDevice = Data<"/v1/apps/{app_id}">
+
+/** "Android 16": the app's system, without the version until the app has reported it. */
+export const appSystem = (app: App) =>
+  [app.platform && formatPlatform(app.platform), app.os_version].filter(Boolean).join(" ")
+
+/** "3 files": what machines hold until the app collects it. */
+export const waitingFiles = (app: App) => `${app.waiting_files} ${app.waiting_files === 1 ? "file" : "files"}`
 
 export const appQuery = (id: string) =>
   queryOptions({

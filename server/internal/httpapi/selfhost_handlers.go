@@ -315,10 +315,10 @@ func (h *SelfhostHandlers) drainOrResume(w http.ResponseWriter, r *http.Request,
 
 func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error) {
 	q := r.URL.Query()
-	options := selfhost.InventoryOptions{Limit: 50, Q: q.Get("q"), Capability: q.Get("capability"), EnrollmentState: q.Get("enrollment_state")}
+	options := selfhost.InventoryOptions{Limit: 50, Q: q.Get("q"), Capability: q.Get("capability"), EnrollmentState: q.Get("enrollment_state"), Region: q.Get("region")}
 	for key, values := range q {
 		switch key {
-		case "scope_kind", "scope_id", "limit", "offset", "cursor", "q", "capability", "enrollment_state", "ready", "sort":
+		case "scope_kind", "scope_id", "limit", "offset", "cursor", "q", "region", "capability", "enrollment_state", "ready", "sort":
 		default:
 			return options, selfhost.ErrInvalid
 		}

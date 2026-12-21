@@ -48,14 +48,14 @@ const readInstallations = (raw: InstallationsWire) => ({
   next_cursor: raw.pagination.next_cursor,
 })
 
-/** One page of the scope's installations, searched and paged by the server. */
-export const installationsQuery = (scope: ReturnType<typeof scopeOf>, q: string, page: number) =>
+/** One page of the scope's installations, or of one region's, searched and paged by the server. */
+export const installationsQuery = (scope: ReturnType<typeof scopeOf>, q: string, page: number, region = "") =>
   queryOptions({
-    queryKey: [...networkKeys.installations(`${scope.kind}:${scope.id ?? ""}`), q, page],
+    queryKey: [...networkKeys.installations(`${scope.kind}:${scope.id ?? ""}`), region, q, page],
     queryFn: ({ signal }) =>
       cursorPage<Installation, InstallationsWire>(
         "selfhost/installations",
-        { ...Object.fromEntries(scopeQuery(scope)), ...(q && { q }) },
+        { ...Object.fromEntries(scopeQuery(scope)), ...(region && { region }), ...(q && { q }) },
         page,
         signal,
         readInstallations,

@@ -199,7 +199,7 @@ export async function startNetworkStub() {
       if (path === "selfhost/regions") return ok(response, regions())
       if (path === "selfhost/installations") {
         const capability = url.searchParams.get("capability")
-        const items = state.noRegions ? [] : state.installs.filter((i) => !capability || i.capability === capability)
+        const items = state.noRegions ? [] : state.installs.filter((i) => (!capability || i.capability === capability) && (!url.searchParams.get("region") || i.region === url.searchParams.get("region")))
         return ok(response, {
           installations: items,
           pagination: page(items.length),

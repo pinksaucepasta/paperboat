@@ -93,6 +93,8 @@ export function MachineTable() {
     shown && shown.length + appRows.length,
   )
   const total = list.data?.total ?? 0
+  // Phones match a search too, so the count is of everything listed.
+  const shownTotal = totals[tab] ?? total
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
@@ -110,7 +112,7 @@ export function MachineTable() {
           options: key === "tag" ? tags : filterKeys[key].options,
           onChange: (value) => setQuery(withFilter(query, key, value)),
         }))}
-        summary={list.data && `${total} ${total === 1 ? "machine" : "machines"}`}
+        summary={list.data && `${shownTotal} ${shownTotal === 1 ? "device" : "devices"}`}
       >
         <AddMachineDialog />
       </ListToolbar>
@@ -124,11 +126,11 @@ export function MachineTable() {
             <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
             <col className="hidden w-[20%] lg:table-column" />
             <col className="hidden w-[15%] lg:table-column" />
-            <col className="w-12" />
+            <col className="w-20" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Machine</th>
+              <th>{recipeTab ? "Machine" : "Device"}</th>
               {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
               <th className="hidden md:table-cell">
                 <span className="inline-flex items-center gap-1">
@@ -140,7 +142,7 @@ export function MachineTable() {
               </th>
               <th className="hidden lg:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
-              <th className="w-12" aria-label="Actions" />
+              <th aria-label="Actions" />
             </tr>
           </thead>
           <tbody className="divide-y divide-divider">
@@ -181,7 +183,7 @@ export function MachineTable() {
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
         {list.data && total === 0 && filtered && !appRows.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">No machines match these filters</p>
+          <p className="py-12 text-center text-sm text-muted-foreground">No devices match</p>
         )}
       </div>
     </section>

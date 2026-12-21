@@ -5,16 +5,16 @@ import { CopyRow } from "@/components/copy-button"
 import { Section } from "@/components/section"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** Your default addresses, from the server's configuration: where machines, previews and tunnels are opened. */
-export function Addresses() {
+/** Your default domains, from the server's configuration: where machines, previews and tunnels are opened. */
+export function DefaultDomains() {
   const config = useApiQuery(clientConfigQuery).data
   const rows = [
-    { label: "Machine names", kind: "Private", example: "homelab", domain: config?.local_access_base_domain },
-    { label: "Preview addresses", kind: "Public", example: "my-app", domain: config?.preview_base_domain },
-    { label: "Tunnel addresses", kind: "Public", example: "my-api", domain: config?.tunnel_base_domain },
+    { label: "Machines", kind: "Private", example: "homelab", domain: config?.local_access_base_domain },
+    { label: "Previews", kind: "Public", example: "my-app", domain: config?.preview_base_domain },
+    { label: "Tunnels", kind: "Public", example: "my-api", domain: config?.tunnel_base_domain },
   ]
   return (
-    <Section title="Default addresses">
+    <Section title="Default domains">
       {rows.map(({ label, kind, example, domain }) => (
         <div
           key={label}
