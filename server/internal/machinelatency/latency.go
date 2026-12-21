@@ -35,6 +35,8 @@ type Item struct {
 	Role       string `json:"role"`
 	RTTMillis  int    `json:"rtt_ms"`
 	SelfHosted bool   `json:"self_hosted,omitempty"` // run by a customer; Paperboat's own pbh nodes have global scope and are not
+	// Placement is "primary" or "backup" for the edge region the machine's stored placement uses, empty for the rest.
+	Placement string `json:"placement,omitempty"`
 }
 
 // RelaySample is one relay measurement reported by a machine's daemon.
@@ -107,7 +109,11 @@ ON CONFLICT(machine_id,node_id) DO UPDATE SET role='relay',rtt_ms=EXCLUDED.rtt_m
 func List(ctx context.Context, database *sql.DB, machineID string, now time.Time) ([]Item, error) {
 	rows, err := database.QueryContext(ctx, `SELECT n.region,
   CASE WHEN bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')) THEN n.region ELSE coalesce(max(r.display_name),n.region) END,
-  l.role,min(l.rtt_ms),bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global'))
+  l.role,min(l.rtt_ms),bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')),
+  CASE WHEN l.role<>'edge' THEN ''
+   WHEN n.region=(SELECT pn.region FROM machine_edge_placements p JOIN control_tunnel_nodes pn ON pn.id=p.primary_node_id WHERE p.machine_id=$1) THEN 'primary'
+   WHEN n.region=(SELECT sn.region FROM machine_edge_placements p JOIN control_tunnel_nodes sn ON sn.id=p.secondary_node_id WHERE p.machine_id=$1) THEN 'backup'
+   ELSE '' END
 FROM machine_node_latency l JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL
 LEFT JOIN operator_regions r ON r.id=n.region
 WHERE l.machine_id=$1 AND l.measured_at>$2::timestamptz-make_interval(secs=>$3::float8)
@@ -119,7 +125,7 @@ GROUP BY n.region,l.role ORDER BY l.role,min(l.rtt_ms),n.region LIMIT $4`, machi
 	items := []Item{}
 	for rows.Next() {
 		var item Item
-		if err := rows.Scan(&item.Region, &item.Name, &item.Role, &item.RTTMillis, &item.SelfHosted); err != nil {
+		if err := rows.Scan(&item.Region, &item.Name, &item.Role, &item.RTTMillis, &item.SelfHosted, &item.Placement); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

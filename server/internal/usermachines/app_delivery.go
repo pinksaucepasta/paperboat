@@ -46,6 +46,7 @@ const appSessionWhere = `id=$1 AND user_id=$2 AND device_type='app' AND state='a
 type App struct {
 	ID           string     `json:"id"`
 	Label        string     `json:"label"`
+	Platform     string     `json:"platform"` // the app's operating system as it signed in ("android"), "" when unknown
 	Online       bool       `json:"online"`
 	LastSeenAt   *time.Time `json:"last_seen_at"`
 	Capabilities []string   `json:"capabilities"`
@@ -104,8 +105,8 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
 	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
  AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,last_used_at,total FROM (
- SELECT id,client_label,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,os,last_used_at,total FROM (
+ SELECT id,client_label,os,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
  WHERE $3::text IS NULL OR x.k COLLATE "C" < $3::text COLLATE "C" OR (x.k=$3::text AND x.id>$4::text)
  ORDER BY x.k COLLATE "C" DESC,x.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
 	if err != nil {
@@ -116,7 +117,7 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	for rows.Next() {
 		app := App{Capabilities: []string{appCapabilityFileReceive}}
 		var seen sql.NullTime
-		if err := rows.Scan(&app.ID, &app.Label, &seen, &total); err != nil {
+		if err := rows.Scan(&app.ID, &app.Label, &app.Platform, &seen, &total); err != nil {
 			return nil, 0, nil, err
 		}
 		if seen.Valid {

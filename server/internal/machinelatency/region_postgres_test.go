@@ -65,11 +65,17 @@ func TestNetworkLatencyIsPerRegion(t *testing.T) {
 VALUES($1,'p','v1','epoch_1',$2,'fd-1',ARRAY[$3],ARRAY['http2'],0,now(),now()+interval '1 hour')`, node.id, node.region, node.role)
 		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,$3,$4,now())`, machine, node.id, node.role, node.rtt)
 	}
+	// The machine's stored placement: primary in region one, backup in region two. Only the edge rows carry it.
+	exec(`INSERT INTO paperboat.machine_edge_placements(machine_id,account_id,installation_generation,worker_generation,primary_node_id,primary_process_epoch,secondary_node_id,secondary_process_epoch,observed_at)
+VALUES($1,$2,1,1,$3,'epoch_1',$4,'epoch_1',now())`, machine, owner, "latr-e2-"+suffix, "latr-e3-"+suffix)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.machine_edge_placements WHERE machine_id=$1`, machine)
+	})
 	items, err := (&machinelatency.Service{DB: store.SQL()}).List(ctx, machine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []machinelatency.Item{{Region: r1, Name: "Region One", Role: "edge", RTTMillis: 9}, {Region: r2, Name: "Region Two", Role: "edge", RTTMillis: 50}, {Region: r1, Name: "Region One", Role: "relay", RTTMillis: 20}}
+	want := []machinelatency.Item{{Region: r1, Name: "Region One", Role: "edge", RTTMillis: 9, Placement: "primary"}, {Region: r2, Name: "Region Two", Role: "edge", RTTMillis: 50, Placement: "backup"}, {Region: r1, Name: "Region One", Role: "relay", RTTMillis: 20}}
 	if len(items) != len(want) {
 		t.Fatalf("items=%+v, want one per region and role %+v", items, want)
 	}

@@ -38,7 +38,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
 
 	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
-	if err != nil || len(apps) != 2 || apps[0].ID != app || !apps[0].Online || apps[1].ID != stale || apps[1].Online {
+	if err != nil || len(apps) != 2 || apps[0].ID != app || apps[0].Platform != "android" || !apps[0].Online || apps[1].ID != stale || apps[1].Online {
 		t.Fatalf("apps = %+v, %v; want the online app first and the stale one offline", apps, err)
 	}
 	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}

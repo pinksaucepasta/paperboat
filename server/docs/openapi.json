@@ -16356,6 +16356,14 @@
             "type": "boolean",
             "description": "Present (true) for a customer's own region."
           },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "backup"
+            ],
+            "description": "On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions."
+          },
           "rtt_ms": {
             "type": "integer",
             "minimum": 0,
@@ -35340,6 +35348,7 @@
                             "required": [
                               "id",
                               "label",
+                              "platform",
                               "online",
                               "last_seen_at",
                               "capabilities"
@@ -35351,6 +35360,10 @@
                               },
                               "label": {
                                 "type": "string"
+                              },
+                              "platform": {
+                                "type": "string",
+                                "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
                               },
                               "online": {
                                 "type": "boolean",

@@ -14108,6 +14108,11 @@ export interface components {
             role: "edge" | "relay";
             /** @description Present (true) for a customer's own region. */
             self_hosted?: boolean;
+            /**
+             * @description On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions.
+             * @enum {string}
+             */
+            placement?: "primary" | "backup";
             rtt_ms: number;
         };
         MachineNetworkLatencyList: {
@@ -22605,6 +22610,8 @@ export interface operations {
                                 /** @description The app's signed-in session id: the send destination. */
                                 id: string;
                                 label: string;
+                                /** @description The app's operating system as it signed in ("android"); empty when unknown. */
+                                platform: string;
                                 /** @description Seen in the last three minutes: Paperboat is open on it. */
                                 online: boolean;
                                 /** Format: date-time */
