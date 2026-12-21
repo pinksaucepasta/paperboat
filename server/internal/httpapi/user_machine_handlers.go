@@ -599,7 +599,8 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		var body request
-		if !decodeStrictJSON(w, r, &body) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must be valid JSON.")
 			return
 		}
 		alias, aliasOK := optional(body.Alias)

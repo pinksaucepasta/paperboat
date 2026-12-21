@@ -116,8 +116,8 @@ func TestDeviceTypeDetectedOverrideAndEffectivePostgres(t *testing.T) {
 	}
 }
 
-// The pairing request carries the type too: it is kept on the pairing and lands on the machine its approval creates
-// or re-enrols.
+// The pairing request carries the type too: a first install (bootstrap token, which creates the machine) stores it
+// on the new machine, and a later pairing of the same identity (approved by its owner) refreshes it.
 func TestDeviceTypeFromPairingPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -126,26 +126,41 @@ func TestDeviceTypeFromPairingPostgres(t *testing.T) {
 	deviceTypeFixture(t, store, owner, suffix)
 	service := deviceTypeService(t, store)
 	key := newIntegrationPublicIdentityKey(t)
-	pair := func(reported string) UserMachine {
-		t.Helper()
-		pairing, err := service.CreatePairing(ctx, PairingInput{Verifier: "devtype-verifier-" + reported + suffix, Alias: "pi", Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: key, DeviceType: reported, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := service.Approve(ctx, owner, pairing.UserCode)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m
+	input := PairingInput{Alias: "pi", Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}
+
+	start, err := service.StartEnrollment(ctx, owner, "idem-devtype-"+suffix)
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := pair(devicetype.RaspberryPi)
+	input.EnrollmentToken, input.Verifier, input.DeviceType = start.BootstrapToken, "devtype-verifier-1-"+suffix, devicetype.RaspberryPi
+	if _, err := service.CreatePairing(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	status, err := service.Enrollment(ctx, owner, start.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.Get(ctx, owner, status.UserMachineID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if first.DeviceType != devicetype.RaspberryPi || first.DeviceTypeDetected != devicetype.RaspberryPi || first.DeviceTypeOverride != nil {
 		t.Fatalf("new machine from pairing: %+v", first)
 	}
+
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='online', online=true, observed_capabilities=configured_capabilities WHERE id=$1`, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if m := pair(devicetype.Server); m.DeviceTypeDetected != devicetype.Server {
-		t.Fatalf("re-enrolled machine keeps the old detected type: %q", m.DeviceTypeDetected)
+	input.EnrollmentToken, input.Verifier, input.DeviceType = "", "devtype-verifier-2-"+suffix, devicetype.Server
+	pairing, err := service.CreatePairing(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := service.Approve(ctx, owner, pairing.UserCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || again.DeviceTypeDetected != devicetype.Server {
+		t.Fatalf("re-enrolled machine: id %q (was %q) detected %q, want %q", again.ID, first.ID, again.DeviceTypeDetected, devicetype.Server)
 	}
 }

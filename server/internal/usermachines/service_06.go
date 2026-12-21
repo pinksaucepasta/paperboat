@@ -368,8 +368,10 @@ func reportedRuntimeVersions(row dbsqlc.UserMachine) json.RawMessage {
 // detectedDeviceType is a daemon-reported device type: an id this server does not know (a newer daemon) or none is
 // stored as unset, never refused.
 func detectedDeviceType(reported string) sql.NullString {
-	reported = strings.TrimSpace(reported)
-	return sql.NullString{String: reported, Valid: devicetype.Valid(reported)}
+	if reported = strings.TrimSpace(reported); !devicetype.Valid(reported) {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: reported, Valid: true}
 }
 
 // applyDetectedDeviceType records what a re-enrolling daemon reports on its existing machine; nothing reported or
