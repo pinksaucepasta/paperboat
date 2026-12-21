@@ -4,6 +4,7 @@ import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react"
 import { queryOptions } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { usageRead, useApiQuery, useWorkspace, type Machine, type PathMode, type Usage } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
@@ -239,7 +240,7 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
               <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
                 {formatBytes(row.down)}
               </td>
-              <td className="text-right tabular-nums">{formatBytes(row.up + row.down)}</td>
+              <td className="text-right whitespace-nowrap tabular-nums">{formatBytes(row.up + row.down)}</td>
             </tr>
           ))}
         </UsageTable>
@@ -367,6 +368,21 @@ function Figure({ children }: { children: React.ReactNode }) {
   return <span className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{children}</span>
 }
 
+type Bucket = { start: string; by: Record<PathMode, number>; total: number }
+
+/** Hourly buckets summed into calendar days. */
+function perDay(buckets: Bucket[]): Bucket[] {
+  const days = new Map<string, Bucket>()
+  for (const bucket of buckets) {
+    const key = new Date(bucket.start).toDateString()
+    const day = days.get(key) ?? { start: bucket.start, by: { direct: 0, relay: 0, edge: 0 }, total: 0 }
+    for (const path of paths) day.by[path.mode] += bucket.by[path.mode]
+    day.total += bucket.total
+    days.set(key, day)
+  }
+  return [...days.values()]
+}
+
 const chartBox = "grid h-40 w-full grid-rows-1 items-end"
 
 /** Traffic per hour or day, stacked by path (the server's buckets); the busiest bucket is read out until one is hovered. */
@@ -379,12 +395,15 @@ function TrafficChart({ usage, period }: { usage: Usage; period: UsagePeriod }) 
       if (entry.mode in by) by[entry.mode as PathMode] += entry.upload_bytes + entry.download_bytes
     return { start: point.start, by, total: point.upload_bytes + point.download_bytes }
   })
-  if (buckets.length < 1) return null
-  const peak = Math.max(1, ...buckets.map((bucket) => bucket.total))
+  // Phone: a day per bar for the long periods (hourly hairlines are unreadable at 350 px). shortcut: days by the browser's time zone.
+  const byDay = useIsMobile() && period !== "24h"
+  const shownBuckets = byDay ? perDay(buckets) : buckets
+  if (shownBuckets.length < 1) return null
+  const peak = Math.max(1, ...shownBuckets.map((bucket) => bucket.total))
   const label = (iso: string) => time.date(iso, period === "24h" ? "hour" : "day")
-  const shown = hover ?? buckets.findIndex((bucket) => bucket.total === peak)
-  const current = buckets[Math.max(shown, 0)]
-  const ticks = [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]
+  const shown = hover ?? shownBuckets.findIndex((bucket) => bucket.total === peak)
+  const current = shownBuckets[Math.max(shown, 0)]
+  const ticks = [...new Set([0, Math.floor((shownBuckets.length - 1) / 2), shownBuckets.length - 1])]
 
   return (
     <div className="flex flex-col gap-2">
@@ -397,12 +416,12 @@ function TrafficChart({ usage, period }: { usage: Usage; period: UsagePeriod }) 
       </div>
       <div
         className={`${chartBox} gap-px`}
-        style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
+        style={{ gridTemplateColumns: `repeat(${shownBuckets.length}, minmax(0, 1fr))` }}
         onMouseLeave={() => setHover(undefined)}
         role="img"
         aria-label="Traffic over time by path"
       >
-        {buckets.map((bucket, index) => (
+        {shownBuckets.map((bucket, index) => (
           <div
             key={bucket.start}
             className={cn("flex h-full flex-col-reverse justify-start", index !== shown && "opacity-60")}
@@ -420,7 +439,7 @@ function TrafficChart({ usage, period }: { usage: Usage; period: UsagePeriod }) 
       </div>
       <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
         {ticks.map((index) => (
-          <span key={index}>{label(buckets[index].start)}</span>
+          <span key={index}>{label(shownBuckets[index].start)}</span>
         ))}
       </div>
     </div>

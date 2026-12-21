@@ -6,7 +6,7 @@ import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
-import { AllowanceBar, AllowanceHeadline, AllowanceLegend, useHostedSplit } from "@/components/usage/allowance"
+import { AllowanceBar, AllowanceLegend, useHostedSplit } from "@/components/usage/allowance"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -36,7 +36,7 @@ export function FairUse() {
   const split = useHostedSplit(billing.data, workspace?.id ?? "")
   if (!workspace || loadState(billing) === "failed") return null
   const data = billing.data
-  if (!data) return <Skeleton className="h-36 w-full" />
+  if (!data) return <Skeleton className="h-[3.625rem] w-full" />
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
@@ -48,14 +48,31 @@ export function FairUse() {
       data-throttled={fair.throttled}
       data-own-edges={fair.ownEdges}
       aria-label="Hosted allowance"
-      className="surface-pattern flex flex-col gap-3 p-5"
+      className="flex flex-col gap-2 surface px-4 py-3"
     >
-      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5 font-medium">
-          Hosted traffic
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          {fair.ownEdges ? (
+            <span className="font-medium">Unlimited</span>
+          ) : fair.throttled ? (
+            <span
+              className="font-medium"
+              data-fair-use-state
+            >{`Slowed to ${formatSpeed(fair.mbit)}${until ? ` until ${until}` : ""}`}</span>
+          ) : (
+            <>
+              <span className="font-medium tabular-nums">{formatBytes(Math.max(0, fair.amount - fair.used))}</span>
+              <span className="text-muted-foreground" data-fair-use-state>{`left of ${formatBytes(fair.amount)}`}</span>
+            </>
+          )}
           <Tooltip>
             <TooltipTrigger
-              render={<span className="inline-flex hover:text-foreground" aria-label="About hosted traffic" />}
+              render={
+                <span
+                  className="inline-flex text-muted-foreground hover:text-foreground"
+                  aria-label="About hosted traffic"
+                />
+              }
             >
               <InfoIcon className="size-3.5" />
             </TooltipTrigger>
@@ -65,22 +82,14 @@ export function FairUse() {
             </TooltipContent>
           </Tooltip>
         </span>
-        {!fair.ownEdges && <span>This billing month{until && ` · resets ${until}`}</span>}
+        {!fair.ownEdges && (
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <AllowanceLegend split={split} />
+            {until && <span className="whitespace-nowrap">Resets {until}</span>}
+          </span>
+        )}
       </div>
-      {fair.ownEdges ? (
-        <span className="font-heading text-3xl font-semibold tracking-tight">Unlimited</span>
-      ) : (
-        <>
-          <AllowanceHeadline fair={fair} until={until} speed={formatSpeed(fair.mbit)} />
-          <div className="flex flex-col gap-2.5">
-            <AllowanceBar fair={fair} split={split.byPath} />
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="tabular-nums">{`${formatBytes(fair.used)} of ${formatBytes(fair.amount)}`}</span>
-              <AllowanceLegend split={split} />
-            </div>
-          </div>
-        </>
-      )}
+      {!fair.ownEdges && <AllowanceBar fair={fair} split={split.byPath} />}
       {nearly && canBuy && (
         <div className="flex flex-wrap items-center gap-2">
           {!data.granted && (
