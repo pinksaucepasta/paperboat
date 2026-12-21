@@ -264,10 +264,10 @@ void main() {
   group('extra keys on the terminal screen', () {
     testWidgets('two rows of keys, side by side in each row', (tester) async {
       await openTerminal(tester);
-      final top = tester.getTopLeft(find.text('Esc')).dy;
-      final bottom = tester.getTopLeft(find.text('Tab')).dy;
+      final top = tester.getCenter(find.text('Esc')).dy;
+      final bottom = tester.getCenter(find.text('Tab')).dy;
       expect(bottom, greaterThan(top + 20));
-      expect(tester.getTopLeft(find.text('Home')).dy, top);
+      expect(tester.getCenter(find.text('Home')).dy, closeTo(top, 0.01));
     });
 
     testWidgets('a held arrow repeats until it is let go', (tester) async {

@@ -480,9 +480,8 @@ void main() {
     ];
     await pumpApp(tester, core);
     await openSwitcher(tester);
+    core.listStamp = 'w0'; // every page is one read before the switch
     await choose(tester, 'Acme');
-
-    core.listStamp = 'w0'; // the page was read before the switch
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('build'), findsNothing);
 
@@ -520,7 +519,7 @@ void main() {
       const ShareEvent([LocalFile(uri: 'content://a', name: 'a.txt', size: 1)]),
     );
     await settle(tester);
-    await tester.tap(machineNamed('nas'));
+    await tester.tap(find.text('nas'));
     await settle(tester);
     expect(find.text(again), findsOneWidget);
     expect(find.textContaining('Failed'), findsNothing);
@@ -587,7 +586,7 @@ void main() {
     expect(find.text('Send 2 files to'), findsOneWidget);
     expect(find.text('laptop'), findsNothing);
 
-    await tester.tap(machineNamed('nas'));
+    await tester.tap(find.text('nas'));
     await settle(tester);
     expect(core.calls, contains('files.send m1'));
     expect(find.text('Send 2 files to'), findsNothing);

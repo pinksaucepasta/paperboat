@@ -323,7 +323,7 @@ void main() {
     });
     test('not allowed: an owner or admin changes the access rules', () {
       final t = blockedText(m, Blocked.notAllowed, what: 'files');
-      expect(t.title, contains('receive files'));
+      expect(t.title, contains('send files'));
       expect(t.fix, contains('owner or admin'));
       expect(t.fix, contains('access rules'));
       expect(

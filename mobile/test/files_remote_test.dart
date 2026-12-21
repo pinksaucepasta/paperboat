@@ -12,7 +12,7 @@ import 'package:paperboat/widgets/skeleton.dart';
 import 'fake_core.dart';
 import 'files_test.dart' show openFiles;
 import 'harness.dart';
-import 'settings_test.dart' show openSettings;
+import 'settings_test.dart' show openSettings, reveal;
 
 final request = FileRequest(
   id: 'r1',
@@ -143,7 +143,12 @@ void main() {
   });
 
   testWidgets('a machine’s Inbox: list, search, download', (tester) async {
-    final core = FakeCore()..remoteFiles = files;
+    final core = FakeCore()
+      ..remoteFiles = [
+        ...files,
+        for (var i = 0; i < 8; i++)
+          RemoteFile(id: 'x$i', name: 'log-$i.txt', size: 1),
+      ];
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
@@ -362,7 +367,7 @@ void main() {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openSettings(tester);
-    await tester.scrollUntilVisible(find.text('Unlimited'), 200);
+    await reveal(tester, find.text('Unlimited'));
     await tester.tap(find.text('Unlimited'));
     await settle(tester);
     expect(core.calls, contains('files.setTransferMode unlimited'));

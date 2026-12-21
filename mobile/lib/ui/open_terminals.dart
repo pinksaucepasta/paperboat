@@ -55,18 +55,21 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
       unawaited(_load());
     } else {
       _behind = true;
+      _old = _models.pages.read(_key);
     }
   }
 
   /// The list moved while Home was not on screen.
   var _behind = false;
 
+  /// The page kept when it did: a newer one is the Terminals page's own read, which will do for the strip too.
+  Paged<TerminalRow>? _old;
+
   @override
   void onShown() {
     if (!_behind) return;
-    // The Terminals page may have read it meanwhile.
     final seen = _models.pages.read<TerminalRow>(_key);
-    if (seen != null && !identical(seen, _page)) {
+    if (seen != null && !identical(seen, _old)) {
       _behind = false;
       _page = seen;
     } else {
@@ -80,8 +83,9 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
     // False for a reply that crossed a workspace switch.
     bool show(Paged<TerminalRow>? page) {
       final shown = _models.workspace.current?.id;
-      if (page == null || !mounted || scope != _models.pages.scope)
+      if (page == null || !mounted || scope != _models.pages.scope) {
         return false;
+      }
       if (shown != null && page.workspace != null && page.workspace != shown) {
         return false;
       }
