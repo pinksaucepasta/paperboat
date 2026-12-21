@@ -458,6 +458,14 @@ void main() {
       expect(find.text('Automatic: Paperboat Light'), findsOneWidget);
       await tester.tap(find.text('Theme'));
       await settle(tester);
+      await tester.scrollUntilVisible(
+        find.text('Nord'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(DraggableScrollableSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.tap(find.text('Nord'));
       await settle(tester);
       expect(models.terminalPrefs.themeId, 'nord');
@@ -495,7 +503,7 @@ void main() {
         );
         // Dragging up opens it further, never to the top of the screen.
         await tester.drag(
-          find.descendant(of: sheet, matching: find.byType(ListView)),
+          find.descendant(of: sheet, matching: find.text('Theme')),
           const Offset(0, -700),
         );
         await settle(tester);

@@ -132,48 +132,77 @@ TerminalTheme _chosen(BuildContext context, TerminalPrefs prefs) =>
 
 /// Automatic first (Paperboat Dark or Light to suit the app, as the console does), then the console's themes. The
 /// list opens scrolled to the theme in use.
-Future<void> _pickTheme(BuildContext context, TerminalPrefs prefs) {
-  const rowHeight = 64.0;
-  return showListSheet<void>(
-    context,
-    title: 'Theme',
-    builder: (sheet, controller) {
-      final automatic = resolveTerminalTheme(
-        null,
-        dark: Theme.of(sheet).brightness == Brightness.dark,
+Future<void> _pickTheme(BuildContext context, TerminalPrefs prefs) =>
+    showListSheet<void>(
+      context,
+      title: 'Theme',
+      builder: (sheet, controller) =>
+          _ThemeList(prefs: prefs, controller: controller),
+    );
+
+/// The theme rows; opens scrolled so the chosen theme is in view (once: the sheet rebuilds as it is dragged).
+class _ThemeList extends StatefulWidget {
+  const _ThemeList({required this.prefs, required this.controller});
+
+  final TerminalPrefs prefs;
+  final ScrollController controller;
+
+  @override
+  State<_ThemeList> createState() => _ThemeListState();
+}
+
+class _ThemeListState extends State<_ThemeList> {
+  static const _rowHeight = 64.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = widget.controller;
+      if (!mounted || !c.hasClients) return;
+      final target = ((_selected - 1) * _rowHeight).clamp(
+        0.0,
+        c.position.maxScrollExtent,
       );
-      final rows = <(String?, TerminalTheme, String)>[
-        (null, automatic, 'Automatic'),
-        for (final t in terminalThemes) (t.id, t, t.name),
-      ];
-      final selected = rows.indexWhere((r) => r.$1 == prefs.themeId);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!controller.hasClients) return;
-        final target = ((selected - 1) * rowHeight).clamp(
-          0.0,
-          controller.position.maxScrollExtent,
+      c.jumpTo(target);
+    });
+  }
+
+  int get _selected =>
+      _rows(context).indexWhere((r) => r.$1 == widget.prefs.themeId);
+
+  List<(String?, TerminalTheme, String)> _rows(BuildContext context) {
+    final automatic = resolveTerminalTheme(
+      null,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    return [
+      (null, automatic, 'Automatic'),
+      for (final t in terminalThemes) (t.id, t, t.name),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows(context);
+    return ListView.builder(
+      controller: widget.controller,
+      itemExtent: _rowHeight,
+      itemCount: rows.length,
+      itemBuilder: (context, i) {
+        final (id, theme, title) = rows[i];
+        return ListTile(
+          leading: _ThemeSwatch(theme),
+          title: Text(title),
+          trailing: widget.prefs.themeId == id ? const Icon(Icons.check) : null,
+          onTap: () {
+            widget.prefs.setTheme(id);
+            Navigator.of(context).pop();
+          },
         );
-        controller.jumpTo(target);
-      });
-      return ListView.builder(
-        controller: controller,
-        itemExtent: rowHeight,
-        itemCount: rows.length,
-        itemBuilder: (context, i) {
-          final (id, theme, title) = rows[i];
-          return ListTile(
-            leading: _ThemeSwatch(theme),
-            title: Text(title),
-            trailing: prefs.themeId == id ? const Icon(Icons.check) : null,
-            onTap: () {
-              prefs.setTheme(id);
-              Navigator.of(sheet).pop();
-            },
-          );
-        },
-      );
-    },
-  );
+      },
+    );
+  }
 }
 
 /// A theme at a glance: its background with the text colour and the six hues.
