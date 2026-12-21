@@ -117,7 +117,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     <MachineContext value={machine}>
       {header}
       <div className="min-h-0 flex-1">{content}</div>
-      <TeamsUpgradeDialog reason="machine" open={sharing} onOpenChange={setSharing} />
+      <TeamsUpgradeDialog open={sharing} onOpenChange={setSharing} />
     </MachineContext>
   )
 }

@@ -1,7 +1,7 @@
 "use client"
 
 import { PlusIcon } from "@phosphor-icons/react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ApiError, useApiQuery, useWorkspace } from "@/lib/api"
 import {
@@ -24,7 +24,9 @@ import { ChooseTeamDefault } from "@/components/team/team-config-default"
 import { LoadError } from "@/components/load-error"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
+import { pickerOption } from "@/components/crumb-picker"
 import { Button } from "@/components/ui/button"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -144,11 +146,14 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Your private GitHub repositories, paged by the server's cursor; picking one connects it. */
+/**
+ * Your private GitHub repositories: a search box over a list that scrolls inside the dialog (the server's pages
+ * are added as you ask for more); choosing a row shows Connect on it.
+ */
 function GitHubPicker({ onDone }: { onDone: () => void }) {
   const [cursors, setCursors] = useState([""])
-  const page = cursors.length
-  const query = useQuery(repositoryCandidatesQuery(cursors[page - 1]))
+  const [picked, setPicked] = useState("")
+  const pages = useQueries({ queries: cursors.map((cursor) => repositoryCandidatesQuery(cursor)) })
   const connect = useMutation({
     mutationFn: (candidate: { external_id: string; display_name: string; default_branch: string }) =>
       connectRepository({
@@ -159,47 +164,60 @@ function GitHubPicker({ onDone }: { onDone: () => void }) {
       }),
     onSuccess: onDone,
   })
-  const next = query.data?.next_cursor
-  const items = query.data?.items ?? []
-  if (query.error instanceof ApiError && query.error.code === "github_app_not_installed")
-    return <InstallGitHubApp message={query.error.message} />
+  const failed = pages.find((page) => page.isError)
+  const last = pages[pages.length - 1]
+  const next = last.data?.next_cursor
+  const items = pages.flatMap((page) => page.data?.items ?? [])
+  if (failed?.error instanceof ApiError && failed.error.code === "github_app_not_installed")
+    return <InstallGitHubApp message={failed.error.message} />
+  if (failed)
+    return (
+      <p className="py-3 text-sm text-muted-foreground">
+        <ErrorMessage error={failed.error} />
+      </p>
+    )
+  if (!pages[0].data) return <Skeleton className="my-3 h-4 w-48" />
+  if (items.length === 0)
+    return <p className="py-3 text-sm text-muted-foreground">No private repositories found on GitHub.</p>
   return (
-    <div className="flex flex-col">
-      {query.isError ? (
-        <p className="py-3 text-sm text-muted-foreground">
-          <ErrorMessage error={query.error} />
-        </p>
-      ) : !query.data ? (
-        <Skeleton className="my-3 h-4 w-48" />
-      ) : items.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">No private repositories found on GitHub.</p>
-      ) : (
-        items.map((candidate) => (
-          <div
-            key={candidate.external_id}
-            className="flex min-h-12 items-center justify-between gap-3 border-b border-divider text-sm"
-          >
-            <span className="min-w-0 truncate">{candidate.display_name}</span>
-            <Button variant="outline" size="sm" disabled={connect.isPending} onClick={() => connect.mutate(candidate)}>
-              Connect
-            </Button>
-          </div>
-        ))
-      )}
+    <div className="flex min-h-0 flex-col gap-3">
+      <Command className="rounded-md bg-surface">
+        <CommandInput placeholder="Search repositories" />
+        <CommandList className="max-h-72">
+          <CommandEmpty>No repository matches.</CommandEmpty>
+          <CommandGroup>
+            {items.map((candidate) => (
+              <CommandItem
+                key={candidate.external_id}
+                value={candidate.display_name}
+                className={pickerOption}
+                onSelect={() => setPicked(candidate.external_id)}
+              >
+                <span className="min-w-0 flex-1 truncate">{candidate.display_name}</span>
+                {picked === candidate.external_id && (
+                  <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate(candidate)}>
+                    {connect.isPending ? "Connecting…" : "Connect"}
+                  </Button>
+                )}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </Command>
       {connect.isError && (
-        <p className="pt-2 text-sm text-destructive">
+        <p className="text-sm text-destructive">
           <ErrorMessage error={connect.error} />
         </p>
       )}
-      {(page > 1 || next) && (
-        <div className="flex justify-end gap-2 pt-3">
-          <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setCursors(cursors.slice(0, -1))}>
-            Previous
-          </Button>
-          <Button variant="outline" size="sm" disabled={!next} onClick={() => next && setCursors([...cursors, next])}>
-            Next
-          </Button>
-        </div>
+      {next && (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={last.isFetching}
+          onClick={() => setCursors([...cursors, next])}
+        >
+          {last.isFetching ? "Loading…" : "Load more repositories"}
+        </Button>
       )}
     </div>
   )

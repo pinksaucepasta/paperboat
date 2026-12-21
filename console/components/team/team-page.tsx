@@ -16,7 +16,6 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { TeamManage } from "@/components/team/team-members"
-import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { Time } from "@/components/time"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -87,7 +86,6 @@ function Teams() {
   const router = useRouter()
   const createRequested = useSearchParams().get("create") === "1"
   const [creating, setCreating] = useShellState("team/team-page.tsx:creating", false)
-  const [adding, setAdding] = useShellState("team/team-page.tsx:adding", false)
   // Handled once per arrival: closing the dialog must not reopen it before the URL is cleaned.
   const [handledCreate, setHandledCreate] = useState(false)
   if (createRequested && !handledCreate) {
@@ -113,9 +111,6 @@ function Teams() {
   return (
     <div className="flex flex-col gap-10">
       <header className="flex items-center justify-end gap-2">
-        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
-          Add member
-        </Button>
         <Button size="lg" onClick={() => setCreating(true)}>
           <PlusIcon data-icon="inline-start" />
           Create team
@@ -188,7 +183,6 @@ function Teams() {
       </section>
 
       <CreateTeamDialog open={creating} onOpenChange={setCreating} />
-      <TeamsUpgradeDialog reason="member" open={adding} onOpenChange={setAdding} />
     </div>
   )
 }
@@ -362,16 +356,13 @@ function TeamRowsSkeleton() {
 }
 
 /**
- * The Teams page's fixed chrome (its two buttons and heading) over team-row placeholders, for the
+ * The Teams page's fixed chrome (its button and heading) over team-row placeholders, for the
  * prerendered shell, which can't read the URL the page itself reads.
  */
 export function TeamsSkeleton() {
   return (
     <div className="flex flex-col gap-10">
       <header className="flex items-center justify-end gap-2">
-        <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-          Add member
-        </Button>
         <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
           <PlusIcon data-icon="inline-start" />
           Create team

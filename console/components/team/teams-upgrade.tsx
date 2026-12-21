@@ -19,25 +19,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-const reasons = {
-  member: "Add people with a team",
-  machine: "Share machines with a team",
-} as const
-
 /**
  * Free and Pro are for one person; working with other people is Teams (pricing decisions
- * 2026-10-22). "Add member" and "Share machine" in Personal open this instead of failing: one line on
+ * 2026-10-22). "Share" on a machine in Personal opens this instead of failing: one line on
  * what a team is, a searchable pick of the teams you are already in, and Create team.
  */
-export function TeamsUpgradeDialog({
-  reason,
-  open,
-  onOpenChange,
-}: {
-  reason: keyof typeof reasons
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export function TeamsUpgradeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter()
   const workspaces = useApiQuery(workspacesQuery).data
   const teams = workspaces?.filter((workspace) => workspace.kind === "team") ?? []
@@ -50,7 +37,7 @@ export function TeamsUpgradeDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <UsersThreeIcon className="size-7 text-primary" />
-          <DialogTitle>{reasons[reason]}</DialogTitle>
+          <DialogTitle>Share machines with a team</DialogTitle>
           <DialogDescription>A team shares machines with its members. Billed per seat.</DialogDescription>
         </DialogHeader>
         {teams.length > 0 && (
