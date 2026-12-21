@@ -125,15 +125,17 @@ func TestPrintedCommandHidesARecipeToken(t *testing.T) {
 
 // The person may sit at the sudo or UAC prompt past the admin call's deadline: the re-run must not inherit it.
 func TestRerunOutlivesTheAdminCallDeadline(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	// An expired deadline, not a cancel: a cancel must end the re-run (TestRerunKeepsTheCallersCancelButNotItsDeadline),
+	// and escalate delivers it from context.AfterFunc's goroutine, so a pre-cancelled ctx raced the Rerun's check.
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
 	e := Escalator{
 		Interactive: func() bool { return true },
 		Executable:  func() (string, error) { return "/usr/local/bin/pb", nil },
 		Args:        []string{"uninstall"},
 		Rerun: func(ctx context.Context, _ string, _ []string) (int, error) {
 			if ctx.Err() != nil {
-				t.Error("the re-run got the admin call's cancelled context")
+				t.Error("the re-run got the admin call's expired deadline")
 			}
 			return 0, nil
 		},
