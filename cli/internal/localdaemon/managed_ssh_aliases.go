@@ -6,6 +6,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // ManagedSSHKnownHostsFile is the known_hosts file, in the daemon's runtime directory, that the managed OpenSSH
@@ -30,8 +31,8 @@ func managedSSHAliasTargets(machines []api.UserMachine) []managedssh.OpenSSHAlia
 
 // managedSSHKnownHosts is the known_hosts content for every listed machine's active host keys, as the inventory
 // carries them, so OpenSSH verifies a managed host from a local file instead of running a helper per
-// connection (F5-07). A machine whose keys do not parse is left out: OpenSSH then refuses it as unknown.
-func managedSSHKnownHosts(machines []api.UserMachine, domain string) []byte {
+// connection (F5-07). A line names the machine under every ending: one host identity. A machine whose keys do not parse is left out: OpenSSH then refuses it as unknown.
+func managedSSHKnownHosts(machines []api.UserMachine, names sshnames.Endings) []byte {
 	var content []byte
 	for _, machine := range machines {
 		ssh, ok := machine.CurrentSSH()
@@ -42,7 +43,7 @@ func managedSSHKnownHosts(machines []api.UserMachine, domain string) []byte {
 		if err != nil {
 			continue
 		}
-		if lines, err := managedssh.FormatKnownHosts(machine.Alias+"."+domain, ssh.Port, keys); err == nil {
+		if lines, err := managedssh.FormatKnownHostsNames(names.Hosts(machine.Alias), ssh.Port, keys); err == nil {
 			content = append(content, lines...)
 		}
 	}

@@ -7,12 +7,12 @@ import (
 )
 
 func TestParseServiceHostTakesExactlyServiceAndMachineLabels(t *testing.T) {
-	service, machine, err := ParseServiceHost(" Web.Box.machines.example.test ", "machines.example.test")
+	service, machine, err := ParseServiceHost(" Web.Box.machines.example.test ", testEndings)
 	if err != nil || service != "web" || machine != "box" {
 		t.Fatalf("got %q %q %v", service, machine, err)
 	}
 	for host, want := range map[string]string{"192.168.1.50.box.machines.example.test": "192.168.1.50", "FD00-0000-0000-0000-0000-0000-0000-0050.box.machines.example.test": "fd00-0000-0000-0000-0000-0000-0000-0050"} {
-		if service, machine, err := ParseServiceHost(host, "machines.example.test"); err != nil || service != want || machine != "box" {
+		if service, machine, err := ParseServiceHost(host, testEndings); err != nil || service != want || machine != "box" {
 			t.Errorf("%s: got %q %q %v", host, service, machine, err)
 		}
 	}
@@ -30,7 +30,7 @@ func TestParseServiceHostTakesExactlyServiceAndMachineLabels(t *testing.T) {
 		"192.168.1.5",
 		"",
 	} {
-		if _, _, err := ParseServiceHost(host, "machines.example.test"); !errors.Is(err, ErrServiceHostInvalid) {
+		if _, _, err := ParseServiceHost(host, testEndings); !errors.Is(err, ErrServiceHostInvalid) {
 			t.Errorf("%q: got %v, want ErrServiceHostInvalid", host, err)
 		}
 	}
@@ -38,24 +38,24 @@ func TestParseServiceHostTakesExactlyServiceAndMachineLabels(t *testing.T) {
 
 func lanFragment() ownedOpenSSH {
 	return ownedOpenSSH{
-		Agent: "/run/pb/agent.sock", Identity: "/home/u/.ssh/pb.pub", ProxyCommand: `"/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"`, KnownHostsCommand: "/bin/cat /run/pb/known", CertificateCommand: "'/usr/local/bin/pb'",
+		Agent: "/run/pb/agent.sock", Identity: "/home/u/.ssh/pb.pub", ProxyCommand: `"/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"`, KnownHostsCommand: "/bin/cat /run/pb/known", LANKnownHostsCommand: "pb-lan-known %K", CertificateCommand: "'/usr/local/bin/pb'",
 		Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 22}},
 	}
 }
 
 func TestOwnedOpenSSHRoutesLANHostsToTheProxy(t *testing.T) {
-	rendered, err := formatOwnedOpenSSH("machines.example.test", lanFragment())
+	rendered, err := formatOwnedOpenSSH(testEndings, lanFragment())
 	if err != nil {
 		t.Fatal(err)
 	}
 	proxy := `    ProxyCommand "/usr/local/bin/pb" __ssh-proxy --host %h --port %p --user "%r"` + "\n"
-	want := "Host *.*.machines.example.test\n" + proxy +
+	want := "Host *.*.machines.example.test\n" + proxy + "    KnownHostsCommand pb-lan-known %K\n" +
 		"Host *.machines.example.test !*.*.machines.example.test\n" + proxy +
 		"    KnownHostsCommand /bin/cat /run/pb/known\n"
 	if !strings.Contains(string(rendered), want) {
 		t.Fatalf("fragment lacks the LAN block:\n%s", rendered)
 	}
-	if parsed, ok := parseOwnedOpenSSH(rendered, "machines.example.test"); !ok || len(parsed.Targets) != 1 {
+	if parsed, ok := parseOwnedOpenSSH(rendered, testEndings); !ok || len(parsed.Targets) != 1 {
 		t.Fatalf("the fragment must parse back: ok=%v %+v", ok, parsed)
 	}
 }

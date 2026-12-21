@@ -11,7 +11,7 @@ func TestAliasHostRoundTrip(t *testing.T) {
 	if err != nil || host != "build-01.machines.example.test" {
 		t.Fatalf("AliasHost() = %q, %v", host, err)
 	}
-	alias, err := ParseAliasHost(host, testAliasDomain)
+	alias, err := ParseAliasHost(host, testEndings)
 	if err != nil || alias != "build-01" {
 		t.Fatalf("ParseAliasHost() = %q, %v", alias, err)
 	}
@@ -44,7 +44,7 @@ func TestAliasHostRejectsNonCanonicalDestinations(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"machines.example.test", "a.b.machines.example.test", "-bad.machines.example.test", "bad-.machines.example.test", "machine.invalid", "machine.example.test", "bad.other.example.test", "127.0.0.1"} {
-		if _, err := ParseAliasHost(host, testAliasDomain); !errors.Is(err, ErrSSHAliasInvalid) {
+		if _, err := ParseAliasHost(host, testEndings); !errors.Is(err, ErrSSHAliasInvalid) {
 			t.Fatalf("ParseAliasHost(%q, testAliasDomain) error = %v", host, err)
 		}
 	}
@@ -178,13 +178,13 @@ func TestValidUsernameAcceptsSpacesAndUnicodeLettersOnly(t *testing.T) {
 
 func TestOwnedOpenSSHRoundTripsAnAccountWithASpaceAndANonASCIIFirstLetter(t *testing.T) {
 	for _, user := range []string{"Zoë Test", "ëric", "HOST\\Zoë Test"} {
-		owned := ownedOpenSSH{Agent: "/run/agent", Identity: "/home/a/key.pub", ProxyCommand: "pb __ssh-proxy", KnownHostsCommand: "pb known", CertificateCommand: "pb",
+		owned := ownedOpenSSH{Agent: "/run/agent", Identity: "/home/a/key.pub", ProxyCommand: "pb __ssh-proxy", KnownHostsCommand: "pb known", LANKnownHostsCommand: "pb lan", CertificateCommand: "pb",
 			Targets: []OpenSSHAliasTarget{{Alias: "box", User: user, Port: 22, AnyCaseUser: true}}}
-		raw, err := formatOwnedOpenSSH(testAliasDomain, owned)
+		raw, err := formatOwnedOpenSSH(testEndings, owned)
 		if err != nil || !strings.Contains(string(raw), `user "`+user+`,`) {
 			t.Fatalf("%q: %v\n%s", user, err, raw)
 		}
-		back, ok := parseOwnedOpenSSH(raw, testAliasDomain)
+		back, ok := parseOwnedOpenSSH(raw, testEndings)
 		if !ok || back.Targets[0].User != user {
 			t.Fatalf("%q did not round-trip: ok=%v %+v", user, ok, back.Targets)
 		}

@@ -151,7 +151,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 				sshMachines = withSharedSSHMachines(machines, config.SharedSSHMachines())
 			}
 			observeSSHRefresh(managedSSH.refresh(sshCtx, sshMachines))
-			publishSSHDomain(store, managedSSH.domain())
+			publishSSHNames(store, managedSSH.names())
 			cancelSSH()
 		}
 		if config.WarmPeerMetadata != nil {

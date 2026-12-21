@@ -66,6 +66,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_HEALTH_REPORT_TOKEN_FILE":                       "/run/secrets/paperboat_health_report_token",
 		"PAPERBOAT_HTTP_ADDRESS":                                   "0.0.0.0:8080",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN":                       "local-example.test",
+		"PAPERBOAT_SSH_ENDINGS":                                    "box-example.test,exampleboat",
 		"PAPERBOAT_MACHINES_URL":                                   "https://app.example-site.test/machines",
 		"PAPERBOAT_MAIL_ABUSE_MAILBOX":                             "abuse@mail.example-site.test",
 		"PAPERBOAT_MAIL_CONSOLE_ORIGIN":                            "https://app.example-site.test",

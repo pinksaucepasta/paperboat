@@ -10779,6 +10779,8 @@ export interface components {
             console_url: string;
             /** Format: hostname */
             local_access_base_domain: string;
+            /** @description The endings a machine's SSH name works under (ssh user@<machine>.<ending>), all equivalent; show the first. For ssh only: browser addresses use local_access_base_domain, which is always one of them. */
+            ssh_endings: string[];
             /** Format: hostname */
             preview_base_domain: string;
             /** Format: hostname */

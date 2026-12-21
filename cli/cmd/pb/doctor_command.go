@@ -262,7 +262,7 @@ func doctorCommandV1() *cobra.Command {
 					homeRelay = &doctorpkg.HomeRelay{Region: snapshot.HomeRelay.Region}
 				}
 				if len(args) == 1 {
-					selected, selectErr := selectStatusMachine(snapshot.Machines, args[0])
+					selected, selectErr := selectStatusMachine(snapshot.Machines, bareMachineName(command.Context(), nil, args[0]))
 					if selectErr != nil {
 						return selectErr
 					}

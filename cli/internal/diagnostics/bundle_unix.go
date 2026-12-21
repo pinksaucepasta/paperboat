@@ -126,10 +126,15 @@ func anonymizeEntries(entries []archiveEntry, status json.RawMessage, renamePeer
 	redactor.RenamePeers(renamePeers)
 	// A bare domain is only recognized once it is known: take the ones the status names in its own field.
 	var named struct {
-		SSHDomain string `json:"ssh_domain"`
+		SSHDomain  string   `json:"ssh_domain"`
+		SSHEndings []string `json:"ssh_endings"`
 	}
-	if json.Unmarshal(status, &named) == nil && named.SSHDomain != "" {
-		redactor.AddDomain(named.SSHDomain)
+	if json.Unmarshal(status, &named) == nil {
+		for _, domain := range append(named.SSHEndings, named.SSHDomain) {
+			if domain != "" {
+				redactor.AddDomain(domain)
+			}
+		}
 	}
 	result := make([]archiveEntry, len(entries))
 	for i, entry := range entries {

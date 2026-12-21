@@ -152,7 +152,7 @@ func TestCovR2SSHCertActionSSHCertificateFailsOpenWithExplanation(t *testing.T) 
 	cmd.SetErr(&stderr)
 	cmd.SetContext(withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.warmSnapshot = func(context.Context) (localapi.Snapshot, error) {
-			return localapi.Snapshot{SSHDomain: "machines.example.test"}, nil
+			return localapi.Snapshot{SSHDomain: "machines.example.test", SSHEndings: []string{"box.test", "machines.example.test"}}, nil
 		}
 	}))
 	if err := actionSSHCertificate(cmd, nil); err != nil {
@@ -167,10 +167,10 @@ func TestCovR2SSHCertActionSSHCertificateFailsOpenWithExplanation(t *testing.T) 
 	configPath := filepath.Join(root, "config.json")
 	covR2SSHCertWriteConfig(t, root, configPath, "https://api.example.test", true, covR2SSHCertSession)
 	socket := commandTestSocket(t, root)
-	snapshot := localapi.Snapshot{SSHDomain: "machines.example.test", Machines: []localapi.MachineStatus{{ID: covR2SSHCertMachineID, Alias: covR2SSHCertAlias, Eligible: true, RuntimeState: "ready", Generation: covR2SSHCertGeneration, SSHUser: covR2SSHCertOSUser, SSHPort: 2222}}}
+	snapshot := localapi.Snapshot{SSHDomain: "machines.example.test", SSHEndings: []string{"box.test", "machines.example.test"}, Machines: []localapi.MachineStatus{{ID: covR2SSHCertMachineID, Alias: covR2SSHCertAlias, Eligible: true, RuntimeState: "ready", Generation: covR2SSHCertGeneration, SSHUser: covR2SSHCertOSUser, SSHPort: 2222}}}
 	var stderr2 bytes.Buffer
 	cmd2 := &cobra.Command{Use: "__ssh-certificate"}
-	cmd2.Flags().String("host", "box.machines.example.test", "")
+	cmd2.Flags().String("host", "box.box.test", "")
 	cmd2.Flags().String("config", configPath, "")
 	cmd2.Flags().String("server", "", "")
 	cmd2.SetOut(&bytes.Buffer{})

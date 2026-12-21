@@ -16,24 +16,35 @@ var ErrKnownHosts = errors.New("managed SSH known-host authority is invalid")
 
 // FormatKnownHosts names the host as ssh looks it up without a HostKeyAlias: bare for port 22, [host]:port otherwise.
 func FormatKnownHosts(host string, port uint16, keys []HostPublicKey) ([]byte, error) {
-	return formatKnownHosts(host, port, false, keys)
+	return formatKnownHosts([]string{host}, port, false, keys)
 }
 
 // FormatKnownHostsForAlias names the host as ssh looks it up under a HostKeyAlias: the alias alone, whatever the port
 // (the Windows loopback connection of a machine whose sshd is not on port 22, Windows test machine 2026-11-19).
 func FormatKnownHostsForAlias(host string, port uint16, keys []HostPublicKey) ([]byte, error) {
-	return formatKnownHosts(host, port, true, keys)
+	return formatKnownHosts([]string{host}, port, true, keys)
 }
 
-func formatKnownHosts(host string, port uint16, alias bool, keys []HostPublicKey) ([]byte, error) {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if !validSSHHostName(host) || port == 0 || len(keys) == 0 || len(keys) > 16 {
+// FormatKnownHostsNames is FormatKnownHosts for one host with several equivalent names: one line per key names them all.
+func FormatKnownHostsNames(hosts []string, port uint16, keys []HostPublicKey) ([]byte, error) {
+	return formatKnownHosts(hosts, port, false, keys)
+}
+
+func formatKnownHosts(hosts []string, port uint16, alias bool, keys []HostPublicKey) ([]byte, error) {
+	if len(hosts) == 0 || port == 0 || len(keys) == 0 || len(keys) > 16 {
 		return nil, ErrKnownHosts
 	}
-	target := knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(int(port))))
-	if alias {
-		target = host
+	names := make([]string, len(hosts))
+	for i, host := range hosts {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if !validSSHHostName(host) {
+			return nil, ErrKnownHosts
+		}
+		if names[i] = host; !alias {
+			names[i] = knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(int(port))))
+		}
 	}
+	target := strings.Join(names, ",")
 	var result bytes.Buffer
 	seen := make(map[[32]byte]bool, len(keys))
 	for _, key := range keys {

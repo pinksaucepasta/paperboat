@@ -8,9 +8,22 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 const managedToolTestDomain = "machines.example.test"
+
+// managedToolTestNames has every kind of ending: a short domain (shown), a single label and the canonical one.
+var managedToolTestNames = testSSHNames("box.test", "exampleboat", managedToolTestDomain)
+
+// testSSHNames takes the last ending as the canonical one.
+func testSSHNames(endings ...string) sshnames.Endings {
+	names, err := sshnames.New(endings[len(endings)-1], endings)
+	if err != nil {
+		panic(err)
+	}
+	return names
+}
 
 func managedToolTestContext() *command.Context {
 	return command.NewContext(flag.NewFlagSet("managed-tool", flag.ContinueOnError), strings.NewReader(""))
@@ -30,7 +43,7 @@ func managedToolTestResolver(calls *[]string) managedToolTargetResolver {
 func TestRewriteManagedSCPOperandsPreservesFlagsAndLocalPaths(t *testing.T) {
 	var calls []string
 	input := []string{"-q", "-o", "ProxyCommand=helper:x", "./local:file", "mac:/tmp/file"}
-	got, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", input, managedToolTestDomain, managedToolTestResolver(&calls), nil)
+	got, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", input, managedToolTestNames, managedToolTestResolver(&calls), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,15 +59,15 @@ func TestRewriteManagedSCPOperandsPreservesFlagsAndLocalPaths(t *testing.T) {
 func TestRewriteManagedToolsApplyExplicitUserAndNamespace(t *testing.T) {
 	var calls []string
 	resolver := managedToolTestResolver(&calls)
-	scp, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"payload", "bob@mac.machines.example.test:dest"}, managedToolTestDomain, resolver, nil)
+	scp, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"payload", "bob@mac.machines.example.test:dest"}, managedToolTestNames, resolver, nil)
 	if err != nil || !reflect.DeepEqual(scp, []string{"payload", "bob@mac.machines.example.test:dest"}) {
 		t.Fatalf("scp=%q error=%v", scp, err)
 	}
-	sftp, err := rewriteManagedToolArguments(managedToolTestContext(), "sftp", []string{"-o", "ConnectTimeout=5", "mac"}, managedToolTestDomain, resolver, nil)
+	sftp, err := rewriteManagedToolArguments(managedToolTestContext(), "sftp", []string{"-o", "ConnectTimeout=5", "mac"}, managedToolTestNames, resolver, nil)
 	if err != nil || !reflect.DeepEqual(sftp, []string{"-o", "ConnectTimeout=5", "adam@mac.machines.example.test"}) {
 		t.Fatalf("sftp=%q error=%v", sftp, err)
 	}
-	rsync, err := rewriteManagedToolArguments(managedToolTestContext(), "rsync", []string{"-a", "bob@mac:src", "C:\\local\\dest"}, managedToolTestDomain, resolver, nil)
+	rsync, err := rewriteManagedToolArguments(managedToolTestContext(), "rsync", []string{"-a", "bob@mac:src", "C:\\local\\dest"}, managedToolTestNames, resolver, nil)
 	if err != nil || !reflect.DeepEqual(rsync, []string{"-a", "bob@mac.machines.example.test:src", "C:\\local\\dest"}) {
 		t.Fatalf("rsync=%q error=%v", rsync, err)
 	}
@@ -66,7 +79,7 @@ func TestRewriteManagedToolsApplyExplicitUserAndNamespace(t *testing.T) {
 
 func TestRewriteManagedToolRejectsMissingRemoteOperand(t *testing.T) {
 	var calls []string
-	if _, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"local-a", "local-b"}, managedToolTestDomain, managedToolTestResolver(&calls), nil); err == nil {
+	if _, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"local-a", "local-b"}, managedToolTestNames, managedToolTestResolver(&calls), nil); err == nil {
 		t.Fatal("missing remote operand accepted")
 	}
 	if len(calls) != 0 {
@@ -80,7 +93,7 @@ func TestRewriteManagedToolUsesCanonicalMachineSuffix(t *testing.T) {
 		target = value
 		return managedssh.Destination{Host: value + "." + managedToolTestDomain, User: user, Port: 22}, nil
 	}
-	got, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"file", "bob@studio.machines.example.test:/tmp"}, managedToolTestDomain, resolver, nil)
+	got, err := rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"file", "bob@studio.machines.example.test:/tmp"}, managedToolTestNames, resolver, nil)
 	if err != nil || target != "studio" || !reflect.DeepEqual(got, []string{"file", "bob@studio.machines.example.test:/tmp"}) {
 		t.Fatalf("rewrite=%q target=%q err=%v", got, target, err)
 	}
@@ -114,7 +127,7 @@ func TestRewriteManagedSFTPDestinationPreservesTransferPaths(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var calls []string
 			got, err := rewriteManagedToolArguments(managedToolTestContext(), "sftp", test.arguments,
-				managedToolTestDomain, managedToolTestResolver(&calls), nil)
+				managedToolTestNames, managedToolTestResolver(&calls), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +153,7 @@ func TestRewriteRsyncConvertsDrivePathsForWindowsTargetsOnly(t *testing.T) {
 		calls = append(calls, destination.Alias+" "+user+" "+path)
 		return "/c" + strings.TrimPrefix(path, "C:"), nil
 	}
-	got, err := rewriteManagedToolArguments(managedToolTestContext(), "rsync", []string{"-a", "src/", "win:C:/Users/me/x/", "win:/c/y", "box:C:/z"}, managedToolTestDomain, resolve, drivePath)
+	got, err := rewriteManagedToolArguments(managedToolTestContext(), "rsync", []string{"-a", "src/", "win:C:/Users/me/x/", "win:/c/y", "box:C:/z"}, managedToolTestNames, resolve, drivePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +161,7 @@ func TestRewriteRsyncConvertsDrivePathsForWindowsTargetsOnly(t *testing.T) {
 	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(calls, []string{"win adam C:/Users/me/x/"}) {
 		t.Fatalf("rewrite=%q calls=%q, want %q", got, calls, want)
 	}
-	if got, err = rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"f", "win:C:/Users/me/x"}, managedToolTestDomain, resolve, drivePath); err != nil || got[1] != "adam@win.machines.example.test:C:/Users/me/x" {
+	if got, err = rewriteManagedToolArguments(managedToolTestContext(), "scp", []string{"f", "win:C:/Users/me/x"}, managedToolTestNames, resolve, drivePath); err != nil || got[1] != "adam@win.machines.example.test:C:/Users/me/x" {
 		t.Fatalf("scp rewrite=%q err=%v", got, err)
 	}
 }

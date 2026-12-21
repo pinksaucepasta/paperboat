@@ -13,12 +13,14 @@ type clientConfigurationResponse struct {
 	InstallerBaseURL      string `json:"installer_base_url"`
 	ConsoleURL            string `json:"console_url"`
 	LocalAccessBaseDomain string `json:"local_access_base_domain"`
-	PreviewBaseDomain     string `json:"preview_base_domain"`
-	TunnelBaseDomain      string `json:"tunnel_base_domain"`
-	RuntimeBaseDomain     string `json:"runtime_base_domain"`
-	Version               string `json:"version"`
-	CLIVerificationURL    string `json:"cli_verification_url"`
-	MachinesURL           string `json:"machines_url"`
+	// SSHEndings are the endings a machine's SSH name works under, the one to show first (config.PublishedSSHEndings).
+	SSHEndings         []string `json:"ssh_endings"`
+	PreviewBaseDomain  string   `json:"preview_base_domain"`
+	TunnelBaseDomain   string   `json:"tunnel_base_domain"`
+	RuntimeBaseDomain  string   `json:"runtime_base_domain"`
+	Version            string   `json:"version"`
+	CLIVerificationURL string   `json:"cli_verification_url"`
+	MachinesURL        string   `json:"machines_url"`
 	// AbuseMailbox is where abuse is reported by email (the marketing abuse page shows it).
 	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
 	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
@@ -47,6 +49,7 @@ func clientConfiguration(cfg config.Config) http.HandlerFunc {
 		InstallerBaseURL:      cfg.ReleaseBaseURL,
 		ConsoleURL:            cfg.HTTP.BrowserLoginOrigin,
 		LocalAccessBaseDomain: cfg.LocalAccessBaseDomain,
+		SSHEndings:            cfg.PublishedSSHEndings(),
 		PreviewBaseDomain:     cfg.Preview.BaseDomain,
 		TunnelBaseDomain:      cfg.Tunnel.BaseDomain,
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,

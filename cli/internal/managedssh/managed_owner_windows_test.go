@@ -31,7 +31,7 @@ func TestWindowsManagedSSHStateIsUserOwnedUnderAnAdministratorsDefaultOwner(t *t
 	if err := ValidateManagedIdentityPublicKey(home, 0, publicKey); err != nil {
 		t.Fatalf("validate identity: %v", err)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, testAliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, testEndings); err != nil {
 		t.Fatalf("validate OpenSSH config: %v", err)
 	}
 }
@@ -49,14 +49,15 @@ func managedSSHWindowsTestHome(t *testing.T) string {
 }
 
 func managedSSHWindowsTestConfig(home string) OpenSSHConfig {
-	return OpenSSHConfig{AliasDomain: testAliasDomain,
-		Home:               home,
-		ProxyCommand:       `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-proxy --host %h --port %p --user %r`,
-		KnownHostsCommand:  `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-known-hosts --host %h --port %p`,
-		AgentSocket:        `\\.\pipe\paperboat-ssh-agent-test`,
-		IdentityFile:       ManagedIdentityPublicKeyPath(home),
-		CertificateCommand: "//?/C:/PROGRA~1/PAPERB~1/bin/pb.exe",
-		Targets:            []OpenSSHAliasTarget{{Alias: "hn", User: "root", Port: 22}},
+	return OpenSSHConfig{Endings: testEndings,
+		Home:                 home,
+		ProxyCommand:         `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-proxy --host %h --port %p --user %r`,
+		KnownHostsCommand:    `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-known-hosts --host %h --port %p`,
+		LANKnownHostsCommand: `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-known-hosts --host %h --port %p --key %K`,
+		AgentSocket:          `\\.\pipe\paperboat-ssh-agent-test`,
+		IdentityFile:         ManagedIdentityPublicKeyPath(home),
+		CertificateCommand:   "//?/C:/PROGRA~1/PAPERB~1/bin/pb.exe",
+		Targets:              []OpenSSHAliasTarget{{Alias: "hn", User: "root", Port: 22}},
 	}
 }
 
@@ -128,7 +129,7 @@ func TestWindowsOpenSSHConfigSavedWithCRLFIsRepairedAndUninstalled(t *testing.T)
 	if _, err := InstallOpenSSHConfig(config); err != nil {
 		t.Fatalf("install over a CRLF config: %v", err)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, config.AliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, config.Endings); err != nil {
 		t.Fatal(err)
 	}
 	saveCRLF()

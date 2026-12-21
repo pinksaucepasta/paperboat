@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
 )
 
@@ -99,7 +100,11 @@ func runServicePublish(command *cobra.Command, args []string) error {
 	if wantsJSON(command) {
 		return writeJSON(command.OutOrStdout(), published)
 	}
-	return printPublished(command.OutOrStdout(), published, machine.Alias)
+	var names sshnames.Endings
+	if published.Kind == wire.KindSubnet { // the one kind whose hint names an ssh host
+		names, _ = configuredManagedSSHNames(actionContext(command, args))
+	}
+	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
 }
 
 // How long pb waits for the machine's check of a new host's common ports, and how often it asks. Variables so
@@ -181,12 +186,12 @@ func neighborNames(ctx context.Context, client *api.Client, machineID, ip string
 }
 
 // printPublished says what was published and gives the commands that now work.
-func printPublished(w io.Writer, s api.Service, alias string) error {
+func printPublished(w io.Writer, s api.Service, alias string, names sshnames.Endings) error {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Published %s: %s.\n", serviceTargetText(s), s.Name+"."+alias)
 	switch {
 	case s.Kind == wire.KindSubnet:
-		fmt.Fprintf(&out, "%s is scanning it. Hosts get an address as they are found: pb service hosts %s.%s\nssh reaches any host in it: ssh user@<address>.%s\n", alias, s.Name, alias, strings.TrimPrefix(s.FQDN, s.Name+"."))
+		fmt.Fprintf(&out, "%s is scanning it. Hosts get an address as they are found: pb service hosts %s.%s\nssh reaches any host in it: ssh user@<address>.%s\n", alias, s.Name, alias, names.ShownHost(strings.TrimPrefix(s.FQDN, s.Name+".")))
 	case s.Kind == wire.KindPort:
 		fmt.Fprintf(&out, "Open https://%s\n", s.FQDN)
 	default:
@@ -346,13 +351,14 @@ func refusalError(message string) error {
 
 // resolveService finds one service by id or by <name>.<machine>.
 func resolveService(ctx context.Context, client *api.Client, ref string) (api.Service, error) {
+	name := bareMachineName(ctx, nil, ref) // <name>.<machine>, with any ending
 	services, err := client.ListServices(ctx, "")
 	if err != nil {
 		return api.Service{}, friendlyCommandError(err)
 	}
 	var matches []api.Service
 	for _, s := range services {
-		if s.ID == ref || strings.EqualFold(s.Name+"."+s.MachineAlias, ref) || strings.EqualFold(s.FQDN, ref) {
+		if s.ID == ref || strings.EqualFold(s.Name+"."+s.MachineAlias, name) || strings.EqualFold(s.FQDN, ref) {
 			matches = append(matches, s)
 		}
 	}

@@ -4,7 +4,19 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
+
+// PublishedSSHEndings is ssh_endings as clients get it: always with the local access domain.
+func (c Config) PublishedSSHEndings() []string {
+	endings := slices.Clone(c.SSHEndings)
+	if !slices.Contains(endings, c.LocalAccessBaseDomain) {
+		endings = append(endings, c.LocalAccessBaseDomain)
+	}
+	return endings
+}
 
 // ValidateClientDiscovery rejects incomplete discovery instead of publishing
 // defaults that clients could mistake for deployment-owned authority.
@@ -18,6 +30,9 @@ func (c Config) ValidateClientDiscovery() error {
 		if !validEndpointBaseDomain(value) || net.ParseIP(value) != nil {
 			return fmt.Errorf("client discovery requires configured %s", name)
 		}
+	}
+	if _, err := sshnames.New(c.LocalAccessBaseDomain, c.PublishedSSHEndings()); err != nil {
+		return fmt.Errorf("client discovery requires valid ssh_endings: %w", err)
 	}
 	if c.RegionalDomain != "" && (!validEndpointBaseDomain(c.RegionalDomain) || net.ParseIP(c.RegionalDomain) != nil) {
 		return fmt.Errorf("client discovery requires a valid regional_domain")
