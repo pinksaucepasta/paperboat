@@ -61,8 +61,8 @@ export function MachineOverview() {
             </span>
           </Detail>
           <Detail label="Keep awake">{machine.availability && <KeepAwake machine={machine} />}</Detail>
-          <Detail label="Workspace" mono>
-            {machine.workspace_root}
+          <Detail label="Front desk" control>
+            <FrontDesk />
           </Detail>
           <Detail label="Added">{machine.enrolled_at && <Time iso={machine.enrolled_at} />}</Detail>
           <Detail label="Last seen">
@@ -76,7 +76,6 @@ export function MachineOverview() {
           </Detail>
         </dl>
       </Section>
-      <FrontDesk />
       <Network />
       <DangerZone machine={machine} />
     </div>
@@ -96,7 +95,6 @@ function OverviewSkeleton() {
           ))}
         </dl>
       </Section>
-      <FrontDesk />
       <Network />
       {/* Shown to those who manage the machine, the usual case; Remove works once it loads. */}
       <DangerZonePanel
@@ -117,7 +115,7 @@ const detailLabels = [
   "OS",
   "Version",
   "Keep awake",
-  "Workspace",
+  "Front desk",
   "Added",
   "Last seen",
   "Machine ID",
@@ -164,6 +162,11 @@ function Network() {
       .filter((item) => item.self_hosted)
       .map((item) => ({ id: item.region, name: item.name, status: undefined })),
   ]
+  // The two edges this machine uses, primary then backup. Until its placement is known (a machine that has not
+  // reported yet) every region is listed as it is measured.
+  const placementOf = (id: string) => edgeLatency.get(id)?.placement
+  const used = tiles.filter((tile) => placementOf(tile.id)).sort((a, b) => (placementOf(a.id) === "primary" ? -1 : placementOf(b.id) === "primary" ? 1 : 0))
+  const shown = used.length ? used : tiles
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
     .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
@@ -176,14 +179,15 @@ function Network() {
           <div className="grid gap-3 sm:grid-cols-2">
             {isPending && Array.from({ length: 2 }, (_, index) => <EdgeTileSkeleton key={index} />)}
             {isError && <p className="text-sm text-muted-foreground">Couldn’t load regions</p>}
-            {edges && tiles.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
-            {tiles.map((tile) => (
+            {edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
+            {shown.map((tile) => (
               <EdgeTile
                 key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
                 name={tile.name}
                 status={tile.status}
                 latency={edgeLatency.get(tile.id)?.rtt_ms}
                 selfHosted={edgeLatency.get(tile.id)?.self_hosted}
+                placement={placementOf(tile.id)}
               />
             ))}
           </div>
@@ -221,12 +225,15 @@ function EdgeTile({
   status,
   latency,
   selfHosted,
+  placement,
 }: {
   name: string
   /** Absent for your own regions: only their servers' states are known, on the Network page. */
   status?: string
   latency?: number
   selfHosted?: boolean
+  /** The edge this machine uses first, or the one it falls back to. */
+  placement?: "primary" | "backup"
 }) {
   const ready = status === "ready"
   return (
@@ -234,6 +241,11 @@ function EdgeTile({
       {/* Fixed height, so a tile with a status word lines up with one without. */}
       <div className="flex h-[1lh] items-center gap-2">
         <span className="font-medium trim-cap">{name}</span>
+        {placement && (
+          <span className="rounded-sm bg-foreground/8 px-1.5 text-xs text-foreground trim-cap">
+            {placement === "primary" ? "Primary" : "Backup"}
+          </span>
+        )}
         {status && <StatusDot online={ready} />}
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">

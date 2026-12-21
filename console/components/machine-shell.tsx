@@ -5,15 +5,12 @@ import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
 import { meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
-import { formatPlatform } from "@/lib/format"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import { MachineAddress } from "@/components/machine-address"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
-import { MachineStatus } from "@/components/machine-status"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
@@ -91,13 +88,6 @@ export function MachineShell({ machineId, children }: { machineId: string; child
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <MachineTitle machine={machine} />
             <MachineTags machine={machine} />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <MachineStatus machine={machine} />
-              <span>
-                {formatPlatform(machine.platform)} · {machine.architecture}
-              </span>
-              <MachineAddress machine={machine} />
-            </div>
           </div>
           {personalOwner && (
             <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
@@ -151,7 +141,7 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
 }
 
 /**
- * The loaded header's title and detail lines (their line heights) and New terminal (always there;
+ * The loaded header's title and New terminal (always there;
  * Share, for owners, sits left of it) over the real tabs.
  */
 export function MachineSkeleton({ machineId, children }: { machineId?: string; children: React.ReactNode }) {
@@ -176,21 +166,6 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
             ) : (
               <Skeleton className="my-1 h-6 w-48" />
             )}
-            {/* The tags line, then the status, platform and address line, each value sized like
-              itself, so on a phone it wraps like the loaded one ("Last seen 5 days ago" takes
-              two lines there). */}
-            <Skeleton className="my-0.5 h-4 w-28" />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              <span className="inline-flex items-center gap-2">
-                <Skeleton className="size-2 rounded-full" />
-                <span className="inline-flex flex-wrap gap-x-1 gap-y-[11px]">
-                  <Skeleton className="h-[11px] w-20" />
-                  <Skeleton className="h-[11px] w-16" />
-                </span>
-              </span>
-              <Skeleton className="my-[3px] h-4 w-24" />
-              <Skeleton className="my-0.5 h-4 w-28" />
-            </div>
           </div>
           {/* Share is there for your own machines in Personal, the usual case. */}
           {personal && (

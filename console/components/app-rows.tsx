@@ -6,6 +6,10 @@ import type { App } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { StatusDot } from "@/components/machine-status"
+import Link from "next/link"
+import { DeviceIcon, appIconType } from "@/components/device-icon"
+import { Time } from "@/components/time"
+import { formatPlatform } from "@/lib/format"
 import { SendToAppDialog } from "@/components/files/file-dialogs"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -35,13 +39,20 @@ export function AppRow({ app }: { app: App }) {
         <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className="block truncate-x trim-cap font-medium">{app.label}</span>
+              <DeviceIcon type={appIconType(app)} />
+              <Link href={`/apps/${encodeURIComponent(app.id)}`} className="min-w-0 font-medium after:absolute after:inset-0">
+                <span className="block truncate-x trim-cap">{app.label}</span>
+              </Link>
               <AppDot app={app} />
             </div>
           </td>
-          <td className="hidden text-muted-foreground md:table-cell">Paperboat app</td>
+          <td className="hidden text-muted-foreground md:table-cell">
+            {app.online ? "Connected" : app.last_seen_at && <Time iso={app.last_seen_at} relative />}
+          </td>
           <td className="hidden lg:table-cell" />
-          <td className="hidden lg:table-cell" />
+          <td className="hidden whitespace-nowrap text-xs text-muted-foreground lg:table-cell">
+            {app.platform && formatPlatform(app.platform)}
+          </td>
           <td className="text-right">{actions}</td>
         </tr>
       )}
@@ -50,7 +61,7 @@ export function AppRow({ app }: { app: App }) {
 }
 
 /** The dot beside an app's name; hovering it says whether Paperboat is open on it. */
-function AppDot({ app, className }: { app: App; className?: string }) {
+export function AppDot({ app, className }: { app: App; className?: string }) {
   const time = useTimeFormat()
   const label = app.online ? "Connected" : app.last_seen_at && time.now ? `Last seen ${time.relative(app.last_seen_at)}` : "Offline"
   return (

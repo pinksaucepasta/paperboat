@@ -14,7 +14,14 @@ abstract class Core {
   /// Chooses the server for the next sign-in while signed out (an https address; '' goes back to the build's).
   Future<CoreState> setServer(String url);
 
-  Future<SignInStart> signInStart();
+  /// [deviceName] is the name the person gave this device (the console lists it); null or blank keeps the model name.
+  Future<SignInStart> signInStart({String? deviceName});
+
+  /// This device's name as the server has it (the console may have renamed it).
+  Future<String> deviceName();
+
+  /// Renames this device on the server; returns the name it kept.
+  Future<String> renameDevice(String name);
 
   /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.
   Future<Account> signInWait();

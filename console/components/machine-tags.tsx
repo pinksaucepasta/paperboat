@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon } from "@phosphor-icons/react"
+import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -40,25 +40,24 @@ function useCanEdit(machine: Machine) {
   return rights === "all" || (rights === "own_machines" && Boolean(me) && machine.owner_account === me?.id)
 }
 
-/** The machine page's tags line: the chips and "Edit tags", or "No tags · Add tags". */
+/** The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there are none (nothing at all for someone who cannot edit). */
 export function MachineTags({ machine }: { machine: Machine }) {
   const [editing, setEditing] = useState(false)
   const canEdit = useCanEdit(machine)
-  if (!tagsLive) return null
+  const has = Boolean(machine.tags?.length)
+  if (!tagsLive || (!has && !canEdit)) return null
   return (
-    <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-machine-tags>
-      {machine.tags?.length ? <TagChips tags={machine.tags} /> : <span>No tags</span>}
+    <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>
+      <TagChips tags={machine.tags} />
       {canEdit && (
-        <>
-          {!machine.tags?.length && <span aria-hidden>·</span>}
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {machine.tags?.length ? "Edit tags" : "Add tags"}
-          </button>
-        </>
+        <button
+          type="button"
+          aria-label={has ? "Edit tags" : "Add tags"}
+          onClick={() => setEditing(true)}
+          className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          {has ? <PencilSimpleIcon className="size-3.5" /> : <><PlusIcon className="size-3.5" />Add tags</>}
+        </button>
       )}
       {editing && <EditTags machine={machine} onClose={() => setEditing(false)} />}
     </span>

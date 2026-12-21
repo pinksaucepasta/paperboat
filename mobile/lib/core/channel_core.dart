@@ -44,8 +44,21 @@ class ChannelCore implements Core {
       CoreState.fromJson(await _call('server.set', {'url': url}));
 
   @override
-  Future<SignInStart> signInStart() async =>
-      SignInStart.fromJson(await _call('signIn.start'));
+  Future<SignInStart> signInStart({String? deviceName}) async =>
+      SignInStart.fromJson(
+        await _call('signIn.start', {
+          if (deviceName != null) 'deviceName': deviceName,
+        }),
+      );
+
+  @override
+  Future<String> deviceName() async =>
+      asText((await _call('device.name'))['name']) ?? '';
+
+  @override
+  Future<String> renameDevice(String name) async =>
+      asText((await _call('device.rename', {'deviceName': name}))['name']) ??
+      name;
 
   @override
   Future<Account> signInWait() async =>

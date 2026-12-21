@@ -174,6 +174,9 @@ func (s *DeviceService) checkNetwork(ctx context.Context, network string) error 
 	return nil
 }
 
+// MaxClientLabelLength is the longest name (bytes) a signed-in device may have, at sign-in and when renamed.
+func (s *DeviceService) MaxClientLabelLength() int { return s.cfg.MaxClientLabelLength }
+
 func (s *DeviceService) SetEnroller(enroller DeviceEnroller) { s.enroller = enroller }
 
 func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInput) (DeviceAuthorization, error) {

@@ -36,6 +36,20 @@ type AppDeliveryGrant struct {
 	Descriptor        FileTransfer `json:"descriptor"`
 }
 
+// GetApp is GET /v1/apps/{id}: one app of the account, the calling device when id is its own session.
+func (c *Client) GetApp(ctx context.Context, id string) (App, error) {
+	var out App
+	err := c.do(ctx, http.MethodGet, "/v1/apps/"+url.PathEscape(id), nil, &out)
+	return out, err
+}
+
+// RenameApp is PATCH /v1/apps/{id}: the name the account's devices list shows for the app.
+func (c *Client) RenameApp(ctx context.Context, id, label string) (App, error) {
+	var out App
+	err := c.do(ctx, http.MethodPatch, "/v1/apps/"+url.PathEscape(id), map[string]string{"label": label}, &out)
+	return out, err
+}
+
 // maxAppPages bounds ListApps: 200 apps a page, so 10,000 apps.
 const maxAppPages = 50
 

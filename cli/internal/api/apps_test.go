@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,5 +64,27 @@ func TestListAppsStopsAtTheBound(t *testing.T) {
 	defer server.Close()
 	if _, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).ListApps(context.Background()); err == nil || requests != maxAppPages {
 		t.Fatalf("err = %v after %d requests; want an error after %d", err, requests, maxAppPages)
+	}
+}
+
+func TestRenameAppPatchesTheAppAndReadsItBack(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/apps/app_1" {
+			t.Errorf("request %s %s", r.Method, r.URL)
+		}
+		if r.Method == http.MethodPatch {
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != `{"label":"Kitchen phone"}` {
+				t.Errorf("body %s", body)
+			}
+		}
+		writeData(w, http.StatusOK, App{ID: "app_1", Label: "Kitchen phone"})
+	}))
+	defer server.Close()
+	client := New(server.URL, config.Credential{AccessToken: "token"}, nil)
+	renamed, err := client.RenameApp(context.Background(), "app_1", "Kitchen phone")
+	got, getErr := client.GetApp(context.Background(), "app_1")
+	if err != nil || getErr != nil || renamed.Label != "Kitchen phone" || got.Label != "Kitchen phone" {
+		t.Fatalf("rename = %+v %v, get = %+v %v", renamed, err, got, getErr)
 	}
 }

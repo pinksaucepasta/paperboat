@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -46,6 +49,7 @@ const appSessionWhere = `id=$1 AND user_id=$2 AND device_type='app' AND state='a
 type App struct {
 	ID           string     `json:"id"`
 	Label        string     `json:"label"`
+	Platform     string     `json:"platform"` // the app's operating system as it signed in ("android"), "" when unknown
 	Online       bool       `json:"online"`
 	LastSeenAt   *time.Time `json:"last_seen_at"`
 	Capabilities []string   `json:"capabilities"`
@@ -104,8 +108,8 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
 	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
  AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,last_used_at,total FROM (
- SELECT id,client_label,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,os,last_used_at,total FROM (
+ SELECT id,client_label,os,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
  WHERE $3::text IS NULL OR x.k COLLATE "C" < $3::text COLLATE "C" OR (x.k=$3::text AND x.id>$4::text)
  ORDER BY x.k COLLATE "C" DESC,x.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
 	if err != nil {
@@ -116,7 +120,7 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	for rows.Next() {
 		app := App{Capabilities: []string{appCapabilityFileReceive}}
 		var seen sql.NullTime
-		if err := rows.Scan(&app.ID, &app.Label, &seen, &total); err != nil {
+		if err := rows.Scan(&app.ID, &app.Label, &app.Platform, &seen, &total); err != nil {
 			return nil, 0, nil, err
 		}
 		if seen.Valid {
@@ -144,6 +148,44 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 		apps = []App{}
 	}
 	return apps, total, next, err
+}
+
+var ErrInvalidAppLabel = errors.New("invalid app name")
+
+// GetApp is one of the account's signed-in apps, ErrNotFound when appID is not one (or was signed out).
+func (s *Service) GetApp(ctx context.Context, userID, appID string) (App, error) {
+	app := App{Capabilities: []string{appCapabilityFileReceive}}
+	var seen sql.NullTime
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT id,client_label,os,last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&app.ID, &app.Label, &app.Platform, &seen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return App{}, ErrNotFound
+	}
+	if err != nil {
+		return App{}, err
+	}
+	if seen.Valid {
+		at := seen.Time.UTC()
+		app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
+	}
+	return app, nil
+}
+
+// RenameApp names one of the account's apps. The name is shown, not addressed (a phone has no hostname), so it keeps
+// its spaces and capitals; it is trimmed, not blank, free of control characters and at most maxBytes long, as the
+// label an app sends when it signs in (auth.DeviceService.Authorize).
+func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, maxBytes int) (App, error) {
+	label = strings.TrimSpace(label)
+	if label == "" || len(label) > maxBytes || !utf8.ValidString(label) || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return App{}, ErrInvalidAppLabel
+	}
+	result, err := s.db.SQL().ExecContext(ctx, `UPDATE cli_client_sessions SET client_label=$3 WHERE `+appSessionWhere, appID, userID, label)
+	if err != nil {
+		return App{}, err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, userID, appID)
 }
 
 // SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender

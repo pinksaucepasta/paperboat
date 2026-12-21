@@ -89,3 +89,36 @@ func TestChooseKeepsRetainedPairOverNearer(t *testing.T) {
 		t.Fatalf("a retained pair changed to %v", got)
 	}
 }
+
+// A pair assigned before anything was measured can hold a region that is clearly farther than an unused one: the
+// production case was {india 38 ms, us 286 ms} while europe (175 ms, its relay) was nearer. Once every usable region has a
+// sample, the farther region is dropped and choose refills the place with the nearer one.
+func TestRebalanceReplacesAClearlyFartherRegion(t *testing.T) {
+	usable := []string{"europe", "india", "us"}
+	rtt := map[string]int{"india": 38, "europe": 175, "us": 286}
+	kept := Rebalance([]string{"india", "us"}, rtt, usable, Size)
+	if !reflect.DeepEqual(kept, []string{"india"}) {
+		t.Fatalf("kept %v, want only india", kept)
+	}
+	pair := choose("scope", kept, retainedOf(kept...), rtt, usable, Size)
+	if !reflect.DeepEqual(pair, []string{"india", "europe"}) {
+		t.Fatalf("pair = %v, want india then europe", pair)
+	}
+}
+
+func TestRebalanceKeepsAPairWithinTheMargin(t *testing.T) {
+	usable := []string{"europe", "india", "us"}
+	// us is 11 ms behind europe: inside the 15 % margin, so the pair does not move.
+	rtt := map[string]int{"india": 38, "europe": 229, "us": 240}
+	if kept := Rebalance([]string{"india", "us"}, rtt, usable, Size); !reflect.DeepEqual(kept, []string{"india", "us"}) {
+		t.Fatalf("kept %v, want the pair unchanged", kept)
+	}
+}
+
+func TestRebalanceWaitsForEveryUsableRegion(t *testing.T) {
+	usable := []string{"europe", "india", "us"}
+	// europe was not measured yet: nothing can be said about it, so the pair stays.
+	if kept := Rebalance([]string{"india", "us"}, map[string]int{"india": 38, "us": 340}, usable, Size); !reflect.DeepEqual(kept, []string{"india", "us"}) {
+		t.Fatalf("kept %v, want the pair unchanged", kept)
+	}
+}

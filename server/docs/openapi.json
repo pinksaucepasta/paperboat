@@ -16356,6 +16356,14 @@
             "type": "boolean",
             "description": "Present (true) for a customer's own region."
           },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "backup"
+            ],
+            "description": "On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions."
+          },
           "rtt_ms": {
             "type": "integer",
             "minimum": 0,
@@ -22569,6 +22577,52 @@
           "retention_days",
           "dropped"
         ]
+      },
+      "PaperboatApp": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "platform",
+          "online",
+          "last_seen_at",
+          "capabilities"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The app's signed-in session id."
+          },
+          "label": {
+            "type": "string",
+            "description": "The name its person gave it."
+          },
+          "platform": {
+            "type": "string",
+            "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Seen in the last three minutes: Paperboat is open on it."
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "file_receive"
+              ]
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -35340,6 +35394,7 @@
                             "required": [
                               "id",
                               "label",
+                              "platform",
                               "online",
                               "last_seen_at",
                               "capabilities"
@@ -35351,6 +35406,10 @@
                               },
                               "label": {
                                 "type": "string"
+                              },
+                              "platform": {
+                                "type": "string",
+                                "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
                               },
                               "online": {
                                 "type": "boolean",
@@ -68500,6 +68559,156 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/apps/{app_id}": {
+      "get": {
+        "operationId": "get_app",
+        "summary": "Read one signed-in Paperboat app",
+        "description": "One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaperboatApp"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "rename_app",
+        "summary": "Rename a signed-in Paperboat app",
+        "description": "Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaperboatApp"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }

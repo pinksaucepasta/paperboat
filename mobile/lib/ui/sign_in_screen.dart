@@ -34,7 +34,27 @@ class _SignInScreenState extends State<SignInScreen> {
   /// Counts the sign-ins begun and cancelled: an answer from an earlier one is ignored.
   int _attempt = 0;
 
+  /// What this device is called in the console's devices list: the model name until the person types another.
+  final _name = TextEditingController();
+
   AppModels get _models => AppScope.of(context);
+
+  @override
+  void initState() {
+    super.initState();
+    // The model name is the first suggestion; the person may type over it before it arrives.
+    unawaited(
+      AppScope.read(context).core.appInfo().then((info) {
+        if (mounted && _name.text.isEmpty) _name.text = info.deviceName;
+      }).catchError((Object _) {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
 
   Future<void> _begin() async {
     final models = _models;
@@ -44,7 +64,10 @@ class _SignInScreenState extends State<SignInScreen> {
       _error = null;
     });
     try {
-      final start = await models.core.signInStart();
+      final typed = _name.text.trim();
+      final start = await models.core.signInStart(
+        deviceName: typed.isEmpty ? null : typed,
+      );
       if (!mounted || attempt != _attempt) {
         // Cancelled while the code was being fetched: the core must not keep waiting for it.
         if (mounted && _step == _Step.idle) _cancel();
@@ -110,6 +133,7 @@ class _SignInScreenState extends State<SignInScreen> {
         ),
         _IdleActions(
           onSignIn: _begin,
+          name: _name,
           server: _models.session.customServer,
           onChooseServer: _chooseServer,
         ),
@@ -246,10 +270,13 @@ class _Idle extends StatelessWidget {
 class _IdleActions extends StatelessWidget {
   const _IdleActions({
     required this.onSignIn,
+    required this.name,
     required this.server,
     required this.onChooseServer,
   });
 
+  /// The device's name, filled with the model name; shown in the console's devices list.
+  final TextEditingController name;
   final VoidCallback onSignIn;
   final String server;
   final VoidCallback onChooseServer;
@@ -259,6 +286,17 @@ class _IdleActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        TextField(
+          controller: name,
+          maxLength: 120,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            labelText: 'Device name',
+            helperText: 'Shown in your devices list. You can change it later.',
+          ),
+        ),
+        const SizedBox(height: Space.x3),
         FilledButton(onPressed: onSignIn, child: const Text('Sign in')),
         const SizedBox(height: Space.x2),
         TextButton(

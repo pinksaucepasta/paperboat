@@ -91,7 +91,7 @@ class SettingsScreen extends StatelessWidget {
             children: [
               if (account != null) _AccountCard(account: account),
               if (info != null && info.deviceName.isNotEmpty)
-                _Value(label: 'This device', value: info.deviceName),
+                _DeviceName(fallback: info.deviceName),
               if (models.vpn.state.address != null)
                 CopyRow(label: 'VPN address', value: models.vpn.state.address!),
               Padding(
@@ -274,17 +274,95 @@ class _CertRow extends StatelessWidget {
   }
 }
 
+/// "This device" and the name the server has for it (what the console's devices list shows); tapping renames it.
+class _DeviceName extends StatefulWidget {
+  const _DeviceName({required this.fallback});
+
+  /// The model name, shown until the server's answer arrives or when it cannot be read.
+  final String fallback;
+
+  @override
+  State<_DeviceName> createState() => _DeviceNameState();
+}
+
+class _DeviceNameState extends State<_DeviceName> {
+  String? _name;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final name = await AppScope.read(context).core.deviceName();
+      if (mounted && name.isNotEmpty) setState(() => _name = name);
+    } catch (_) {
+      // The model name stays.
+    }
+  }
+
+  Future<void> _rename() async {
+    final models = AppScope.of(context);
+    final current = _name ?? widget.fallback;
+    final controller = TextEditingController(text: current);
+    final typed = await showAppDialog<String>(
+      context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Device name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 120,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          onSubmitted: (value) => Navigator.of(dialog).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (typed == null || typed.trim().isEmpty || typed.trim() == current) {
+      return;
+    }
+    try {
+      final kept = await models.core.renameDevice(typed);
+      if (mounted) setState(() => _name = kept);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _Value(
+    label: 'This device',
+    value: _name ?? widget.fallback,
+    onTap: _rename,
+  );
+}
+
 class _Value extends StatelessWidget {
-  const _Value({required this.label, required this.value});
+  const _Value({required this.label, required this.value, this.onTap});
 
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return TapRow(
+      onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
