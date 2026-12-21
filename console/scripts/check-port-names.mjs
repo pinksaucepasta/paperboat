@@ -153,7 +153,8 @@ try {
   const readonlyDesk = readonly.locator("section", { hasText: "Front desk" }).last()
   await readonlyDesk.getByText(/ on \d+$/).waitFor({ timeout: 20000 }).catch(() => {})
   const text = (await readonlyDesk.innerText()).replace(/\n+/g, " | ")
-  log((await readonly.getByLabel("Front desk port").count()) === 0 && / on \d+$/.test(text), "without machine management the front desk is read-only", text)
+  // The front desk is a row of the machine's Details (its value, then its hint and the other rows): not the section's end.
+  log((await readonly.getByLabel("Front desk port").count()) === 0 && / on \d+( \||$)/.test(text), "without machine management the front desk is read-only", text)
 } finally {
   await cleanup()
   await browser.close()
