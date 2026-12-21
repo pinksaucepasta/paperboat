@@ -37,6 +37,9 @@ const (
 	localHostTTL = 10 * time.Minute
 )
 
+// hostResentKey marks a request already sent a second time for its Host.
+type hostResentKey struct{}
+
 // errHostRefused ends the first attempt of a request the service refused for its Host; it is sent again.
 var errHostRefused = errors.New("service refused the browser's host name")
 

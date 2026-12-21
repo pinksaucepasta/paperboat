@@ -379,19 +379,21 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		response.Header.Set(supportref.Header, reference)
+		sentLocalhost := response.Request.Host != r.Host
+		if sentLocalhost { // the service was sent localhost: its redirects and cookies name the browser's host again
+			connectorprotocol.RestorePublicHost(response.Header, response.Request.Host, r.Host)
+		}
 		if connectorprotocol.IsSelfRedirect(response.Request.Method, host, response.Request.URL.RequestURI(), response) {
 			return errOriginRedirectLoop
 		}
-		if response.Request.Host != r.Host { // the service was sent localhost: its redirects and cookies name the browser's host again
-			connectorprotocol.RestorePublicHost(response.Header, response.Request.Host, r.Host)
-		} else if refusesHost(response) && p.markLocalHost(r, routeHost, targetURL.Host) {
+		if !sentLocalhost && r.Context().Value(hostResentKey{}) == nil && refusesHost(response) && p.markLocalHost(r, routeHost, targetURL.Host) {
 			return errHostRefused
 		}
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if errors.Is(err, errHostRefused) {
-			proxy.ServeHTTP(w, r) // the service is now sent localhost
+			proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostResentKey{}, true))) // the service is now sent localhost; once
 			return
 		}
 		if errors.Is(err, errOriginRedirectLoop) {

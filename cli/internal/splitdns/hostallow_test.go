@@ -284,3 +284,29 @@ func TestGatewayReadsGzippedRefusalsAndMovesOnlyItsOwnOrigin(t *testing.T) {
 		t.Fatalf("Origins the service saw = %v, want %v", origins, want)
 	}
 }
+
+// An app that was sent localhost and redirects to its own URL under that name is still caught as a redirect loop.
+func TestGatewayDetectsARedirectLoopOfAServiceSentLocalhost(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name, _, _ := net.SplitHostPort(r.Host); name != "localhost" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, viteRefusal)
+			return
+		}
+		w.Header().Set("Location", "https://"+r.Host+"/loop")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer origin.Close()
+	_, portText, _ := net.SplitHostPort(origin.Listener.Addr().String())
+	port, _ := net.LookupPort("tcp", portText)
+	host := "3000.studio." + testBrowserDomain
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, DialContext: (&net.Dialer{}).DialContext,
+		Routes: map[string]BrowserRoute{host: {Address: netip.MustParseAddr("127.0.0.1"), Port: port}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := serve(proxy, http.MethodGet, host, "/loop")
+	if got.Code != http.StatusBadGateway || got.Header().Get("X-Paperboat-Error") != "origin_redirect_loop" {
+		t.Fatalf("GET /loop = %d, X-Paperboat-Error %q", got.Code, got.Header().Get("X-Paperboat-Error"))
+	}
+}
