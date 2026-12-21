@@ -306,31 +306,10 @@ class _DeviceNameState extends State<_DeviceName> {
   Future<void> _rename() async {
     final models = AppScope.of(context);
     final current = _name ?? widget.fallback;
-    final controller = TextEditingController(text: current);
     final typed = await showAppDialog<String>(
       context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Device name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 120,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-          onSubmitted: (value) => Navigator.of(dialog).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (_) => _NameDialog(current: current),
     );
-    controller.dispose();
     if (typed == null || typed.trim().isEmpty || typed.trim() == current) {
       return;
     }
@@ -347,6 +326,48 @@ class _DeviceNameState extends State<_DeviceName> {
     label: 'This device',
     value: _name ?? widget.fallback,
     onTap: _rename,
+  );
+}
+
+/// The rename dialog owns its field: the field is still drawn while the dialog closes, after the answer is back.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.current});
+
+  final String current;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _controller = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Device name'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      maxLength: 120,
+      decoration: const InputDecoration(border: OutlineInputBorder()),
+      onSubmitted: (value) => Navigator.of(context).pop(value),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text),
+        child: const Text('Save'),
+      ),
+    ],
   );
 }
 

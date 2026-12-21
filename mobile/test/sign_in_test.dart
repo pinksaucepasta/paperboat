@@ -208,13 +208,18 @@ void main() {
     tester,
   ) async {
     final core = signedOut();
+    // The sign-in screen's device-name field stays under the dialog.
+    final serverField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
     await pumpApp(tester, core);
     await tester.tap(find.text('Use a different server'));
     await settle(tester);
 
     core.onSetServer = (url) async =>
         throw failure('invalid_request', 'Enter the server’s https address.');
-    await tester.enterText(find.byType(TextField), 'http://pb.example.test');
+    await tester.enterText(serverField, 'http://pb.example.test');
     await tester.tap(find.text('Use server'));
     await settle(tester);
     expect(find.text('Enter the server’s https address.'), findsOneWidget);
@@ -225,7 +230,7 @@ void main() {
       serverUrl: 'https://pb.example.test',
       customServer: true,
     );
-    await tester.enterText(find.byType(TextField), 'pb.example.test');
+    await tester.enterText(serverField, 'pb.example.test');
     await tester.tap(find.text('Use server'));
     await settle(tester);
     expect(core.calls, contains('server.set pb.example.test'));
