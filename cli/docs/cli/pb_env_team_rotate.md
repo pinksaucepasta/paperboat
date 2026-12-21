@@ -1,14 +1,14 @@
 ## pb env team rotate
 
-Rotate an encrypted ENV team key while preserving its values
+Replace the team's key; its variables stay
 
 ### Synopsis
 
-Rotate an encrypted ENV team key while preserving its values
+Replace the team's key; its variables stay
 
-Replace the team scope key while preserving its values for remaining authorized members. The command requires an exact confirmation for this custody transition.
+Encrypts the team's variables again with a new key and gives it to every member who has access now. Nothing changes for them.
 
-Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
+A team's variables are encrypted with a key that only the members you give it to hold.
 
 JSON output is supported with --json.
 
@@ -35,5 +35,5 @@ pb env team rotate <team> [flags]
 
 ### SEE ALSO
 
-* [pb env team](pb_env_team.md)	 - Manage encrypted ENV team scopes
+* [pb env team](pb_env_team.md)	 - Share a team's variables: give members the key, replace it, start over
 
