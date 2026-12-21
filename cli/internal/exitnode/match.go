@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -44,9 +45,9 @@ var localSuffixes = []string{"localhost", "local", "lan", "home.arpa", "internal
 const maximumInterfacePrefixes = 64
 
 // Excluded reports whether host stays on this computer's network instead of going through the exit node:
-// local and private addresses, the user's own interface subnets, local-only names and names under the
-// Paperboat domain (those are Paperboat's own routes).
-func Excluded(host string, interfaces []netip.Prefix, domain string) bool {
+// local and private addresses, the user's own interface subnets, local-only names and names under Paperboat's own
+// (the local access domain, whose names are its own routes, and the server and console, where people sign in).
+func Excluded(host string, interfaces []netip.Prefix, own []string) bool {
 	host = strings.TrimPrefix(strings.TrimSuffix(strings.TrimRight(host, "."), "]"), "[")
 	if address, err := netip.ParseAddr(host); err == nil {
 		address = address.WithZone("")
@@ -66,16 +67,23 @@ func Excluded(host string, interfaces []netip.Prefix, domain string) bool {
 	if host == "" || !strings.Contains(host, ".") || numericLastLabel(host) {
 		return true
 	}
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	if domain != "" && (host == domain || strings.HasSuffix(host, "."+domain)) {
-		return true
-	}
-	for _, suffix := range localSuffixes {
+	for _, suffix := range append(ownNames(own), localSuffixes...) {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {
 			return true
 		}
 	}
 	return false
+}
+
+// ownNames normalizes Paperboat's own names for matching.
+func ownNames(names []string) []string {
+	var out []string
+	for _, name := range names {
+		if name = strings.ToLower(strings.TrimSuffix(name, ".")); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // numericLastLabel catches IPv4 spellings netip refuses but inet_aton accepts (127.1, 0x7f.0.0.1, 0177.0.0.1):
@@ -89,10 +97,10 @@ func numericLastLabel(host string) bool {
 }
 
 // pacRules is the JavaScript the one PAC places after Paperboat's own routes while an exit node is
-// selected and reachable (lanroute.ExitRule.PAC): excluded hosts return DIRECT, every other host returns the
+// selected (lanroute.ExitRule.PAC): excluded hosts return DIRECT, every other host returns the
 // PAC's proxy variable with no DIRECT fallback, so a failing exit never silently becomes direct.
 // The rules never resolve a name (isInNet runs only on IPv4 literals).
-func pacRules(interfaces []netip.Prefix, domain string) string {
+func pacRules(interfaces []netip.Prefix, own []string) string {
 	quote := func(value string) string { encoded, _ := json.Marshal(value); return string(encoded) }
 	var b strings.Builder
 	b.WriteString("  var exitHost = host.toLowerCase().replace(/\\.+$/, '').replace(/^\\[|\\]$/g, '');\n")
@@ -118,11 +126,7 @@ func pacRules(interfaces []netip.Prefix, domain string) string {
 	}
 	b.WriteString("  } else {\n")
 	b.WriteString("    if (isPlainHostName(exitHost) || /(^|\\.)(0x[0-9a-f]*|[0-9]+)$/.test(exitHost)) return 'DIRECT';\n")
-	suffixes := localSuffixes
-	if domain = strings.ToLower(strings.TrimSuffix(domain, ".")); domain != "" {
-		suffixes = append(append([]string(nil), localSuffixes...), domain)
-	}
-	for _, suffix := range suffixes {
+	for _, suffix := range append(ownNames(own), localSuffixes...) {
 		fmt.Fprintf(&b, "    if (exitHost === %s || dnsDomainIs(exitHost, %s)) return 'DIRECT';\n", quote(suffix), quote("."+suffix))
 	}
 	b.WriteString("  }\n")

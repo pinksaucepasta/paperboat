@@ -20,7 +20,12 @@ type Selection struct {
 	MachineID  string    `json:"machine_id"`
 	Alias      string    `json:"alias"`
 	SelectedAt time.Time `json:"selected_at"`
+	// Direct are the server's and the console's host names: they never go through the exit, so signing in works
+	// while it is down.
+	Direct []string `json:"direct,omitempty"`
 }
+
+const maximumDirectNames = 8
 
 // fileName lives in the OS user's daemon state folder (localapi Paths.StateRoot): pb writes it, the user's
 // daemon reads it on each PAC refresh.
@@ -84,8 +89,13 @@ func Clear(path string) (ok bool, err error) {
 }
 
 func (s Selection) validate() error {
-	if s.MachineID == "" || len(s.MachineID) > 128 || s.Alias == "" || len(s.Alias) > 253 || s.SelectedAt.IsZero() {
+	if s.MachineID == "" || len(s.MachineID) > 128 || s.Alias == "" || len(s.Alias) > 253 || s.SelectedAt.IsZero() || len(s.Direct) > maximumDirectNames {
 		return ErrInvalid
+	}
+	for _, name := range s.Direct {
+		if name == "" || len(name) > 253 {
+			return ErrInvalid
+		}
 	}
 	for _, r := range s.MachineID {
 		if !(r == '_' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {

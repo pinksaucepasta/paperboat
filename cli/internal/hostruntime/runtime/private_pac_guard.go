@@ -108,6 +108,9 @@ func (g guardPAC) Remove(ctx context.Context) error {
 	return g.send(ctx, "")
 }
 
+// Release withdraws only this hostd's registration: the guard keeps one per connection.
+func (g guardPAC) Release(ctx context.Context) error { return g.Remove(ctx) }
+
 // fetchLoopbackPAC reads the PAC hostd's own proxy serves; the URL is hostd's loopback listener.
 func fetchLoopbackPAC(ctx context.Context, url string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

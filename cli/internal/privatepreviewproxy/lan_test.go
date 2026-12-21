@@ -312,9 +312,15 @@ func TestPACServesTheExitRuleAndSurvivesADaemonOutage(t *testing.T) {
 	lan.mu.Lock()
 	lan.err = errors.New("daemon restarting")
 	lan.mu.Unlock()
-	if text := read(); strings.Contains(text, "return proxy;") || !strings.Contains(text, "app.preview.example.test") {
-		t.Fatalf("PAC during an outage must keep previews and drop the exit rule:\n%s", text)
+	if text := read(); !strings.Contains(text, "return proxy;") || !strings.Contains(text, "app.preview.example.test") {
+		t.Fatalf("PAC during an outage must keep previews and the exit rule (nothing goes direct unseen):\n%s", text)
 	}
+	if same, err := proxy.publishPAC(context.Background(), first); err != nil || same != first {
+		t.Fatalf("an outage published another PAC: %q %q %v", first, same, err)
+	}
+	lan.mu.Lock()
+	lan.err, lan.routes = nil, lanroute.Routes{}
+	lan.mu.Unlock()
 	second, err := proxy.publishPAC(context.Background(), first)
 	if err != nil || second == first {
 		t.Fatalf("an exit change must publish a new PAC revision: %q %q %v", first, second, err)

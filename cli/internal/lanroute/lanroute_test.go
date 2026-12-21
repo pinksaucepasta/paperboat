@@ -16,7 +16,8 @@ func (testExit) Routes(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	return err != nil || !addr.IsPrivate()
 }
-func (testExit) PAC() string { return "  return proxy;\n" }
+func (testExit) PAC() string     { return "  return proxy;\n" }
+func (testExit) Unusable() error { return nil }
 
 func testRouter() *Router {
 	r := NewRouter(nil)

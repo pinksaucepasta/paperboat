@@ -288,6 +288,8 @@ func lanDialError(err error) error {
 		return errors.Join(err, lanroute.ErrNotPublished)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		return errors.Join(err, lanroute.ErrNoAccess)
+	case errors.As(err, &target) && target == nativeprivate.TargetRefused:
+		return errors.Join(err, lanroute.ErrPortClosed)
 	case errors.As(err, &target):
 		return errors.Join(err, lanroute.ErrNotAnswering)
 	case errors.As(err, &staged) && staged.DiagnosticStage() == "peer_connect":

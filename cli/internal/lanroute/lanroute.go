@@ -8,6 +8,7 @@ package lanroute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"sort"
@@ -36,6 +37,8 @@ var (
 	ErrOffline = errors.New("the publishing machine is offline or unreachable")
 	// ErrNotAnswering: the publishing machine could not reach the address: refused, timed out or unreachable.
 	ErrNotAnswering = errors.New("nothing is answering on this port")
+	// ErrPortClosed is ErrNotAnswering when the host itself refused the connection.
+	ErrPortClosed = fmt.Errorf("%w: the connection was refused", ErrNotAnswering)
 	// ErrUnavailable: this daemon has no way to open LAN streams (no dialer configured).
 	ErrUnavailable = errors.New("LAN access through Paperboat is not available on this computer")
 )
@@ -67,7 +70,7 @@ func (r *Refusal) Title() string {
 		return "No access"
 	case ErrOffline:
 		return "The machine is offline"
-	case ErrNotAnswering:
+	case ErrNotAnswering, ErrPortClosed:
 		return "Nothing is answering"
 	}
 	return "Not published"
@@ -98,14 +101,16 @@ type Target struct {
 
 // ExitRule is the selected exit node's routing rule (owned by the exit-node code, plugged in with SetExit).
 // Routes decides for the proxy and the stream; PAC is the same rule as PAC statements, which may `return proxy;`
-// (the variable holds the proxy directive). Hosts reach Routes lowercased, without a trailing dot, IPs canonical.
+// (the variable holds the proxy directive). Unusable is why the selected exit cannot carry traffic now (ErrOffline,
+// ErrNoAccess) or nil: its hosts are still routed, and refused, so nothing leaves it silently. Hosts reach Routes lowercased, without a trailing dot, IPs canonical.
 type ExitRule interface {
 	MachineID() string
 	Routes(host string) bool
 	PAC() string
+	Unusable() error
 }
 
-// Routes is what the PAC needs: the exit rule's statements ("" while no exit node carries traffic).
+// Routes is what the PAC needs: the exit rule's statements ("" while no exit node is selected).
 type Routes struct {
 	Exit string `json:"exit,omitempty"`
 }
@@ -244,6 +249,16 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 	if err != nil {
 		return nil, err
 	}
+	if target.Kind == KindExit {
+		r.mu.RLock()
+		exit := r.exit
+		r.mu.RUnlock()
+		if exit != nil {
+			if err := exit.Unusable(); err != nil {
+				return nil, exitRefusal(err, err)
+			}
+		}
+	}
 	return r.open(ctx, target, machine, host, port)
 }
 
@@ -287,16 +302,25 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 		{ErrNoAccess, "You don't have access to " + where + ". A workspace admin can allow it with an access rule."},
 		{ErrNotPublished, host + " is no longer published by " + machine + ". `pb service ls` lists what you can reach."},
 		{ErrOffline, "Paperboat could not connect to " + machine + ", which publishes " + host + ". Check that it is online, then retry."},
+		{ErrPortClosed, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 		{ErrNotAnswering, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 	} {
 		if errors.Is(err, known.err) {
-			if target.Kind == KindExit && known.err == ErrOffline {
-				known.message = "Your exit node is offline. Bring it back online, or run `pb exit off`."
+			if target.Kind == KindExit && !errors.Is(known.err, ErrNotAnswering) {
+				return nil, exitRefusal(known.err, err)
 			}
 			return nil, &Refusal{Err: known.err, Message: known.message, cause: err}
 		}
 	}
 	return nil, err
+}
+
+// exitRefusal is a request the selected exit node cannot carry.
+func exitRefusal(reason, cause error) *Refusal {
+	if reason == ErrOffline {
+		return &Refusal{Err: ErrOffline, Message: "Your exit node is offline. Bring it back online, or run `pb exit off` to use your own network.", cause: cause}
+	}
+	return &Refusal{Err: ErrNoAccess, Message: "You may no longer use your exit node: it is not offered any more, or an access rule changed. Run `pb exit off` to use your own network.", cause: cause}
 }
 
 // normalizeName lowercases a host name (letters, digits, hyphens; the rules the PAC applies) and drops one trailing

@@ -24,8 +24,8 @@ type LANSource interface {
 	OpenLAN(context.Context, string, uint16) (net.Conn, error)
 }
 
-// lanRoutes returns the daemon's table, or an empty one while it cannot answer (signed out, restarting): previews
-// keep working and LAN routes come back at the next poll. One failure streak is reported once.
+// lanRoutes returns the daemon's table, or its last answer while it cannot answer (restarting): browsers then keep
+// asking the proxy, which refuses, instead of silently leaving the exit node. One failure streak is reported once.
 func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	if p.lan == nil {
 		return lanroute.Routes{}
@@ -34,12 +34,13 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.mu.Lock()
 	report := err != nil && !p.lanFailing
 	p.lanFailing = err != nil
+	if err == nil {
+		p.lanKnown = routes
+	}
+	routes = p.lanKnown
 	p.mu.Unlock()
 	if report && ctx.Err() == nil {
 		observePrivateAccessAttempt(ctx, fmt.Errorf("reading LAN routes from the local daemon: %w", err))
-	}
-	if err != nil {
-		return lanroute.Routes{}
 	}
 	return routes
 }
@@ -52,6 +53,7 @@ var errLANNotAnswering = errors.New("nothing is answering at the LAN address")
 type lanAnswer struct {
 	base    error // ErrAccessForbidden or errLANNotAnswering
 	message string
+	refused bool // the far host refused the connection: nothing listens on the port
 }
 
 func (e *lanAnswer) Error() string { return e.message }
@@ -62,10 +64,10 @@ func lanError(err error) error {
 	var refusal *lanroute.Refusal
 	if errors.As(err, &refusal) && refusal.Message != "" && !strings.ContainsAny(refusal.Message, "\r\n") {
 		base := ErrAccessForbidden
-		if refusal.Err == lanroute.ErrNotAnswering || refusal.Err == lanroute.ErrOffline {
+		if errors.Is(refusal.Err, lanroute.ErrNotAnswering) || refusal.Err == lanroute.ErrOffline {
 			base = errLANNotAnswering
 		}
-		return &lanAnswer{base: base, message: refusal.Message}
+		return &lanAnswer{base: base, message: refusal.Message, refused: refusal.Err == lanroute.ErrPortClosed}
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err

@@ -46,6 +46,7 @@ type AccessService struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	pacURL    string
+	handed    bool // another hostd took over: the system setting is its own now
 }
 
 func NewAccessService(config AccessServiceConfig) (*AccessService, error) {
@@ -86,13 +87,6 @@ func (s *AccessService) Start(ctx context.Context) error {
 		return ErrAccessProxyInvalid
 	}
 	noDesktop := func(err error) bool { return s.config.NoDesktop != nil && s.config.NoDesktop(err) }
-	recoverFirst := false
-	if err := s.config.Configurator.Recover(ctx); err != nil {
-		if !noDesktop(err) {
-			return &ConfiguratorError{Err: err}
-		}
-		recoverFirst = true
-	}
 	runContext, cancel := context.WithCancel(ctx)
 	proxy, err := StartAccessProxy(ctx, s.config.Proxy)
 	if err != nil {
@@ -103,6 +97,16 @@ func (s *AccessService) Start(ctx context.Context) error {
 	pacURL, err := proxy.publishPAC(discoveryContext, "")
 	discoveryCancel()
 	discoveryFailed := err != nil
+	// Recovery comes after the listener and the routes, right before the install: after a crash or an update browsers
+	// are then without the setting only for a moment.
+	recoverFirst := false
+	if recoverErr := s.config.Configurator.Recover(ctx); recoverErr != nil {
+		if !noDesktop(recoverErr) {
+			cancel()
+			return errors.Join(&ConfiguratorError{Err: recoverErr}, proxy.Close())
+		}
+		recoverFirst = true
+	}
 	if err != nil {
 		// Discovery is an availability dependency, not permission to publish an
 		// invented empty route set. Keep the listener unpublished and retry below.
@@ -152,7 +156,36 @@ func (s *AccessService) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.proxy = nil
+	if s.handed {
+		return proxy.Close()
+	}
 	return errors.Join(s.config.Configurator.Remove(ctx), proxy.Close())
+}
+
+// StopAccepting is the first step of a drain: the hostd that takes over needs the port and owns the system setting from
+// now on. Streams that are open go on until Shutdown.
+func (s *AccessService) StopAccepting(ctx context.Context) error {
+	if s == nil || ctx == nil {
+		return ErrAccessProxyInvalid
+	}
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	s.mu.Lock()
+	if !s.running || s.proxy == nil || s.handed {
+		s.mu.Unlock()
+		return nil
+	}
+	proxy, done := s.proxy, s.done
+	s.handed = true
+	s.cancel()
+	s.mu.Unlock()
+	<-done
+	var err error
+	// macOS: this hostd's own registration with the machine guard, beside the new one's.
+	if own, ok := s.config.Configurator.(interface{ Release(context.Context) error }); ok {
+		err = own.Release(ctx)
+	}
+	return errors.Join(err, proxy.StopAccepting())
 }
 
 func (s *AccessService) PACURL() (string, bool) {
