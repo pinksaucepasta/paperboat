@@ -2244,7 +2244,7 @@ export interface paths {
         put?: never;
         /**
          * Sign out all other devices
-         * @description Revokes every listed active session of the account except the caller's own. Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.
+         * @description Revokes every listed active session of the account except the caller's own and paired machines' logins (they end with their machine). Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.
          */
         post: operations["post_v1_auth_cli_client_sessions_revoke_others"];
         delete?: never;

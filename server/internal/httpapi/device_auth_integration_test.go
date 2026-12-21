@@ -533,7 +533,7 @@ type tokenResponse struct {
 }
 
 // A new login from the same installation signs out that installation's older session; other installations stay.
-// The list shows only sessions that can still refresh, and "sign out all other devices" keeps only the caller's.
+// The list shows only sessions that can still refresh, and "sign out all other devices" keeps the caller's and machines'.
 func TestSignedInDevicesReplaceListAndRevokeOthers(t *testing.T) {
 	store, router := newAuthIntegrationRouter(t)
 	cookies := loginCookies(t, router, "workos_devices:devices@example.com:Devices")
@@ -584,6 +584,17 @@ func TestSignedInDevicesReplaceListAndRevokeOthers(t *testing.T) {
 	if got := list(); slices.Contains(got, idle.CLIClientSessionID) {
 		t.Fatalf("a session past its refresh lifetime is listed: %v", got)
 	}
+	// A paired machine's login is listed but never signed out with the other devices: that would cut the machine off.
+	machine := authorizeCLI(t, router, cookies)
+	if _, err := store.SQL().Exec(`
+INSERT INTO paperboat.user_machines
+  (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online)
+VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','online','occupied',true)`, userIDByEmail(t, store, "devices@example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().Exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id='um_devices' WHERE id=$1`, machine.CLIClientSessionID); err != nil {
+		t.Fatal(err)
+	}
 
 	revokeOthers := func(req *http.Request) {
 		t.Helper()
@@ -612,8 +623,9 @@ func TestSignedInDevicesReplaceListAndRevokeOthers(t *testing.T) {
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
 	revokeOthers(req)
 	refreshDevice(t, router, again.RefreshToken, http.StatusUnauthorized)
-	if got := list(); len(got) != 0 {
-		t.Fatalf("listed %v after signing out every device", got)
+	refreshDevice(t, router, machine.RefreshToken, http.StatusOK)
+	if got := list(); len(got) != 1 || got[0] != machine.CLIClientSessionID {
+		t.Fatalf("listed %v after signing out every other device, want only the machine's login", got)
 	}
 }
 

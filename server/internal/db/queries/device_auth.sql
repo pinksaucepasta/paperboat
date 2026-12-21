@@ -145,9 +145,11 @@ WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id 
 ORDER BY coalesce(cs.last_used_at,cs.created_at) DESC, cs.id LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: ListOtherSignedInClientSessions :many
--- Every listed signed-in session but keep_id: "Sign out all other devices".
+-- Every listed signed-in session but keep_id: "Sign out all other devices". A paired machine's login stays: signing it
+-- out would cut the machine off; it ends with the machine (removed on the machine's own page).
 SELECT cs.id FROM cli_client_sessions cs
-WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL AND cs.state='active' AND cs.id<>sqlc.arg(keep_id)
+WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL AND cs.user_machine_id IS NULL
+  AND cs.state='active' AND cs.id<>sqlc.arg(keep_id)
 ORDER BY cs.id;
 
 -- name: TakeAuthRateLimit :one

@@ -125,7 +125,7 @@ export function CliSessions() {
           title={ending === "others" ? "Sign out all other devices?" : `Sign out ${ending.label}?`}
           description={
             ending === "others"
-              ? "Every computer, phone and machine listed here has to sign in again. This browser stays signed in."
+              ? "Every computer and phone listed here has to sign in again. Paired machines and this browser stay signed in."
               : "It has to sign in again before it can use your account."
           }
           action="Sign out"

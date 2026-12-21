@@ -667,7 +667,8 @@ func (q *Queries) ListClientSessions(ctx context.Context, arg ListClientSessions
 
 const listOtherSignedInClientSessions = `-- name: ListOtherSignedInClientSessions :many
 SELECT cs.id FROM cli_client_sessions cs
-WHERE cs.user_id=$1 AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL AND cs.state='active' AND cs.id<>$2
+WHERE cs.user_id=$1 AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL AND cs.user_machine_id IS NULL
+  AND cs.state='active' AND cs.id<>$2
 ORDER BY cs.id
 `
 
@@ -676,7 +677,8 @@ type ListOtherSignedInClientSessionsParams struct {
 	KeepID string
 }
 
-// Every listed signed-in session but keep_id: "Sign out all other devices".
+// Every listed signed-in session but keep_id: "Sign out all other devices". A paired machine's login stays: signing it
+// out would cut the machine off; it ends with the machine (removed on the machine's own page).
 func (q *Queries) ListOtherSignedInClientSessions(ctx context.Context, arg ListOtherSignedInClientSessionsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listOtherSignedInClientSessions, arg.UserID, arg.KeepID)
 	if err != nil {

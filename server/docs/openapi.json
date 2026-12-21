@@ -32314,7 +32314,7 @@
     "/v1/auth/cli-client-sessions/revoke-others": {
       "post": {
         "summary": "Sign out all other devices",
-        "description": "Revokes every listed active session of the account except the caller's own. Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.",
+        "description": "Revokes every listed active session of the account except the caller's own and paired machines' logins (they end with their machine). Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.",
         "security": [
           {
             "cookieSession": [],

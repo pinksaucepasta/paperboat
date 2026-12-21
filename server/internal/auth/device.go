@@ -692,7 +692,8 @@ func (s *DeviceService) RevokeClient(ctx context.Context, userID, sid, reason st
 	return err
 }
 
-// RevokeOtherClients signs out every listed session of the account but keep (the caller's own, "" from a browser).
+// RevokeOtherClients signs out every listed session of the account but keep (the caller's own, "" from a browser)
+// and paired machines' logins, which end with their machine.
 func (s *DeviceService) RevokeOtherClients(ctx context.Context, userID, keep string) (int, error) {
 	revoked := 0
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
