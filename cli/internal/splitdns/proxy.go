@@ -65,6 +65,8 @@ type Proxy struct {
 	transport        *http.Transport // replaced, with httpsTransports, when an address changes machine (SetRoutes)
 	dialContext      func(context.Context, string, string) (net.Conn, error)
 	httpsTransports  map[string]*http.Transport // by SNI host, bounded by maxHTTPSTransports
+	localHostMu      sync.Mutex
+	localHost        map[string]time.Time // route name + service address -> until when it is sent localhost (hostallow.go)
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
 	consoleURL       func(context.Context) string
@@ -217,6 +219,9 @@ func (p *Proxy) SetRoutes(explicit map[string]BrowserRoute, deniedHosts map[stri
 			retired = append(retired, t)
 		}
 		p.transport, p.httpsTransports = newPlainTransport(p.dialContext), make(map[string]*http.Transport)
+		p.localHostMu.Lock()
+		p.localHost = nil // a service learned at an address that now belongs to another machine
+		p.localHostMu.Unlock()
 	}
 	p.routes, p.deniedHosts, p.machines = routes, denied, machines
 	p.certCacheMu.Unlock()
@@ -363,7 +368,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		request.SetURL(targetURL)
-		request.Out.Host = request.In.Host
+		request.Out.Host = p.originHost(request.In, routeHost, targetURL.Host, targetPort)
+		if request.Out.Host != request.In.Host {
+			rewriteOrigin(request.Out.Header, request.In.Host, request.Out.Host, targetURL.Scheme)
+		}
 		// Rewrite strips caller-provided Forwarded/X-Forwarded-* metadata.
 		// Recreate the chain from the actual local request and TLS state only.
 		request.SetXForwarded()
@@ -371,12 +379,23 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy.ModifyResponse = func(response *http.Response) error {
 		response.Header.Set(supportref.Header, reference)
+		sentLocalhost := response.Request.Host != r.Host
+		if sentLocalhost { // the service was sent localhost: its redirects and cookies name the browser's host again
+			connectorprotocol.RestorePublicHost(response.Header, response.Request.Host, r.Host)
+		}
 		if connectorprotocol.IsSelfRedirect(response.Request.Method, host, response.Request.URL.RequestURI(), response) {
 			return errOriginRedirectLoop
+		}
+		if !sentLocalhost && r.Context().Value(hostResentKey{}) == nil && refusesHost(response) && p.markLocalHost(r, routeHost, targetURL.Host) {
+			return errHostRefused
 		}
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if errors.Is(err, errHostRefused) {
+			proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), hostResentKey{}, true))) // the service is now sent localhost; once
+			return
+		}
 		if errors.Is(err, errOriginRedirectLoop) {
 			w.Header().Set("X-Paperboat-Error", "origin_redirect_loop")
 			WriteError(w, http.StatusBadGateway, "This app redirects in a loop", originRedirectLoopMessage, false)

@@ -52,6 +52,11 @@ install_pwsh() { # GitHub's runners ship PowerShell; this machine does not (the 
   curl -fsSL -o /tmp/packages-microsoft-prod.deb "https://packages.microsoft.com/config/ubuntu/$(. /etc/os-release && echo "$VERSION_ID")/packages-microsoft-prod.deb" &&
     sudo dpkg -i /tmp/packages-microsoft-prod.deb >/dev/null && apt_install powershell || echo "WARNING: PowerShell was not installed; its tests will skip and the skip audit fails"
 }
+install_node() { # the official Node.js release for the dev server tests (splitdns TestGatewayRealDevServer*), user-scoped under /tmp
+  command -v node >/dev/null && return
+  local v=22.11.0
+  curl -fsSL "https://nodejs.org/dist/v$v/node-v$v-linux-x64.tar.xz" | tar -xJ -C /tmp && export PATH=/tmp/node-v$v-linux-x64/bin:$PATH
+}
 start_postgres() { # NAME PORT DB [postgres args...]: an empty PostgreSQL in a container, ready
   local name=$1 port=$2 db=$3; shift 3
   docker run -d --name "$name" -p "$port:5432" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB="$db" postgres:17 "$@" >/dev/null
@@ -211,6 +216,15 @@ cli_extras() {
   local run=(); [ -z "$RUN" ] || run=(-run "$RUN" -v)
   step "cli tests that need root (under sudo)"
   PB_TESTWRAPPER_SAVE="$events/root.jsonl" check ../tools/cli-root-tests.sh "${run[@]}"
+  if wants DevServer; then
+    step "gateway in front of real dev servers (Vite 6, webpack-dev-server 5: page, hot-reload websocket, edit)"
+    install_node
+    PB_DEVSERVER_TEST=1 run_go devserver --verbose -count=1 -timeout 15m -run '^TestGatewayRealDevServer' ./internal/splitdns | tee /tmp/devserver.log
+    [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+    # A skipped test passes silently: both must show their PASS line.
+    grep -q -- '--- PASS: TestGatewayRealDevServerVite' /tmp/devserver.log && grep -q -- '--- PASS: TestGatewayRealDevServerWebpack' /tmp/devserver.log ||
+      { echo "a real dev server test did not pass"; failed=1; }
+  fi
   [ -z "$RUN" ] || return 0
   # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
   # second build cache and the restored Go cache already filled.

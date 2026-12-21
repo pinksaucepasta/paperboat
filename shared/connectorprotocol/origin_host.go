@@ -2,6 +2,8 @@ package connectorprotocol
 
 import (
 	"net"
+	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -51,4 +53,32 @@ func ValidOriginHostName(value string) bool {
 		}
 	}
 	return true
+}
+
+// RestorePublicHost undoes a route's Host rewrite in the origin's answer, as ngrok does: an app that
+// was told it is originHost (localhost:3000) redirects there and scopes cookies to it, which the
+// visitor's browser cannot reach or keep. A Location on originHost moves to https://publicHost and a
+// cookie Domain naming originHost is dropped, so the cookie binds to the public host.
+func RestorePublicHost(header http.Header, originHost, publicHost string) {
+	if location, err := url.Parse(header.Get("Location")); err == nil && location.Host != "" && strings.EqualFold(location.Host, originHost) {
+		location.Scheme, location.Host = "https", publicHost
+		header.Set("Location", location.String())
+	}
+	originName := originHost
+	if name, _, err := net.SplitHostPort(originHost); err == nil {
+		originName = name
+	}
+	cookies := header.Values("Set-Cookie")
+	for index, cookie := range cookies {
+		parts := strings.Split(cookie, ";")
+		kept := parts[:1]
+		for _, attribute := range parts[1:] {
+			name, value, _ := strings.Cut(strings.TrimSpace(attribute), "=")
+			if strings.EqualFold(name, "domain") && strings.EqualFold(strings.TrimPrefix(value, "."), originName) {
+				continue
+			}
+			kept = append(kept, attribute)
+		}
+		cookies[index] = strings.Join(kept, ";")
+	}
 }

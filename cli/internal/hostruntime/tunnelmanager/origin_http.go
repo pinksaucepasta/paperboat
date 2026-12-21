@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,7 +95,7 @@ func (t *OriginHTTPTransport) RoundTrip(ctx context.Context, route hoststate.Tun
 	responseUpgrade := webSocketUpgrade && response.StatusCode == http.StatusSwitchingProtocols && headerHasToken(response.Header, "Connection", "upgrade") && strings.EqualFold(strings.TrimSpace(response.Header.Get("Upgrade")), "websocket")
 	sanitizeOriginResponseHeaders(response.Header, responseUpgrade, t.KeepControlPlaneHeaders)
 	if publicHost != "" && !strings.EqualFold(out.Host, publicHost) {
-		restorePublicHost(response.Header, out.Host, publicHost)
+		sharedprotocol.RestorePublicHost(response.Header, out.Host, publicHost)
 	}
 	return response, nil
 }
@@ -305,34 +304,6 @@ func sanitizeOriginResponseHeaders(header http.Header, preserveWebSocketUpgrade,
 	if preserveWebSocketUpgrade {
 		header.Set("Connection", "Upgrade")
 		header.Set("Upgrade", "websocket")
-	}
-}
-
-// restorePublicHost undoes a route's Host rewrite in the origin's answer, as ngrok does: an app that
-// was told it is originHost (localhost:3000) redirects there and scopes cookies to it, which the
-// visitor's browser cannot reach or keep. A Location on originHost moves to https://publicHost and a
-// cookie Domain naming originHost is dropped, so the cookie binds to the public host.
-func restorePublicHost(header http.Header, originHost, publicHost string) {
-	if location, err := url.Parse(header.Get("Location")); err == nil && location.Host != "" && strings.EqualFold(location.Host, originHost) {
-		location.Scheme, location.Host = "https", publicHost
-		header.Set("Location", location.String())
-	}
-	originName := originHost
-	if name, _, err := net.SplitHostPort(originHost); err == nil {
-		originName = name
-	}
-	cookies := header.Values("Set-Cookie")
-	for index, cookie := range cookies {
-		parts := strings.Split(cookie, ";")
-		kept := parts[:1]
-		for _, attribute := range parts[1:] {
-			name, value, _ := strings.Cut(strings.TrimSpace(attribute), "=")
-			if strings.EqualFold(name, "domain") && strings.EqualFold(strings.TrimPrefix(value, "."), originName) {
-				continue
-			}
-			kept = append(kept, attribute)
-		}
-		cookies[index] = strings.Join(kept, ";")
 	}
 }
 
