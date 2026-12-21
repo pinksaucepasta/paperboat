@@ -240,6 +240,10 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	return out, total, nil
 }
 
+// teamManager: $1 owns or administers team $3. Such an account, and the sharer of a machine, list the team's bound
+// machines before any grant exists, so the machine they just added or moved can be found and given access.
+const teamManager = `EXISTS(SELECT 1 FROM teams mt JOIN team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))`
+
 // inventoryFilter is the machine list's authorization and filters ($1..$9) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
@@ -267,6 +271,8 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  UNION SELECT m.id FROM teams t JOIN team_members tm ON tm.team_id=t.team_id AND tm.account_id=$1 AND tm.active AND (t.owner_account=$1 OR tm.role='admin')
   AND ($3::text IS NULL OR t.team_id=$3)
   JOIN user_machines m ON m.owner_team_id=t.team_id
+ UNION SELECT b.resource_id FROM team_resource_bindings b WHERE $3::text IS NOT NULL AND b.team_id=$3 AND b.resource_kind='machine' AND b.active
+  AND (b.owner_account=$1 OR ` + teamManager + `)
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=r.target_id WHERE r.target_kind='machine'
  UNION SELECT b.resource_id FROM rules r JOIN workspace_policy_tags tg ON tg.policy_id=r.policy_id AND tg.tag=r.target_id
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=tg.machine_id WHERE r.target_kind='tag'
@@ -282,7 +288,8 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
- AND ((m.owner_team_id=$3 AND machine_management_allowed($1,m.id)) OR (team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap)))))))
+ AND ((m.owner_team_id=$3 AND machine_management_allowed($1,m.id)) OR (team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))
+  OR (team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR ` + teamManager + `)))))
  AND ($4='' OR position(lower($4) in lower(m.alias||' '||m.id||' '||coalesce((SELECT '127.100.'||(l.address_slot/256)||'.'||(l.address_slot%256)
   FROM control_sync_leases l WHERE l.account_id=$1 AND l.machine_id=m.id),'')))>0 OR lower(m.alias)=split_part(lower($4),'.',1))
  AND ($5='' OR m.state=$5)

@@ -73,11 +73,12 @@ configured_capabilities,observed_capabilities) VALUES($1,$2,$1,$3,'linux','amd64
 	machine("team_tagged", member, team, "online")  // reached by a group rule on a tag
 	machine("team_unruled", member, team, "online") // no rule: only its team's owner and admins (management)
 	machine("lent", outsider, nil, "online")        // personal, bound, no rule of its own: the admin's every-machine rule
+	machine("sharer", member, nil, "online")        // personal, bound, no rule: found by its sharer and the team's owner and admins only
 	// Shortcut edges: a revoked own machine, and a machine owned by a suspended team, must get exactly what the
 	// full access functions answer.
 	exec(`UPDATE paperboat.user_machines SET revoked_at=now() WHERE id=$1`, m("own_revoked"))
 	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, other, owner)
-	for _, id := range []string{m("team_all"), m("team_picked"), m("team_none"), m("shared"), m("team_tagged"), m("team_unruled"), m("lent")} {
+	for _, id := range []string{m("team_all"), m("team_picked"), m("team_none"), m("shared"), m("team_tagged"), m("team_unruled"), m("lent"), m("sharer")} {
 		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
 SELECT $1,'machine',id,user_id,true,1 FROM paperboat.user_machines WHERE id=$2`, team, id)
 	}
@@ -102,7 +103,9 @@ WHERE p.team_id=$1`, team, member, m("team_all"), admin)
  (NOT $2::boolean AND (paperboat.machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
- AND ((m.owner_team_id=$3 AND paperboat.machine_management_allowed($1,m.id)) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
+ AND ((m.owner_team_id=$3 AND paperboat.machine_management_allowed($1,m.id))
+  OR (paperboat.team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR EXISTS(SELECT 1 FROM paperboat.teams mt JOIN paperboat.team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))))
+  OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
  ORDER BY m.id`, actor, scoped, teamID, s)
 		if err != nil {
 			t.Fatal(err)
