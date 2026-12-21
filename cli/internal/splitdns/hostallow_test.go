@@ -1,6 +1,7 @@
 package splitdns
 
 import (
+	"compress/gzip"
 	"io"
 	"net"
 	"net/http"
@@ -234,5 +235,52 @@ func TestGatewayLocalHostMarkIsPerNameAndRenewedByUse(t *testing.T) {
 	proxy.localHostMu.Unlock()
 	if left != 0 {
 		t.Fatalf("%d marks survived a machine change", left)
+	}
+}
+
+// A refusal behind compression middleware is recognised, and the browser's own Origin follows the Host while another
+// site's Origin stays as sent (webpack-dev-server checks Origin on its websocket).
+func TestGatewayReadsGzippedRefusalsAndMovesOnlyItsOwnOrigin(t *testing.T) {
+	var mu sync.Mutex
+	var origins []string
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		origins = append(origins, r.Header.Get("Origin"))
+		mu.Unlock()
+		if name, _, _ := net.SplitHostPort(r.Host); name != "localhost" {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusBadRequest)
+			zipped := gzip.NewWriter(w)
+			_, _ = io.WriteString(zipped, "<html><title>DisallowedHost</title>Invalid HTTP_HOST header: 'x'.</html>")
+			_ = zipped.Close()
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer origin.Close()
+	_, portText, _ := net.SplitHostPort(origin.Listener.Addr().String())
+	port, _ := net.LookupPort("tcp", portText)
+	host := "3000.studio." + testBrowserDomain
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, DialContext: (&net.Dialer{}).DialContext,
+		Routes: map[string]BrowserRoute{host: {Address: netip.MustParseAddr("127.0.0.1"), Port: port}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(originHeader string) {
+		request := httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+		request.Header.Set("Origin", originHeader)
+		recorder := httptest.NewRecorder()
+		proxy.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET with Origin %s = %d %q", originHeader, recorder.Code, recorder.Body.String())
+		}
+	}
+	send("https://" + host) // refused (gzipped), learned, sent again with the Origin of localhost
+	send("https://evil.example.test")
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"https://" + host, "http://localhost:" + portText, "https://evil.example.test"}
+	if strings.Join(origins, " ") != strings.Join(want, " ") {
+		t.Fatalf("Origins the service saw = %v, want %v", origins, want)
 	}
 }

@@ -2,11 +2,14 @@ package splitdns
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -48,6 +51,11 @@ func refusesHost(response *http.Response) bool {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(peek), response.Body), response.Body}
+	if response.Header.Get("Content-Encoding") == "gzip" { // a refusal behind compression middleware (Django GZipMiddleware, Rack::Deflater)
+		if reader, err := gzip.NewReader(bytes.NewReader(peek)); err == nil {
+			peek, _ = io.ReadAll(io.LimitReader(reader, hostRefusalPeek)) // the cut-off tail of the stream is no error here
+		}
+	}
 	for _, marker := range hostRefusals {
 		if bytes.Contains(peek, []byte(marker)) {
 			return true
@@ -84,4 +92,16 @@ func (p *Proxy) markLocalHost(request *http.Request, name, target string) bool {
 	p.localHostMu.Unlock()
 	return (request.Method == http.MethodGet || request.Method == http.MethodHead) &&
 		(request.Body == nil || request.Body == http.NoBody)
+}
+
+// rewriteOrigin gives a request sent localhost the Origin of that host when the browser sent its own (same-origin)
+// name: webpack-dev-server checks Origin against its allow-list on the hot-reload websocket as it checks Host. An
+// Origin of any other site stays as sent, so cross-site checks of the app keep working.
+func rewriteOrigin(header http.Header, publicHost, originHost, scheme string) {
+	origin, err := url.Parse(header.Get("Origin"))
+	if err != nil || !strings.EqualFold(origin.Host, publicHost) {
+		return
+	}
+	origin.Scheme, origin.Host = scheme, originHost
+	header.Set("Origin", origin.String())
 }

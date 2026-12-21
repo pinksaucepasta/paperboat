@@ -369,6 +369,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		request.SetURL(targetURL)
 		request.Out.Host = p.originHost(request.In, routeHost, targetURL.Host, targetPort)
+		if request.Out.Host != request.In.Host {
+			rewriteOrigin(request.Out.Header, request.In.Host, request.Out.Host, targetURL.Scheme)
+		}
 		// Rewrite strips caller-provided Forwarded/X-Forwarded-* metadata.
 		// Recreate the chain from the actual local request and TLS state only.
 		request.SetXForwarded()
