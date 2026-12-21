@@ -80,6 +80,9 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
  VALUES($1,$2,$3,$3,$4,'owner_session_'||$1,'foreground','http','127.0.0.1:3000','private',now()+interval '10 minutes',nullif($5,''))`, id["preview"], "https://"+name+".preview.example.test", account, id["machine"], team)
 		exec(`INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$3,'private',$4,$5,$6,$2,nullif($7,''))`,
 			id["tunnel"], account, name, testutil.EndpointID(id["tunnel"]), "https://"+testutil.EndpointLabel(testutil.EndpointID(id["tunnel"]))+".tunnel.example.test", id["machine"], team)
+		if team != "" { // as creating them in a team does (previewtunnelstore)
+			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'preview',$2,$4),($1,'tunnel',$3,$4)`, team, id["preview"], id["tunnel"], account)
+		}
 		exec(`INSERT INTO workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,nullif($3,''),$4,'x','verified',$2)`, id["domain"], account, team, name+".example.test")
 		exec(`INSERT INTO machine_port_names(id,scope,name,port,owner_account_id,owner_team_id,created_by) VALUES($1,'all_machines',$2,3000,CASE WHEN $4='' THEN $3 END,nullif($4,''),$3)`, id["port_name"], name, account, team)
 		exec(`INSERT INTO recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$1,$2,nullif($3,''),$4,'','{}'::jsonb,sha256(convert_to($1,'UTF8')),now()+interval '1 hour')`, id["recipe"], account, team, name)

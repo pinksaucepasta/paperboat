@@ -198,8 +198,8 @@ func hostOf(endpoint string) string {
 }
 
 // search serves GET /v1/search?q=…: what the reader may open in the selected workspace, a few of each type; type (one
-// or more, comma-separated, which may then go without q) and limit narrow and widen it. A type the reader has no part in is absent; one that failed or took too long is in failed,
-// and the others still answer.
+// or more, comma-separated, which may then go without q) and limit narrow and widen it. A type the reader has no part
+// in is absent; one that failed or took too long is in failed, and the others still answer.
 func search(opts Options) http.HandlerFunc {
 	sources := searchSources(opts)
 	return func(w http.ResponseWriter, r *http.Request) {
