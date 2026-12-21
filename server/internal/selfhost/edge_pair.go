@@ -230,6 +230,9 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,ins
 	if err := edgeset.Store(ctx, tx, ws, mode, regions, now); err != nil {
 		return "", err
 	}
+	if err := edgeset.MarkChosen(ctx, tx, ws); err != nil {
+		return "", err
+	}
 	if err := syncTunnelPool(ctx, tx, ws); err != nil {
 		return "", err
 	}

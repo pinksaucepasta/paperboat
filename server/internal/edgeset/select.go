@@ -67,6 +67,36 @@ func choose(scope string, current []string, retained map[string]bool, rtt map[st
 	return chosen
 }
 
+// Rebalance drops the regions of a system-assigned pair that the workspace's own measurements show to be clearly
+// farther than the nearest Size regions, so choose refills the places with the nearer ones. The first assignment has no
+// samples to rank by (the machine is only attaching), so the pair is blind; but every machine measures the relay of every
+// region (latencySQL), so once every usable region has a sample the pair is revisited. A region stays while it is within
+// the slower of the two best regions plus 10 ms or 15 %, the machine's own switching margin (cli edgeplacement.Select), so
+// a small difference does not move the pair. Tailscale does the same for its home DERP: it measures every region and keeps
+// the preferred one unless another is clearly faster (~/ref/tailscale/net/netcheck/netcheck.go, addReportHistoryAndSetPreferredDERP).
+func Rebalance(current []string, rtt map[string]int, usable []string, size int) []string {
+	times := make([]int, 0, len(usable))
+	for _, region := range usable {
+		value, ok := rtt[region]
+		if !ok {
+			return current
+		}
+		times = append(times, value)
+	}
+	if len(times) <= size {
+		return current
+	}
+	sort.Ints(times)
+	limit := times[size-1] + max(10, times[size-1]*15/100)
+	kept := make([]string, 0, len(current))
+	for _, region := range current {
+		if value, ok := rtt[region]; !ok || value <= limit {
+			kept = append(kept, region)
+		}
+	}
+	return kept
+}
+
 func score(scope, region string) uint64 {
 	digest := sha256.Sum256([]byte(scope + "\x00" + region))
 	return binary.BigEndian.Uint64(digest[:8])

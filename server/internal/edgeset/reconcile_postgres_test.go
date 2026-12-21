@@ -465,3 +465,88 @@ func TestReconcileKeepsRegionWithAnotherReadyNode(t *testing.T) {
 		t.Fatalf("pair moved although %s has a ready node: %v -> %v", region(drained), before, got)
 	}
 }
+
+// An assigned pair is blind (the first attach has nothing measured) and was never revisited, so a farther region kept a
+// place forever: production had {india 38 ms, us 286 ms} while europe (175 ms) was nearer. The machine measures every
+// region's relay, so the full sweep re-ranks an assigned pair from those and leaves a pair a person chose.
+func TestAssignedPairIsRerankedFromMeasurementsOnPostgres(t *testing.T) {
+	database := openIsolated(t)
+	ctx := context.Background()
+	stamp := fmt.Sprint(time.Now().UnixNano())
+	account, machine := "edgerank_account_"+stamp, "edgerank_machine_"+stamp
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v: %s", err, query)
+		}
+	}
+	// Isolate from other fixtures: only this test's nodes may be ready edges.
+	exec(`UPDATE paperboat.control_tunnel_nodes SET ready=false WHERE id NOT LIKE $1 AND roles @> ARRAY['edge']`, "edgerank_%"+stamp)
+	nodes := map[string]string{} // region -> node id
+	for _, name := range []string{"near", "middle", "far"} {
+		id, region := "edgerank_"+name+"_"+stamp, "edgerank_"+name+"_"+stamp
+		nodes[region] = id
+		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,tls_spki_sha256,public_ingress_verified_at) VALUES($1,'default','1.0','epoch','ready',true,now(),$2,$1,ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour','edge.example.test',7272,7273,'sha256:' || repeat('ab',32),'pem',decode(repeat('ab',32),'hex'),now())`, id, region)
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$2,'active')`, account, account+"@example.test")
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,enrolled_at,last_seen_at,alias,installation_generation,worker_generation,connector_state,configured_capabilities,observed_capabilities,host_service_version)
+VALUES($1,$2,$3,'linux','amd64','/home/t','online','occupied',true,now(),now(),'edgerank',1,1,'ready',ARRAY['terminal_host'],ARRAY['terminal_host'],'2026.11.19.1')`, machine, account, "edgerank_env_"+stamp)
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM paperboat.machine_node_latency WHERE machine_id=$1`,
+			`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$2`,
+			`DELETE FROM paperboat.workspace_edge_wakes WHERE scope_id=$2`,
+			`DELETE FROM paperboat.user_machines WHERE id=$1`,
+			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'edgerank_%'||$3`,
+			`DELETE FROM paperboat.users WHERE id=$2`,
+		} {
+			_, _ = database.SQL().ExecContext(ctx, q, machine, account, stamp)
+		}
+	})
+	// The machine's relay times (it measures every region's relay; the pair's own edges also have an edge time).
+	rtt := map[string]int{"near": 38, "middle": 175, "far": 286}
+	for name, ms := range rtt {
+		exec(`INSERT INTO paperboat.machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at) VALUES($1,$2,'relay',$3,now()+interval '1 second')`, machine, "edgerank_"+name+"_"+stamp, ms)
+	}
+	region := func(name string) string { return "edgerank_" + name + "_" + stamp }
+	scope := Scope{Kind: "account", ID: account, Account: account}
+	store := func(chosen bool) {
+		t.Helper()
+		exec(`DELETE FROM paperboat.workspace_edge_sets WHERE scope_id=$1`, account)
+		if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := Store(ctx, tx, scope, "managed-only", []string{region("near"), region("far")}, time.Now().Add(-time.Minute)); err != nil {
+				return err
+			}
+			if chosen {
+				return MarkChosen(ctx, tx, scope)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func() []string {
+		t.Helper()
+		var regions []string
+		if err := database.Pool().QueryRow(ctx, `SELECT regions FROM paperboat.workspace_edge_sets WHERE scope_kind='account' AND scope_id=$1`, account).Scan(&regions); err != nil {
+			t.Fatal(err)
+		}
+		return regions
+	}
+
+	store(true)
+	if _, err := Sweep(ctx, database, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(); !slices.Equal(got, []string{region("near"), region("far")}) {
+		t.Fatalf("a pair a person chose was re-ranked: %v", got)
+	}
+
+	store(false)
+	if _, err := Sweep(ctx, database, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(); !slices.Equal(got, []string{region("near"), region("middle")}) {
+		t.Fatalf("assigned pair = %v, want the two nearest regions near, middle", got)
+	}
+}

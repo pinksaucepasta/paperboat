@@ -81,7 +81,8 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 	var currentMode string
 	var current []string
 	var generation int64
-	err := tx.QueryRow(ctx, `SELECT mode,regions,generation FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2 FOR UPDATE`, scope.Kind, scope.ID).Scan(&currentMode, &current, &generation)
+	var chosen bool
+	err := tx.QueryRow(ctx, `SELECT mode,regions,generation,chosen FROM workspace_edge_sets WHERE scope_kind=$1 AND scope_id=$2 FOR UPDATE`, scope.Kind, scope.ID).Scan(&currentMode, &current, &generation, &chosen)
 	exists := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, fmt.Errorf("read workspace edge set: %w", err)
@@ -116,27 +117,32 @@ func reconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]
 		delete(retained, drop)
 		usable = slices.DeleteFunc(usable, func(r string) bool { return r == drop })
 	}
-	chosen := choose(scope.Kind+"/"+scope.ID, current, retained, rtt, usable, Size)
-	if len(chosen) == 0 {
+	keep := current
+	if exists && currentMode == mode && mode == "managed-only" && !chosen {
+		keep = Rebalance(current, rtt, usable, Size)
+	}
+	pair := choose(scope.Kind+"/"+scope.ID, keep, retained, rtt, usable, Size)
+	if len(pair) == 0 {
 		// No edge can serve the workspace right now; keep whatever it had.
 		return false, nil
 	}
-	if exists && currentMode == mode && equal(current, chosen) {
+	if exists && currentMode == mode && equal(current, pair) {
 		return false, nil
 	}
-	if err = Store(ctx, tx, scope, mode, chosen, now); err != nil {
+	if err = Store(ctx, tx, scope, mode, pair, now); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
 // latencySQL is the median, over the workspace's live machines with a sample within LatencyFresh, of
-// each machine's best RTT to any edge of each region (one stored sample per machine and edge), so one outlier
-// machine cannot decide placement. An even count takes the lower middle value.
+// each machine's best RTT to any edge or relay of each region (one stored sample per machine and node), so one outlier
+// machine cannot decide placement. Every Paperboat region has a relay and a machine measures all of them, so the regions
+// outside its pair are measured too. An even count takes the lower middle value.
 const latencySQL = `SELECT region,percentile_disc(0.5) WITHIN GROUP (ORDER BY best) FROM (
  SELECT n.region,l.machine_id,min(l.rtt_ms) AS best FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id
  JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL
- WHERE l.role='edge' AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+ WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL
   AND CASE WHEN $1='team' THEN m.owner_team_id=$2 ELSE m.user_id=$2 AND m.owner_team_id IS NULL END
   AND l.measured_at>$3::timestamptz-make_interval(secs=>$4::float8)
  GROUP BY n.region,l.machine_id) per_machine
@@ -172,10 +178,20 @@ func ReadLatency(ctx context.Context, q interface {
 // the same transaction; the caller drains it after commit (DrainWakes), and the sweep drains whatever a crash left.
 func Store(ctx context.Context, tx *db.Tx, scope Scope, mode string, regions []string, now time.Time) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_edge_sets(scope_kind,scope_id,mode,regions,assigned_at) VALUES($1,$2,$3,$4,$5)
-ON CONFLICT (scope_kind,scope_id) DO UPDATE SET mode=excluded.mode,regions=excluded.regions,generation=workspace_edge_sets.generation+1,assigned_at=excluded.assigned_at`, scope.Kind, scope.ID, mode, regions, now); err != nil {
+ON CONFLICT (scope_kind,scope_id) DO UPDATE SET mode=excluded.mode,regions=excluded.regions,generation=workspace_edge_sets.generation+1,assigned_at=excluded.assigned_at,
+ chosen=workspace_edge_sets.chosen AND workspace_edge_sets.mode=excluded.mode`, scope.Kind, scope.ID, mode, regions, now); err != nil {
 		return fmt.Errorf("store workspace edge pair: %w", err)
 	}
 	return EnqueueWake(ctx, tx, scope)
+}
+
+// MarkChosen records that a person chose the stored pair (selfhost.SetEdgePair, after Store): the system then only
+// replaces a region that is gone and never re-ranks it by latency (Rebalance). A change of mode clears it again.
+func MarkChosen(ctx context.Context, tx *db.Tx, scope Scope) error {
+	if _, err := tx.Exec(ctx, `UPDATE workspace_edge_sets SET chosen=true WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID); err != nil {
+		return fmt.Errorf("mark workspace edge pair chosen: %w", err)
+	}
+	return nil
 }
 
 // NodeStatusSQL is the status an edge node shows account-visible inventories: ready only on a fresh
@@ -235,9 +251,18 @@ func scopesSQL(full bool) string {
 		}
 		return " AND paperboat.node_workspace_edge_candidate(" + node + ",s.account,s.team)"
 	}
-	managedOnly := ""
+	managedOnly, rebalance := "", ""
 	if !full {
 		managedOnly = " AND coalesce(pool.mode,'managed-only')='managed-only'"
+	} else {
+		// A system-assigned pair is re-ranked (Rebalance) once its machines measured a region outside it (its relay) after
+		// the assignment; machines repeat samples every machinelatency.Refresh, so a quiet workspace costs one cheap pass.
+		rebalance = `
+ OR (NOT e.chosen AND e.mode='managed-only' AND EXISTS (SELECT 1 FROM machine_node_latency l
+  JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL AND n.region<>ALL(e.regions)
+  JOIN user_machines m ON m.id=l.machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+  WHERE l.measured_at>e.assigned_at
+   AND CASE WHEN s.kind='team' THEN m.owner_team_id=s.id ELSE m.user_id=s.id AND m.owner_team_id IS NULL END))`
 	}
 	return `SELECT s.kind,s.id,s.account FROM (
  SELECT 'account'::text AS kind,m.user_id AS id,m.user_id AS account,NULL::text AS team FROM user_machines m JOIN users u ON u.id=m.user_id AND u.status='active'
@@ -258,7 +283,7 @@ WHERE (s.kind,s.id)>($1,$2) AND (
  OR EXISTS (SELECT 1 FROM unnest(e.regions) AS member(region) WHERE NOT EXISTS (
   SELECT 1 FROM control_tunnel_nodes n WHERE n.region=member.region AND ` + retainsRegion("$5", "$6") + eligible("n.id") + `))
  OR (cardinality(e.regions)<$4` + managedOnly + ` AND EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE ` + usableEdge("$5") + `
-   AND n.region<>ALL(e.regions)` + eligible("n.id") + `)))
+   AND n.region<>ALL(e.regions)` + eligible("n.id") + `))` + rebalance + `)
 ORDER BY s.kind,s.id LIMIT $3`
 }
 

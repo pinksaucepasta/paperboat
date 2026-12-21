@@ -3886,6 +3886,7 @@ type WorkspaceEdgeSet struct {
 	Generation int64
 	AssignedAt time.Time
 	Regions    []string
+	Chosen     bool
 }
 
 type WorkspaceEdgeWake struct {
