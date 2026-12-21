@@ -225,7 +225,7 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 		return BrowserAppDelivery{}, err
 	}
 	var machineID string
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT user_machine_id FROM user_machine_terminal_sessions WHERE id=$1 AND owner_account=$2 AND desired_state='open' AND deleted_at IS NULL`, terminalSessionID, userID).Scan(&machineID)
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT user_machine_id FROM user_machine_terminal_sessions WHERE id=$1 AND owner_account=$2 AND desired_state='open' AND runtime_state NOT IN ('closed','exited','deleted') AND deleted_at IS NULL`, terminalSessionID, userID).Scan(&machineID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BrowserAppDelivery{}, ErrNotFound
 	}

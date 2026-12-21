@@ -253,7 +253,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sessions := map[string]string{"own": "term_bd_own_" + f.suffix, "closed": "term_bd_closed_" + f.suffix, "mate": "term_bd_mate_" + f.suffix, "nofiles": "term_bd_nofiles_" + f.suffix}
+	sessions := map[string]string{"own": "term_bd_own_" + f.suffix, "closed": "term_bd_closed_" + f.suffix, "exited": "term_bd_exited_" + f.suffix, "mate": "term_bd_mate_" + f.suffix, "nofiles": "term_bd_nofiles_" + f.suffix}
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.app_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate})
 		for _, id := range sessions {
@@ -264,10 +264,11 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
-	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "mate": mate} {
+	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "exited": f.account, "mate": mate} {
 		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,$4,$1,'/workspace')`, sessions[name], f.machine, owner, name)
 	}
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, sessions["closed"])
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_state='exited' WHERE id=$1`, sessions["exited"])
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'nofiles',$1,'/workspace')`, sessions["nofiles"], source, f.account)
 
 	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
@@ -325,6 +326,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 		{"another account's app", f.account, mateApp, sessions["own"], 1, intent, ErrNotFound},
 		{"another account's terminal session", f.account, app, sessions["mate"], 1, intent, ErrNotFound},
 		{"a terminal session of the account's that is closed", f.account, app, sessions["closed"], 1, intent, ErrNotFound},
+		{"a terminal session whose shell has exited", f.account, app, sessions["exited"], 1, intent, ErrNotFound},
 		{"a terminal session that does not exist", f.account, app, "term_missing", 1, intent, ErrNotFound},
 		{"a machine that does not receive files", f.account, app, sessions["nofiles"], 1, intent, ErrMachineCapabilityUnavailable},
 		{"no files", f.account, app, sessions["own"], 0, intent, ErrInvalidTransferIntent},
