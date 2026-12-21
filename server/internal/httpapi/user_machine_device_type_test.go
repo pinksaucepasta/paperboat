@@ -92,13 +92,17 @@ func patchMachine(handler http.HandlerFunc, user, machine, body string) *httptes
 func TestUserMachinePatchRefusesBadBodies(t *testing.T) {
 	handler := userMachineRename(nil)
 	for name, tc := range map[string]struct{ body, code string }{
-		"empty object":       {`{}`, "invalid_request"},
-		"only unknown field": {`{"colour":"red"}`, "invalid_request"},
-		"nulls only":         {`{"alias":null,"device_type":null}`, "invalid_request"},
-		"not json":           {`nope`, "invalid_request"},
-		"unlisted type":      {`{"device_type":"quantum-toaster"}`, "invalid_device_type"},
-		"wrong case":         {`{"device_type":"Laptop"}`, "invalid_device_type"},
-		"unlisted with name": {`{"alias":"ok","device_type":"vm"}`, "invalid_device_type"},
+		"empty object":        {`{}`, "invalid_request"},
+		"null type with name": {`{"alias":"ok","device_type":null}`, "invalid_request"},
+		"null name":           {`{"alias":null,"device_type":"phone"}`, "invalid_request"},
+		"nulls only":          {`{"alias":null,"device_type":null}`, "invalid_request"},
+		"number":              {`{"device_type":3}`, "invalid_request"},
+		"unknown field":       {`{"alias":"ok","colour":"red"}`, "validation_failed"},
+		"trailing json":       {`{"alias":"ok"} {}`, "validation_failed"},
+		"not json":            {`nope`, "validation_failed"},
+		"unlisted type":       {`{"device_type":"quantum-toaster"}`, "invalid_device_type"},
+		"wrong case":          {`{"device_type":"Laptop"}`, "invalid_device_type"},
+		"unlisted with name":  {`{"alias":"ok","device_type":"vm"}`, "invalid_device_type"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := patchMachine(handler, "usr_any", "machine_any", tc.body)

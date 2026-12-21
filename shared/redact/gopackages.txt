@@ -28,6 +28,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/config
 github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd
 github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc
 github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto
+github.com/pinksaucepasta/paperboat/cli/internal/devicedetect
 github.com/pinksaucepasta/paperboat/cli/internal/diagnostics
 github.com/pinksaucepasta/paperboat/cli/internal/diskspace
 github.com/pinksaucepasta/paperboat/cli/internal/dnsfile
@@ -365,6 +366,7 @@ github.com/pinksaucepasta/paperboat/shared/clientupdate
 github.com/pinksaucepasta/paperboat/shared/clockleeway
 github.com/pinksaucepasta/paperboat/shared/configsync
 github.com/pinksaucepasta/paperboat/shared/connectorprotocol
+github.com/pinksaucepasta/paperboat/shared/devicetype
 github.com/pinksaucepasta/paperboat/shared/diagnosticlog
 github.com/pinksaucepasta/paperboat/shared/dnscap
 github.com/pinksaucepasta/paperboat/shared/edgelimits

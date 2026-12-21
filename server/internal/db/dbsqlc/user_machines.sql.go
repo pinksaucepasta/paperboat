@@ -6025,8 +6025,10 @@ func (q *Queries) SetUserMachineAvailabilityPolicy(ctx context.Context, arg SetU
 
 const setUserMachineDeviceTypeDetected = `-- name: SetUserMachineDeviceTypeDetected :one
 UPDATE user_machines
-SET device_type_detected = $1
-WHERE id = $2
+SET device_type_detected = $1,
+    updated_at = CASE WHEN device_type_detected IS DISTINCT FROM $1 THEN now() ELSE updated_at END,
+    version = CASE WHEN device_type_detected IS DISTINCT FROM $1 THEN version + 1 ELSE version END
+WHERE id = $2 AND deleted_at IS NULL
 RETURNING id, user_id, environment_id, platform, architecture, workspace_root, state, seat_state, online, provider_route_route_id, provider_route_client_id, provider_route_http_base_url, provider_route_websocket_base_url, runtime_versions, enrolled_at, last_seen_at, revoked_at, disconnected_at, deleted_at, version, created_at, updated_at, availability_mode, availability_desired_version, availability_observed_mode, availability_observed_version, availability_observed_at, availability_status, availability_error_code, host_service_version, host_service_scope, worker_generation, os_boot_id, worker_service_scope, connector_state, connector_generation, host_update_rollbacks, runtime_diagnostics_observed_at, public_identity_key, installation_generation, configured_capabilities, observed_capabilities, alias, update_health, capabilities_desired_version, capabilities_observed_version, capabilities_status, capabilities_error_code, owner_team_id, personal_auto_enabled, machine_service_policy_generation, capabilities_applied, reporter_version, reporter_sha256, reporter_protocol_version, reporter_capability_version, device_type_detected, device_type_override
 `
 

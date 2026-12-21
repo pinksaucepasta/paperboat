@@ -87,6 +87,16 @@ func TestUserMachinePatchDeviceTypePostgres(t *testing.T) {
 	if status, got = patch(owner, `{"device_type":"quantum-toaster"}`); status != http.StatusBadRequest || got.Error.Code != "invalid_device_type" {
 		t.Fatalf("invalid type: %d %q", status, got.Error.Code)
 	}
+	if status, got = patch(owner, `{"alias":"ignored","device_type":null}`); status != http.StatusBadRequest || got.Error.Code != "invalid_request" {
+		t.Fatalf("null type: %d %q", status, got.Error.Code)
+	}
+	if status, got = patch(owner, `{"alias":"ignored","device_type":"quantum-toaster"}`); status != http.StatusBadRequest || got.Error.Code != "invalid_device_type" {
+		t.Fatalf("invalid type with a name: %d %q", status, got.Error.Code)
+	}
+	var alias string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT alias FROM user_machines WHERE id=$1`, machine).Scan(&alias); err != nil || alias != "both" {
+		t.Fatalf("a refused request renamed the machine: %q %v", alias, err)
+	}
 	if status, got = patch(other, `{"device_type":"phone"}`); status != http.StatusNotFound || got.Error.Code != "user_machine_not_found" {
 		t.Fatalf("another user's machine: %d %q, want 404 user_machine_not_found", status, got.Error.Code)
 	}

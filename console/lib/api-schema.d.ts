@@ -13885,7 +13885,7 @@ export interface components {
             device_type_detected: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
             /**
              * @description The type its user picked; null is Automatic (use the detected type). Set with PATCH /v1/machines/{machine_id}.
-             * @enum {unknown}
+             * @enum {string | null}
              */
             device_type_override: null | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
             architecture: string;

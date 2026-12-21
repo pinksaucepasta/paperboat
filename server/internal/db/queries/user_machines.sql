@@ -555,8 +555,10 @@ RETURNING *;
 
 -- name: SetUserMachineDeviceTypeDetected :one
 UPDATE user_machines
-SET device_type_detected = sqlc.narg(device_type_detected)
-WHERE id = sqlc.arg(id)
+SET device_type_detected = sqlc.narg(device_type_detected),
+    updated_at = CASE WHEN device_type_detected IS DISTINCT FROM sqlc.narg(device_type_detected) THEN now() ELSE updated_at END,
+    version = CASE WHEN device_type_detected IS DISTINCT FROM sqlc.narg(device_type_detected) THEN version + 1 ELSE version END
+WHERE id = sqlc.arg(id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: GetUserMachineAvailabilityOperation :one

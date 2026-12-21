@@ -15671,6 +15671,10 @@
             "description": "What the machine's daemon detected at install; empty when unknown."
           },
           "device_type_override": {
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               null,
               "laptop",

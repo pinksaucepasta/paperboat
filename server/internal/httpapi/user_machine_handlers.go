@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
-	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -576,10 +576,21 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 }
 
 func userMachineRename(service *usermachines.Service) http.HandlerFunc {
-	// Both fields are optional, at least one is required. device_type "" returns the machine to Automatic.
+	// Both fields are optional, at least one is required, and an explicit null is refused. device_type "" returns
+	// the machine to Automatic. Raw values tell an absent field from a null.
 	type request struct {
-		Alias      *string `json:"alias"`
-		DeviceType *string `json:"device_type"`
+		Alias      json.RawMessage `json:"alias"`
+		DeviceType json.RawMessage `json:"device_type"`
+	}
+	optional := func(raw json.RawMessage) (value *string, ok bool) {
+		if len(raw) == 0 {
+			return nil, true
+		}
+		var text string
+		if json.Unmarshal(raw, &text) != nil || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return nil, false
+		}
+		return &text, true
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -588,16 +599,16 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		var body request
-		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&body); err != nil || body.Alias == nil && body.DeviceType == nil {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must be valid JSON with an alias or a device_type.")
+		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
-		if body.DeviceType != nil && *body.DeviceType != "" && !devicetype.Valid(*body.DeviceType) {
-			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+		alias, aliasOK := optional(body.Alias)
+		deviceType, typeOK := optional(body.DeviceType)
+		if !aliasOK || !typeOK || alias == nil && deviceType == nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send an alias and/or a device_type, each a string.")
 			return
 		}
-		machine, err := renameAndSetDeviceType(r.Context(), service, p.User.ID, r.PathValue("machine_id"), body.Alias, body.DeviceType)
+		machine, err := service.Update(r.Context(), p.User.ID, r.PathValue("machine_id"), alias, deviceType)
 		switch {
 		case errors.Is(err, usermachines.ErrInvalidMachineName):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
@@ -607,28 +618,14 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
+		case err != nil && alias == nil:
+			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's device type.", err)
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_rename_failed", "Unable to rename this machine.", err)
 		default:
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: machine})
 		}
 	}
-}
-
-// renameAndSetDeviceType applies whichever of the two edits the request carries. The device type is validated
-// before the first write, so only a concurrent removal or a database failure can leave a rename applied alone.
-func renameAndSetDeviceType(ctx context.Context, service *usermachines.Service, userID, machineID string, alias, deviceType *string) (usermachines.UserMachine, error) {
-	var machine usermachines.UserMachine
-	var err error
-	if alias != nil {
-		if machine, err = service.Rename(ctx, userID, machineID, *alias); err != nil {
-			return machine, err
-		}
-	}
-	if deviceType != nil {
-		machine, err = service.SetDeviceType(ctx, userID, machineID, *deviceType)
-	}
-	return machine, err
 }
 
 func userMachineConnectionDescriptor(service *usermachines.Service) http.HandlerFunc {
