@@ -106,7 +106,7 @@ jobs:
     needs: changes
     # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
-    # macOS runs on GitHub's hosted macos-latest (free for this public repo). Blacksmith was used after a 2026-12-03 GitHub
+    # macOS runs on GitHub's hosted macos-26 (free for this public repo). Blacksmith was used after a 2026-12-03 GitHub
     # capacity cancel (runs 47134143163, 47125216259); Blacksmith macOS is paused for the org, and hosted macOS passed again 2026-12-21.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -143,7 +143,7 @@ jobs:
           COUNT: ${{ inputs.count || '1' }}
           NATIVE: ${{ inputs.native && '1' || '' }}
           # The race detector has no windows/arm64 support: windows-11-arm never races.
-          RACE: ${{ !inputs.norace && (matrix.os == 'macos-latest' || (matrix.os == 'windows-latest' && inputs.winrace)) && '-race' || '' }}
+          RACE: ${{ !inputs.norace && (matrix.os == 'macos-26' || (matrix.os == 'windows-latest' && inputs.winrace)) && '-race' || '' }}
         run: tools/ci-job.sh platform
       # Every test's result, readable without the log (go test -json lines). Not named gotest-events-*: the skip audit reads those
       # from the Linux go jobs only.
@@ -151,14 +151,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: platform-events-${{ matrix.module }}-${{ matrix.os == 'macos-latest' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}
+          name: platform-events-${{ matrix.module }}-${{ matrix.os == 'macos-26' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}
           path: ${{ runner.temp }}/gotest-events
       # Tests that failed and passed on retry; the CI job opens an issue for each (tools/flaky_issues.py).
       - name: Flaky tests
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: flaky-${{ matrix.module }}-${{ matrix.os == 'macos-latest' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}
+          name: flaky-${{ matrix.module }}-${{ matrix.os == 'macos-26' && 'macos' || matrix.os == 'windows-11-arm' && 'windows-arm64' || 'windows' }}
           path: ${{ runner.temp }}/flaky
           if-no-files-found: ignore
 
@@ -197,7 +197,7 @@ jobs:
     needs: changes
     # Not a package shard (shared=false, which tests cli packages only) and not a reused result: the plan says.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_macos_root == 'true' }}
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
