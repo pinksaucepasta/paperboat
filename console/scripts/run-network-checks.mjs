@@ -50,6 +50,7 @@ for (const route of [
   "/machines/m1",
   "/terminals",
   "/environment",
+  "/environment/settings",
   "/domains",
   "/recordings",
 ])

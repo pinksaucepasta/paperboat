@@ -370,8 +370,8 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 	if list, err = service.ListVaultWorkspaceRecords(ctx, account, "personal", ""); err != nil || len(list.Records) != 1+each {
 		t.Fatalf("after a machine was removed the list has %d records, err %v", len(list.Records), err)
 	}
-	if _, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); !errors.Is(err, ErrKeyAuthorizationRequired) {
-		t.Fatal("an account without a vault got a list", err)
+	if foreign, err := service.ListVaultWorkspaceRecords(ctx, "foreign", "personal", ""); err != nil || len(foreign.Records) != 0 {
+		t.Fatalf("another account was given %d records, err %v", len(foreign.Records), err)
 	}
 	if _, err := service.ListVaultWorkspaceRecords(ctx, account, "someone-elses-team", ""); err == nil {
 		t.Fatal("a workspace the account is not in got a list")

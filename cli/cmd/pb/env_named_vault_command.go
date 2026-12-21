@@ -104,7 +104,7 @@ variables first with pb env unlock. Names use lowercase letters, digits and -, u
 	}}
 	create.Flags().Bool("json", false, "print JSON")
 
-	list := &cobra.Command{Use: "list", Short: "List the workspace's vaults", Long: `List the vaults of the active workspace and the recipes that read each. Values are never printed.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List the workspace's vaults", Long: `List the vaults of the active workspace and the recipes that read each. A vault holds variables that only machines set up by a recipe that lists it get. Values are never printed.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err

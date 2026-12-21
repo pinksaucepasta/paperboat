@@ -289,7 +289,7 @@ func environmentVariablesCobraCommand() *cobra.Command {
 	unset := &cobra.Command{
 		Use:     "unset <name>",
 		Short:   "Remove a variable",
-		Long:    "Remove the value set for all your machines, or for one machine (--machine) or your team (--team). A value set for someone else stays.",
+		Long:    "Remove the value set for all your machines, or for one machine (--machine) or your team (--team). Only that value goes: one set for another place stays, and is then the one your machines use. Open terminals keep the old value.",
 		Example: "  pb env unset API_KEY\n  pb env unset API_KEY --machine web-1",
 		Args:    commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
