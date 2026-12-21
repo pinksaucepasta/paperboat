@@ -166,7 +166,8 @@ def go_tree(repo):
         for package in build.packages:
             files[f"{build.dir}/{package[2:]}/main.go"] = "package main\n\nfunc main() {}\n"
     imports = lambda *packages: "package main\n\nimport (\n" + "".join(f'\t_ "{names[p.split("/")[0]]}/{p.split("/", 1)[1]}"\n' for p in packages) + ")\n\nfunc main() {}\n"
-    files |= {"cli/cmd/pb/main.go": imports("cli/internal/core", "shared/lib"), "cli/mobile/main.go": imports("shared/lib"),
+    files |= {"cli/cmd/pb/main.go": imports("cli/internal/core", "shared/lib", "shared/redact"), "cli/mobile/main.go": imports("shared/lib", "shared/redact"),
+              "shared/redact/redact.go": 'package redact\n\nimport _ "embed"\n\n//go:embed errorwords.txt\nvar Words string\n', "shared/redact/errorwords.txt": "1",
               "cli/cmd/browserterminal-wasm/main.go": imports("shared/lib"), "cli/cmd/pb/ssh_command.go": "package main\n",
               "cli/internal/core/core.go": 'package core\n\nimport _ "embed"\n\n//go:embed embed.txt\nvar Text string\n', "cli/internal/core/embed.txt": "1",
               "cli/internal/unused/unused.go": "package unused\n", "shared/lib/lib.go": "package lib\n",
@@ -221,6 +222,13 @@ class PackageKeys(unittest.TestCase):
     def test_an_embed_file_of_a_pb_package_reruns_what_builds_pb(self):
         self.assertTrue({"e2e", "e2e-multi", "package"} <= self.changed("cli/internal/core/embed.txt"))
 
+    def test_the_error_word_list_reruns_every_group_that_compiles_redact_and_not_smoke_or_the_console(self):
+        # every module's tests and the builds of pb and the mobile core link shared/redact; smoke reads one Go file and the console builds only the WASM
+        # (the fixture's relay, helper and server go.mod do not require shared, which the real ones do: they are not in this set here)
+        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "relay", "helper", "server"})
+        sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+        self.assertEqual(self.changed("shared/lib/data.txt") & {"smoke", "console"}, {"smoke", "console"})  # any other shared data file reruns both
+
     def test_the_file_smoke_reads_reruns_smoke_and_a_package_nobody_builds_reruns_no_binary_group(self):
         self.assertIn("smoke", self.changed("cli/cmd/pb/ssh_command.go", "package main\n\nvar x = 1\n"))
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
@@ -240,6 +248,17 @@ class PackageKeys(unittest.TestCase):
 
 class Table(unittest.TestCase):
     """The table says what each module reads; these fail when the repository drifts from it."""
+
+    def test_an_embedded_data_file_has_one_reader_its_package(self):
+        """EMBEDDED drops a file from groups that do not compile its package: nothing else may read it (grep, scripts, workflows)."""
+        for name, package in ci_reuse.EMBEDDED.items():
+            with self.subTest(name=name):
+                base = name.rsplit("/", 1)[1]
+                self.assertTrue(Path(ROOT, name).is_file())
+                self.assertTrue(any(f"//go:embed {base}" in p.read_text() for p in Path(ROOT, package).glob("*.go")))
+                readers = subprocess.run(["git", "grep", "-lF", base, "--", ".", ":!tools/error-words.py", ":!tools/ci_reuse.py", ":!tools/test_ci_reuse.py"],
+                                         cwd=ROOT, capture_output=True, text=True).stdout.split()
+                self.assertEqual([r for r in readers if not r.endswith((".md", "errortext.go"))], [], f"{name} is read outside its package")
 
     def test_a_module_group_keeps_its_own_tests_and_no_test_entry_names_a_stranger(self):
         for module in GO_MODULES:

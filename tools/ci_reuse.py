@@ -86,6 +86,11 @@ PACKAGE_KEYS = {
                 Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
 }
 
+# Data files whose only readers are one package's go:embed (and tools/error-words.py, which writes them): file -> that package's directory.
+# A group keyed by package reads one only when a build compiles the package; every program links shared/redact, so the groups that run a
+# module's tests (keyed by module) still read it, and so do the binary groups that build a program (the word list is in the binary).
+EMBEDDED = {"shared/redact/errorwords.txt": "shared/redact", "shared/redact/gopackages.txt": "shared/redact"}
+
 
 def shards(name, count):
     return [f"{name}-shard-{n}" for n in range(1, count + 1)]
@@ -214,11 +219,14 @@ def compiled(group, rev):
 
 
 def package_lines(area, found, rev):
-    """The lines of an area for a group keyed by package: every file but the *.go files that no build compiles."""
+    """The lines of an area for a group keyed by package: every file but the *.go files that no build compiles and the embedded data
+    files of a package that no build compiles."""
     lines = []
     for entry in git("ls-tree", "-r", "-z", rev, "--", area).split("\0"):
         if entry:
             meta, name = entry.split("\t", 1)
+            if name in EMBEDDED and not any(f.startswith(EMBEDDED[name] + "/") for f in found):
+                continue
             if not name.endswith(".go") or name in found:
                 mode, _, sha = meta.split()
                 lines.append(f"{name} {mode} {sha}\n")
