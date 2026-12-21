@@ -174,7 +174,9 @@ const upsertWorkOSUser = `-- name: UpsertWorkOSUser :one
 WITH upsert_user AS (
 	INSERT INTO users (id, workos_subject, primary_email, canonical_email, email_verified, display_name, status, created_at, updated_at)
 	VALUES ($1, $2, $3, $4, $5, $6, 'active', now(), now())
-	ON CONFLICT (id) DO UPDATE SET canonical_email = EXCLUDED.canonical_email, primary_email = EXCLUDED.primary_email, email_verified = EXCLUDED.email_verified, display_name = EXCLUDED.display_name, updated_at = now(), version = users.version + 1
+	ON CONFLICT (id) DO UPDATE SET canonical_email = EXCLUDED.canonical_email, primary_email = EXCLUDED.primary_email, email_verified = EXCLUDED.email_verified,
+		-- The provider's name fills an empty one only: a name set in the console stays the account's own.
+		display_name = CASE WHEN users.display_name = '' THEN EXCLUDED.display_name ELSE users.display_name END, updated_at = now(), version = users.version + 1
 	RETURNING id, workos_subject, primary_email, email_verified, display_name, status, role, created_at
 ), identity AS (
 	INSERT INTO user_identities (user_id, provider, provider_subject, email, created_at, updated_at)

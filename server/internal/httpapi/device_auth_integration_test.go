@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -531,9 +532,116 @@ type tokenResponse struct {
 	CLIClientSessionID string `json:"cli_client_session_id"`
 }
 
+// A new login from the same installation signs out that installation's older session; other installations stay.
+// The list shows only sessions that can still refresh, and "sign out all other devices" keeps the caller's and machines'.
+func TestSignedInDevicesReplaceListAndRevokeOthers(t *testing.T) {
+	store, router := newAuthIntegrationRouter(t)
+	cookies := loginCookies(t, router, "workos_devices:devices@example.com:Devices")
+	const phone, laptop = "installation-phone-0001", "installation-laptop-001"
+	first := authorizeCLIFrom(t, router, cookies, phone)
+	again := authorizeCLIFrom(t, router, cookies, phone)
+	other := authorizeCLIFrom(t, router, cookies, laptop)
+	againID, otherID := again.CLIClientSessionID, other.CLIClientSessionID
+	refreshDevice(t, router, first.RefreshToken, http.StatusUnauthorized)
+	again = refreshDevice(t, router, again.RefreshToken, http.StatusOK)
+	other = refreshDevice(t, router, other.RefreshToken, http.StatusOK)
+
+	list := func() []string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/v1/auth/cli-client-sessions?state=active", nil)
+		addCookies(req, cookies)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var envelope struct {
+			Data struct {
+				Items []struct {
+					ID string `json:"cli_client_session_id"`
+				} `json:"items"`
+				Pagination struct {
+					Total int `json:"total"`
+				} `json:"pagination"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var ids []string
+		for _, item := range envelope.Data.Items {
+			ids = append(ids, item.ID)
+		}
+		if envelope.Data.Pagination.Total != len(ids) {
+			t.Fatalf("total %d for %d items", envelope.Data.Pagination.Total, len(ids))
+		}
+		return ids
+	}
+	if got := list(); len(got) != 2 || !slices.Contains(got, againID) || !slices.Contains(got, otherID) {
+		t.Fatalf("listed %v, want the two live installations", got)
+	}
+	idle := authorizeCLI(t, router, cookies)
+	if _, err := store.SQL().Exec(`UPDATE paperboat.cli_refresh_tokens SET expires_at=now()-interval '1 second' WHERE cli_client_session_id=$1`, idle.CLIClientSessionID); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); slices.Contains(got, idle.CLIClientSessionID) {
+		t.Fatalf("a session past its refresh lifetime is listed: %v", got)
+	}
+	// A paired machine's login is listed but never signed out with the other devices: that would cut the machine off.
+	machine := authorizeCLI(t, router, cookies)
+	if _, err := store.SQL().Exec(`
+INSERT INTO paperboat.user_machines
+  (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online)
+VALUES ('um_devices',$1,'env_um_devices','linux','amd64','/home/paperboat','online','occupied',true)`, userIDByEmail(t, store, "devices@example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().Exec(`UPDATE paperboat.cli_client_sessions SET user_machine_id='um_devices' WHERE id=$1`, machine.CLIClientSessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	revokeOthers := func(req *http.Request) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("revoke others status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", nil)
+	req.Header.Set("Authorization", "Bearer "+again.AccessToken)
+	revokeOthers(req)
+	refreshDevice(t, router, other.RefreshToken, http.StatusUnauthorized)
+	again = refreshDevice(t, router, again.RefreshToken, http.StatusOK)
+
+	// From the browser every listed session is another device; a cookie call still needs CSRF.
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", nil)
+	addCookies(req, cookies)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("revoke others without CSRF status=%d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", nil)
+	addCookies(req, cookies)
+	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
+	revokeOthers(req)
+	refreshDevice(t, router, again.RefreshToken, http.StatusUnauthorized)
+	refreshDevice(t, router, machine.RefreshToken, http.StatusOK)
+	if got := list(); len(got) != 1 || got[0] != machine.CLIClientSessionID {
+		t.Fatalf("listed %v after signing out every other device, want only the machine's login", got)
+	}
+}
+
 func authorizeDevice(t *testing.T, router http.Handler) deviceGrant {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"client_id": "paperboat", "client_label": "Test CLI", "device_type": "desktop", "os": "darwin", "scopes": cliScopes})
+	return authorizeDeviceFrom(t, router, "")
+}
+
+// authorizeDeviceFrom starts a login from installation ("" names none).
+func authorizeDeviceFrom(t *testing.T, router http.Handler, installation string) deviceGrant {
+	t.Helper()
+	request := map[string]any{"client_id": "paperboat", "client_label": "Test CLI", "device_type": "desktop", "os": "darwin", "scopes": cliScopes}
+	if installation != "" {
+		request["installation_id"] = installation
+	}
+	body, _ := json.Marshal(request)
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/authorize", bytes.NewReader(body))
 	req.RemoteAddr = "198.51.100.10:1234"
 	rec := httptest.NewRecorder()
@@ -588,7 +696,12 @@ func refreshDevice(t *testing.T, router http.Handler, token string, want int) to
 
 func authorizeCLI(t *testing.T, router http.Handler, cookies []*http.Cookie) tokenResponse {
 	t.Helper()
-	grant := authorizeDevice(t, router)
+	return authorizeCLIFrom(t, router, cookies, "")
+}
+
+func authorizeCLIFrom(t *testing.T, router http.Handler, cookies []*http.Cookie, installation string) tokenResponse {
+	t.Helper()
+	grant := authorizeDeviceFrom(t, router, installation)
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/requests/"+grant.UserCode+"/approve", nil)
 	addCookies(req, cookies)
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))

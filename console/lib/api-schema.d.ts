@@ -2222,11 +2222,31 @@ export interface paths {
         };
         /**
          * List authorized Paperboat clients
-         * @description Cookie authentication requires no bearer scope. Bearer authentication requires account:read.
+         * @description Cookie authentication requires no bearer scope. Bearer authentication requires account:read. Lists pb and app sign-ins and machine logins, most recently used first; API token and recipe sessions are not listed. state=active lists sessions that can still refresh.
          */
         get: operations["get_v1_auth_cli_client_sessions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/cli-client-sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out all other devices
+         * @description Revokes every listed active session of the account except the caller's own and paired machines' logins (they end with their machine). Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.
+         */
+        post: operations["post_v1_auth_cli_client_sessions_revoke_others"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11163,6 +11183,8 @@ export interface components {
             enrolled_machine_id?: string;
             /** @description Workspace the device asked to join: personal or a team slug. Only with enroll. */
             workspace?: string;
+            /** @description Random id this install of pb or the app keeps across sign-ins. The approved login's session replaces the installation's older sessions. */
+            installation_id?: string;
         };
         DeviceAuthorization: {
             device_code: string;
@@ -11350,6 +11372,8 @@ export interface components {
             revoked_at: string | null;
             revocation_reason: string | null;
             current: boolean;
+            /** @description The paired machine this session signs in; client_label is then the machine's name. */
+            machine_id: string | null;
         };
         CLIClientSessionList: {
             items: components["schemas"]["CLIClientSession"][];
@@ -14326,6 +14350,8 @@ export interface components {
             data: components["schemas"]["AccountPreferences"];
         };
         AccountPreferencesUpdate: {
+            /** @description The account's name, 1 to 64 characters with no control characters; surrounding spaces are trimmed. The sign-in provider's name only fills an empty one. */
+            display_name?: string;
             /** @enum {string} */
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
@@ -21159,6 +21185,32 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["CLIClientSessionList"];
+                    } & components["schemas"]["SuccessResponse"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_cli_client_sessions_revoke_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sessions revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            revoked: number;
+                        };
                     } & components["schemas"]["SuccessResponse"];
                 };
             };

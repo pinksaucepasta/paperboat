@@ -45,6 +45,9 @@ type DeviceAuthorizationInput struct {
 	Enroll            bool
 	EnrolledMachineID string
 	Workspace         string
+	// Installation is the random id one install of pb or the app keeps across sign-ins ("" = none): the session
+	// this login makes replaces that installation's older ones, as a new Tailscale login replaces the node's key.
+	Installation string
 }
 
 type DeviceAuthorization struct {
@@ -135,6 +138,8 @@ type ClientSession struct {
 	LastUsedAt, RevokedAt                            *time.Time
 	RevocationReason                                 *string
 	Current                                          bool
+	// MachineID is the paired machine this session signs in ("" = none); its label is the machine's name.
+	MachineID string
 }
 
 type ClientSessionPage struct {
@@ -192,8 +197,13 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 	}
 	in.Workspace, in.EnrolledMachineID = strings.TrimSpace(in.Workspace), strings.TrimSpace(in.EnrolledMachineID)
 	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" ||
-		in.DeviceType == "app" && (in.Enroll || in.EnrolledMachineID != "") { // an app hosts nothing, so it never becomes a machine
+		in.DeviceType == "app" && (in.Enroll || in.EnrolledMachineID != "") || // an app hosts nothing, so it never becomes a machine
+		in.Installation != "" && !validInstallation(in.Installation) {
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
+	}
+	installation := sql.NullString{}
+	if in.Installation != "" {
+		installation = sql.NullString{String: s.hash("installation:" + in.Installation), Valid: true}
 	}
 	verification := strings.TrimRight(s.cfg.VerificationURL, "/")
 	u, err := url.Parse(verification)
@@ -213,7 +223,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 	interval := max(1, int(s.cfg.PollInterval/time.Second))
 	grantID := newID("grant")
 	err = s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.Queries().CreateDeviceGrant(ctx, dbsqlc.CreateDeviceGrantParams{ID: grantID, ClientID: in.ClientID, ClientLabel: in.ClientLabel, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: normalizedScopes(in.Scopes), DeviceCodeHash: s.hash(deviceCode), UserCodeHash: s.hashUserCode(userCode), IssuedAt: now, ExpiresAt: expires, PollIntervalSeconds: int32(interval), CreatedNetworkHash: s.hash(in.Network), Enroll: in.Enroll, EnrolledMachineID: nullText(in.EnrolledMachineID), RequestedWorkspace: nullText(in.Workspace)}); err != nil {
+		if err := tx.Queries().CreateDeviceGrant(ctx, dbsqlc.CreateDeviceGrantParams{ID: grantID, ClientID: in.ClientID, ClientLabel: in.ClientLabel, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: normalizedScopes(in.Scopes), DeviceCodeHash: s.hash(deviceCode), UserCodeHash: s.hashUserCode(userCode), IssuedAt: now, ExpiresAt: expires, PollIntervalSeconds: int32(interval), CreatedNetworkHash: s.hash(in.Network), Enroll: in.Enroll, EnrolledMachineID: nullText(in.EnrolledMachineID), RequestedWorkspace: nullText(in.Workspace), InstallationHash: installation}); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "auth.device.requested", ResourceType: "device_grant", ResourceID: grantID, IdempotencyKey: "auth.device.requested:" + grantID, Metadata: map[string]any{"client_id": in.ClientID, "device_type": in.DeviceType}})
@@ -344,7 +354,10 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		if err != nil {
 			return err
 		}
-		if err = CreateClientSessionTx(ctx, tx, dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: grant.UserID, ClientID: grant.ClientID, ClientLabel: grant.ClientLabel, DeviceType: grant.DeviceType, Os: grant.Os, Scopes: grant.Scopes, CreatedAt: now, ApprovedAt: approvedAt.Time}, access, refresh, s.tokenPolicy()); err != nil {
+		if err = CreateClientSessionTx(ctx, tx, dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: grant.UserID, ClientID: grant.ClientID, ClientLabel: grant.ClientLabel, DeviceType: grant.DeviceType, Os: grant.Os, Scopes: grant.Scopes, CreatedAt: now, ApprovedAt: approvedAt.Time, InstallationHash: grant.InstallationHash}, access, refresh, s.tokenPolicy()); err != nil {
+			return err
+		}
+		if err := s.replaceInstallationSessionsTx(ctx, tx, grant.UserID, grant.InstallationHash, sessionID); err != nil {
 			return err
 		}
 		// A login on a paired machine is that machine's login: removing or revoking the machine ends it. A stale or
@@ -682,6 +695,54 @@ func (s *DeviceService) RevokeClient(ctx context.Context, userID, sid, reason st
 	return err
 }
 
+// RevokeOtherClients signs out every listed session of the account but keep (the caller's own, "" from a browser)
+// and paired machines' logins, which end with their machine.
+func (s *DeviceService) RevokeOtherClients(ctx context.Context, userID, keep string) (int, error) {
+	revoked := 0
+	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		revoked = 0
+		ids, err := tx.Queries().ListOtherSignedInClientSessions(ctx, dbsqlc.ListOtherSignedInClientSessionsParams{UserID: userID, KeepID: keep})
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := s.revokeTx(ctx, tx, id, "user_revoked_others"); err != nil {
+				return err
+			}
+			revoked++
+		}
+		return nil
+	})
+	return revoked, err
+}
+
+// replaceInstallationSessionsTx revokes the installation's older sessions once its new one exists.
+func (s *DeviceService) replaceInstallationSessionsTx(ctx context.Context, tx *db.Tx, userID string, installation sql.NullString, keep string) error {
+	if !installation.Valid {
+		return nil
+	}
+	ids, err := tx.Queries().ListReplacedClientSessions(ctx, dbsqlc.ListReplacedClientSessionsParams{UserID: userID, InstallationHash: installation, KeepID: keep})
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.revokeTx(ctx, tx, id, "replaced"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validInstallation: 16 to 64 characters of [A-Za-z0-9_-], as clients mint it (random, base64url).
+func validInstallation(id string) bool {
+	if len(id) < 16 || len(id) > 64 {
+		return false
+	}
+	return strings.IndexFunc(id, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}) < 0
+}
+
 func (s *DeviceService) ListClients(ctx context.Context, userID, state, current string, limit, offset int) (ClientSessionPage, error) {
 	if limit < 1 || limit > 200 || offset < 0 {
 		return ClientSessionPage{}, &DeviceError{Code: "validation_failed"}
@@ -703,7 +764,7 @@ func (s *DeviceService) ListClients(ctx context.Context, userID, state, current 
 		return page, err
 	}
 	for _, row := range rows {
-		item := ClientSession{ID: row.ID, ClientID: row.ClientID, ClientLabel: row.ClientLabel, DeviceType: row.DeviceType, OS: row.Os, Scopes: strings.Fields(row.Scopes), State: row.State, CreatedAt: row.CreatedAt, ApprovedAt: row.ApprovedAt, LastUsedAt: nullTimePointer(row.LastUsedAt), RevokedAt: nullTimePointer(row.RevokedAt), RevocationReason: nullStringPointer(row.RevocationReason)}
+		item := ClientSession{ID: row.ID, ClientID: row.ClientID, ClientLabel: row.ClientLabel, MachineID: row.MachineID, DeviceType: row.DeviceType, OS: row.Os, Scopes: strings.Fields(row.Scopes), State: row.State, CreatedAt: row.CreatedAt, ApprovedAt: row.ApprovedAt, LastUsedAt: nullTimePointer(row.LastUsedAt), RevokedAt: nullTimePointer(row.RevokedAt), RevocationReason: nullStringPointer(row.RevocationReason)}
 		item.Current = item.ID == current
 		page.Items = append(page.Items, item)
 	}

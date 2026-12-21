@@ -248,9 +248,14 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Kept in the app's data folder, outside every account slot: signing in again replaces this phone's older session.
+	installation, err := config.InstallationID(c.dataDir)
+	if err != nil {
+		return nil, failure("internal", "Paperboat could not start sign-in: this device's app data could not be read. Restart the app.", err)
+	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	authorization, err := api.DeviceAuthorize(ctx, c.issuer, name, deviceType, "android", api.DeviceJoin{}, c.http)
+	authorization, err := api.DeviceAuthorize(ctx, c.issuer, name, deviceType, "android", api.DeviceJoin{Installation: installation}, c.http)
 	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
 		return nil, refused
 	}

@@ -2222,11 +2222,31 @@ export interface paths {
         };
         /**
          * List authorized Paperboat clients
-         * @description Cookie authentication requires no bearer scope. Bearer authentication requires account:read.
+         * @description Cookie authentication requires no bearer scope. Bearer authentication requires account:read. Lists pb and app sign-ins and machine logins, most recently used first; API token and recipe sessions are not listed. state=active lists sessions that can still refresh.
          */
         get: operations["get_v1_auth_cli_client_sessions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/cli-client-sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out all other devices
+         * @description Revokes every listed active session of the account except the caller's own and paired machines' logins (they end with their machine). Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.
+         */
+        post: operations["post_v1_auth_cli_client_sessions_revoke_others"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9783,6 +9803,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/apps/{app_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one signed-in Paperboat app
+         * @description One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.
+         */
+        get: operations["get_app"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename a signed-in Paperboat app
+         * @description Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.
+         */
+        patch: operations["rename_app"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -11139,6 +11183,8 @@ export interface components {
             enrolled_machine_id?: string;
             /** @description Workspace the device asked to join: personal or a team slug. Only with enroll. */
             workspace?: string;
+            /** @description Random id this install of pb or the app keeps across sign-ins. The approved login's session replaces the installation's older sessions. */
+            installation_id?: string;
         };
         DeviceAuthorization: {
             device_code: string;
@@ -11326,6 +11372,8 @@ export interface components {
             revoked_at: string | null;
             revocation_reason: string | null;
             current: boolean;
+            /** @description The paired machine this session signs in; client_label is then the machine's name. */
+            machine_id: string | null;
         };
         CLIClientSessionList: {
             items: components["schemas"]["CLIClientSession"][];
@@ -14108,6 +14156,11 @@ export interface components {
             role: "edge" | "relay";
             /** @description Present (true) for a customer's own region. */
             self_hosted?: boolean;
+            /**
+             * @description On an edge region this machine currently uses (from its stored placement): its primary or its backup. Absent for the other regions.
+             * @enum {string}
+             */
+            placement?: "primary" | "backup";
             rtt_ms: number;
         };
         MachineNetworkLatencyList: {
@@ -14297,6 +14350,8 @@ export interface components {
             data: components["schemas"]["AccountPreferences"];
         };
         AccountPreferencesUpdate: {
+            /** @description The account's name, 1 to 64 characters with no control characters; surrounding spaces are trimmed. The sign-in provider's name only fills an empty one. */
+            display_name?: string;
             /** @enum {string} */
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
@@ -15851,6 +15906,19 @@ export interface components {
             next_cursor?: string;
             retention_days: number;
             dropped: number;
+        };
+        PaperboatApp: {
+            /** @description The app's signed-in session id. */
+            id: string;
+            /** @description The name its person gave it. */
+            label: string;
+            /** @description The app's operating system as it signed in ("android"); empty when unknown. */
+            platform: string;
+            /** @description Seen in the last three minutes: Paperboat is open on it. */
+            online: boolean;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            capabilities: "file_receive"[];
         };
     };
     responses: {
@@ -21124,6 +21192,32 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    post_v1_auth_cli_client_sessions_revoke_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sessions revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            revoked: number;
+                        };
+                    } & components["schemas"]["SuccessResponse"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     delete_v1_auth_cli_client_sessions_cli_client_session_id: {
         parameters: {
             query?: never;
@@ -22605,6 +22699,8 @@ export interface operations {
                                 /** @description The app's signed-in session id: the send destination. */
                                 id: string;
                                 label: string;
+                                /** @description The app's operating system as it signed in ("android"); empty when unknown. */
+                                platform: string;
                                 /** @description Seen in the last three minutes: Paperboat is open on it. */
                                 online: boolean;
                                 /** Format: date-time */
@@ -39672,6 +39768,71 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+        };
+    };
+    get_app: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PaperboatApp"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    rename_app: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The renamed app. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PaperboatApp"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
 }

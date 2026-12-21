@@ -1,9 +1,16 @@
 "use client"
 
 import { useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
-import { cliSessionsPageSize, cliSessionsQuery, signOutCliSession, type CliSession } from "@/lib/cli-sessions"
+import {
+  cliSessionsPageSize,
+  cliSessionsQuery,
+  signOutCliSession,
+  signOutOtherCliSessions,
+  type CliSession,
+} from "@/lib/cli-sessions"
 import { usePageParam } from "@/lib/use-page-param"
 import { ListPager } from "@/components/list-pager"
 import { LoadError } from "@/components/load-error"
@@ -16,66 +23,118 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 const kinds = { desktop: "Computer", server: "Server", container: "Container", app: "Paperboat app" }
 
-/** The command-line sign-ins on this account, each one ended from here. */
+/** Sign-ins that look the same (one phone signed in several times) are one row, signed out together. */
+type Device = { key: string; label: string; detail: string; machineId: string | null; lastUsed: string; ids: string[] }
+
+function devices(sessions: CliSession[]): Device[] {
+  const groups = new Map<string, Device>()
+  for (const session of sessions) {
+    const kind = session.machine_id ? "Machine" : kinds[session.device_type]
+    const detail = `${kind} · ${formatPlatform(session.os)}`
+    const key = [session.client_label, detail, session.machine_id ?? ""].join("\n")
+    const lastUsed = session.last_used_at ?? session.created_at
+    const group = groups.get(key)
+    if (group) {
+      group.ids.push(session.cli_client_session_id)
+      if (lastUsed > group.lastUsed) group.lastUsed = lastUsed
+    } else
+      groups.set(key, {
+        key,
+        label: session.client_label,
+        detail,
+        machineId: session.machine_id,
+        lastUsed,
+        ids: [session.cli_client_session_id],
+      })
+  }
+  return [...groups.values()] // the server's order: most recently used first
+}
+
+/** The account's signed-in computers, phones and machines (GitHub's Sessions), each one signed out from here. */
 export function CliSessions() {
   const pages = usePageParam("cli-sessions")
   const query = useApiQuery(cliSessionsQuery(pages.page))
-  const [ending, setEnding] = useState<CliSession | null>(null)
+  const [ending, setEnding] = useState<Device | "others" | null>(null)
   const queryClient = useQueryClient()
-  const sessions = query.data?.items ?? []
+  const rows = devices(query.data?.items ?? [])
+  const total = query.data?.pagination.total ?? 0
   return (
-    <Section title="Signed-in command lines">
+    <Section
+      title="Signed-in devices"
+      action={
+        total > 0 && (
+          <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
+            Sign out all other devices
+          </Button>
+        )
+      }
+    >
+      <div className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">This browser</span>
+          <span className="truncate text-muted-foreground">Web console · active now</span>
+        </div>
+        <form action="/auth/sign-out" method="post">
+          <Button type="submit" variant="outline">
+            Sign out
+          </Button>
+        </form>
+      </div>
       {query.isError ? (
-        <LoadError what="sign-ins" error={query.error} retry={() => query.refetch()} />
+        <LoadError what="signed-in devices" error={query.error} retry={() => query.refetch()} />
       ) : !query.data ? (
         Array.from({ length: 2 }, (_, index) => (
           <div key={index} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-7 w-20" />
+            <div className="flex flex-col gap-1">
+              <Skeleton className="my-0.5 h-4 w-32" />
+              <Skeleton className="my-0.5 h-4 w-48" />
+            </div>
+            <Skeleton className="h-7 w-16" />
           </div>
         ))
-      ) : sessions.length === 0 ? (
-        <p className="border-b border-divider py-3 text-sm text-muted-foreground">No command lines are signed in.</p>
       ) : (
-        sessions.map((session) => (
+        rows.map((device) => (
           <div
-            key={session.cli_client_session_id}
+            key={device.key}
             className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm"
           >
             <div className="flex min-w-0 flex-col">
-              <span className="truncate font-medium">{session.client_label}</span>
-              <span className="truncate text-muted-foreground">
-                {kinds[session.device_type]} · {formatPlatform(session.os)} ·{" "}
-                {session.last_used_at ? (
-                  <>
-                    used <Time iso={session.last_used_at} relative />
-                  </>
-                ) : (
-                  <>
-                    signed in <Time iso={session.created_at} relative />
-                  </>
-                )}
+              {device.machineId ? (
+                <Link href={`/machines/${device.machineId}`} className="truncate font-medium hover:underline">
+                  {device.label}
+                </Link>
+              ) : (
+                <span className="truncate font-medium">{device.label}</span>
+              )}
+              <span className="text-muted-foreground sm:truncate">
+                {device.detail} · used <Time iso={device.lastUsed} relative />
+                {device.ids.length > 1 && ` · ${device.ids.length} sign-ins`}
               </span>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setEnding(session)}>
+            <Button variant="outline" onClick={() => setEnding(device)}>
               Sign out
             </Button>
           </div>
         ))
       )}
-      {query.data && (
-        <ListPager page={pages.page} size={cliSessionsPageSize} total={query.data.pagination.total} go={pages.go} />
-      )}
+      {query.data && <ListPager page={pages.page} size={cliSessionsPageSize} total={total} go={pages.go} />}
       {ending && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setEnding(null)}
-          title={`Sign out ${ending.client_label}?`}
-          description="It has to sign in again before it can use your account."
+          title={ending === "others" ? "Sign out all other devices?" : `Sign out ${ending.label}?`}
+          description={
+            ending === "others"
+              ? "Every computer and phone listed here has to sign in again. Paired machines and this browser stay signed in."
+              : "It has to sign in again before it can use your account."
+          }
           action="Sign out"
           pending="Signing out…"
           mutation={{
-            mutationFn: () => signOutCliSession(ending.cli_client_session_id),
+            mutationFn: async () => {
+              if (ending === "others") await signOutOtherCliSessions()
+              else await Promise.all(ending.ids.map(signOutCliSession))
+            },
             onSuccess: () => queryClient.invalidateQueries({ queryKey: ["cli-client-sessions"] }),
           }}
         />

@@ -1,10 +1,10 @@
 -- name: CreateDeviceGrant :exec
 INSERT INTO device_grants
-(id, client_id, client_label, device_type, os, scopes, device_code_hash, user_code_hash, state, issued_at, expires_at, poll_interval_seconds, next_poll_at, created_network_hash, enroll, enrolled_machine_id, requested_workspace)
-VALUES (sqlc.arg(id), sqlc.arg(client_id), sqlc.arg(client_label), sqlc.arg(device_type), sqlc.arg(os), string_to_array(sqlc.arg(scopes),' '), sqlc.arg(device_code_hash), sqlc.arg(user_code_hash), 'pending', sqlc.arg(issued_at), sqlc.arg(expires_at), sqlc.arg(poll_interval_seconds), sqlc.arg(issued_at), sqlc.arg(created_network_hash), sqlc.arg(enroll), sqlc.narg(enrolled_machine_id), sqlc.narg(requested_workspace));
+(id, client_id, client_label, device_type, os, scopes, device_code_hash, user_code_hash, state, issued_at, expires_at, poll_interval_seconds, next_poll_at, created_network_hash, enroll, enrolled_machine_id, requested_workspace, installation_hash)
+VALUES (sqlc.arg(id), sqlc.arg(client_id), sqlc.arg(client_label), sqlc.arg(device_type), sqlc.arg(os), string_to_array(sqlc.arg(scopes),' '), sqlc.arg(device_code_hash), sqlc.arg(user_code_hash), 'pending', sqlc.arg(issued_at), sqlc.arg(expires_at), sqlc.arg(poll_interval_seconds), sqlc.arg(issued_at), sqlc.arg(created_network_hash), sqlc.arg(enroll), sqlc.narg(enrolled_machine_id), sqlc.narg(requested_workspace), sqlc.narg(installation_hash));
 
 -- name: GetDeviceGrantForPoll :one
-SELECT id,client_id,state,coalesce(user_id,'') AS user_id,client_label,device_type,os,array_to_string(scopes,' ') AS scopes,issued_at,expires_at,next_poll_at,poll_interval_seconds,device_code_hash,enroll,workspace_team_id,enrolled_machine_id
+SELECT id,client_id,state,coalesce(user_id,'') AS user_id,client_label,device_type,os,array_to_string(scopes,' ') AS scopes,issued_at,expires_at,next_poll_at,poll_interval_seconds,device_code_hash,enroll,workspace_team_id,enrolled_machine_id,installation_hash
 FROM device_grants WHERE device_code_hash = ANY(string_to_array($1,' ')) FOR UPDATE;
 
 -- name: ExpireDeviceGrant :exec
@@ -26,8 +26,14 @@ UPDATE device_grants SET next_poll_at=$2,version=version+1 WHERE id=$1;
 SELECT approved_at FROM device_grants WHERE id=$1;
 
 -- name: CreateClientSession :exec
-INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at)
-VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(client_id),sqlc.arg(client_label),sqlc.arg(device_type),sqlc.arg(os),string_to_array(sqlc.arg(scopes),' '),'active',sqlc.arg(created_at),sqlc.arg(approved_at));
+INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,installation_hash)
+VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(client_id),sqlc.arg(client_label),sqlc.arg(device_type),sqlc.arg(os),string_to_array(sqlc.arg(scopes),' '),'active',sqlc.arg(created_at),sqlc.arg(approved_at),sqlc.narg(installation_hash));
+
+-- name: ListReplacedClientSessions :many
+-- The installation's other active sessions: its new sign-in replaces them.
+SELECT id FROM cli_client_sessions
+WHERE user_id=sqlc.arg(user_id) AND installation_hash=sqlc.arg(installation_hash) AND id<>sqlc.arg(keep_id) AND state='active'
+ORDER BY id;
 
 -- name: CreateClientAccessToken :exec
 INSERT INTO cli_access_tokens (token_hash,cli_client_session_id,expires_at,created_at) VALUES ($1,$2,$3,$4);
@@ -120,12 +126,31 @@ UPDATE cli_refresh_tokens SET state='revoked',revoked_at=coalesce(revoked_at,$2)
 -- name: GetClientSessionOwnerForUpdate :one
 SELECT user_id FROM cli_client_sessions WHERE id=$1 FOR UPDATE;
 
+-- The account's signed-in devices: pb and app sign-ins and machine logins. API token and recipe sessions are listed and
+-- ended with their token. "active" also needs a live refresh token: a session idle past its lifetime is signed out.
 -- name: CountClientSessions :one
-SELECT count(*) FROM cli_client_sessions WHERE user_id=sqlc.arg(user_id) AND (sqlc.arg(state_filter)::text='' OR state=sqlc.arg(state_filter));
+SELECT count(*) FROM cli_client_sessions cs
+WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL
+  AND (sqlc.arg(state_filter)::text='' OR cs.state=sqlc.arg(state_filter))
+  AND (sqlc.arg(state_filter)::text<>'active' OR EXISTS (SELECT 1 FROM cli_refresh_tokens rt WHERE rt.cli_client_session_id=cs.id AND rt.state='active' AND rt.expires_at>now()));
 
 -- name: ListClientSessions :many
-SELECT id,client_id,client_label,device_type,os,array_to_string(scopes,' ') AS scopes,state,created_at,approved_at,last_used_at,revoked_at,revocation_reason
-FROM cli_client_sessions WHERE user_id=sqlc.arg(user_id) AND (sqlc.arg(state_filter)::text='' OR state=sqlc.arg(state_filter)) ORDER BY created_at DESC LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+-- A machine's session is named by the machine's current name. Most recently used first.
+SELECT cs.id,cs.client_id,coalesce(m.alias,cs.client_label)::text AS client_label,cs.device_type,cs.os,array_to_string(cs.scopes,' ') AS scopes,cs.state,cs.created_at,cs.approved_at,cs.last_used_at,cs.revoked_at,cs.revocation_reason,
+  coalesce(m.id,'')::text AS machine_id
+FROM cli_client_sessions cs LEFT JOIN user_machines m ON m.id=cs.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL
+  AND (sqlc.arg(state_filter)::text='' OR cs.state=sqlc.arg(state_filter))
+  AND (sqlc.arg(state_filter)::text<>'active' OR EXISTS (SELECT 1 FROM cli_refresh_tokens rt WHERE rt.cli_client_session_id=cs.id AND rt.state='active' AND rt.expires_at>now()))
+ORDER BY coalesce(cs.last_used_at,cs.created_at) DESC, cs.id LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: ListOtherSignedInClientSessions :many
+-- Every listed signed-in session but keep_id: "Sign out all other devices". A paired machine's login stays: signing it
+-- out would cut the machine off; it ends with the machine (removed on the machine's own page).
+SELECT cs.id FROM cli_client_sessions cs
+WHERE cs.user_id=sqlc.arg(user_id) AND cs.api_token_id IS NULL AND cs.recipe_id IS NULL AND cs.user_machine_id IS NULL
+  AND cs.state='active' AND cs.id<>sqlc.arg(keep_id)
+ORDER BY cs.id;
 
 -- name: TakeAuthRateLimit :one
 WITH cleanup AS (DELETE FROM auth_rate_limits WHERE auth_rate_limits.window_start < sqlc.arg(cutoff))

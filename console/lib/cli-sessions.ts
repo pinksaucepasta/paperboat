@@ -6,7 +6,7 @@ import { api, apiAction, type Data } from "@/lib/api"
 export type CliSession = Data<"/v1/auth/cli-client-sessions">["items"][number]
 export const cliSessionsPageSize = 20
 
-/** One page of the account's active command-line sign-ins, counted by the server. */
+/** One page of the account's signed-in devices, most recently used first, counted by the server. */
 export const cliSessionsQuery = (page: number) =>
   queryOptions({
     queryKey: ["cli-client-sessions", page] as const,
@@ -24,3 +24,6 @@ export const cliSessionsQuery = (page: number) =>
 
 export const signOutCliSession = (id: string) =>
   apiAction(`auth/cli-client-sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
+
+/** Signs out every listed device but the caller (from the console: all of them; this browser stays). */
+export const signOutOtherCliSessions = () => apiAction("auth/cli-client-sessions/revoke-others", { method: "POST" })
