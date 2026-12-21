@@ -106,10 +106,10 @@ class _AccountSheetState extends State<_AccountSheet> {
     });
     try {
       await widget.models.switchAccount(id);
-      if (mounted)
-        setState(
-          () => _busy = null,
-        ); // a switch already running ignores this one
+      // A switch already running makes this call return at once.
+      if (mounted) {
+        setState(() => _busy = null);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
