@@ -27,13 +27,14 @@ func deviceAuthorize(service *auth.DeviceService, requestNetwork func(*http.Requ
 		Enroll            bool   `json:"enroll"`
 		EnrolledMachineID string `json:"enrolled_machine_id"`
 		Workspace         string `json:"workspace"`
+		Installation      string `json:"installation_id"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body request
 		if !decodeClientJSON(w, r, &body) {
 			return
 		}
-		out, err := service.Authorize(r.Context(), auth.DeviceAuthorizationInput{ClientID: body.ClientID, ClientLabel: body.ClientLabel, DeviceType: body.DeviceType, OS: body.OS, Scopes: body.Scopes, Network: requestNetwork(r), Enroll: body.Enroll, EnrolledMachineID: body.EnrolledMachineID, Workspace: body.Workspace})
+		out, err := service.Authorize(r.Context(), auth.DeviceAuthorizationInput{ClientID: body.ClientID, ClientLabel: body.ClientLabel, DeviceType: body.DeviceType, OS: body.OS, Scopes: body.Scopes, Network: requestNetwork(r), Enroll: body.Enroll, EnrolledMachineID: body.EnrolledMachineID, Workspace: body.Workspace, Installation: body.Installation})
 		if writeDeviceError(w, r, err) {
 			return
 		}
@@ -199,11 +200,31 @@ func cliClientSessionsList(service *auth.DeviceService) http.HandlerFunc {
 		}
 		items := make([]map[string]any, 0, len(page.Items))
 		for _, i := range page.Items {
-			items = append(items, map[string]any{"cli_client_session_id": i.ID, "client_id": i.ClientID, "client_label": i.ClientLabel, "device_type": i.DeviceType, "os": i.OS, "scopes": i.Scopes, "state": i.State, "created_at": i.CreatedAt, "approved_at": i.ApprovedAt, "last_used_at": i.LastUsedAt, "revoked_at": i.RevokedAt, "revocation_reason": i.RevocationReason, "current": i.Current})
+			var machine any // null when the session signs in no machine
+			if i.MachineID != "" {
+				machine = i.MachineID
+			}
+			items = append(items, map[string]any{"cli_client_session_id": i.ID, "client_id": i.ClientID, "client_label": i.ClientLabel, "device_type": i.DeviceType, "os": i.OS, "scopes": i.Scopes, "state": i.State, "created_at": i.CreatedAt, "approved_at": i.ApprovedAt, "last_used_at": i.LastUsedAt, "revoked_at": i.RevokedAt, "revocation_reason": i.RevocationReason, "current": i.Current, "machine_id": machine})
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "pagination": map[string]any{"limit": page.Limit, "offset": page.Offset, "total": page.Total, "next_offset": page.NextOffset}}})
 	}
 }
+func cliClientSessionsRevokeOthers(service *auth.DeviceService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, _ := principalFromContext(r.Context())
+		keep := ""
+		if p.Client != nil {
+			keep = p.Client.SessionID
+		}
+		revoked, err := service.RevokeOtherClients(r.Context(), p.User.ID, keep)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Other devices could not be signed out. Retry.", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"revoked": revoked}})
+	}
+}
+
 func cliClientSessionDelete(service *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())

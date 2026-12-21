@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -159,6 +160,9 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			join, err := loginJoin(c.Context, cfg, c.String("workspace"))
 			if err != nil {
 				return err
+			}
+			if join.Installation, err = config.InstallationID(statedir.ConfigDir()); err != nil {
+				return fmt.Errorf("read this computer's installation id: %w", err)
 			}
 			a, err := api.DeviceAuthorize(c.Context, issuer, label, "desktop", runtime.GOOS, join, deps.httpClient())
 			if err != nil {

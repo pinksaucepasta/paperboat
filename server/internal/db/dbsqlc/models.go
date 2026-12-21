@@ -594,6 +594,7 @@ type CLIClientSession struct {
 	UserMachineID      sql.NullString
 	ApiTokenID         sql.NullString
 	RecipeID           sql.NullString
+	InstallationHash   sql.NullString
 }
 
 type CLIRefreshToken struct {
@@ -1148,6 +1149,7 @@ type DeviceGrant struct {
 	EnrolledMachineID   sql.NullString
 	RequestedWorkspace  sql.NullString
 	WorkspaceTeamID     sql.NullString
+	InstallationHash    sql.NullString
 }
 
 type DeviceTokenRedemption struct {

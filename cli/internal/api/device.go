@@ -37,11 +37,13 @@ type DeviceAuthorization struct {
 
 // DeviceJoin tells the server whether approving this login should also add the device: Enroll for
 // a device that is not a machine yet (Workspace is the destination it asks for), or the machine
-// it already is, which only signs it back in.
+// it already is, which only signs it back in; and which installation the login comes from.
 type DeviceJoin struct {
 	Enroll            bool
 	EnrolledMachineID string
 	Workspace         string
+	// Installation is this install's id (config.InstallationID): the new session replaces the install's older one.
+	Installation string
 }
 
 // Validate refuses an approval link the browser should not open: https only, no credentials or fragment, the same
@@ -62,6 +64,9 @@ func DeviceAuthorize(ctx context.Context, baseURL, label, deviceType, osName str
 		scopes = AppScopes
 	}
 	body := map[string]any{"client_id": ClientID, "client_label": label, "device_type": deviceType, "os": osName, "scopes": scopes}
+	if join.Installation != "" {
+		body["installation_id"] = join.Installation
+	}
 	if join.Enroll {
 		body["enroll"] = true
 		if join.Workspace != "" {

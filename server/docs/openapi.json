@@ -5204,6 +5204,13 @@
             "type": "string",
             "maxLength": 64,
             "description": "Workspace the device asked to join: personal or a team slug. Only with enroll."
+          },
+          "installation_id": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Random id this install of pb or the app keeps across sign-ins. The approved login's session replaces the installation's older sessions."
           }
         }
       },
@@ -5843,7 +5850,8 @@
           "last_used_at",
           "revoked_at",
           "revocation_reason",
-          "current"
+          "current",
+          "machine_id"
         ],
         "properties": {
           "cli_client_session_id": {
@@ -5927,6 +5935,13 @@
           },
           "current": {
             "type": "boolean"
+          },
+          "machine_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The paired machine this session signs in; client_label is then the machine's name."
           }
         }
       },
@@ -32222,7 +32237,7 @@
     "/v1/auth/cli-client-sessions": {
       "get": {
         "summary": "List authorized Paperboat clients",
-        "description": "Cookie authentication requires no bearer scope. Bearer authentication requires account:read.",
+        "description": "Cookie authentication requires no bearer scope. Bearer authentication requires account:read. Lists pb and app sign-ins and machine logins, most recently used first; API token and recipe sessions are not listed. state=active lists sessions that can still refresh.",
         "security": [
           {
             "cookieSession": []
@@ -32294,6 +32309,62 @@
           }
         },
         "operationId": "get_v1_auth_cli_client_sessions"
+      }
+    },
+    "/v1/auth/cli-client-sessions/revoke-others": {
+      "post": {
+        "summary": "Sign out all other devices",
+        "description": "Revokes every listed active session of the account except the caller's own. Cookie authentication requires CSRF. Bearer authentication requires clients:revoke.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "responses": {
+          "200": {
+            "description": "Sessions revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    }
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "revoked"
+                      ],
+                      "properties": {
+                        "revoked": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_auth_cli_client_sessions_revoke_others"
       }
     },
     "/v1/auth/cli-client-sessions/{cli_client_session_id}": {
