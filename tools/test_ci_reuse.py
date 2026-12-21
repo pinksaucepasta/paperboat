@@ -76,9 +76,10 @@ class Keys(unittest.TestCase):
                 self.assertEqual(self.changed(path), readers)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
-    def test_mobile_reads_mobile_cli_and_shared_and_not_the_server(self):
+    def test_mobile_reads_mobile_cli_console_and_shared_and_not_the_server(self):
+        # console: the workflow's device icon check runs the console against a stub
         for path, reruns in (("mobile/file.txt", True), ("cli/file.txt", True), ("shared/file.txt", True), ("cli/cmd/pb/a_test.go", True),
-                             ("server/file.txt", False), ("server/a_test.go", False), ("console/file.txt", False)):
+                             ("console/file.txt", True), ("server/file.txt", False), ("server/a_test.go", False)):
             with self.subTest(path=path):
                 self.assertEqual("mobile" in self.changed(path), reruns)
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
@@ -312,13 +313,13 @@ class Table(unittest.TestCase):
         import yaml
         text = (ROOT / ".github/workflows/mobile.yml").read_text()
         jobs = yaml.safe_load(text)["jobs"]
-        self.assertEqual([jobs[j]["name"] for j in ("flutter", "apk", "go", "pages")], ci_reuse.GROUPS["mobile"][1])
-        for name in ("flutter", "apk", "go", "pages"):  # a failed `changes` runs the job: it only ever skips on a clear reuse
+        self.assertEqual([jobs[j]["name"] for j in ("flutter", "apk", "go", "pages", "console")], ci_reuse.GROUPS["mobile"][1])
+        for name in ("flutter", "apk", "go", "pages", "console"):  # a failed `changes` runs the job: it only ever skips on a clear reuse
             self.assertEqual(jobs[name]["needs"], "changes")
             self.assertIn("needs.changes.outputs.run != 'false'", jobs[name]["if"])
         self.assertTrue(f'ci_reuse.py hit "{ci_reuse.GROUPS["mobile"][1][1]}"' in text, "the plan step asks about a job of the group")
         self.assertEqual(jobs["record"]["permissions"], {"contents": "write"})
-        self.assertEqual(set(jobs["record"]["needs"]), {"changes", "flutter", "apk", "go", "pages"})
+        self.assertEqual(set(jobs["record"]["needs"]), {"changes", "flutter", "apk", "go", "pages", "console"})
         self.assertTrue("ci_reuse.py mark mobile" in text, "the record job marks the group")
 
 

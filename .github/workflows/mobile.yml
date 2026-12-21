@@ -332,8 +332,8 @@ jobs:
   # The commit's inputs were green: the next push with the same inputs reuses it. A failed recording only costs that reuse.
   record:
     name: record the green result
-    needs: [changes, flutter, apk, go, pages]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run == 'true' && needs.flutter.result == 'success' && needs.apk.result == 'success' && needs.go.result == 'success' && needs.pages.result == 'success' }}
+    needs: [changes, flutter, apk, go, pages, console]
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run == 'true' && needs.flutter.result == 'success' && needs.apk.result == 'success' && needs.go.result == 'success' && needs.pages.result == 'success' && needs.console.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
