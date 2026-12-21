@@ -57,7 +57,8 @@ export function RecordingPlayer({ id }: { id: string }) {
 
 /** What this is a recording of (a `pb exec` one: its command, from the decrypted header), on which machine and when. */
 function RecordingHeader({ cast, machineId }: { cast: Cast; machineId: string }) {
-  const machine = useMachines().data?.find((entry) => entry.id === machineId)
+  const machines = useMachines()
+  const machine = machines.data?.find((entry) => entry.id === machineId)
   return (
     <div className="flex flex-col gap-1" data-recording-exec={cast.exec ? "" : undefined}>
       {cast.exec ? (
@@ -74,7 +75,7 @@ function RecordingHeader({ cast, machineId }: { cast: Cast; machineId: string })
               {machine.alias}
             </Link>
           ) : (
-            "On a removed machine"
+            machines.data && "On a removed machine"
           )}
           {cast.exec?.runAs && ` as ${cast.exec.runAs}`}
         </span>
