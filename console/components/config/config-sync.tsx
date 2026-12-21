@@ -220,12 +220,12 @@ function MachineTable(props: {
     <>
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="w-[20%]" />
+          <col className="md:w-[20%]" />
           <col className="hidden md:table-column" />
           <col className="hidden w-[18%] lg:table-column" />
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[8%] sm:table-column" />
-          <col className="w-[22%]" />
+          <col className="w-[45%] sm:w-[22%]" />
           <col className="hidden w-[14%] sm:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -268,6 +268,11 @@ function MachineTable(props: {
                   >
                     {environment.alias}
                   </Link>
+                  {environment.repository_name && (
+                    <span className="mt-1 block truncate text-xs text-muted-foreground md:hidden">
+                      {environment.repository_name}
+                    </span>
+                  )}
                 </td>
                 <td className="hidden truncate text-muted-foreground md:table-cell">{environment.repository_name}</td>
                 <td className="hidden truncate text-muted-foreground lg:table-cell">

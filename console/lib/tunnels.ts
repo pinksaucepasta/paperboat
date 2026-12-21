@@ -62,22 +62,18 @@ export const previewsPageQuery = (options: {
     refetchInterval: 10_000,
   })
 
-/** How many live and ended previews there are, from the server's totals. */
-export const previewCountsQuery = (workspace: string, machine?: string) =>
+/** How many live, or ended, previews there are, from the server's total. */
+export const previewTotalQuery = (workspace: string, ended: boolean, machine?: string) =>
   queryOptions({
-    queryKey: [...tunnelKeys.previews(workspace), "counts", machine ?? ""],
-    queryFn: async ({ signal }) => {
-      const total = async (state: string) =>
-        (
-          await api<Data<"/v1/previews">>(
-            `previews?${new URLSearchParams({ workspace, state, limit: "1", ...(machine && { machine_id: machine }) })}`,
-            { signal },
-          )
-        ).total
-      const [live, ended] = await Promise.all([total("active"), total("ended")])
-      return { live, ended }
-    },
-    refetchInterval: 10_000,
+    queryKey: [...tunnelKeys.previews(workspace), "total", ended, machine ?? ""] as readonly unknown[],
+    queryFn: async ({ signal }) =>
+      (
+        await api<Data<"/v1/previews">>(
+          `previews?${new URLSearchParams({ workspace, state: ended ? "ended" : "active", limit: "1", ...(machine && { machine_id: machine }) })}`,
+          { signal },
+        )
+      ).total,
+    refetchInterval: 30_000,
   })
 
 /** One page of the workspace's tunnels (deleted ones are left out by the server). */

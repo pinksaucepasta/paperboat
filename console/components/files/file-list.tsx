@@ -135,6 +135,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <FolderIcon />
           </EmptyMedia>
           <EmptyTitle>{machine?.alias ?? "This machine"} is offline</EmptyTitle>
+          <EmptyDescription>Its files are kept on the machine, so they show again when it’s back online.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -229,16 +230,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>
           )}
           {inbox.isError && !outdated && (
-            <p className="text-sm text-muted-foreground">
-              Couldn’t read {owner.alias}’s Inbox. <ErrorMessage error={inbox.error} />{" "}
-              <button
-                type="button"
-                className="underline-offset-4 hover:text-foreground hover:underline"
-                onClick={() => void inbox.refetch()}
-              >
-                Try again
-              </button>
-            </p>
+            <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
           {outdated && (
             <p className="text-sm text-muted-foreground">Update Paperboat on {owner.alias} to browse its Inbox here.</p>
@@ -322,6 +314,10 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
           ) : (
             <span className="truncate-x font-medium trim-cap">{file.name}</span>
           )}
+        </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+          {formatBytes(file.size)} · <Time iso={file.received_at} relative />
         </div>
       </td>
       <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">

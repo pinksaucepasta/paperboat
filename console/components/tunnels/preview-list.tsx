@@ -10,7 +10,7 @@ import {
   tunnelKeys,
   hostOf,
   originLabel,
-  previewCountsQuery,
+  previewTotalQuery,
   previewQuery,
   previewsPageQuery,
   stopPreview,
@@ -34,6 +34,7 @@ import { useLastCount } from "@/lib/last-count"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { useViewTotals } from "@/lib/use-view-totals"
 
 type View = "live" | "ended"
 
@@ -115,12 +116,18 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   const q = useDeferredValue(search.trim())
   const ws = workspace?.id ?? ""
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
-  const counts = useApiQuery({ ...previewCountsQuery(ws, scope ?? undefined), enabled: Boolean(workspace) })
   const query = useApiQuery({
     ...previewsPageQuery({ workspace: ws, ended: view === "ended", q, page: pages.page, machine: scope ?? undefined }),
     enabled: Boolean(workspace),
   })
   const shown = query.data?.items ?? []
+  const [live, over] = useViewTotals(
+    [previewTotalQuery(ws, false, scope ?? undefined), previewTotalQuery(ws, true, scope ?? undefined)],
+    view === "live" ? 0 : 1,
+    query,
+    { searching: q !== "", enabled: Boolean(workspace) },
+  )
+  const total = live === undefined || over === undefined ? undefined : live + over
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(`previews:${workspaceId}:${scope ?? ""}:${view}`, query.data ? shown.length : undefined)
@@ -128,7 +135,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   // Whether there were no previews last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
     `previews-empty:${workspaceId}:${scope ?? ""}`,
-    counts.data ? Number(counts.data.live + counts.data.ended === 0) : undefined,
+    total === undefined ? undefined : Number(total === 0),
   )
   const empty = (
     <Empty className="py-16">
@@ -146,8 +153,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
       </EmptyContent>
     </Empty>
   )
-  if ((counts.data ? counts.data.live + counts.data.ended === 0 : lastEmpty === 1) && !q) return empty
-  const remembered = lastEmpty === undefined && counts.isPending && !q
+  if ((total === undefined ? lastEmpty === 1 : total === 0) && !q) return empty
+  const remembered = lastEmpty === undefined && total === undefined && !q
 
   const list = (
     <section className="flex flex-col gap-3">
@@ -160,8 +167,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
           value={view}
           onChange={setView}
           views={[
-            { value: "live", label: "Live", count: counts.data?.live },
-            { value: "ended", label: "Ended", count: counts.data?.ended },
+            { value: "live", label: "Live", count: live },
+            { value: "ended", label: "Ended", count: over },
           ]}
         />
         <div className="ml-auto flex gap-2">
@@ -193,7 +200,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
             {query.isPending ? (
               <TableRowsSkeleton
                 rows={
-                  lastRows ?? Math.min((view === "live" ? counts.data?.live : counts.data?.ended) ?? 12, cursorPageSize)
+                  lastRows ?? Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
                 }
                 columns={[
                   { bar: "w-56" },
