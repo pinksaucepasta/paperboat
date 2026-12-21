@@ -317,7 +317,7 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
               >
                 {file.name}
               </a>
-              <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+              <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
             </>
           ) : (
             <span className="truncate-x font-medium trim-cap">{file.name}</span>

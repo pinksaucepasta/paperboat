@@ -1,12 +1,9 @@
 "use client"
 
 import {
-  ArrowSquareOutIcon,
-  CaretDownIcon,
   CircleNotchIcon,
   PauseIcon,
   PlayIcon,
-  PlusIcon,
   ShieldWarningIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
@@ -14,10 +11,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
-import { useApiQuery, useMachines } from "@/lib/api"
+import { useApiQuery } from "@/lib/api"
 import { toast } from "sonner"
 import { addressChangeReason, hostOf, patchTunnel, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
-import { CopyRow } from "@/components/copy-button"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
@@ -40,18 +36,19 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGated } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, audiences, isGated, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import {
+  AudienceRow,
+  LinkActions,
+  LinkAddress,
+  LinkHeader,
+  LinkPageSkeleton,
+  OnMachine,
+} from "@/components/tunnels/link-page"
 
 /**
  * A tunnel's page, laid out like a machine's Overview: who and where it serves, the hostnames
@@ -76,7 +73,7 @@ export function TunnelPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !tunnel ? (
-          <TunnelSkeleton />
+          <LinkPageSkeleton titled details={["Created", "Expires", "Tunnel ID"]} />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
@@ -85,136 +82,68 @@ export function TunnelPage({ id }: { id: string }) {
   )
 }
 
-/**
- * The loaded page with placeholders for its values: title and status lines at their line heights,
- * Pause (a running tunnel, the usual case) and Open, the Details labels, the hostnames section and
- * the danger zone as they are.
- */
-function TunnelSkeleton() {
-  const inert = { tabIndex: -1, "aria-hidden": true, className: "pointer-events-none" } as const
-  return (
-    <>
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <Skeleton className="my-1 h-6 w-48" />
-          <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
-        </div>
-        <Button variant="secondary" size="lg" {...inert}>
-          <PauseIcon data-icon="inline-start" />
-          Pause
-        </Button>
-        <Button size="lg" {...inert}>
-          <ArrowSquareOutIcon data-icon="inline-start" />
-          Open
-        </Button>
-      </div>
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Details" />
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          {["Address", "Machine", "Who can open it", "Created", "Tunnel ID", "Expires"].map((label) => (
-            <Detail key={label} label={label}>
-              <Skeleton className="h-4 w-32 max-w-full" />
-            </Detail>
-          ))}
-        </dl>
-      </section>
-      <section className="flex flex-col gap-3">
-        <SectionHeading
-          title="Public hostnames"
-          action={
-            <Button variant="secondary" size="sm" {...inert}>
-              <PlusIcon data-icon="inline-start" />
-              Add
-            </Button>
-          }
-        />
-        <div className="flex h-12 items-center border-y border-divider">
-          <Skeleton className="h-4 w-1/3" />
-        </div>
-      </section>
-      <DangerZone
-        title="Delete tunnel"
-        description="Its address and public hostnames stop working for good."
-        action="Delete"
-        onAction={() => {}}
-      />
-    </>
-  )
-}
-
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
   const { toggle, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
-  const machines = useMachines()
-  const machine = machines.data?.find((entry) => entry.id === tunnel.created_by_host_id)
 
   return (
     <>
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <TunnelTitle tunnel={tunnel} />
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+      <LinkHeader
+        title={<TunnelTitle tunnel={tunnel} />}
+        link={<AddressValue tunnel={tunnel} />}
+        state={
+          <>
             <TunnelStatus tunnel={tunnel} />
-            <a
-              href={tunnel.stable_endpoint}
-              target="_blank"
-              rel="noopener"
-              className="font-mono text-code underline-offset-4 hover:text-foreground hover:underline"
-            >
-              {hostOf(tunnel.stable_endpoint)}
-            </a>
-          </div>
-        </div>
+            <OnMachine id={tunnel.created_by_host_id} tab="tunnels" />
+            {tunnel.expires_at && (
+              <>
+                <span aria-hidden>·</span>
+                <span>
+                  ends <Time iso={tunnel.expires_at} relative />
+                </span>
+              </>
+            )}
+          </>
+        }
+      >
         <Button variant="secondary" size="lg" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
           {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
-        <Button
-          size="lg"
-          render={<a href={tunnel.stable_endpoint} target="_blank" rel="noopener" />}
-          nativeButton={false}
-        >
-          <ArrowSquareOutIcon data-icon="inline-start" />
-          Open
-        </Button>
-      </div>
+        <LinkActions href={tunnel.stable_endpoint} />
+      </LinkHeader>
 
       <HealthNotice tunnel={tunnel} />
       <FloodNotice tunnel={tunnel} />
 
-      <section className="flex flex-col gap-3">
-        <SectionHeading title="Details" />
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          <Detail label="Address" control>
-            <AddressValue tunnel={tunnel} />
-          </Detail>
-          <Detail label="Machine">
-            {machine ? (
-              <Link href={`/machines/${machine.id}/tunnels`} className="underline-offset-4 hover:underline">
-                {machine.alias}
-              </Link>
-            ) : undefined}
-          </Detail>
-          <Detail label="Who can open it" control>
-            <AccessValue tunnel={tunnel} />
-          </Detail>
-          <Detail label="Created">
-            <Time iso={tunnel.created_at} />
-          </Detail>
-          <Detail label="Tunnel ID" mono copy={tunnel.id}>
-            {tunnel.id}
-          </Detail>
-          <Detail label="Expires">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
-        </dl>
-      </section>
-
       <TunnelHostnames tunnel={tunnel} />
 
-      <TunnelViewers tunnel={tunnel} />
+      <Section title="Who can open it">
+        <AccessValue tunnel={tunnel} />
+        <TunnelViewers tunnel={tunnel} />
+      </Section>
 
       <IpRules kind="tunnel" id={tunnel.id} />
 
-      <ShareWithTeam kind="tunnel" id={tunnel.id} ownerTeam={tunnel.owner_team_id} />
+      <ShareWithTeam
+        kind="tunnel"
+        id={tunnel.id}
+        ownerTeam={tunnel.owner_team_id}
+        attached={tunnel.attached_team_ids}
+      />
+
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Details" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <Detail label="Created">
+            <Time iso={tunnel.created_at} />
+          </Detail>
+          <Detail label="Expires">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
+          <Detail label="Tunnel ID" mono copy={tunnel.id}>
+            {tunnel.id}
+          </Detail>
+        </dl>
+      </section>
 
       <DangerZone
         title="Delete tunnel"
@@ -263,17 +192,14 @@ function FloodNotice({ tunnel }: { tunnel: Tunnel }) {
   )
 }
 
-/** The managed address, copied on click. It is generated; only the tunnel's name changes. */
+/** The managed address and its pencil, with how a move to a new one is going. */
 function AddressValue({ tunnel }: { tunnel: Tunnel }) {
-  const host = hostOf(tunnel.stable_endpoint)
   const change = tunnel.address_change
   useAddressMoveDone(tunnel)
   return (
     <div className="flex min-w-0 flex-col gap-1" data-address-change={change?.state ?? "none"}>
       <div className="flex min-w-0 items-center gap-1">
-        <CopyRow value={host} className="-ml-2.5 min-w-0 font-mono text-code">
-          {host}
-        </CopyRow>
+        <LinkAddress href={tunnel.stable_endpoint} />
         <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />
       </div>
       {change?.state === "moving" && (
@@ -312,9 +238,7 @@ function useAddressMoveDone(tunnel: Tunnel) {
   }, [moving, host])
 }
 
-const audiences = { public: "Anyone with the address", private: "You and allowed viewers" } as const
-
-/** Who can open the tunnel, changed from a caret menu like the machine's Keep awake. */
+/** Who can open the tunnel; opening it up asks first. */
 function AccessValue({ tunnel }: { tunnel: Tunnel }) {
   const queryClient = useQueryClient()
   const workspaceGated = useBrowserGated()
@@ -329,45 +253,45 @@ function AccessValue({ tunnel }: { tunnel: Tunnel }) {
     },
     onError: (error) => errorToast("Couldn’t change who can open it", error),
   })
-  const choose = (mode: string) => {
+  const choose = (mode: Audience) => {
     if (mode === tunnel.access_mode) return
     if (mode === "public") setConfirmPublic(true)
     else save.mutate("private")
   }
+  const options = audiences(gated)
   return (
-    <div className="flex flex-col items-start gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={save.isPending}
-          className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          {tunnel.access_mode === "public" ? publicLabel(gated) : audiences[tunnel.access_mode]}
-          <CaretDownIcon className="size-3.5 text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-60">
-          <DropdownMenuRadioGroup value={tunnel.access_mode} onValueChange={choose}>
-            <DropdownMenuRadioItem value="public">{publicLabel(gated)}</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="private">{audiences.private}, after signing in</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {gated && tunnel.access_mode === "public" && <GatedNote upgradeHref={upgradeHref(tunnel.upgrade_url)} />}
+    <>
+      <AudienceRow
+        {...options[tunnel.access_mode]}
+        choice={
+          <AudienceChoice
+            name="tunnel"
+            value={tunnel.access_mode}
+            gated={gated}
+            onChange={choose}
+            disabled={save.isPending}
+            upgradeUrl={tunnel.upgrade_url}
+          />
+        }
+      />
       <AlertDialog open={confirmPublic} onOpenChange={setConfirmPublic}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Make {tunnel.name} public?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {gated ? `Open ${tunnel.name} to APIs and webhooks?` : `Make ${tunnel.name} public?`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {gated
-                ? `Anyone with ${hostOf(tunnel.stable_endpoint)} can reach it from APIs and webhooks without signing in. ${gatedNote}`
+                ? `APIs and webhooks reach ${hostOf(tunnel.stable_endpoint)} without signing in. In a browser, only you can open it.`
                 : `Anyone with ${hostOf(tunnel.stable_endpoint)} can reach this service without signing in. Only the app’s own login protects it.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => save.mutate("public")}>Make public</AlertDialogAction>
+            <AlertDialogAction onClick={() => save.mutate("public")}>{gated ? "Open" : "Make public"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }

@@ -31,6 +31,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -44,12 +45,7 @@ import { ErrorMessage } from "@/components/error-reference"
 export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string, string> }) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
-  if (identity.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={identity.error} />
-      </p>
-    )
+  if (identity.isError) return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">

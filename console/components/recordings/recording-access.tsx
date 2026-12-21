@@ -30,7 +30,7 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
       <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm">
         <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1">
-          {waiting === 1 ? "One person can replay but can't" : `${waiting} people can replay but can't`} open recordings
+          {waiting === 1 ? "One person can replay but can’t" : `${waiting} people can replay but can’t`} open recordings
           yet.
         </span>
         <Button

@@ -13,6 +13,7 @@ import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { createPreview, hostOf, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
+import { Choice } from "@/components/choice"
 import { CopyRow } from "@/components/copy-button"
 import { HostnameInput } from "@/components/domains/hostname-input"
 import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
@@ -21,8 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { GatedNote, publicLabel, useBrowserGated } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -31,6 +31,7 @@ const lifetimes = [
   { hours: 8, label: "8 hours" },
   { hours: 24, label: "24 hours" },
 ]
+const addresses = { generated: "Generated address", own: "Address on your domain" } as const
 
 /**
  * The New preview button. With `onOpen` it only asks to open the dialog, which the caller mounts where a
@@ -63,7 +64,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
   const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
   const target = chosen ?? machines.data?.find(canPreview)
   const port = usePort()
-  const [access, setAccess] = useShellState<Preview["access_mode"]>("tunnels/new-preview.tsx:access", "public")
+  const [access, setAccess] = useShellState<Audience>("tunnels/new-preview.tsx:access", "public")
   const [hours, setHours] = useShellState("tunnels/new-preview.tsx:hours", 1)
   // "Generated" (a random address) or a name on one of your domains.
   const [ownAddress, setOwnAddress] = useShellState("tunnels/new-preview.tsx:ownAddress", false)
@@ -72,6 +73,19 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
     ownAddress && hostname && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(hostname)
       ? "Enter an address like demo.acme.dev."
       : undefined
+
+  // Why Create is off when it is about the machine; a wrong port shows on its field.
+  const problem = !machines.data
+    ? undefined
+    : !target
+      ? machines.data.length
+        ? "None of your machines can run a preview right now. Bring one online first."
+        : "Add a machine first. Previews run on it."
+      : canPreview(target)
+        ? undefined
+        : target.online
+          ? `${target.alias} can’t run previews.`
+          : `${target.alias} is offline. Bring it online or choose another machine.`
 
   const track = useTrack()
   const create = useMutation({
@@ -125,68 +139,41 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
                 />
               </Field>
             </div>
-            <Field className="min-w-0 gap-1.5">
-              <FieldLabel>Address</FieldLabel>
-              <ToggleGroup
-                value={[ownAddress ? "own" : "generated"]}
-                onValueChange={(value) => value[0] && setOwnAddress(value[0] === "own")}
-                variant="outline"
-                spacing={0}
-                className="w-full"
-              >
-                <ToggleGroupItem value="generated" className="h-8 flex-1 text-sm">
-                  Generated
-                </ToggleGroupItem>
-                <ToggleGroupItem value="own" className="h-8 flex-1 text-sm">
-                  On your domain
-                </ToggleGroupItem>
-              </ToggleGroup>
+            {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+            {/* The defaults, each changeable in place; the port is the only thing to check. */}
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} />
+                <span aria-hidden>·</span>
+                <Choice
+                  name="preview-lifetime"
+                  label={lifetimes.find((entry) => entry.hours === hours)!.label}
+                  value={String(hours)}
+                  options={lifetimes.map((entry) => ({ value: String(entry.hours), label: entry.label }))}
+                  onChange={(value) => setHours(Number(value))}
+                />
+                <span aria-hidden>·</span>
+                <Choice
+                  name="preview-address"
+                  label={ownAddress ? addresses.own : addresses.generated}
+                  value={ownAddress ? "own" : "generated"}
+                  options={Object.entries(addresses).map(([value, label]) => ({ value, label }))}
+                  onChange={(value) => setOwnAddress(value === "own")}
+                />
+              </div>
               {ownAddress && (
-                <>
+                <Field className="gap-1.5">
                   <HostnameInput
+                    autoFocus
                     value={hostname}
                     onChange={setHostname}
                     invalid={Boolean(hostnameProblem)}
                     placeholder="demo"
                   />
                   {hostnameProblem && <FieldError>{hostnameProblem}</FieldError>}
-                </>
+                </Field>
               )}
-            </Field>
-            <Field className="gap-1.5">
-              <FieldLabel>Who can open it</FieldLabel>
-              <ToggleGroup
-                value={[access]}
-                onValueChange={(value) => value[0] && setAccess(value[0] as Preview["access_mode"])}
-                variant="outline"
-                spacing={0}
-                className="w-full"
-              >
-                <ToggleGroupItem value="public" className="h-8 flex-1 text-sm">
-                  {publicLabel(gated)}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="private" className="h-8 flex-1 text-sm">
-                  Only you
-                </ToggleGroupItem>
-              </ToggleGroup>
-              {gated && access === "public" && <GatedNote />}
-            </Field>
-            <Field className="gap-1.5">
-              <FieldLabel>Ends after</FieldLabel>
-              <ToggleGroup
-                value={[String(hours)]}
-                onValueChange={(value) => value[0] && setHours(Number(value[0]))}
-                variant="outline"
-                spacing={0}
-                className="w-full"
-              >
-                {lifetimes.map((entry) => (
-                  <ToggleGroupItem key={entry.hours} value={String(entry.hours)} className="h-8 flex-1 text-sm">
-                    {entry.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </Field>
+            </div>
             {isLimitReached(create.error) ? (
               <LimitReached error={create.error} />
             ) : (

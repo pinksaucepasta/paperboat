@@ -1,0 +1,525 @@
+// A stub control plane with believable rows for the pages people use every day: Previews, Tunnels, Terminals, Recordings,
+// Files, Config sync, Team, Usage, Billing, Account and CLI approval. Nothing real is read or sent.
+//   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
+//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
+// The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
+// pages), "failing" (every list answers 503), "slow" (reads never answer). Selecting the workspace works as in production
+// (pb-workspace: "personal" or "acme").
+import { createServer } from "node:http"
+import { readFileSync } from "node:fs"
+
+const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
+const now = Date.now()
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+const GB = 1e9
+const ago = (ms) => new Date(now - ms).toISOString()
+const ahead = (ms) => new Date(now + ms).toISOString()
+
+const deref = (schema) => (schema?.$ref ? deref(spec.components.schemas[schema.$ref.split("/").pop()]) : schema)
+function sample(schema, depth = 0) {
+  schema = deref(schema)
+  if (!schema || depth > 6) return null
+  if (schema.allOf) return Object.assign({}, ...schema.allOf.map((part) => sample(part, depth + 1)))
+  if (schema.oneOf || schema.anyOf) return sample((schema.oneOf ?? schema.anyOf)[0], depth + 1)
+  if (schema.const !== undefined) return schema.const
+  if (schema.enum) return schema.enum[0]
+  const type = Array.isArray(schema.type) ? (schema.type.includes("null") ? "null" : schema.type[0]) : schema.type
+  switch (type) {
+    case "object":
+      return Object.fromEntries((schema.required ?? []).map((name) => [name, sample(schema.properties?.[name], depth + 1)]))
+    case "array":
+      return []
+    case "integer":
+    case "number":
+      return 0
+    case "boolean":
+      return false
+    case "string":
+      return schema.format === "date-time" ? ago(hour) : ""
+    default:
+      return null
+  }
+}
+const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
+const templates = Object.entries(spec.paths).map(([path, item]) => ({
+  re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
+  schema: item.get?.responses?.["200"]?.content?.["application/json"]?.schema,
+}))
+const answerFor = (path) => {
+  const hit = templates.find((t) => t.re.test(`/v1/${path}`) && t.schema)
+  const body = hit && sample(hit.schema)
+  return body && "data" in body ? body.data : body
+}
+
+const me = { id: "acc_0", email: "ana@example.test", display_name: "Ana Kovač", status: "active", role: "user", workos_subject: "sub_1" }
+const cap = { configured: true, observed: true }
+const machine = (id, alias, platform, online, over = {}) =>
+  named("Machine", {
+    id,
+    alias,
+    platform,
+    online,
+    ownership: "personal",
+    owner_account: me.id,
+    state: online ? "online" : "offline",
+    seat_state: "active",
+    architecture: "arm64",
+    can_manage: true,
+    network_approved: true,
+    permissions: ["terminal", "files", "ssh", "preview", "config", "access"],
+    capabilities: { terminal_host: cap, session_host: cap, file_receive: cap, preview_launch: cap, keep_awake: cap, environment_injection: cap },
+    assigned_ip: `100.64.0.${id.slice(1)}`,
+    last_seen_at: online ? ago(5_000) : ago(26 * hour),
+    enrolled_at: ago(40 * day),
+    tags: [],
+    ...over,
+  })
+const machines = [
+  machine("m1", "homelab", "linux", true),
+  machine("m2", "macbook", "darwin", true),
+  machine("m3", "build-runner", "linux", true),
+  machine("m4", "old-thinkpad", "windows", false),
+]
+const alias = (id) => machines.find((m) => m.id === id).alias
+
+const preview = (id, label, over = {}) =>
+  named("PreviewLease", {
+    id: `preview_${id}`,
+    route_id: `route_${id}`,
+    account_id: me.id,
+    actor_id: me.id,
+    owner_machine_id: "m1",
+    owner_session_kind: "local_lease",
+    target: { scheme: "http", address: "localhost:3000" },
+    access_mode: "public",
+    endpoint: `https://${label}.preview.example.test`,
+    lease_deadline: ahead(45 * minute),
+    user_deadline: ahead(45 * minute),
+    state: "ready",
+    allocation_state: "ready",
+    edge_state: "ready",
+    origin_state: "ready",
+    endpoint_state: "ready",
+    created_at: ago(15 * minute),
+    last_renewed_at: ago(minute),
+    domains: [],
+    ...over,
+  })
+const previews = [
+  preview("p1", "brave-otter-41"),
+  preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null, owner_session_kind: "foreground" }),
+  preview("p3", "misty-harbor-88", { owner_machine_id: "m3", state: "origin_unavailable", origin_state: "unavailable", target: { scheme: "http", address: "localhost:8080" }, user_deadline: ahead(7 * hour) }),
+]
+const endedPreviews = Array.from({ length: 6 }, (_, i) =>
+  preview(`e${i}`, `ended-reef-${i}`, { state: "stopped", endpoint_state: "ended", endpoint: "", user_deadline: ago((i + 1) * 9 * hour), lease_deadline: ago((i + 1) * 9 * hour), last_renewed_at: ago((i + 1) * 9 * hour) }),
+)
+
+const tunnel = (id, name, over = {}) =>
+  named("Tunnel", {
+    id: `tunnel_${id}`,
+    account_id: me.id,
+    name,
+    desired_state: "active",
+    access_mode: "public",
+    generation: 1,
+    etag: '"1"',
+    stable_endpoint: `https://${name}.tunnel.example.test`,
+    created_by_host_id: "m1",
+    summary_code: "ready",
+    created_at: ago(20 * day),
+    updated_at: ago(day),
+    expires_at: null,
+    ...over,
+  })
+const tunnels = [
+  tunnel("t1", "grafana"),
+  tunnel("t2", "home-assistant", { access_mode: "private" }),
+  tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable" }),
+  tunnel("t4", "webhooks", { desired_state: "paused", created_by_host_id: "m2" }),
+]
+const route = (id, host, over = {}) =>
+  named("TunnelRoute", {
+    id,
+    tunnel_id: "tunnel_t1",
+    name: "main",
+    protocol: "http",
+    host_match: host,
+    path_prefix: null,
+    origin: { scheme: "http", address: "localhost:3000", preserve_host: false },
+    priority: 1,
+    desired_state: "active",
+    generation: 1,
+    etag: '"1"',
+    ...over,
+  })
+const routes = [
+  route("r1", { type: "managed_exact", hostname: "grafana.tunnel.example.test" }),
+  route("r2", { type: "exact", hostname: "status.example.test" }, { name: "status", path_prefix: "/api", origin: { scheme: "http", address: "localhost:9090", preserve_host: false } }),
+]
+const routeDomains = [
+  named("TunnelDomain", { id: "d1", tunnel_id: "tunnel_t1", route_id: "r2", hostname: "status.example.test", match_type: "exact", state: "ready", etag: '"1"' }),
+]
+
+const terminal = (id, name, over = {}) => {
+  const machineId = over.machine_id ?? "m1"
+  return named("SharedTerminalSession", {
+    id: `term_${id}`,
+    name,
+    title: "",
+    machine: machineId,
+    started_in: "/home/ana",
+    current_directory: "/home/ana/src/api",
+    foreground_process: "",
+    state: "detached",
+    role: "owner",
+    can_manage: true,
+    owner_account: me.id,
+    desired_state: "open",
+    runtime_state: "running",
+    participants: [],
+    participants_available: false,
+    target: { kind: "machine", id: machineId, name: alias(machineId), machine_id: machineId, machine_generation: 1, status: "online", reason: "" },
+    ...over,
+  })
+}
+const openTerminals = [
+  terminal("1", "api server", { state: "attached", title: "vim main.go", foreground_process: "vim" }),
+  terminal("2", "deploy logs", { machine_id: "m3", foreground_process: "tail" }),
+  terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
+  terminal("4", "backup job", { machine_id: "m4", state: "unavailable", target: { kind: "machine", id: "m4", name: "old-thinkpad", machine_id: "m4", machine_generation: 1, status: "offline", reason: "" } }),
+]
+const closedTerminals = ["exited", "user_closed", "host_closed", "host_gone"].map((closed_reason, i) =>
+  terminal(`c${i}`, ["migrations", "htop", "npm run dev", "old shell"][i], { state: "closed", desired_state: "closed", closed_reason, closed_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]), last_active_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]) }),
+)
+
+const recording = (i, kind, over = {}) =>
+  named("Recording", {
+    id: `rec_${i}`,
+    machine_id: "m1",
+    machine_name: "homelab",
+    session_id: `term_${i}`,
+    kind,
+    command_sealed: kind === "exec" ? "c2VhbGVk" : null,
+    run_as: kind === "exec" ? "ana" : null,
+    exit_code: kind === "exec" ? 0 : null,
+    key_generation: 1,
+    trigger: "manual",
+    started_by: me.id,
+    accounts: [me.id],
+    started_at: ago(i * 5 * hour),
+    ended_at: ago(i * 5 * hour - (kind === "exec" ? 9_000 : 14 * minute)),
+    bytes: kind === "exec" ? 3_200 : 184_000 * i,
+    segments: 1,
+    state: "ended",
+    archived_segments: 0,
+    ...over,
+  })
+const recordings = [
+  recording(1, "terminal", { state: "recording", ended_at: undefined, started_at: ago(6 * minute) }),
+  recording(2, "exec"),
+  recording(3, "exec", { exit_code: 1, machine_id: "m3", machine_name: "build-runner", run_as: "root" }),
+  recording(4, "terminal", { machine_id: "m2", machine_name: "macbook", started_by: "acc_1", accounts: ["acc_1"] }),
+  recording(5, "terminal", { state: "deleted" }),
+  recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
+]
+
+const files = [
+  ["design-review.pdf", 4.2e6, 8 * minute],
+  ["Screenshot 2026-12-20 at 14.02.11.png", 812_000, 2 * hour],
+  ["database-dump.sql.gz", 1.9e9, 26 * hour],
+  ["notes.md", 2_100, 5 * day],
+].map(([name, size, age], i) => ({ id: `f${i}`, name, size, received_at: ago(age), modified_at: ago(age) }))
+
+const emails = ["ana", "ben", "chloe", "dev", "eli"].map((name) => `${name}@example.test`)
+const members = emails.map((email, i) =>
+  named("TeamMember", { account_id: `acc_${i}`, email, display_name: ["Ana Kovač", "Ben Osei", "Chloe Martin", "", "Eli Tran"][i], role: ["owner", "admin", "member", "member", "billing"][i], active: true, membership_generation: 1, joined_at: ago((60 - i * 9) * day) }),
+)
+const teamMachines = machines.slice(0, 3).map((m, i) => named("TeamMachine", { machine_id: m.id, alias: m.alias, owner_account: me.id, owner_team_id: i === 0 ? "acme" : undefined, state: "online", online: true, configured_capabilities: [], generation: 1, active: true }))
+const team = named("TeamTeam", {
+  env_status: "ready",
+  team_id: "acme",
+  owner_account: me.id,
+  display_name: "Acme",
+  generation: 3,
+  approve_new_machines: true,
+  allow_private_access: false,
+  member_count: 5,
+  machine_count: 3,
+  my_role: "owner",
+  machine_requests: [{ machine_id: "m9", alias: "eli-laptop", requested_by: "acc_4", state: "pending", requested_at: ago(hour) }],
+  machine_grants: [
+    { machine_id: "m1", audience: "all_members", capabilities: ["terminal", "exec", "files"], generation: 1, active: true },
+    { machine_id: "m1", audience: "selected_member", account_id: "acc_1", capabilities: ["managed_ssh"], generation: 1, active: true },
+  ],
+})
+const invitations = [
+  named("TeamInvitationSummary", { invitation_id: "inv_1", team_id: "acme", role: "member", state: "pending", email: "farah@example.test", created_by: me.id, created_by_email: me.email, expires_at: ahead(12 * day), created_at: ago(2 * day), last_sent_at: ago(2 * day), delivery_state: "sent" }),
+  named("TeamInvitationSummary", { invitation_id: "inv_2", team_id: "acme", role: "admin", state: "pending", email: "gus.with.a.long.address@engineering.example.test", created_by: "acc_1", created_by_email: "ben@example.test", expires_at: ahead(3 * day), created_at: ago(5 * day), last_sent_at: null, delivery_state: "failed" }),
+]
+
+const syncs = [
+  { machine_id: "m1", state: "healthy", mode: "bidirectional", repository_name: "ana/dotfiles", managed_path_count: 14, source: "machine", last: 4 * minute },
+  { machine_id: "m2", state: "conflict", mode: "bidirectional", repository_name: "ana/dotfiles", managed_path_count: 14, source: "tag_rule", last: 3 * hour, conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "both_changed" }] },
+  { machine_id: "m3", state: "healthy", mode: "pull_only", repository_name: "acme/server-config", managed_path_count: 3, source: "team_default", last: 20 * minute },
+].map(({ last, ...row }) => ({
+  environment_id: `env_${row.machine_id}`,
+  alias: alias(row.machine_id),
+  repository_id: "repo_1",
+  assignment_version: 1,
+  consent_state: "accepted",
+  remote_revision: "abc123",
+  automatic_updates: true,
+  conflicts: [],
+  review: [],
+  skipped: [],
+  recovery_actions: [],
+  last_successful_sync_at: ago(last),
+  last_attempt_at: ago(last),
+  ...row,
+}))
+const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-thinkpad", state: "disabled", mode: "disabled", automatic_updates: false, managed_path_count: 0, conflicts: [], review: [], skipped: [], recovery_actions: [] }
+
+const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
+const personalProducts = [
+  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
+  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
+  product("bandwidth", "Bandwidth", "top_up", 500, "month", { unit_bytes: 100 * GB, max_quantity: 100 }),
+]
+const teamProducts = [
+  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
+  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year"),
+  product("sso-month", "SSO", "team_addon", 10000, "month"),
+  product("scim-month", "SCIM", "team_addon", 10000, "month"),
+  product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
+  product("bandwidth", "Bandwidth", "top_up", 500, "month", { unit_bytes: 100 * GB, max_quantity: 100 }),
+]
+const billing = (over) =>
+  named("BillingWorkspace", {
+    state: "active",
+    can_manage: true,
+    cancel_at_period_end: false,
+    members: 1,
+    usage_bytes: 1.4 * GB,
+    allowance_bytes: 5 * GB,
+    allowance_period_start: ago(18 * day),
+    allowance_period_end: ahead(12 * day),
+    relay_mbit: 100,
+    throttle_mbit: 1,
+    topups: [],
+    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 } },
+    ...over,
+  })
+const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
+const teamBilling = billing({
+  id: "team:acme",
+  product_code: "team-month",
+  product: teamProducts[0],
+  members: 5,
+  seats_bought: 8,
+  seats_used: 7,
+  period_start: ago(18 * day),
+  period_end: ahead(12 * day),
+  allowance_bytes: 1600 * GB,
+  usage_bytes: 420 * GB,
+  allowance_seats: 8,
+  allowance_per_seat_bytes: 200 * GB,
+  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null } },
+})
+
+const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
+const series = Array.from({ length: 168 }, (_, i) => {
+  const wave = 0.5 + 0.5 * Math.sin(i / 9) ** 2
+  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2))]
+  return { start: ago((168 - i) * hour), upload_bytes: by_path.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: by_path.reduce((s, p) => s + p.download_bytes, 0), by_path }
+})
+const totalOf = (mode) => series.flatMap((p) => p.by_path).filter((p) => p.mode === mode).reduce((s, p) => s + p.upload_bytes + p.download_bytes, 0)
+const usage = {
+  start: ago(7 * day),
+  end: ago(0),
+  updated_at: ago(0),
+  coverage: { edge: true, native: true, note: "" },
+  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge"].map((m) => pathBytes(m, totalOf(m))) },
+  series,
+  resources: machines.slice(0, 3).map((m, i) => {
+    const paths = [pathBytes("direct", (4 - i) * GB), pathBytes("relay", i * 0.8 * GB), pathBytes("edge", 0.6 * GB)]
+    return { resource_kind: "machine", resource_id: m.id, resource_name: m.alias, machine_id: m.id, machine_name: m.alias, paths, upload_bytes: paths.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: paths.reduce((s, p) => s + p.download_bytes, 0), path_pagination: { limit: 200, offset: 0, total: 3, next_offset: null } }
+  }),
+  pagination: { limit: 200, offset: 0, total: 3, next_offset: null },
+}
+
+const cliSessions = [
+  { client_label: "macbook", device_type: "desktop", os: "darwin", machine_id: "m2", last: 3 * minute },
+  { client_label: "homelab", device_type: "server", os: "linux", machine_id: "m1", last: hour },
+  { client_label: "Pixel 9", device_type: "app", os: "android", machine_id: null, last: 5 * hour },
+].map(({ last, ...row }, i) => ({ cli_client_session_id: `cli_${i}`, created_at: ago(30 * day), last_used_at: ago(last), expires_at: ahead(60 * day), state: "active", ...row }))
+
+const long = "a-very-long-name-that-somebody-really-gave-to-their-production-machine"
+const longName = (value, i) => `${value}-${long}-${i}`.slice(0, 63)
+const spread = (rows, count, change) => Array.from({ length: count }, (_, i) => ({ ...rows[i % rows.length], ...change(rows[i % rows.length], i) }))
+const manyPreviews = spread(previews, 72, (row, i) => ({ id: `${row.id}_${i}`, endpoint: `https://${longName("preview", i)}.preview.example.test` }))
+const manyTunnels = spread(tunnels, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), stable_endpoint: `https://${longName(row.name, i)}.tunnel.example.test` }))
+const manyTerminals = spread(openTerminals, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), current_directory: `/home/ana/work/${long}/services/api` }))
+const manyRecordings = spread(recordings, 72, (row, i) => ({ id: `${row.id}_${i}`, machine_name: longName(row.machine_name, i) }))
+const manyFiles = spread(files, 60, (row, i) => ({ id: `${row.id}_${i}`, name: `${long}-${i}-${row.name}` }))
+
+/** One page of rows by offset or by cursor, whichever the caller used. */
+function paged(rows, url, field = "items") {
+  const limit = Number(url.searchParams.get("limit") ?? 50)
+  const offset = Number(url.searchParams.get("offset") ?? url.searchParams.get("cursor") ?? 0) || 0
+  const next = offset + limit < rows.length ? offset + limit : null
+  return { [field]: rows.slice(offset, offset + limit), total: rows.length, next_cursor: next === null ? "" : String(next), pagination: { limit, offset, total: rows.length, next_offset: next, next_cursor: next === null ? "" : String(next) } }
+}
+
+function answer(path, url, scenario, wrote) {
+  const empty = scenario === "empty"
+  const many = scenario === "many"
+  const q = (url.searchParams.get("q") ?? "").toLowerCase()
+  const at = url.searchParams.get("machine_id") ?? url.searchParams.get("machine")
+  const pick = (rows, large, machineOf = () => undefined, text = JSON.stringify) =>
+    (empty ? [] : many ? large : rows).filter((row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)))
+  const own = empty ? [] : machines
+  let m
+  switch (path) {
+    case "auth/csrf":
+      return { csrf_token: "stub" }
+    case "me":
+      return me
+    case "me/preferences":
+      return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
+    case "workspaces":
+      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner" }])] }
+    case "announcements":
+      return { banner: null, notices: [], unread: 0 }
+    case "client-configuration":
+      return { ...answerFor(path), installer_base_url: "https://get.example.test", local_access_base_domain: "boats.example.test", preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "run.example.test" }
+    case "machines":
+      return paged(own.filter((row) => !q || row.alias.includes(q)), url)
+    case "machines/overview":
+      return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
+    case "apps":
+      return { total: 0, items: [] }
+    case "previews": {
+      const ended = url.searchParams.get("state") === "ended"
+      return paged(ended ? pick(endedPreviews, endedPreviews, (row) => row.owner_machine_id) : pick(state.previews, manyPreviews, (row) => row.owner_machine_id), url)
+    }
+    case "tunnels":
+      return paged(pick(tunnels, manyTunnels, (row) => row.created_by_host_id), url)
+    case "terminal-sessions": {
+      const closed = url.searchParams.get("closed") === "true"
+      return paged(closed ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id) : pick(openTerminals, manyTerminals, (row) => row.target.machine_id), url, "sessions")
+    }
+    case "config-sync/status": {
+      const wanted = url.searchParams.get("state")
+      const rows = wanted === "disabled" ? [idleSync] : wanted === "conflict" ? syncs.filter((row) => row.state === "conflict") : at ? [...syncs, idleSync] : syncs
+      const page = paged(pick(rows, rows, (row) => row.machine_id), url, "environments")
+      return page
+    }
+    case "config-repositories":
+      return paged(empty ? [] : [{ id: "repo_1", provider: "github", external_ref: "gh_1", display_name: "ana/dotfiles", machine_count: 2 }, { id: "repo_2", provider: "git", external_ref: "git@git.example.test:ana/server-config.git", display_name: "", machine_count: 0 }].map((row) => named("ConfigRepository", row)), url)
+    case "config-repositories/candidates":
+      return { items: ["dotfiles", "infra", "notes"].map((name) => ({ external_id: `gh_${name}`, display_name: `ana/${name}`, default_branch: "main", private: true })), next_cursor: "" }
+    case "github/status":
+      return named("GitHubStatus", empty ? { connected: false, missing_scopes: [] } : { connected: true, login: "ana-kovac", missing_scopes: [] })
+    case "team-inbox/requests":
+      return paged([], url, "requests")
+    case "team-invitations":
+      return { items: [] }
+    case "usage":
+      return empty ? { ...usage, series: usage.series.map((p) => ({ ...p, upload_bytes: 0, download_bytes: 0, by_path: [] })), resources: [], totals: { upload_bytes: 0, download_bytes: 0, by_path: [] } } : usage
+    case "billing/workspaces/personal":
+      return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : freeBilling
+    case "billing/workspaces/personal/products":
+      return { items: personalProducts }
+    case "billing/workspaces/teams/acme":
+      return teamBilling
+    case "billing/workspaces/teams/acme/products":
+      return { items: teamProducts }
+    case "auth/cli-client-sessions":
+      return paged(empty ? [] : cliSessions, url)
+    case "account/deletion-preview":
+      return named("AccountDeletionPreview", { account_email: me.email, machines: 4, env_vaults: 1, previews: 3, tunnels: 4, config_sync: true, inbox_items: 4, api_tokens: 2, teams_deleted: [], teams_blocking: empty ? [] : [{ slug: "acme", name: "Acme", members: 5 }] })
+    case "teams/acme":
+      return team
+    case "teams/acme/members":
+      return { items: members, next_cursor: "", total: members.length }
+    case "teams/acme/machines":
+      return { items: teamMachines, next_cursor: "", total: teamMachines.length }
+    case "teams/acme/grants":
+      return { items: [named("TeamGrant", { account_id: "acc_1", resource_kind: "tunnel", resource_id: "tunnel_t1", permission: "use", active: true })], next_cursor: "", total: 1 }
+    case "teams/acme/invitations":
+      return { items: invitations }
+    case "teams/acme/recording-key":
+    case "teams/personal/recording-key":
+      return { key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day) }), manual_start: "anyone", viewers: [{ account_id: me.id, sharing_public_key: "cGs=", has_grant: true }, ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : [])] }
+    case "teams/acme/bucket":
+      return null
+    case "teams/acme/identity":
+      return named("TeamIdentityStatus", { organization: true, can_manage: true, sso_addon: true, scim_addon: true, sso: { required: false, jit: true, session_seconds: 86400, session_min_seconds: 3600, session_max_seconds: 2592000, exempt: [me.id], exempt_max: 3, connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }], domains: [{ domain: "example.test", state: "verified" }, { domain: "acme.test", state: "pending" }] }, directory: { directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" }, users: 42, groups: [{ id: "g1", name: "Engineering", role: "member" }, { id: "g2", name: "Platform", role: "admin" }], mapped_only: false, synced_at: ago(hour) } })
+    case "workspaces/acme/policy":
+    case "workspaces/personal/policy":
+      return named("PolicyView", { workspace: path.split("/")[1], version: 1, policy: '{"version":1,"rules":[{"src":["*"],"dst":["tag:prod"],"allow":["record"]},{"src":["role:admin"],"dst":["machine:*"],"allow":["recording_view"]}]}', digest: "x", updated_at: ago(day), updated_by: me.id, can_edit: "all", names: { users: emails.map((e) => `user:${e}`), groups: ["group:platform"], tags: ["tag:prod"], machines: machines.map((row) => `machine:${row.alias}`) } })
+  }
+  if ((m = path.match(/^machines\/([^/]+)$/))) return own.find((row) => row.id === m[1])
+  if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : many ? manyFiles : files, total: empty ? 0 : many ? 60 : files.length }
+  if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
+  if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
+    const kind = url.searchParams.get("kind")
+    const rows = pick(recordings, manyRecordings, (row) => row.machine_id).filter((row) => !kind || row.kind === kind)
+    return { recordings: paged(rows, url).items, total: rows.length }
+  }
+  if ((m = path.match(/^previews\/([^/]+)$/))) return [...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1])
+  if ((m = path.match(/^tunnels\/([^/]+)$/))) return [...tunnels, ...manyTunnels].find((row) => row.id === m[1])
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
+  if (path.endsWith("/ip-rules")) return { ...answerFor(path), allow: [], deny: [] }
+  if (path.startsWith("browser-access/policies/")) return named("BrowserViewerPolicy", { configured: false, generation: 0, audience: "owner", allowed_emails: [], allowed_domains: [] })
+  if ((m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
+    const found = [...openTerminals, ...closedTerminals].find((row) => row.id === m[1])
+    return found && { ...found, participants_available: true, participants: [{ attachment_id: "at1", account_id: me.id, client_id: "c1", role: "owner", connected_at: ago(hour), kind: "member", display_name: "Ana Kovač", email: me.email }, { attachment_id: "at2", account_id: "acc_1", client_id: "c2", role: "viewer", connected_at: ago(minute), kind: "member", display_name: "Ben Osei", email: "ben@example.test" }] }
+  }
+  if (path.match(/^terminal-sessions\/[^/]+\/browser-access-policy$/)) return named("TerminalBrowserAccessPolicy", { audience: "owner", allowed_emails: [], interactive_emails: [], generation: 1 })
+  if (path.match(/^terminal-sessions\/[^/]+\/code-access$/)) return named("TerminalCodeAccess", { enabled: true, role: "viewer", generation: 1, expires_at: ahead(7 * hour), guests: [], code: "481 902" })
+  if ((m = path.match(/^auth\/device\/requests\/([^/]+)(\/(approve|deny))?$/)))
+    return m[1] === "EXPIRED" ? { refused: 410 } : { user_code: m[1], state: m[3] === "approve" ? "approved" : m[3] === "deny" ? "denied" : "pending", client_label: "homelab", os: "Linux", enroll: true, workspace_id: "personal", requested_workspace: "personal", admission: "active", enrolled_machine: null, account: { id: me.id, email: me.email }, expires_at: ahead(9 * minute), created_at: ago(minute) }
+  return wrote ? {} : answerFor(path)
+}
+
+const state = { previews: [...previews] }
+const essential = /^(me|workspaces|auth\/csrf|client-configuration|announcements|billing\/)/
+
+export const server = createServer((request, response) => {
+  let raw = ""
+  request.on("data", (chunk) => (raw += chunk))
+  request.on("end", () => {
+    const url = new URL(request.url, "http://stub")
+    const path = decodeURIComponent(url.pathname.replace(/^\/v1\//, ""))
+    const scenario = request.headers.cookie?.match(/pb-dev-session=([a-z]+)/)?.[1] ?? "rows"
+    const send = (status, body, headers = {}) => {
+      response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers })
+      response.end(JSON.stringify(body))
+    }
+    const wrote = request.method !== "GET"
+    if (scenario === "slow" && !essential.test(path)) return
+    if (scenario === "failing" && !essential.test(path)) return send(503, { error: { code: "internal_error", message: "Paperboat hit a problem. Try again in a moment." } })
+    if (request.method === "POST" && path === "previews") {
+      const body = JSON.parse(raw)
+      const created = preview(`new${state.previews.length}`, "fresh-breeze-12", { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
+      state.previews = [created, ...state.previews]
+      state.lastPreview = body
+      return send(201, { data: { kind: "preview", id: created.id } })
+    }
+    if (request.method === "DELETE" && path.startsWith("previews/")) {
+      state.previews = state.previews.filter((row) => row.id !== path.slice(9))
+      return send(200, { data: null })
+    }
+    if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
+    const data = answer(path, url, scenario, wrote)
+    if (data?.refused) return send(data.refused, { error: { code: "expired", message: "This code expired." } })
+    if (data === undefined || data === null) return send(404, { error: { code: "not_found", message: "Not found." } })
+    send(200, { data }, { etag: '"1"' })
+  })
+})
+if (process.argv[1]?.endsWith("pages-stub.mjs")) server.listen(Number(process.env.STUB_PORT ?? 4171), "127.0.0.1", () => console.log("pages stub ready"))

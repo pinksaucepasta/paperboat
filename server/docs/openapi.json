@@ -4231,6 +4231,13 @@
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
           },
+          "attached_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none."
+          },
           "effective_access": {
             "type": "string",
             "enum": [
@@ -4597,6 +4604,13 @@
           },
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
+          },
+          "attached_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none."
           },
           "effective_access": {
             "type": "string",

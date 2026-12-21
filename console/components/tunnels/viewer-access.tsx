@@ -20,7 +20,6 @@ import {
 } from "@/lib/viewer-access"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
-import { Section } from "@/components/section"
 import { AccessList } from "@/components/access-list"
 import {
   AlertDialog,
@@ -36,24 +35,20 @@ import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
-import { gatedNote, isGated } from "@/components/tunnels/free-browser-gate"
+import { isGated } from "@/components/tunnels/free-browser-gate"
 
-/** One list per HTTP route of a private or public tunnel. */
+/** The people each HTTP route of a private or public tunnel lets in; rows of the page's "Who can open it" section. */
 export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
   const routes = useApiQuery(routesQuery(tunnel.id))
   if (tunnel.access_mode !== "private" && tunnel.access_mode !== "public") return null
   if (routes.isError)
-    return (
-      <Section title="Allowed viewers">
-        <LoadError what="allowed viewers" error={routes.error} retry={() => routes.refetch()} />
-      </Section>
-    )
+    return <LoadError what="the people you added" error={routes.error} retry={() => routes.refetch()} />
   const web = (routes.data ?? []).filter((route) => route.protocol === "http" && route.desired_state === "active")
   return web.map((route) => (
     <ViewerAccess
       key={route.id}
       target={{ kind: "tunnel", id: tunnel.id, routeId: route.id }}
-      title={web.length > 1 ? `Allowed viewers: ${route.name}` : "Allowed viewers"}
+      title={web.length > 1 ? `People you choose · ${route.name}` : undefined}
       teamOwned={Boolean(tunnel.owner_team_id)}
       publicResource={tunnel.access_mode === "public"}
       gated={isGated(tunnel)}
@@ -62,12 +57,12 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
 }
 
 /**
- * Who can open a private preview or an HTTP tunnel route besides its owner: email addresses and *@domain. A public
- * tunnel route stays open to anyone until a list is saved, and can be opened to anyone again.
+ * Who can open a preview or an HTTP tunnel route besides its owner: email addresses and *@domain. A public one stays
+ * open to anyone until a list is saved, and can be opened to anyone again.
  */
 export function ViewerAccess({
   target,
-  title = "Allowed viewers",
+  title = "People you choose",
   teamOwned,
   publicResource = false,
   gated = false,
@@ -83,18 +78,13 @@ export function ViewerAccess({
   // A preview that takes no viewer policy (or just ended) answers 404: there is nothing to show.
   if (query.error instanceof ApiError && query.error.status === 404) return null
   if (query.isError)
-    return (
-      <Section title={title}>
-        <LoadError what="allowed viewers" error={query.error} retry={() => query.refetch()} />
-      </Section>
-    )
+    return <LoadError what="the people you added" error={query.error} retry={() => query.refetch()} />
   if (!query.data)
     return (
-      <Section title={title}>
-        <div className="pt-3">
-          <Skeleton className="h-8 w-full" />
-        </div>
-      </Section>
+      <div className="flex flex-col gap-3 border-b border-divider py-3">
+        <h3 className="text-sm">{title}</h3>
+        <Skeleton className="h-9 w-full" />
+      </div>
     )
   // A saved policy remounts the form, so its draft starts from what the server holds.
   return (
@@ -136,13 +126,15 @@ function ViewerForm({
   // A team audience (set outside the console) has no list; saving replaces it.
   const teamAudience = policy.configured && policy.audience === "team"
   const dirty = teamAudience || JSON.stringify(draft) !== JSON.stringify(saved)
-  const problem = viewerListProblem(draft)
+  // A running public preview takes a list or everyone, never its owner alone (server ensurePolicyEdgeMode).
+  const needsSomeone = target.kind === "preview" && publicResource && !gated && dirty && draft.length === 0
+  const problem = needsSomeone ? "Add someone, or open it to anyone." : viewerListProblem(draft)
   const refresh = () => queryClient.invalidateQueries({ queryKey: viewerPolicyQuery(target).queryKey })
   const save = useMutation({
     mutationFn: (mutation: Parameters<typeof saveViewerPolicy>[1]) => saveViewerPolicy(target, mutation),
     onSuccess: async () => {
       await refresh()
-      toast.success("Allowed viewers saved")
+      toast.success("Saved who can open it")
     },
     // Someone else saved first: show their list.
     onError: (error) => {
@@ -150,23 +142,23 @@ function ViewerForm({
     },
   })
   return (
-    <Section
-      title={title}
-      action={
-        <Button
-          size="lg"
-          disabled={!dirty || Boolean(problem) || save.isPending}
-          onClick={() => save.mutate({ ...viewerMutation(draft), expected_generation: policy.generation })}
-        >
-          {save.isPending ? "Saving…" : "Save"}
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-4 pt-3">
+    <div className="flex flex-col gap-3 border-b border-divider py-3" data-viewer-access={target.routeId}>
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <h3 className="text-sm">{title}</h3>
+        {dirty && (
+          <Button
+            size="lg"
+            disabled={Boolean(problem) || save.isPending}
+            onClick={() => save.mutate({ ...viewerMutation(draft), expected_generation: policy.generation })}
+          >
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+        )}
+      </div>
         {limited && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="min-w-0 flex-1 text-muted-foreground">
-              This public tunnel is still limited to you and the people listed here.
+              Only you and the people listed here can open it.
             </p>
             {!gated && (
               <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
@@ -184,12 +176,12 @@ function ViewerForm({
           onChange={setDraft}
           hint={
             open && gated
-              ? `${gatedNote} Add people to limit all of it, APIs too, to you and them.`
+              ? "Add people to let them in too. APIs and webhooks then have to sign in as well."
               : open
-              ? "Anyone with the address can open it now. Add people to limit it to you and them."
+              ? "Add people to limit it to you and them."
               : teamOwned && !publicResource
                 ? "They sign in with a verified email, and also need the team’s access. You can always open it."
-                : "They sign in with a verified email. Leave empty so only you can open it."
+                : "They sign in with a verified email. With nobody listed, only you can open it."
           }
         />
         {problem && <FieldError>{problem}</FieldError>}
@@ -198,13 +190,12 @@ function ViewerForm({
             <ErrorMessage error={save.error} message={viewerSaveMessage(save.error) ?? undefined} />
           </FieldError>
         )}
-      </div>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Open this tunnel to anyone?</AlertDialogTitle>
+            <AlertDialogTitle>Open this {target.kind} to anyone?</AlertDialogTitle>
             <AlertDialogDescription>
-              Anyone with the address can reach this service without signing in. Only the app’s own login protects it.
+              Anyone with the link can reach this service without signing in. Only the app’s own login protects it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -217,6 +208,6 @@ function ViewerForm({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Section>
+    </div>
   )
 }

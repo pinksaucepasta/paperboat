@@ -11,6 +11,7 @@ import {
   hostOf,
   originLabel,
   previewCountsQuery,
+  previewQuery,
   previewsPageQuery,
   stopPreview,
   type Preview,
@@ -221,7 +222,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
         {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
         {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
           <p className="py-12 text-center text-sm text-muted-foreground">
-            {q ? `No previews match “${q}”` : view === "live" ? "Nothing is live." : "No ended previews"}
+            {q ? `No previews match “${q}”` : view === "live" ? "No live previews" : "No ended previews"}
           </p>
         )}
       </div>
@@ -236,9 +237,41 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   )
 }
 
-function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
+/** Confirms and stops a preview, from its row or its page. */
+export function StopPreview({
+  preview,
+  open,
+  onOpenChange,
+}: {
+  preview: Preview
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
+  return (
+    <ConfirmAction
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Stop this preview?"
+      description={`${hostOf(preview.endpoint)} stops working right away. The app on the machine keeps running.`}
+      action="Stop preview"
+      pending="Stopping…"
+      mutation={{
+        mutationFn: () => stopPreview(preview.id),
+        onSuccess: async () => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") }),
+            queryClient.invalidateQueries({ queryKey: previewQuery(preview.id).queryKey }),
+          ])
+          toast.success("Preview stopped")
+        },
+      }}
+    />
+  )
+}
+
+function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
   const [stopping, setStopping] = useState(false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)
@@ -294,6 +327,11 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
             </Badge>
           )}
         </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 flex items-center gap-1.5 truncate text-xs text-muted-foreground sm:hidden">
+          {live ? <PreviewStatus preview={preview} /> : formatRelative(endedAt(preview), now)}
+          {live && <span>· {endsLabel(preview, now)}</span>}
+        </div>
       </td>
       {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}
       <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
@@ -318,21 +356,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
       entries={entries}
       row={row}
       dialogs={
-        <ConfirmAction
-          open={stopping}
-          onOpenChange={setStopping}
-          title="Stop this preview?"
-          description={`${host} stops working right away. The app on the machine keeps running.`}
-          action="Stop preview"
-          pending="Stopping…"
-          mutation={{
-            mutationFn: () => stopPreview(preview.id),
-            onSuccess: async () => {
-              await queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") })
-              toast.success("Preview stopped")
-            },
-          }}
-        />
+        <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
       }
     />
   )

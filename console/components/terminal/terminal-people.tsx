@@ -162,7 +162,7 @@ export function TerminalPeople({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Actions for ${name}`}
-                            className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
+                            className="text-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
                           />
                         }
                       >

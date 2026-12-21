@@ -104,7 +104,7 @@ export function CopyText({ value, className }: { value: string; className?: stri
         copied={copied}
         className={cn(
           "size-3.5 shrink-0",
-          !copied && "opacity-0 group-hover/copy:opacity-100 group-focus-visible/copy:opacity-100",
+          !copied && "opacity-0 pointer-coarse:opacity-100 group-hover/copy:opacity-100 group-focus-visible/copy:opacity-100",
         )}
       />
     </button>

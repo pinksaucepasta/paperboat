@@ -190,7 +190,16 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
         />
       ) : feed.records.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
-          No requests yet. Open {hostOf(preview.endpoint)} to see them here.
+          No requests yet. Open{" "}
+          <a
+            href={preview.endpoint}
+            target="_blank"
+            rel="noopener"
+            className="text-foreground underline underline-offset-4"
+          >
+            {hostOf(preview.endpoint)}
+          </a>{" "}
+          to see them here.
         </p>
       ) : (
         <Panes

@@ -100,7 +100,7 @@ export function MachineAccess({
           open
           onOpenChange={(open) => !open && setMoving(null)}
           title={`Move ${machines.find((m) => m.machine_id === moving)?.alias ?? "this machine"} to Personal?`}
-          description="It goes back to the member who added it. The team's access to it ends."
+          description="It goes back to the member who added it. The team’s access to it ends."
           action="Move to Personal"
           pending="Moving…"
           mutation={{

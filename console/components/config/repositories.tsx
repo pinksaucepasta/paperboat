@@ -387,7 +387,7 @@ function TeamDefaultRow({
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setAsking(false)}
-          title={`Use ${team.name}'s config on all your machines?`}
+          title={`Use ${team.name}’s config on all your machines?`}
           description="Every machine of yours syncs from this repository, one way, replacing its current config setup."
           action="Use default"
           pending="Applying…"
@@ -398,7 +398,7 @@ function TeamDefaultRow({
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setClearing(false)}
-          title={`Remove ${team.name}'s default repository?`}
+          title={`Remove ${team.name}’s default repository?`}
           description="Machines already using it keep their current config setup."
           action="Remove default"
           pending="Removing…"

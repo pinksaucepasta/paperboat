@@ -1,18 +1,15 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { GatedNote, isGated, publicLabel, upgradeHref } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, audiences, isGated, upgradeHref } from "@/components/tunnels/free-browser-gate"
 
-test("on Free a public link says browsers sign in first and links to Billing; on Pro it is anyone with the address", () => {
-  expect(publicLabel(true)).toBe("Anyone, browsers sign in")
-  expect(publicLabel(false)).toBe("Anyone with the address")
-  const note = renderToStaticMarkup(<GatedNote />)
-  // The workspace answer (billing browser_sign_in_required) holds for new links on Paperboat's edges; a link placed on
-  // the owner's own edge is exempt, and the note says so rather than claim every link is gated.
-  expect(note).toContain(
-    "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro or on your own edge.",
-  )
-  expect(note).toContain('href="/billing"')
-  expect(note).toContain("Upgrade")
+test("on Free a public link says a browser admits only its owner; on Pro it is anyone with the link", () => {
+  expect(audiences(false).public.label).toBe("Anyone with the link")
+  const free = audiences(true).public
+  expect(free.label).toBe("Only you, webhooks open")
+  expect(free.detail).toContain("APIs and webhooks get through")
+  const choice = renderToStaticMarkup(<AudienceChoice name="t" value="public" gated onChange={() => {}} />)
+  expect(choice).toContain("Only you, webhooks open")
+  expect(choice).not.toContain("Anyone with the link")
 })
 
 test("an existing link shows the server's effective access, not its stored mode", () => {

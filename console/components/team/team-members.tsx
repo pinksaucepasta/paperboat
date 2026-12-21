@@ -40,6 +40,7 @@ import { MachineAccess } from "@/components/team/machine-access"
 import { DangerZone as DangerZonePanel, Section, SettingRow } from "@/components/section"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -94,12 +95,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
 
   if (team.isPending || me.isPending) return <TeamSkeleton />
-  if (team.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={team.error} />
-      </p>
-    )
+  if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
 
   const emails = memberEmails(team.data, invitations.data)
@@ -432,7 +428,7 @@ function MemberRow({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team's machines, ENV and config now. The seat stays in the plan until its end date and can be reused.`}
+        description={`${who} loses access to the team’s machines, environment and config now. The seat stays in the plan until its end date and can be reused.`}
         action="Remove"
         pending="Removing…"
         mutation={{
@@ -831,7 +827,7 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
       description={
         owner
           ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
-          : "You lose access to the team's machines, ENV and config."
+          : "You lose access to the team’s machines, environment and config."
       }
       action={owner ? "Delete team" : "Leave team"}
       onAction={() => setOpen(true)}
@@ -842,7 +838,7 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
           open={open}
           onOpenChange={setOpen}
           title={`Delete ${team.display_name || team.team_id}?`}
-          description="This can't be undone."
+          description="This can’t be undone."
           action="Delete team"
           pending="Deleting…"
           confirmName={team.team_id}

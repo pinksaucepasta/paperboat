@@ -311,7 +311,7 @@ function AddMachine({
             <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
             <Input
               id="machine-name"
-              placeholder="Uses the computer's name"
+              placeholder="Uses the computer’s name"
               value={name}
               onChange={(event) => setName(normalizeName(event.target.value))}
               aria-invalid={Boolean(problem)}
@@ -339,11 +339,11 @@ function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React
   )
 }
 
-/** Pairing refused because the workspace reached its plan's machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
+/** Pairing refused because the workspace reached its plan’s machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",
-  "This workspace has reached its plan's machine limit. Remove machines you no longer use, or upgrade your plan.",
+  "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
 )
 
 function EnrollmentStatus({
