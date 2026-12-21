@@ -302,7 +302,7 @@ func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics,
 // their previews, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
 // refreshes when it returns to the foreground; an account with more than maxMachinesPer personal machines is woken for
 // the extra ones only by the recheck. Upgrade when the app must follow a team machine at once (that needs a membership
-// check on the audience, and the same in migration 150's machine_audience_accounts, which still matches user_id alone).
+// check on the audience).
 // At most MaxAccountWaits run per account: more is ErrTooManyWaits.
 func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error) {
 	if account == "" || maxWait <= 0 || maxWait > MaxWait {
