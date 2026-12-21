@@ -77,7 +77,7 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
       <CrumbPickerTrigger>
         {selected ? (
           <>
-            <span className="max-w-48 truncate-x text-foreground trim-cap">{selected.alias}</span>
+            <span className="max-w-48 min-w-0 truncate-x text-foreground trim-cap">{selected.alias}</span>
             <StatusDot online={selected.online} />
           </>
         ) : (

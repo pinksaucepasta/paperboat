@@ -84,8 +84,8 @@ export function MachineTable() {
   }))
   const showTabs = tabs.length > 1
   const { isPending, isError, error, refetch } = list
-  // The cards' count (already loaded with them) sizes the loading rows.
-  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.
+  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace), refetchInterval: false })
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -246,7 +246,7 @@ function MachineRow({
               </Link>
               <MachineDot machine={machine} />
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips tags={machine.tags} className="relative z-10 hidden min-w-0 sm:inline-flex" />
+              <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
             </div>
             {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
           </td>

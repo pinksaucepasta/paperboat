@@ -2,7 +2,7 @@
 // (the row shows the full address it opens, its scope and port), remove it, change the front desk and see it persist.
 // Needs an account with one machine it manages (the check restores the front desk and removes its names at the end).
 //   STATE=<storage state of that account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-port-names.mjs
-import { chromium } from "playwright-core"
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 
 const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))

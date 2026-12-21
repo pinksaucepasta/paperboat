@@ -26,9 +26,9 @@ export function useCopy(value: string) {
 
 export function CopyIcons({ copied, className }: { copied: boolean; className?: string }) {
   return copied ? (
-    <CheckIcon weight="bold" className={cn("size-4 text-success", className)} />
+    <CheckIcon weight="bold" className={cn("size-4 shrink-0 text-success", className)} />
   ) : (
-    <CopyIcon className={cn("size-4", className)} />
+    <CopyIcon className={cn("size-4 shrink-0", className)} />
   )
 }
 
