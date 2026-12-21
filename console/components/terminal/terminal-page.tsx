@@ -1,11 +1,12 @@
 "use client"
 
-import { ArrowsOutIcon, LockSimpleIcon, PowerIcon, RecordIcon, StopIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react"
+import { ArrowsOutIcon, ListIcon, LockSimpleIcon, PowerIcon, RecordIcon, StopIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Children, Fragment, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { ApiError, meQuery, useApiQuery, useMachine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import {
@@ -121,8 +122,9 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
           </BreadcrumbItem>
           {Children.toArray(children).map((crumb, index) => (
             <Fragment key={index}>
-              <BreadcrumbSeparator />
-              <BreadcrumbItem className="min-w-0">{crumb}</BreadcrumbItem>
+              {/* Beside a terminal's tools a phone has room for the first crumb only; the tab above names the terminal. */}
+              <BreadcrumbSeparator className={cn(actions && index > 0 && "max-sm:hidden")} />
+              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>{crumb}</BreadcrumbItem>
             </Fragment>
           ))}
         </BreadcrumbList>
@@ -202,8 +204,14 @@ export function TerminalRoom({
   const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
   const isOwner = session.role === "owner"
   const people = peopleIn(session)
-  // People opens by default once someone else is involved; a terminal of your own starts clean.
-  const [peopleOpen, setPeopleOpen] = useState(session.participants_available && (!isOwner || people.length > 1))
+  // People opens by default once someone else is involved; a terminal of your own starts clean. On a phone it would
+  // cover the terminal, so there it waits to be opened.
+  const phone = useIsMobile()
+  const [peopleChosen, setPeopleOpen] = useState<boolean>()
+  const [othersAtStart] = useState(session.participants_available && (!isOwner || people.length > 1))
+  // A closed terminal has nobody in it and nothing to share or close.
+  const over = connection.phase === "closed"
+  const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone))
   const [shareOpen, setShareOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -266,39 +274,43 @@ export function TerminalRoom({
               </Action>
             )}
             <TerminalThemeMenu size="icon" />
-            {session.can_manage && (
+            {session.can_manage && !over && (
               <Action label="Close terminal" destructive onClick={() => setClosing(true)}>
                 <PowerIcon />
               </Action>
             )}
-            <span className="mx-1.5 h-5 w-px bg-border" aria-hidden />
-            <button
-              type="button"
-              onClick={() => setPeopleOpen(!peopleOpen)}
-              aria-pressed={peopleOpen}
-              aria-label={`People (${people.length})`}
-              className={cn(
-                "flex h-8 items-center gap-1.5 rounded-md pr-2.5 pl-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
-                peopleOpen && "bg-accent",
-                people.length === 0 && "pl-2.5",
-              )}
-            >
-              {people.length > 0 ? (
-                <span className="flex -space-x-1 *:ring-2 *:ring-background">
-                  {people.slice(0, 3).map((person) => (
-                    <PersonAvatar
-                      key={person.accountId}
-                      accountId={person.accountId}
-                      name={personName(person, session, me?.id)}
-                    />
-                  ))}
-                </span>
-              ) : (
-                <UsersIcon className="size-4" />
-              )}
-              <span className="text-muted-foreground tabular-nums">{people.length}</span>
-            </button>
-            {isOwner && (
+            {!over && (
+              <>
+                <span className="mx-1.5 h-5 w-px bg-border" aria-hidden />
+                <button
+                  type="button"
+                  onClick={() => setPeopleOpen(!peopleOpen)}
+                  aria-pressed={peopleOpen}
+                  aria-label={`People (${people.length})`}
+                  className={cn(
+                    "flex h-8 items-center gap-1.5 rounded-md pr-2.5 pl-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
+                    peopleOpen && "bg-accent",
+                    people.length === 0 && "pl-2.5",
+                  )}
+                >
+                  {people.length > 0 ? (
+                    <span className="flex -space-x-1 *:ring-2 *:ring-background">
+                      {people.slice(0, 3).map((person) => (
+                        <PersonAvatar
+                          key={person.accountId}
+                          accountId={person.accountId}
+                          name={personName(person, session, me?.id)}
+                        />
+                      ))}
+                    </span>
+                  ) : (
+                    <UsersIcon className="size-4" />
+                  )}
+                  <span className="text-muted-foreground tabular-nums">{people.length}</span>
+                </button>
+              </>
+            )}
+            {isOwner && !over && (
               <Button className="ml-1" onClick={() => setShareOpen(true)}>
                 Share
               </Button>
@@ -308,7 +320,8 @@ export function TerminalRoom({
       >
         {!guest && (
           <BreadcrumbLink className="truncate" render={<Link href="/terminals" />}>
-            Terminals
+            <ListIcon aria-hidden className="size-4 sm:hidden" />
+            <span className="max-sm:sr-only">Terminals</span>
           </BreadcrumbLink>
         )}
         {/* Your machine opens its page; someone else's narrows your Terminals list to it. */}

@@ -299,7 +299,7 @@ const product = (code, name, catalog_type, unit_amount, interval, over = {}) => 
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
   product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
-  product("bandwidth", "Bandwidth", "top_up", 500, "month", { unit_bytes: 100 * GB, max_quantity: 100 }),
+  product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const teamProducts = [
   product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
@@ -307,7 +307,7 @@ const teamProducts = [
   product("sso-month", "SSO", "team_addon", 10000, "month"),
   product("scim-month", "SCIM", "team_addon", 10000, "month"),
   product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
-  product("bandwidth", "Bandwidth", "top_up", 500, "month", { unit_bytes: 100 * GB, max_quantity: 100 }),
+  product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const billing = (over) =>
   named("BillingWorkspace", {
@@ -414,7 +414,7 @@ function answer(path, url, scenario, wrote) {
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
-      return { ...answerFor(path), installer_base_url: "https://get.example.test", local_access_base_domain: "boats.example.test", preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "run.example.test" }
+      return { ...answerFor(path), installer_base_url: "https://get.example.test", local_access_base_domain: "boats.example.test", preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "run.example.test", purchase_consent: { version: "stub", text: "The plan renews until you cancel it. Payments are not refunded except where the law requires it. The service starts at once." } }
     case "machines":
       return paged(own.filter((row) => !q || row.alias.includes(q)), url)
     case "machines/overview":
@@ -479,7 +479,7 @@ function answer(path, url, scenario, wrote) {
     case "teams/acme/config-default":
       return named("ConfigTeamDefault", { provider: "github", external_repository_id: "gh_acme", display_name: "acme/dotfiles", branch: "main", version: 1 })
     case "teams/acme/bucket":
-      return null
+      return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
     case "teams/acme/identity":
       return named("TeamIdentityStatus", { organization: true, can_manage: true, sso_addon: true, scim_addon: true, sso: { required: false, jit: true, session_seconds: 86400, session_min_seconds: 3600, session_max_seconds: 2592000, exempt: [me.id], exempt_max: 3, connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }], domains: [{ domain: "example.test", state: "verified" }, { domain: "acme.test", state: "pending" }] }, directory: { directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" }, users: 42, groups: [{ id: "g1", name: "Engineering", role: "member" }, { id: "g2", name: "Platform", role: "admin" }], mapped_only: false, synced_at: ago(hour) } })
     case "workspaces/acme/policy":
@@ -579,7 +579,7 @@ export const server = createServer((request, response) => {
     }
     if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
     const data = answer(path, url, scenario, wrote)
-    if (data?.refused) return send(data.refused, { error: { code: "expired", message: "This code expired." } })
+    if (data?.refused) return send(data.refused, { error: { code: data.code ?? "expired", message: data.message ?? "This code expired." } })
     if (data === undefined || data === null) return send(404, { error: { code: "not_found", message: "Not found." } })
     send(200, wrote ? { data } : complete(schemaOf(path), { data }), { etag: '"1"' })
   })

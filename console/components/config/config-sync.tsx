@@ -85,9 +85,6 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   }
   return (
     <div className="flex flex-col gap-10">
-      {(personal || teamAdmin) && <GitHubConnection />}
-      {personal && <ConfigRepositories />}
-      <TeamConfigDefaults />
       {status.isPending || status.data.total || q || idle.data?.total ? (
         <AllMachines
           loading={status.isPending}
@@ -109,6 +106,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
+      <TeamConfigDefaults />
+      {personal && <ConfigRepositories />}
+      {(personal || teamAdmin) && <GitHubConnection />}
     </div>
   )
 }
@@ -220,9 +220,9 @@ function MachineTable(props: {
     <>
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="md:w-[18%]" />
+          <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
-          <col className="hidden w-[14%] lg:table-column" />
+          <col className="hidden w-[17%] lg:table-column" />
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[8%] sm:table-column" />
           <col className="w-[45%] sm:w-[20%]" />

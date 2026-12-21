@@ -110,12 +110,15 @@ function Teams() {
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex items-center justify-end gap-2">
-        <Button size="lg" onClick={() => setCreating(true)}>
-          <PlusIcon data-icon="inline-start" />
-          Create team
-        </Button>
-      </header>
+      {/* With no team yet, the card below is the one place that offers it. */}
+      {(workspaces.isPending || teams.length > 0) && (
+        <header className="flex items-center justify-end gap-2">
+          <Button size="lg" onClick={() => setCreating(true)}>
+            <PlusIcon data-icon="inline-start" />
+            Create team
+          </Button>
+        </header>
+      )}
 
       {pending.length > 0 && (
         <section className="flex flex-col gap-3">

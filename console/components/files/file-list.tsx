@@ -2,6 +2,7 @@
 
 import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, meQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
@@ -88,7 +89,8 @@ function ChooseMachine() {
 function MachineInbox({ machineId }: { machineId: string }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const { data: machine } = useMachine(machineId)
+  const target = useMachine(machineId)
+  const machine = target.data
   const inbox = useApiQuery({
     ...inboxQuery(machineId, workspace?.id ?? ""),
     enabled: Boolean(workspace && machine?.online),
@@ -125,6 +127,26 @@ function MachineInbox({ machineId }: { machineId: string }) {
       {drop.files.length > 0 && <SendFilesDialog machine={machine} files={drop.files} onClose={drop.clear} />}
     </>
   )
+
+  // A link to a machine that was removed or isn't shared with you: say so, instead of loading for good.
+  if (!machine && !target.isPending)
+    return target.isError && !(target.error instanceof ApiError && target.error.status === 404) ? (
+      <LoadError what="this machine" error={target.error} retry={() => target.refetch()} />
+    ) : (
+      <Empty className="py-16" data-inbox-gone>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FolderIcon />
+          </EmptyMedia>
+          <EmptyTitle>This machine doesn’t exist or isn’t shared with you</EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/files" />}>
+            All machines
+          </Button>
+        </EmptyContent>
+      </Empty>
+    )
 
   const empty = !loading && rows.length === 0 && !q && !inbox.isError
 

@@ -214,46 +214,48 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
             })}
           </dl>
         </div>
-        <TrafficChart usage={usage} period={period} />
+        {total > 0 && <TrafficChart usage={usage} period={period} />}
+        {total === 0 && <p className="text-sm text-muted-foreground">No traffic in this period.</p>}
       </div>
 
-      <div className="flex flex-col gap-3">
-        <SectionHeading title={rows.length > topRows ? `Top ${noun}` : `By ${perMachine ? "machine" : "resource"}`} />
-        <UsageTable perMachine={perMachine}>
-          {shown.map((row) => (
-            <tr key={row.key} className="[&>td]:h-14 [&>td]:px-3">
-              <td>
-                <span className="flex min-w-0 flex-col">
-                  {row.href ? (
-                    <Link href={row.href} className="truncate font-medium underline-offset-4 hover:underline">
-                      {row.name}
-                    </Link>
-                  ) : (
-                    <span className="truncate font-medium">{row.name}</span>
-                  )}
-                  {row.detail && <span className="text-xs text-muted-foreground">{row.detail}</span>}
-                </span>
-              </td>
-              <td className="hidden lg:table-cell">
-                <PathBar paths={row.paths} />
-              </td>
-              <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                {formatBytes(row.up)}
-              </td>
-              <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
-                {formatBytes(row.down)}
-              </td>
-              <td className="text-right whitespace-nowrap tabular-nums">{formatBytes(row.up + row.down)}</td>
-            </tr>
-          ))}
-        </UsageTable>
-        {!rows.length && <p className="py-8 text-center text-sm text-muted-foreground">No traffic in this period.</p>}
-        {rows.length > topRows && (
-          <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
-            {all ? `Show top ${topRows}` : `Show all ${rows.length}`}
-          </Button>
-        )}
-      </div>
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <SectionHeading title={rows.length > topRows ? `Top ${noun}` : `By ${perMachine ? "machine" : "resource"}`} />
+          <UsageTable perMachine={perMachine}>
+            {shown.map((row) => (
+              <tr key={row.key} className="[&>td]:h-14 [&>td]:px-3">
+                <td>
+                  <span className="flex min-w-0 flex-col">
+                    {row.href ? (
+                      <Link href={row.href} className="truncate font-medium underline-offset-4 hover:underline">
+                        {row.name}
+                      </Link>
+                    ) : (
+                      <span className="truncate font-medium">{row.name}</span>
+                    )}
+                    {row.detail && <span className="text-xs text-muted-foreground">{row.detail}</span>}
+                  </span>
+                </td>
+                <td className="hidden lg:table-cell">
+                  <PathBar paths={row.paths} />
+                </td>
+                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                  {formatBytes(row.up)}
+                </td>
+                <td className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                  {formatBytes(row.down)}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums">{formatBytes(row.up + row.down)}</td>
+              </tr>
+            ))}
+          </UsageTable>
+          {rows.length > topRows && (
+            <Button variant="secondary" className="self-start" onClick={() => setAll(!all)}>
+              {all ? `Show top ${topRows}` : `Show all ${rows.length}`}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* A footnote below the table, so it doesn't push the page down when the data lands. */}
       {!usage.coverage.native && (
