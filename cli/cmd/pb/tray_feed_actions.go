@@ -45,7 +45,18 @@ func (f *trayFeed) do(ctx context.Context, action string) {
 	}()
 	if err := f.act(ctx, id, target); err != nil {
 		f.notify(trayFailureTitle(id), err.Error(), "")
+		if id == tray.ActionConnect || id == tray.ActionDisconnect {
+			f.resend() // the app's switch already moved: draw it back
+		}
 	}
+}
+
+// resend sends the menu again even though it did not change.
+func (f *trayFeed) resend() {
+	f.mu.Lock()
+	f.sentMenu = ""
+	f.mu.Unlock()
+	f.update(func(*tray.State) {})
 }
 
 func trayFailureTitle(id string) string {
@@ -66,6 +77,8 @@ func trayFailureTitle(id string) string {
 		return "Browser HTTPS isn't set up"
 	case tray.ActionReport:
 		return "Couldn't send the problem report"
+	case tray.ActionHide:
+		return "Couldn't hide Paperboat from the menu bar"
 	}
 	return "Paperboat couldn't do that"
 }
@@ -142,6 +155,10 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		return f.toggleOpenAtLogin()
 	case tray.ActionReport:
 		return f.report(ctx)
+	case tray.ActionCopyReport:
+		return f.copyReport()
+	case tray.ActionHide:
+		return f.hide()
 	}
 	return errors.New("this menu item is unknown to this pb (" + id + ")")
 }
@@ -276,37 +293,73 @@ func (f *trayFeed) trust(ctx context.Context) error {
 	return nil
 }
 
-// report uploads a redacted diagnostic bundle (`pb bugreport --json`) and copies its support reference.
+// report uploads a redacted diagnostic bundle (`pb bugreport --json`) and copies its support reference. The menu
+// shows it running, then the reference or the failure, so it is seen with OS notifications switched off too.
 func (f *trayFeed) report(ctx context.Context) error {
+	f.update(func(s *tray.State) { s.Report = tray.Report{Sending: true} })
+	f.notify("Sending a problem report", "Paperboat is collecting and uploading a redacted diagnostic bundle.", "")
+	reference, err := f.uploadReport(ctx)
+	if err != nil {
+		f.update(func(s *tray.State) { s.Report = tray.Report{Error: err.Error()} })
+		return err
+	}
+	f.update(func(s *tray.State) { s.Report = tray.Report{Reference: reference} })
+	_ = f.send(tray.Message{Copy: reference})
+	f.notify("Problem report sent", "Support reference "+reference+" (copied). Include it when you contact support.", "")
+	return nil
+}
+
+// uploadReport runs `pb bugreport --json` and returns the support reference the upload got (server_correlation_id).
+func (f *trayFeed) uploadReport(ctx context.Context) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, trayReportTimeout)
 	defer cancel()
-	f.notify("Sending a problem report", "Paperboat is collecting and uploading a redacted diagnostic bundle.", "")
 	output, err := f.deps.pb(runCtx, "bugreport", "--json")
 	var result struct {
-		SupportReference string `json:"support_reference"`
-		Error            *struct {
+		Uploaded  bool   `json:"uploaded"`
+		Reference string `json:"server_correlation_id"`
+		Error     *struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(output, &result)
-	if err != nil {
-		if result.Error != nil && result.Error.Message != "" {
-			return errors.New(result.Error.Message)
-		}
+	switch {
+	case err != nil && result.Error != nil && result.Error.Message != "":
+		return "", errors.New(result.Error.Message)
+	case err != nil:
+		return "", err
+	case !result.Uploaded || result.Reference == "":
+		return "", errors.New("the report was sent but no support reference came back")
+	}
+	return result.Reference, nil
+}
+
+// copyReport puts the last report's support reference on the clipboard and clears its row.
+func (f *trayFeed) copyReport() error {
+	f.mu.Lock()
+	reference := f.state.Report.Reference
+	f.mu.Unlock()
+	if reference == "" {
+		return nil
+	}
+	f.update(func(s *tray.State) { s.Report = tray.Report{} })
+	return f.send(tray.Message{Copy: reference})
+}
+
+// hide quits the app and keeps it away at the next login; starting the app by hand (the Paperboat app in the
+// Applications folder, Start menu or launcher) brings it back.
+func (f *trayFeed) hide() error {
+	if err := f.writePref(func(p *trayPref) { p.Hidden = true }); err != nil {
 		return err
 	}
-	if result.SupportReference == "" {
-		return errors.New("the report was sent but no support reference came back")
-	}
-	_ = f.send(tray.Message{Copy: result.SupportReference})
-	f.notify("Problem report sent", "Support reference "+result.SupportReference+" (copied). Include it when you contact support.", "")
-	return nil
+	return f.send(tray.Message{Quit: true})
 }
 
 // trayPref is the menu bar app's per-account setting. The autostart entry is installed for every account; one
 // that turns Open at Login off keeps it here and the app quits when the login starts it.
 type trayPref struct {
 	OpenAtLogin bool `json:"open_at_login"`
+	// Hidden: the user chose Hide from Menu Bar. The login start stays away until the app is started by hand.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // trayPrefPath is the setting's file in the account's own configuration folder.
@@ -323,38 +376,50 @@ func trayPrefPath() (string, error) {
 	return filepath.Join(dir, name, "menu.json"), nil
 }
 
-func (f *trayFeed) openAtLogin() (bool, error) {
+// readPref is the account's menu setting; a missing or damaged file is the defaults (Open at Login on).
+func (f *trayFeed) readPref() (trayPref, error) {
+	defaults := trayPref{OpenAtLogin: true}
 	path, err := f.deps.prefPath()
 	if err != nil {
-		return true, nil // no configuration folder: the default
+		return defaults, nil // no configuration folder: the defaults
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
+		return defaults, nil
 	}
 	if err != nil {
-		return false, err
+		return defaults, err
 	}
-	var pref trayPref
-	if err := json.Unmarshal(data, &pref); err != nil {
-		return true, nil // a damaged file is replaced at the next toggle; on is the default
+	pref := defaults
+	if json.Unmarshal(data, &pref) != nil {
+		return defaults, nil // a damaged file is replaced at the next change
 	}
-	return pref.OpenAtLogin, nil
+	return pref, nil
 }
 
-func (f *trayFeed) toggleOpenAtLogin() error {
+// writePref changes the account's menu setting and writes it back.
+func (f *trayFeed) writePref(change func(*trayPref)) error {
 	path, err := f.deps.prefPath()
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	next := !f.state.OpenAtLogin
-	f.mu.Unlock()
-	data, _ := json.Marshal(trayPref{OpenAtLogin: next})
+	pref, err := f.readPref()
+	if err != nil {
+		return err
+	}
+	change(&pref)
+	data, _ := json.Marshal(pref)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := atomicfile.Write(path, append(data, '\n'), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	return atomicfile.Write(path, append(data, '\n'), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+}
+
+func (f *trayFeed) toggleOpenAtLogin() error {
+	f.mu.Lock()
+	next := !f.state.OpenAtLogin
+	f.mu.Unlock()
+	if err := f.writePref(func(p *trayPref) { p.OpenAtLogin = next }); err != nil {
 		return err
 	}
 	f.update(func(s *tray.State) { s.OpenAtLogin = next })

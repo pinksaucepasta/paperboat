@@ -94,15 +94,20 @@ func newTrayFeed(command *cobra.Command, out io.Writer, deps trayFeedDeps, login
 }
 
 func (f *trayFeed) run(in io.Reader) error {
-	open, err := f.openAtLogin()
+	pref, err := f.readPref()
 	if err != nil {
 		return err
 	}
-	if f.login && !open {
+	if f.login && (!pref.OpenAtLogin || pref.Hidden) {
 		return f.send(tray.Message{Quit: true})
 	}
+	if pref.Hidden { // started by hand: the app is back in the menu bar
+		if err := f.writePref(func(p *trayPref) { p.Hidden = false }); err != nil {
+			return err
+		}
+	}
 	f.mu.Lock()
-	f.state.OpenAtLogin = open
+	f.state.OpenAtLogin = pref.OpenAtLogin
 	f.mu.Unlock()
 	ctx, cancel := context.WithCancel(f.base)
 	defer cancel()

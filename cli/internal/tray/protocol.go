@@ -18,7 +18,8 @@ type Message struct {
 	Copy   string        `json:"copy,omitempty"` // text for the clipboard
 	// Restart asks the app to start itself again: a new Paperboat version is installed, the app included.
 	Restart bool `json:"restart,omitempty"`
-	// Quit asks the app to exit: it was started at login and the user turned Open at Login off.
+	// Quit asks the app to exit: it was started at login and the user turned Open at Login off or hid the app, or the user
+	// chose Hide from Menu Bar.
 	Quit bool `json:"quit,omitempty"`
 }
 

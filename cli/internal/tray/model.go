@@ -68,21 +68,42 @@ type State struct {
 	// Owner is the installation's login user, named while Controls is false.
 	Owner       string
 	OpenAtLogin bool
+	Report      Report // the last "Report a Problem" run
 	Version     string // this app's version
 	Now         time.Time
 }
 
+// Report is where a problem report stands: running, sent (its support reference) or failed (why). The zero value is
+// "none yet". The menu shows it as a row, because an OS notification can be switched off.
+type Report struct {
+	Sending   bool
+	Reference string
+	Error     string
+}
+
 // Item is one menu row. ID names the action the feed runs; an empty ID is a label. Separator rows have no title.
 type Item struct {
-	ID        string `json:"id,omitempty"`
-	Title     string `json:"title,omitempty"`
-	Tooltip   string `json:"tooltip,omitempty"`
-	Key       string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
-	Disabled  bool   `json:"disabled,omitempty"`
-	Checkbox  bool   `json:"checkbox,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Tooltip  string `json:"tooltip,omitempty"`
+	Key      string `json:"key,omitempty"` // macOS key equivalent (Command + Key)
+	Disabled bool   `json:"disabled,omitempty"`
+	Checkbox bool   `json:"checkbox,omitempty"`
+	// Switch is the connection row: Title is the app, Subtitle its status, Checked on or off. macOS draws a native
+	// switch in the row; a Windows or Linux menu has no switch, so there it is a checkable row (see PlainTitle).
+	Switch    bool   `json:"switch,omitempty"`
+	Subtitle  string `json:"subtitle,omitempty"`
 	Checked   bool   `json:"checked,omitempty"`
 	Separator bool   `json:"separator,omitempty"`
 	Children  []Item `json:"children,omitempty"`
+}
+
+// PlainTitle is the row's one-line title for a menu that cannot draw a switch: "Paperboat: Connected".
+func (i Item) PlainTitle() string {
+	if i.Switch && i.Subtitle != "" {
+		return i.Title + ": " + i.Subtitle
+	}
+	return i.Title
 }
 
 // Menu is the whole tray: its icon, tooltip and rows.
@@ -115,6 +136,8 @@ const (
 	ActionOpenAtLogin = "open-at-login"
 	ActionAutoUpdate  = "auto-update"
 	ActionReport      = "report"
+	ActionCopyReport  = "copy-report"
+	ActionHide        = "hide"
 	ActionConsole     = "console"
 	ActionQuit        = "quit"
 )
@@ -126,7 +149,18 @@ func Build(s State) Menu {
 	status, icon := headline(s)
 	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
-	add(Item{Title: status, Disabled: true})
+	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
+	// or disconnects. Where there is nothing to switch the status is a plain label.
+	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
+	if switched {
+		id, on := ActionDisconnect, s.Service != ServiceOff
+		if !on {
+			id = ActionConnect
+		}
+		add(Item{ID: id, Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+	} else {
+		add(Item{Title: status, Disabled: true})
+	}
 	for _, line := range healthLines(s) {
 		add(Item{Title: line, Disabled: true})
 	}
@@ -139,13 +173,6 @@ func Build(s State) Menu {
 	case !s.SignedIn && s.Service == ServiceReady:
 		add(Item{ID: ActionSignIn, Title: "Sign In…"}, sep())
 	default:
-		if s.Controls {
-			if s.Service == ServiceOff {
-				add(Item{ID: ActionConnect, Title: "Connect"})
-			} else {
-				add(Item{ID: ActionDisconnect, Title: "Disconnect"})
-			}
-		}
 		add(sep())
 		if s.SignedIn {
 			add(accountItems(s)...)
@@ -407,7 +434,28 @@ func maintenanceItems(s State) []Item {
 	if s.Service == ServiceReady && s.TrustPending {
 		items = append(items, Item{ID: ActionTrust, Title: "Set Up Browser HTTPS…", Tooltip: "Trust this computer's certificate so previews open over HTTPS"})
 	}
-	return items
+	return append(items, reportItems(s.Report)...)
+}
+
+// reportItems is the problem report's progress or result: the reference copies on a click, a failure retries.
+func reportItems(r Report) []Item {
+	switch {
+	case r.Sending:
+		return []Item{{Title: "Sending problem report…", Disabled: true}}
+	case r.Reference != "":
+		return []Item{{ID: ActionCopyReport, Title: "Report sent: " + r.Reference + " (copy)", Tooltip: "Give support this reference"}}
+	case r.Error != "":
+		return []Item{{ID: ActionReport, Title: "Report failed: " + shorten(r.Error, 70) + " (click to retry)", Tooltip: r.Error}}
+	}
+	return nil
+}
+
+// shorten cuts text to at most n runes, ending in an ellipsis when it cut.
+func shorten(text string, n int) string {
+	if runes := []rune(text); len(runes) > n {
+		return string(runes[:n-1]) + "…"
+	}
+	return text
 }
 
 func settingsItem(s State) Item {
@@ -415,8 +463,13 @@ func settingsItem(s State) Item {
 	if s.Controls && s.Update != nil && s.Update.Supported {
 		children = append(children, Item{ID: ActionAutoUpdate, Title: "Update Automatically", Checkbox: true, Checked: s.Update.Automatic})
 	}
-	children = append(children, sep(), Item{ID: ActionReport, Title: "Report a Problem…"}, sep(),
-		Item{Title: "Paperboat " + s.Version, Disabled: true})
+	report := Item{ID: ActionReport, Title: "Report a Problem…"}
+	if s.Report.Sending {
+		report = Item{Title: "Sending Problem Report…", Disabled: true}
+	}
+	children = append(children, sep(),
+		Item{ID: ActionHide, Title: "Hide from Menu Bar", Tooltip: "Open the Paperboat app to bring it back"},
+		report, sep(), Item{Title: "Paperboat " + s.Version, Disabled: true})
 	return Item{Title: "Settings", Children: children}
 }
 
@@ -436,6 +489,12 @@ func writeItems(out *strings.Builder, items []Item, depth int) {
 			continue
 		}
 		mark := ""
+		if item.Switch {
+			mark = "[switch off] "
+			if item.Checked {
+				mark = "[switch on] "
+			}
+		}
 		if item.Checkbox {
 			mark = "[ ] "
 			if item.Checked {
@@ -452,7 +511,11 @@ func writeItems(out *strings.Builder, items []Item, depth int) {
 		if len(item.Children) > 0 {
 			suffix += "  >"
 		}
-		fmt.Fprintf(out, "%s%s%s%s\n", indent, mark, item.Title, suffix)
+		title := item.Title
+		if item.Switch {
+			title += "  (" + item.Subtitle + ")"
+		}
+		fmt.Fprintf(out, "%s%s%s%s\n", indent, mark, title, suffix)
 		writeItems(out, item.Children, depth+1)
 	}
 }

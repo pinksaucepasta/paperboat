@@ -97,6 +97,32 @@ func TestMenuRules(t *testing.T) {
 			t.Errorf("%s: last item is %+v, want Quit", name, last)
 		}
 	}
+	// Hide from Menu Bar is under Settings in every state, including when paperboatd is not running.
+	for name, state := range states {
+		settings, _ := findTitle(Build(state).Items, "Settings")
+		if _, ok := findItem(settings.Children, ActionHide); !ok {
+			t.Errorf("%s: no Hide from Menu Bar under Settings", name)
+		}
+	}
+	// Connection is one switch row (app name, status, switch): on while connected or connecting, and a click does
+	// the opposite. A menu that cannot draw a switch shows it as one checkable row "Paperboat: Connected".
+	for name, want := range map[string]struct {
+		id, status string
+		on         bool
+	}{
+		"connected": {ActionDisconnect, "Connected", true}, "connecting": {ActionDisconnect, "Connecting…", true},
+		"disconnected": {ActionConnect, "Disconnected", false}, "reconnecting": {ActionDisconnect, "Reconnecting…", true},
+	} {
+		first := Build(states[name]).Items[0]
+		if !first.Switch || first.ID != want.id || first.Checked != want.on || first.Subtitle != want.status || first.PlainTitle() != "Paperboat: "+want.status {
+			t.Errorf("%s: first row is %+v, want a switch %s on=%v saying %q", name, first, want.id, want.on, want.status)
+		}
+	}
+	for _, name := range []string{"not-running", "signed-out", "other-account"} {
+		if first := Build(states[name]).Items[0]; first.Switch || first.ID != "" {
+			t.Errorf("%s: %+v has nothing to switch, want a plain status label", name, first)
+		}
+	}
 	// The icon names the most urgent state.
 	for name, want := range map[string]Icon{
 		"connected": IconConnected, "disconnected": IconOff, "connecting": IconConnecting, "reconnecting": IconConnecting,
@@ -117,4 +143,13 @@ func TestBuildIsStable(t *testing.T) {
 			t.Fatalf("%s: two builds differ", name)
 		}
 	}
+}
+
+func findTitle(items []Item, title string) (Item, bool) {
+	for _, item := range items {
+		if item.Title == title {
+			return item, true
+		}
+	}
+	return Item{}, false
 }

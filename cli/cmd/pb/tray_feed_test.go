@@ -96,6 +96,17 @@ func (s *syncBuffer) menuText(t *testing.T) string {
 	return ""
 }
 
+// menuTexts is every menu the feed sent, in order, as text.
+func (s *syncBuffer) menuTexts(t *testing.T) []string {
+	var out []string
+	for _, message := range s.messages(t) {
+		if message.Menu != nil {
+			out = append(out, message.Menu.Text())
+		}
+	}
+	return out
+}
+
 func (s *syncBuffer) menuCount(t *testing.T) int {
 	count := 0
 	for _, message := range s.messages(t) {
@@ -382,9 +393,15 @@ func TestTrayFeedAFailedActionNotifiesWithItsOwnTitleAndTheError(t *testing.T) {
 				}
 				return true, adminapi.Response{}, errors.New("paperboatd said no")
 			}
+			before := out.menuCount(t)
 			f.do(t.Context(), action)
 			if note := oneNotification(t, out); note.Title != title || note.Body != "paperboatd said no" || note.Action != "" {
 				t.Fatalf("notification %+v, want %q", note, title)
+			}
+			// The app's switch moved when it was clicked: a failed Connect or Disconnect sends the menu again so the
+			// switch is drawn back, though the menu itself did not change.
+			if switchAction := action == tray.ActionConnect || action == tray.ActionDisconnect; switchAction && out.menuCount(t) <= before {
+				t.Fatalf("no menu was sent after the failed %s (%d menus before and after)", action, before)
 			}
 		})
 	}
@@ -710,7 +727,10 @@ func TestTrayFeedTrustRunsPbTrustElevated(t *testing.T) {
 
 func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	fake.pbFn = func([]string) ([]byte, error) { return []byte(`{"support_reference":"PB-7Q2-M9"}`), nil }
+	// The shape `pb bugreport --json` prints: the reference is server_correlation_id.
+	fake.pbFn = func([]string) ([]byte, error) {
+		return []byte(`{"schema":"x","bundle_created":true,"uploaded":true,"server_correlation_id":"PB-7Q2-M9"}`), nil
+	}
 	f.do(t.Context(), tray.ActionReport)
 	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"bugreport", "--json"}) {
 		t.Fatalf("pb runs %v", runs)
@@ -721,6 +741,18 @@ func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 	notes := out.notifications(t)
 	if len(notes) != 2 || notes[0].Title != "Sending a problem report" || notes[1].Title != "Problem report sent" || !strings.Contains(notes[1].Body, "PB-7Q2-M9") {
 		t.Fatalf("notifications %+v", notes)
+	}
+	// The menu shows progress and then the reference, so it is seen with notifications switched off.
+	if texts := out.menuTexts(t); !strings.Contains(strings.Join(texts, "\n"), "Sending problem report…") || !strings.Contains(texts[len(texts)-1], "Report sent: PB-7Q2-M9 (copy)  <copy-report>") {
+		t.Fatalf("menus while and after the report:\n%s", strings.Join(texts, "\n=====\n"))
+	}
+	// A click on the reference copies it again and clears the row.
+	f.do(t.Context(), tray.ActionCopyReport)
+	if got := out.copies(t); !slices.Equal(got, []string{"PB-7Q2-M9", "PB-7Q2-M9"}) {
+		t.Fatalf("clipboard %q", got)
+	}
+	if text := out.menuText(t); strings.Contains(text, "Report sent") {
+		t.Fatalf("the reference row stayed after it was copied:\n%s", text)
 	}
 }
 
@@ -742,10 +774,51 @@ func TestTrayFeedReportFailuresAreSaidAndCopyNothing(t *testing.T) {
 			if len(notes) != 2 || notes[1].Title != "Couldn't send the problem report" || notes[1].Body != test.want {
 				t.Fatalf("notifications %+v, want a failure saying %q", notes, test.want)
 			}
+			if text := out.menuText(t); !strings.Contains(text, "Report failed: "+test.want+" (click to retry)  <report>") {
+				t.Fatalf("the menu does not say the report failed (%q):\n%s", test.want, text)
+			}
 			if len(out.copies(t)) != 0 {
 				t.Fatalf("clipboard %q after a failed report", out.copies(t))
 			}
 		})
+	}
+}
+
+func TestTrayFeedHideQuitsTheAppAndOnlyAStartByHandBringsItBack(t *testing.T) {
+	f, fake, out := newTestFeed(t, false)
+	if err := os.MkdirAll(filepath.Dir(fake.prefPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fake.prefPath, []byte(`{"open_at_login":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.do(t.Context(), tray.ActionHide)
+	if data, _ := os.ReadFile(fake.prefPath); string(data) != `{"open_at_login":false,"hidden":true}`+"\n" {
+		t.Fatalf("preference file %q: hiding must keep the other choices", data)
+	}
+	if messages := out.messages(t); len(messages) != 1 || !messages[0].Quit {
+		t.Fatalf("messages %+v, want exactly {quit}", messages)
+	}
+	// The login start stays away, even with Open at Login on.
+	if err := os.WriteFile(fake.prefPath, []byte(`{"open_at_login":true,"hidden":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	login, _, loginOut := newTestFeed(t, true)
+	login.deps.prefPath = f.deps.prefPath
+	if err := login.run(strings.NewReader("")); err != nil {
+		t.Fatal(err)
+	}
+	if messages := loginOut.messages(t); len(messages) != 1 || !messages[0].Quit {
+		t.Fatalf("login start messages %+v, want exactly {quit}", messages)
+	}
+	// A start by hand shows the app again and clears the choice, so the next login starts it.
+	hand, _, _ := newTestFeed(t, false)
+	hand.deps.prefPath = f.deps.prefPath
+	if err := hand.run(strings.NewReader("")); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(fake.prefPath); string(data) != `{"open_at_login":true}`+"\n" {
+		t.Fatalf("preference file %q after a start by hand", data)
 	}
 }
 
@@ -804,8 +877,8 @@ func TestTrayFeedReadsTheOpenAtLoginChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got, err := f.openAtLogin(); err != nil || got != test.want {
-			t.Errorf("%s: %v %v, want %v", name, got, err, test.want)
+		if got, err := f.readPref(); err != nil || got.OpenAtLogin != test.want {
+			t.Errorf("%s: %v %v, want %v", name, got.OpenAtLogin, err, test.want)
 		}
 	}
 	// A path that cannot be read as a file is an error, not a silent default: the app would then ignore the choice.
@@ -813,12 +886,12 @@ func TestTrayFeedReadsTheOpenAtLoginChoice(t *testing.T) {
 	if err := os.MkdirAll(fake.prefPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.openAtLogin(); err == nil {
+	if _, err := f.readPref(); err == nil {
 		t.Fatal("an unreadable preference was treated as a choice")
 	}
 	fake.prefPath = ""
-	if got, err := f.openAtLogin(); err != nil || !got {
-		t.Fatalf("without a configuration folder: %v %v, want the default on", got, err)
+	if got, err := f.readPref(); err != nil || !got.OpenAtLogin {
+		t.Fatalf("without a configuration folder: %v %v, want the default on", got.OpenAtLogin, err)
 	}
 }
 

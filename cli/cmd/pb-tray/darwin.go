@@ -34,6 +34,7 @@ var (
 	selAddItem, selSetTarget      = sel("addItem:"), sel("setTarget:")
 	selPerformOnMain              = sel("performSelectorOnMainThread:withObject:waitUntilDone:")
 	selDrain, selClicked          = sel("paperboatDrain"), sel("paperboatClicked:")
+	selSwitched                   = sel("paperboatSwitched:")
 	nsString                      objc.Class
 	notificationsReady            bool
 	notificationActions           sync.Map // request identifier: action
@@ -82,6 +83,7 @@ func (b *darwinBackend) run(ready func()) {
 	b.item = statusBar.Send(sel("statusItemWithLength:"), float64(-1)) // NSVariableStatusItemLength
 	b.item.Send(sel("retain"))
 	b.setIcon(tray.IconConnecting)
+	b.activateOnClick()
 	b.setupNotifications()
 	pool.Send(selRelease)
 	ready()
@@ -97,6 +99,13 @@ func (b *darwinBackend) newTarget() objc.ID {
 			{Cmd: selClicked, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
 				// The item carries its action: a menu replaced while open still runs what the user clicked.
 				if action := gostr(sender.Send(sel("representedObject"))); action != "" {
+					go b.click(action)
+				}
+			}},
+			// The connection switch in its menu row: the same action a click on a menu item runs.
+			{Cmd: selSwitched, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
+				if action := gostr(sender.Send(sel("identifier"))); action != "" {
+					b.last = "" // the switch already moved: the next menu is drawn even if its text is unchanged
 					go b.click(action)
 				}
 			}},
@@ -138,10 +147,33 @@ func (b *darwinBackend) drain() {
 	}
 }
 
+// activateApp makes the app active. It is an accessory app, so it is not while its status item menu is open, and
+// AppKit draws a control in an inactive app grey: the connection switch had a grey track when on. Active (as in the
+// macos-26 probe, where an active app's switch in a key window and in the menu is blue) it draws blue. It must be
+// active before the menu opens: activating inside menuWillOpen: left no menu on screen (macos-26 screenshots).
+func activateApp() {
+	objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("activateIgnoringOtherApps:"), true)
+}
+
+var clickMonitor objc.Block // kept for the app's lifetime
+
+// activateOnClick activates the app when the status item is pressed, before its menu starts tracking.
+func (b *darwinBackend) activateOnClick() {
+	clickMonitor = objc.NewBlock(func(_ objc.Block, event objc.ID) objc.ID {
+		activateApp()
+		return event
+	})
+	const leftMouseDown, rightMouseDown = 1 << 1, 1 << 3 // NSEventMaskLeftMouseDown, NSEventMaskRightMouseDown
+	objc.ID(objc.GetClass("NSEvent")).Send(sel("addLocalMonitorForEventsMatchingMask:handler:"), uint64(leftMouseDown|rightMouseDown), clickMonitor)
+}
+
 // openMenu opens the status item's menu as a click does (pb-tray -demo -open, for screenshots).
 func openMenu(ui backend) {
 	b := ui.(*darwinBackend)
-	b.onMain(func() { b.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0)) })
+	b.onMain(func() {
+		activateApp() // performClick: sends no mouse event for the monitor
+		b.item.Send(sel("button")).Send(sel("performClick:"), objc.ID(0))
+	})
 }
 
 func (b *darwinBackend) quit() {
@@ -215,6 +247,12 @@ func (b *darwinBackend) buildMenu(items []tray.Item) objc.ID {
 			menu.Send(selAddItem, objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")))
 			continue
 		}
+		if item.Switch {
+			entry := b.switchItem(item)
+			menu.Send(selAddItem, entry)
+			entry.Send(selRelease)
+			continue
+		}
 		var action objc.SEL
 		if item.ID != "" {
 			action = selClicked
@@ -241,6 +279,45 @@ func (b *darwinBackend) buildMenu(items []tray.Item) objc.ID {
 		entry.Send(selRelease)
 	}
 	return menu
+}
+
+// switchItem is the connection row as Tailscale's menu bar app draws it: the app name with its status underneath and
+// a native switch on the right, in a menu item with its own view (+1 retained). Built with
+// setFrameSize/setFrameOrigin because the runtime call cannot pass an NSRect on every architecture.
+func (b *darwinBackend) switchItem(item tray.Item) objc.ID {
+	const width, height, margin, switchWidth, switchHeight = 260.0, 46.0, 14.0, 38.0, 22.0
+	view := objc.ID(objc.GetClass("NSView")).Send(selAlloc).Send(selInit)
+	view.Send(sel("setFrameSize:"), nsSize{width, height})
+	view.Send(sel("setAutoresizingMask:"), uint64(2)) // NSViewWidthSizable: as wide as the menu
+	label := func(text string, font, color objc.ID, y float64) {
+		field := objc.ID(objc.GetClass("NSTextField")).Send(sel("labelWithString:"), nsstr(text))
+		field.Send(sel("setFont:"), font)
+		field.Send(sel("setTextColor:"), color)
+		field.Send(sel("setFrameOrigin:"), nsPoint{margin, y})
+		view.Send(sel("addSubview:"), field)
+	}
+	nsFont, nsColor := objc.ID(objc.GetClass("NSFont")), objc.ID(objc.GetClass("NSColor"))
+	label(item.Title, nsFont.Send(sel("systemFontOfSize:weight:"), float64(13), float64(0.3)), nsColor.Send(sel("labelColor")), 24)
+	label(item.Subtitle, nsFont.Send(sel("systemFontOfSize:"), float64(12)), nsColor.Send(sel("secondaryLabelColor")), 7)
+	toggle := objc.ID(objc.GetClass("NSSwitch")).Send(selAlloc).Send(selInit)
+	toggle.Send(sel("setFrameSize:"), nsSize{switchWidth, switchHeight})
+	toggle.Send(sel("setFrameOrigin:"), nsPoint{width - margin - switchWidth, (height - switchHeight) / 2})
+	toggle.Send(sel("setAutoresizingMask:"), uint64(1)) // NSViewMinXMargin: stays at the right edge of a wider menu
+	state := int64(0)
+	if item.Checked {
+		state = 1
+	}
+	toggle.Send(sel("setState:"), state)
+	toggle.Send(selSetTarget, b.target)
+	toggle.Send(sel("setAction:"), selSwitched)
+	toggle.Send(sel("setIdentifier:"), nsstr(item.ID))
+	toggle.Send(sel("setAccessibilityLabel:"), nsstr(item.Title+" connection"))
+	view.Send(sel("addSubview:"), toggle)
+	toggle.Send(selRelease)
+	entry := objc.ID(objc.GetClass("NSMenuItem")).Send(selAlloc).Send(selInit)
+	entry.Send(sel("setView:"), view)
+	view.Send(selRelease)
+	return entry
 }
 
 // setupNotifications asks for permission to post. UNUserNotificationCenter needs an app bundle (Paperboat.app);

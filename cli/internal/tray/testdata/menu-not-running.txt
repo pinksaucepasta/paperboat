@@ -4,6 +4,7 @@ Paperboat isn't running  (disabled)
 Settings  >
     [x] Open at Login  <open-at-login>
     ----
+    Hide from Menu Bar  <hide>
     Report a Problem…  <report>
     ----
     Paperboat 2026.12.17.0  (disabled)
