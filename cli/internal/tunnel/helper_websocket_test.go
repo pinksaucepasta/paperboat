@@ -994,6 +994,36 @@ func TestHelperTerminalSilentHostIsStalledNotLost(t *testing.T) {
 	}
 }
 
+// Android freezes a backgrounded app; on its return the watchdog's first tick saw 20 s without the host and called
+// the link silent, so a moment in another app reconnected the terminal. Time this process was not running is not
+// the host's silence; a host that stays silent after that is still reported.
+func TestHelperTerminalSilenceIgnoresTimeThisProcessWasFrozen(t *testing.T) {
+	connection := newHelperTerminalConn(&silentThenMessageConnection{heard: make(chan struct{})},
+		&resolver.TerminalTarget{SessionID: "ses_frozen"}, 1)
+	var stalls atomic.Int32
+	connection.ObserveLinkState(func(stalled bool) {
+		if stalled {
+			stalls.Add(1)
+		}
+	})
+	start := time.Now()
+	connection.lastMessage.Store(start.UnixNano())
+	thawed := start.Add(20 * time.Second) // the first tick after a 20 s freeze
+	connection.checkSilence(thawed, start, time.Second)
+	connection.checkSilence(thawed.Add(time.Second), thawed, time.Second)
+	if stalls.Load() != 0 {
+		t.Fatal("time the app was frozen was taken as the host's silence")
+	}
+	at := thawed
+	for range 11 { // the host says nothing for 11 s of running ticks
+		connection.checkSilence(at.Add(time.Second), at, time.Second)
+		at = at.Add(time.Second)
+	}
+	if stalls.Load() != 1 {
+		t.Fatal("a host silent after the thaw was not reported")
+	}
+}
+
 // A host that does not know our input numbering is a new session or shell: unanswered keys could
 // type into the wrong shell, so (as EternalTerminal refuses such a recovery) nothing is resent and
 // the client is told once that its last keys may not have arrived.
