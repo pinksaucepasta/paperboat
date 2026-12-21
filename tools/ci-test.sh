@@ -133,6 +133,8 @@ jq -r '.jobs[] | select(.name != "Plan" and .conclusion != "skipped") | [.name, 
   (if .completedAt and .startedAt then ((.completedAt | fromdate) - (.startedAt | fromdate)) else 0 end | "\(. / 60 | floor)m\(. % 60)s")] | @tsv' <<<"$final" |
   column -t -s "$(printf '\t')"
 conclusion=$(jq -r .conclusion <<<"$final")
+# The full suite's verdict is its CI job: a job that passed on the second account (ci_second_account.py) leaves the run itself cancelled.
+[ -z "$full" ] || conclusion=$(jq -r '[.jobs[] | select(.name == "CI") | .conclusion][0] // .conclusion' <<<"$final")
 if [ "$conclusion" != success ]; then
   echo
   echo "failing tests and packages:"
