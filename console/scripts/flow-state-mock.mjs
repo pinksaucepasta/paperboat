@@ -136,8 +136,8 @@ const server = http.createServer((req, res) => {
     // Apps (phones, TVs) are devices of the Devices list; terminal sessions feed the terminal page's tabs.
     if (method === "GET" && path === "apps")
       return send(200, { data: { total: 2, items: [
-        { id: "app-pixel", label: "Pixel 9", online: true, last_seen_at: now(), capabilities: ["file_receive"] },
-        { id: "app-tv", label: "Living room TV", online: false, last_seen_at: null, capabilities: ["file_receive"] },
+        { id: "app-pixel", label: "Pixel 9", platform: "android", online: true, last_seen_at: now(), capabilities: ["file_receive"] },
+        { id: "app-tv", label: "Living room TV", platform: "android", online: false, last_seen_at: null, capabilities: ["file_receive"] },
       ] } })
     if (method === "POST" && (m = path.match(/^apps\/([^/]+)\/deliveries$/))) return send(200, { data: { delivery_id: JSON.parse(body || "{}").terminal_session_id, machine_id: "m-alpha" } })
     if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
