@@ -1,7 +1,9 @@
 package usermachines
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -70,5 +72,35 @@ func TestAppsPagedSearchedAndCountedPostgres(t *testing.T) {
 		if _, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: limit}); err == nil {
 			t.Fatalf("limit %d was accepted", limit)
 		}
+	}
+}
+
+// An app is read and renamed one at a time, only by its own account and only while it is signed in; the name keeps
+// its spaces and capitals and is refused when blank, too long or holding a line break.
+func TestAppGetAndRenamePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	app, other := "app_rn_"+f.suffix, "app_rn_mate_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, other, mate, "app")
+	got, err := f.service.GetApp(ctx, f.account, app)
+	if err != nil || got.ID != app || got.Label != "Pixel" || got.Platform != "android" {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	renamed, err := f.service.RenameApp(ctx, f.account, app, "  Anvit's Pixel 6a ", 120)
+	if err != nil || renamed.Label != "Anvit's Pixel 6a" {
+		t.Fatalf("rename = %+v, %v; want the trimmed name kept as typed", renamed, err)
+	}
+	for _, label := range []string{"", "   ", "two\nlines", strings.Repeat("x", 121)} {
+		if _, err := f.service.RenameApp(ctx, f.account, app, label, 120); !errors.Is(err, ErrInvalidAppLabel) {
+			t.Fatalf("rename to %q = %v, want ErrInvalidAppLabel", label, err)
+		}
+	}
+	if _, err := f.service.RenameApp(ctx, f.account, other, "mine now", 120); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("renaming another account's app = %v, want ErrNotFound", err)
+	}
+	if _, err := f.service.GetApp(ctx, f.account, "app_missing_"+f.suffix); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("get of a missing app = %v", err)
 	}
 }

@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -145,6 +148,44 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 		apps = []App{}
 	}
 	return apps, total, next, err
+}
+
+var ErrInvalidAppLabel = errors.New("invalid app name")
+
+// GetApp is one of the account's signed-in apps, ErrNotFound when appID is not one (or was signed out).
+func (s *Service) GetApp(ctx context.Context, userID, appID string) (App, error) {
+	app := App{Capabilities: []string{appCapabilityFileReceive}}
+	var seen sql.NullTime
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT id,client_label,os,last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&app.ID, &app.Label, &app.Platform, &seen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return App{}, ErrNotFound
+	}
+	if err != nil {
+		return App{}, err
+	}
+	if seen.Valid {
+		at := seen.Time.UTC()
+		app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
+	}
+	return app, nil
+}
+
+// RenameApp names one of the account's apps. The name is shown, not addressed (a phone has no hostname), so it keeps
+// its spaces and capitals; it is trimmed, not blank, free of control characters and at most maxBytes long, as the
+// label an app sends when it signs in (auth.DeviceService.Authorize).
+func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, maxBytes int) (App, error) {
+	label = strings.TrimSpace(label)
+	if label == "" || len(label) > maxBytes || !utf8.ValidString(label) || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return App{}, ErrInvalidAppLabel
+	}
+	result, err := s.db.SQL().ExecContext(ctx, `UPDATE cli_client_sessions SET client_label=$3 WHERE `+appSessionWhere, appID, userID, label)
+	if err != nil {
+		return App{}, err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return App{}, ErrNotFound
+	}
+	return s.GetApp(ctx, userID, appID)
 }
 
 // SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender

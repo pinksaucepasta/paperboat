@@ -22,6 +22,9 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	}
 	// The console's Apps tab lists them too, with its cookie session.
 	mux.Handle("GET /v1/apps", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appList(opts.Machines)))))
+	mux.Handle("GET /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appGet(opts.Machines)))))
+	// The app renames itself with its bearer; the console renames it with its cookie session (CSRF).
+	mux.Handle("PATCH /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appRename(opts.Machines, opts.DeviceAuth))))))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
 	// The console sends to an app through its own terminal connection: only a browser sign-in may hold one.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, appBrowserDelivery(opts.Machines)))))
@@ -55,6 +58,59 @@ func appList(service *usermachines.Service) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
 	}
+}
+
+func appGet(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to see your app.")
+			return
+		}
+		app, err := service.GetApp(r.Context(), p.User.ID, r.PathValue("app_id"))
+		if writeAppError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: app})
+	}
+}
+
+func appRename(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
+	type request struct {
+		Label string `json:"label"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to rename your app.")
+			return
+		}
+		var body request
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		if !decodeStrictJSON(w, r, &body) {
+			return
+		}
+		app, err := service.RenameApp(r.Context(), p.User.ID, r.PathValue("app_id"), body.Label, devices.MaxClientLabelLength())
+		if writeAppError(w, r, err) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: app})
+	}
+}
+
+// writeAppError answers err for one app's routes, false when there is none.
+func writeAppError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, usermachines.ErrNotFound):
+		writeError(w, r, http.StatusNotFound, "app_not_found", "That app is not signed in to this account.")
+	case errors.Is(err, usermachines.ErrInvalidAppLabel):
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a short name without line breaks.")
+	default:
+		writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat app could not be read. Retry.", err)
+	}
+	return true
 }
 
 // readAppListQuery reads the app list's limit (default 50, 1–200), q and cursor; apps have no other filters or offset.
