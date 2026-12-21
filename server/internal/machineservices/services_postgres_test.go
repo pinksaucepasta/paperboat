@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"reflect"
 	"testing"
@@ -260,13 +261,13 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	if len(probes) != 2 || probes[nas.ID].Target != "192.168.1.10" || probes[printer.ID].Target != "printer.home.example" || requests.Discovery != nil {
 		t.Fatalf("requests %+v", requests)
 	}
-	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt.Add(-time.Second), OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
+	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, Target: "192.168.1.10", RequestedAt: probes[nas.ID].RequestedAt.Add(-time.Second), OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("stale probe result: %v", e)
 	}
-	if e = f.s.RecordProbe(f.ctx, f.machine+"-other", wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
+	if e = f.s.RecordProbe(f.ctx, f.machine+"-other", wire.ProbeReport{ServiceID: nas.ID, Target: "192.168.1.10", RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("probe result from another machine: %v", e)
 	}
-	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80, 22}}); e != nil {
+	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, Target: "192.168.1.10", RequestedAt: probes[nas.ID].RequestedAt, OpenPorts: []int{80, 22}}); e != nil {
 		t.Fatal(e)
 	}
 	if got := f.get(nas.ID); got.Ports != "22,80,443,8080" || got.PortsChecking {
@@ -333,15 +334,15 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	}
 }
 
-// The viewer snapshot carries only host and subnet services the viewer may reach (today: their publisher or the
-// workspace owner) and the exit node only to whom may use it; a machine with nothing for the viewer is not listed.
+// The viewer snapshot carries only host and subnet services the viewer may reach (their publisher, or whom a
+// policy rule allows) and the exit node only to whom may use it; a machine with nothing for the viewer is not listed.
 func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
 	got, ok := f.item(f.owner)
-	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || got.LANServices[1] != (wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1"}) || got.ExitNode {
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1"}) || got.ExitNode {
 		t.Fatalf("owner item %+v", got)
 	}
 	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {
@@ -456,5 +457,129 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
 	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrMachineOffline) {
 		t.Fatalf("offline machine: %v", e)
+	}
+}
+
+// A published subnet gives its hosts client addresses one by one: those a scan found, one added by hand and one used for
+// the first time, never the rest of the range. Each gets its ports from the machine's check, whoever may reach the subnet
+// sees them, and unpublishing takes them all away.
+func TestSubnetHostsOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", MachineID: f.machine})
+	lab := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", MachineID: f.machine})
+	hosts := func() map[string]wire.SubnetHost {
+		t.Helper()
+		out := map[string]wire.SubnetHost{}
+		item, _ := f.item(f.owner)
+		for _, l := range item.LANServices {
+			for _, h := range l.Hosts {
+				out[h.IP] = h
+			}
+		}
+		return out
+	}
+	if got := hosts(); len(got) != 0 {
+		t.Fatalf("a published range took addresses by itself: %+v", got)
+	}
+	requests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || requests.Discovery == nil || !requests.Discovery.Warm {
+		t.Fatalf("publishing a subnet must ask for a scan: %+v %v", requests, e)
+	}
+	now := time.Now().UTC()
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
+		{IP: "10.0.0.5", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // its own service already
+		{IP: "10.0.0.20", Names: []string{"camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+		{IP: "192.168.9.9", Names: []string{}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now}, // outside the range
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	got := hosts()
+	if want := (wire.SubnetHost{IP: "10.0.0.20", Address: "127.100.128.2", Ports: "8081", Name: "camera", PortsChecking: true}); len(got) != 1 || got["10.0.0.20"] != want {
+		t.Fatalf("after the scan %+v, want %+v", got, want)
+	}
+	requests, e = f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || len(requests.Probes) != 2 || requests.Probes[0].Target != "10.0.0.5" || requests.Probes[1].Target != "10.0.0.20" || requests.Probes[1].ServiceID != lab.ID {
+		t.Fatalf("probes %+v %v", requests, e)
+	}
+	probe := wire.ProbeReport{ServiceID: lab.ID, Target: "10.0.0.21", RequestedAt: requests.Probes[1].RequestedAt, OpenPorts: []int{22}}
+	if e = f.s.RecordProbe(f.ctx, f.machine, probe); !errors.Is(e, machineservices.ErrNotRequested) {
+		t.Fatalf("probe of a host nobody asked about: %v", e)
+	}
+	probe.Target = "10.0.0.20"
+	if e = f.s.RecordProbe(f.ctx, f.machine, probe); e != nil {
+		t.Fatal(e)
+	}
+	if h := hosts()["10.0.0.20"]; h.Ports != "22,8081" || h.PortsChecking {
+		t.Fatalf("after the check %+v", h)
+	}
+	added, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, "10.0.0.30")
+	if e != nil || added.Address != "127.100.128.3" || !added.PortsChecking {
+		t.Fatalf("add %+v %v", added, e)
+	}
+	if again, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, "10.0.0.30"); e != nil || again.Address != added.Address {
+		t.Fatalf("adding again %+v %v", again, e)
+	}
+	if own, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, "10.0.0.5"); e != nil || own.Address != "127.100.128.1" {
+		t.Fatalf("a host with its own service keeps that address: %+v %v", own, e)
+	}
+	for ip, want := range map[string]error{"10.0.1.1": machineservices.ErrNotInSubnet, "127.0.0.1": wire.ErrTargetRefused, "169.254.169.254": wire.ErrTargetRefused, "nas": wire.ErrInvalid} {
+		if _, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, ip); !errors.Is(e, want) {
+			t.Errorf("add %s: %v, want %v", ip, e, want)
+		}
+	}
+	if _, e = f.s.AddSubnetHost(f.ctx, f.member, f.personal, lab.ID, "10.0.0.31"); !errors.Is(e, machineservices.ErrServiceNotFound) {
+		t.Fatalf("add from another workspace: %v", e)
+	}
+	tx, e := f.store.SQL().BeginTx(f.ctx, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback()
+	for range 2 { // the second use of a host changes nothing
+		if e = machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 2222); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = tx.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	if h := hosts()["10.0.0.40"]; h.Address != "127.100.128.4" || h.Ports != "2222" {
+		t.Fatalf("first use %+v", h)
+	}
+	page, e := f.s.SubnetHosts(f.ctx, f.owner, f.personal, lab.ID, "camera", 10, 0)
+	if e != nil || page.Total != 1 || page.Items[0].IP != "10.0.0.20" {
+		t.Fatalf("list %+v %v", page, e)
+	}
+	if got := f.get(lab.ID); got.HostCount != 3 {
+		t.Fatalf("host count %+v", got)
+	}
+	if item, ok := f.item(f.member); ok && len(item.LANServices) != 0 {
+		t.Fatalf("a team member sees a subnet no rule allows: %+v", item.LANServices)
+	}
+	// The bound: a full subnet replaces the host not seen for longest.
+	f.exec(`UPDATE paperboat.machine_subnet_hosts SET last_seen=now()-interval '1 day' WHERE ip='10.0.0.30'`)
+	f.exec(`SELECT paperboat.add_subnet_hosts($1,'[{"ip":"10.0.0.50","ports":"","name":""}]'::jsonb,3)`, lab.ID)
+	if got := hosts(); len(got) != 3 || got["10.0.0.30"].IP != "" || got["10.0.0.50"].Address != "127.100.128.3" {
+		t.Fatalf("full subnet %+v", got)
+	}
+	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, lab.ID); e != nil {
+		t.Fatal(e)
+	}
+	if got := hosts(); len(got) != 0 {
+		t.Fatalf("hosts left after unpublish: %+v", got)
+	}
+}
+
+// The workspace owner does not reach a member's published host by owning the workspace: only its publisher does until a
+// rule allows others.
+func TestOnlyThePublisherReachesANewServiceOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true)`, f.team, f.machine, f.owner)
+	f.exec(`INSERT INTO paperboat.machine_port_names(scope,name,machine_id,created_by,kind,target,ports,address) VALUES('machine','theirs',$1,$2,'host','192.168.1.50','80','127.100.128.9')`, f.machine, f.member)
+	for actor, want := range map[string]int{f.owner: 0, f.member: 1} {
+		if item, _ := f.item(actor); len(item.LANServices) != want {
+			t.Errorf("%s sees %d services, want %d", actor, len(item.LANServices), want)
+		}
 	}
 }

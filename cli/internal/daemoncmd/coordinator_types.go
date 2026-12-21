@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -128,14 +130,17 @@ type guardedNameClient interface {
 }
 
 type CoordinatorConfig struct {
+	// ObserveServices sees every inventory and service list before it is applied: the LAN route table and the exit rule
+	// follow it at once, also when local names or listeners cannot be applied.
+	ObserveServices   func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string)
 	SocketAddress     string
 	NameClient        guardedNameClient
 	AccountID         string // the signed-in account this daemon serves; CLI requests must carry it
 	AccountLabel      string
 	ConnectNameClient func(context.Context) (guardedNameClient, error)
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
-	// DialService opens a stream to a published LAN service through its machine (machine, service, target port).
-	DialService func(ctx context.Context, machineID, serviceID string, port int) (net.Conn, error)
+	// DialService opens a stream to a port of a published LAN host service through its machine (lanroute.OpenService).
+	DialService func(ctx context.Context, serviceID string, port uint16) (net.Conn, error)
 	ApprovePeer func(context.Context, string, bool) error
 	// ConsoleURL returns the console address from server discovery for the local access page; nil means none.
 	ConsoleURL       func(context.Context) string

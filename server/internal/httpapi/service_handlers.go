@@ -35,6 +35,8 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 		writeError(w, r, 403, "forbidden", "Machine services need machine management; all-machines and top-level names need a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceLimit):
 		writeError(w, r, 409, "limit_reached", fmt.Sprintf("This workspace has %d services, the most it can have. Unpublish one first.", machineservices.MaxWorkspaceServices()))
+	case expectedHTTPErrorOnly(e, machineservices.ErrNotInSubnet):
+		writeError(w, r, 422, "not_in_subnet", "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrNoMAC):
 		writeError(w, r, 409, "no_mac", "Only a host service with a MAC address can be woken. Scan the machine's LAN while the host is awake (pb discover), then publish it again.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDiscoveryBusy):
@@ -148,6 +150,42 @@ func serviceItem(s *machineservices.Service) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, 200, SuccessResponse{Data: out})
+	}
+}
+
+// serviceHosts serves GET (a page: q, limit, offset) and POST ({ip}: give one host an address)
+// /v1/services/{service_id}/hosts of a subnet service.
+func serviceHosts(s *machineservices.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := servicePrincipal(w, r)
+		if !ok {
+			return
+		}
+		scope, id := serviceWorkspace(r), r.PathValue("service_id")
+		if r.Method == http.MethodPost {
+			var in wire.SubnetHostAdd
+			if !decodeServiceBody(r, &in) {
+				serviceError(w, r, wire.ErrInvalid)
+				return
+			}
+			out, e := s.AddSubnetHost(r.Context(), actor, scope, id, in.IP)
+			if e != nil {
+				serviceError(w, r, e)
+				return
+			}
+			writeJSON(w, 200, SuccessResponse{Data: out})
+			return
+		}
+		query, ok := readInventoryQuery(w, r, nil, false)
+		if !ok {
+			return
+		}
+		page, e := s.SubnetHosts(r.Context(), actor, scope, id, query.Q, query.Limit, query.Offset)
+		if e != nil {
+			serviceError(w, r, e)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": page.Items, "total": page.Total, "pagination": inventoryPagination(query.Limit, query.Offset, page.Total, len(page.Items))}})
 	}
 }
 

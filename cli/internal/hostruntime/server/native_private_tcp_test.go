@@ -328,14 +328,14 @@ func TestServeNativePrivateTCPRepliesWhyTheTargetDialFailed(t *testing.T) {
 				_ = conn.Close()
 			}
 			return err
-		}, nativeprivate.TargetRefused},
+		}, byte(nativeprivate.TargetRefused)},
 		{"timed out", func(context.Context) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("i/o timeout: %w", context.DeadlineExceeded)}
 		}, nativeprivate.TargetTimeout},
 		{"dial deadline", func(context.Context) error { return &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded} }, nativeprivate.TargetTimeout},
 		{"no route", func(context.Context) error {
 			return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}
-		}, nativeprivate.TargetUnreachable},
+		}, byte(nativeprivate.TargetUnreachable)},
 		{"name not found", func(context.Context) error {
 			return &net.DNSError{Err: "no such host", Name: "nas.example.test", IsNotFound: true}
 		}, nativeprivate.TargetUnreachable},

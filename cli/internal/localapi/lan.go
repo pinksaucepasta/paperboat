@@ -18,14 +18,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// LANBroker is the daemon's LAN route table (lanroute.Router): the routes for the one PAC and ssh, and one
-// authorized stream to a LAN service, subnet address or exit-node destination.
+// LANBroker is the daemon's LAN route table (lanroute.Router): what the one PAC sends through the proxy,
+// and one authorized stream to a published LAN host or exit-node destination.
 type LANBroker interface {
 	LANRoutes(context.Context) (lanroute.Routes, error)
 	OpenLAN(context.Context, string, uint16) (net.Conn, error)
 }
 
-// LANStreamRequest names the destination of one LAN stream: a service name, an IP literal or (exit node) any host.
+// LANStreamRequest names the destination of one LAN stream: a published LAN host's name or (exit node) any host.
 type LANStreamRequest struct {
 	Host string `json:"host"`
 	Port uint16 `json:"port"`
@@ -38,14 +38,24 @@ const (
 	lanOpenLimit = 30 * time.Second
 )
 
-// Error codes a LAN request answers with; the client maps them back to lanroute's errors.
+// Error codes a LAN request answers with, besides lanRefusals.
 const (
-	lanCodeNotRouted    = "lan_not_routed"
-	lanCodeNoAccess     = "lan_no_access"
-	lanCodeNotAnswering = "lan_not_answering"
 	lanCodeUnavailable  = "lan_unavailable"
 	lanCodeStreamFailed = "lan_stream_unavailable"
 )
+
+// lanRefusals are the codes lanroute's refusals travel as, both ways.
+var lanRefusals = []struct {
+	code   string
+	status int
+	err    error
+}{
+	{"lan_not_routed", http.StatusForbidden, lanroute.ErrNotRouted},
+	{"lan_not_published", http.StatusForbidden, lanroute.ErrNotPublished},
+	{"lan_no_access", http.StatusForbidden, lanroute.ErrNoAccess},
+	{"lan_machine_offline", http.StatusBadGateway, lanroute.ErrOffline},
+	{"lan_not_answering", http.StatusBadGateway, lanroute.ErrNotAnswering},
+}
 
 func (s *Server) lanRoutes(writer http.ResponseWriter, request *http.Request, requestID string) {
 	if request.Method != http.MethodGet {
@@ -57,7 +67,7 @@ func (s *Server) lanRoutes(writer http.ResponseWriter, request *http.Request, re
 		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "LAN routes request is invalid")
 		return
 	}
-	routes := lanroute.Routes{Hosts: []string{}, Subnets: []string{}}
+	routes := lanroute.Routes{}
 	if s.config.LAN != nil {
 		var err error
 		if routes, err = s.config.LAN.LANRoutes(request.Context()); err != nil {
@@ -96,14 +106,15 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 		if stream != nil {
 			_ = stream.Close()
 		}
-		var refusal *lanroute.Refusal
+		if refusal := (*lanroute.Refusal)(nil); errors.As(err, &refusal) && safeText(refusal.Message) {
+			for _, known := range lanRefusals {
+				if refusal.Err == known.err {
+					writeError(writer, known.status, requestID, known.code, refusal.Message)
+					return
+				}
+			}
+		}
 		switch {
-		case errors.Is(err, lanroute.ErrNotRouted):
-			writeError(writer, http.StatusForbidden, requestID, lanCodeNotRouted, lanroute.ErrNotRouted.Error())
-		case errors.As(err, &refusal) && errors.Is(refusal, lanroute.ErrNoAccess) && safeText(refusal.Message):
-			writeError(writer, http.StatusForbidden, requestID, lanCodeNoAccess, refusal.Message)
-		case errors.As(err, &refusal) && errors.Is(refusal, lanroute.ErrNotAnswering) && safeText(refusal.Message):
-			writeError(writer, http.StatusBadGateway, requestID, lanCodeNotAnswering, refusal.Message)
 		case errors.Is(err, lanroute.ErrUnavailable):
 			writeError(writer, http.StatusServiceUnavailable, requestID, lanCodeUnavailable, lanroute.ErrUnavailable.Error())
 		default:
@@ -154,7 +165,7 @@ func (s *Server) lanStream(writer http.ResponseWriter, request *http.Request, re
 	}()
 }
 
-// LANRoutes reads the daemon's LAN route table (for the PAC and ssh's subnet match).
+// LANRoutes reads the daemon's LAN route table (for the PAC).
 func (c *Client) LANRoutes(ctx context.Context) (lanroute.Routes, error) {
 	var routes lanroute.Routes
 	if err := c.getJSON(ctx, lanRoutesPath, &routes); err != nil {
@@ -163,8 +174,8 @@ func (c *Client) LANRoutes(ctx context.Context) (lanroute.Routes, error) {
 	return routes, nil
 }
 
-// OpenLAN asks the daemon for one authorized stream to host:port through the route that holds it (published
-// service, published subnet or the selected exit node). Refusals come back as lanroute's errors.
+// OpenLAN asks the daemon for one authorized stream to host:port through the route that holds it (a published
+// LAN host or the selected exit node). Refusals come back as lanroute's errors.
 func (c *Client) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
 	if c == nil || ctx == nil || host == "" || port == 0 {
 		return nil, ErrInvalidConfig
@@ -217,14 +228,12 @@ func lanRemoteError(err error) error {
 	if !errors.As(err, &remote) {
 		return err
 	}
-	switch remote.Code {
-	case lanCodeNotRouted:
-		return errors.Join(lanroute.ErrNotRouted, err)
-	case lanCodeNoAccess:
-		return &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: remote.Message}
-	case lanCodeNotAnswering:
-		return &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: remote.Message}
-	case lanCodeUnavailable:
+	for _, known := range lanRefusals {
+		if remote.Code == known.code {
+			return &lanroute.Refusal{Err: known.err, Message: remote.Message}
+		}
+	}
+	if remote.Code == lanCodeUnavailable {
 		return errors.Join(lanroute.ErrUnavailable, err)
 	}
 	return err

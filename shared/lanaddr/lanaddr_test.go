@@ -32,7 +32,7 @@ func TestBlockedAndPublicOnly(t *testing.T) {
 		{"0.1.2.3", "this_network", "this_network"},
 		{"::", "translated", "translated"},
 		{"224.0.0.251", "multicast", "multicast"},
-		{"ff02::1", "link_local", "link_local"},
+		{"ff02::1", "multicast", "multicast"},
 		{"ff05::1", "multicast", "multicast"},
 		{"255.255.255.255", "broadcast", "broadcast"},
 		{"64:ff9b::a9fe:a9fe", "metadata", "metadata"},

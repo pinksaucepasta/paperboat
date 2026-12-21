@@ -3,15 +3,17 @@ package preview
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -141,6 +143,9 @@ func (a *NativePrivateTCPAccess) openGrant(ctx context.Context, operationID stri
 		}
 		if err == nil {
 			err = ErrPrivateTCPClientUnavailable
+			if failure, ok := nativeprivate.TargetFailureOf(ready[0]); ok {
+				err = errors.Join(err, failure) // the machine was reached; its target was not
+			}
 		}
 		return nil, nativePrivateTCPFailed(ctx, "target_connect", err)
 	}
@@ -243,39 +248,50 @@ func (a *NativePrivateTCPAccess) DialMachine(ctx context.Context, machineID stri
 	return a.openGrant(ctx, operation, grant)
 }
 
-// DialService obtains a fresh grant for one port of a published LAN host service and opens a stream through the
-// service's machine, which dials the LAN target (CONTRACT §4: resource kind machine_lan_service).
-func (a *NativePrivateTCPAccess) DialService(ctx context.Context, machineID, serviceID string, port int) (net.Conn, error) {
-	if a == nil || ctx == nil || machineID == "" || serviceID == "" || port < 1 || port > 65535 {
+// DialLAN obtains a fresh grant for one LAN target (a published service's host:port, or an exit node's destination) and
+// opens a stream through its machine, which checks and dials it (CONTRACT §4). It is the route table's lanroute.Dialer.
+func (a *NativePrivateTCPAccess) DialLAN(ctx context.Context, target lanroute.Target) (net.Conn, error) {
+	_, port, err := net.SplitHostPort(target.Address)
+	if a == nil || ctx == nil || target.MachineID == "" || err != nil || !nativeprivate.LAN(target.Kind) || (target.Kind == nativeprivate.KindLANService) != (target.ServiceID != "") {
 		return nil, ErrPrivateTCPClientInvalid
 	}
 	operation := nativePrivateOperationID()
-	route := "tcp:" + strconv.Itoa(port)
-	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: "machine_lan_service", ResourceID: machineID, RouteID: route, Protocol: "tcp", ServiceID: serviceID}
+	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: target.Kind, ResourceID: target.MachineID, RouteID: "tcp:" + port, Protocol: "tcp", ServiceID: target.ServiceID, TargetAddress: target.Address}
 	grant, err := a.issue(ctx, request)
 	if err != nil {
-		return nil, nativePrivateTCPFailed(ctx, "grant_issue", err)
+		return nil, lanDialError(nativePrivateTCPFailed(ctx, "grant_issue", err))
 	}
 	raw, err := grant.Binding()
 	if err != nil {
 		return nil, nativePrivateTCPFailed(ctx, "grant_issue", err)
 	}
 	binding, err := nativeprivate.Decode(raw, a.config.Now())
-	if err == nil {
-		_, target, splitErr := net.SplitHostPort(binding.TargetAddress)
-		if splitErr != nil || target != strconv.Itoa(port) {
-			err = errors.Join(errors.New("grant names another target port"), splitErr)
-		}
-	}
-	if err != nil || binding.ResourceKind != "machine_lan_service" || binding.ResourceID != machineID || binding.OwnerEndpointID != machineID || binding.RouteID != route || grant.Credential == "" {
+	if err != nil || binding.ResourceKind != target.Kind || binding.ResourceID != target.MachineID || binding.OwnerEndpointID != target.MachineID || binding.RouteID != request.RouteID || binding.TargetAddress != target.Address || grant.Credential == "" || grant.Target.AccessSessionID == "" {
 		return nil, &nativePrivateTCPFailure{stage: "grant_issue", public: ErrPrivateTCPAccessForbidden, cause: errors.Join(ErrPrivateTCPAccessForbidden, err)}
 	}
-	return a.openGrant(ctx, operation, grant)
+	conn, err := a.openGrant(ctx, operation, grant)
+	if err != nil {
+		return nil, lanDialError(err)
+	}
+	return conn, nil
 }
 
-func (c *nativePrivateTCPConnection) CloseWrite() error {
-	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
-		return half.CloseWrite()
+// lanDialError joins the route table's reason onto a failed LAN dial, so every surface names the same cause.
+func lanDialError(err error) error {
+	var refused *api.APIError
+	var target nativeprivate.TargetFailure
+	var staged interface{ DiagnosticStage() string }
+	switch {
+	case errors.Is(err, context.Canceled):
+		return err
+	case errors.As(err, &refused) && (refused.Code == "service_not_published" || refused.Status == http.StatusNotFound):
+		return errors.Join(err, lanroute.ErrNotPublished)
+	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
+		return errors.Join(err, lanroute.ErrNoAccess)
+	case errors.As(err, &target):
+		return errors.Join(err, lanroute.ErrNotAnswering)
+	case errors.As(err, &staged) && staged.DiagnosticStage() == "peer_connect":
+		return errors.Join(err, lanroute.ErrOffline)
 	}
-	return c.Close()
+	return err
 }

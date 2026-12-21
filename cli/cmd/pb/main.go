@@ -520,7 +520,6 @@ recovery instructions before retrying an operation that may have created resourc
 	sshProxyCommand.Flags().String("host", "", "")
 	sshProxyCommand.Flags().String("port", "", "")
 	sshProxyCommand.Flags().String("user", "", "")
-	sshProxyCommand.Flags().String("direct-check", "", "")
 	root.AddCommand(sshProxyCommand)
 	sshCertificateCommand := &cobra.Command{Use: "__ssh-certificate", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionSSHCertificate}
 	sshCertificateCommand.Flags().String("host", "", "")

@@ -77,7 +77,7 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 			return nil
 		},
 	}
-	if err := service.pull(context.Background()); err != nil {
+	if _, err := service.pull(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(woke, []string{"aa:bb:cc:dd:ee:01@192.168.1.20"}) {
@@ -119,7 +119,7 @@ func TestLANRequestsReportScanFailure(t *testing.T) {
 		scan: func(context.Context, bool) ([]wire.Neighbor, error) {
 			return nil, errors.New("no interface could send an mDNS query")
 		}}
-	if err := service.pull(context.Background()); err != nil {
+	if _, err := service.pull(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if items, ok := report["items"].([]any); !ok || len(items) != 0 || report["error"] != "no interface could send an mDNS query" {

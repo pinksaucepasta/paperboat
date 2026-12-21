@@ -43,8 +43,8 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
-	r := recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
-		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}}
+	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
+		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +96,8 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 		return []byte(`{"ok":true,"data":{}}`), nil
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
-	var r recipeBody
-	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":[22,80]},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+	var r recipe.Recipe
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":"22,80"},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
 		t.Fatal(err)
 	}
 	sections, err := a.apply(context.Background(), 1, r)
@@ -133,12 +133,12 @@ func TestRecipeApplyReportsAFailedSection(t *testing.T) {
 		return []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), nil, errors.New("exit status 3"))
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: run}
-	sections, err := a.apply(context.Background(), 1, recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}})
+	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}})
 	v, _ := sections["preview"].(map[string]any)
 	if err == nil || v["error"] != "pb preview 3000: preview limit reached" {
 		t.Fatalf("err=%v sections=%v", err, sections)
 	}
-	if again, _ := a.apply(context.Background(), 1, recipeBody{Recipe: recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}}); again["preview"] == nil {
+	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}); again["preview"] == nil {
 		t.Fatal("a failed preview is tried again")
 	}
 }

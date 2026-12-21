@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,8 +39,6 @@ type OpenSSHConfig struct {
 	// CertificateCommand is the quoted pb executable the fragment's Match exec runs (see ownedOpenSSH).
 	CertificateCommand string
 	Targets            []OpenSSHAliasTarget
-	// LANPrefixes are the published subnets the fragment routes to pb (canonical, sorted: SortLANPrefixes).
-	LANPrefixes []netip.Prefix
 }
 
 type OpenSSHConfigResult struct{ Changed bool }
@@ -277,7 +274,7 @@ func renderOwnedOpenSSHConfig(config OpenSSHConfig) ([]byte, error) {
 	if ValidateAliasDomain(config.AliasDomain) != nil || !validOpenSSHCommand(config.ProxyCommand) || !validOpenSSHCommand(config.KnownHostsCommand) || !filepath.IsAbs(config.AgentSocket) || strings.ContainsAny(config.AgentSocket, "\r\n\x00\"") || !filepath.IsAbs(config.IdentityFile) || strings.ContainsAny(config.IdentityFile, "\r\n\x00\"") {
 		return nil, ErrOpenSSHConfigConflict
 	}
-	return formatOwnedOpenSSH(config.AliasDomain, ownedOpenSSH{Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand, LANPrefixes: config.LANPrefixes})
+	return formatOwnedOpenSSH(config.AliasDomain, ownedOpenSSH{Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
 }
 
 func validRecordedInclude(chunk, line string) bool {

@@ -87,6 +87,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 	}
 	sourceKind, sourceID := networkSource(in)
 	var rows *sql.Rows
+	var subnetHost netip.Addr
 	if sourceKind == "lan_service" {
 		var kind, target string
 		e = tx.QueryRowContext(ctx, `SELECT kind,coalesce(target,'') FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.ServiceID, in.ResourceID).Scan(&kind, &target)
@@ -98,6 +99,12 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 		}
 		if !serviceTargetHolds(kind, target, in.TargetAddress) {
 			return Target{}, ErrDenied
+		}
+		if kind == "subnet" {
+			host, _, _ := net.SplitHostPort(in.TargetAddress)
+			if subnetHost, e = netip.ParseAddr(host); e != nil {
+				return Target{}, ErrInvalid
+			}
 		}
 		if e = authorizeSDKService(ctx, tx, in, port); e != nil {
 			return Target{}, e
@@ -126,6 +133,11 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 		scope, _ := workspace.FromContext(ctx)
 		if authority.TeamID != scope.TeamID {
 			return Target{}, ErrDenied
+		}
+	}
+	if subnetHost.IsValid() {
+		if e = machineservices.UseSubnetHostTx(ctx, tx, in.ResourceID, in.ServiceID, subnetHost.Unmap(), port); e != nil {
+			return Target{}, e
 		}
 	}
 	now := r.now()

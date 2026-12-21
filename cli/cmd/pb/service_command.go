@@ -12,17 +12,18 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/spf13/cobra"
 )
 
 // serviceScopes maps the --scope words to the server's scope values (port services only).
-var serviceScopes = map[string]string{"machine": api.ServiceScopeMachine, "all-machines": api.ServiceScopeAllMachines, "top-level": api.ServiceScopeTopLevel}
+var serviceScopes = map[string]string{"machine": wire.ScopeMachine, "all-machines": wire.ScopeAllMachines, "top-level": wire.ScopeTopLevel}
 
 // serviceCommands are the Services commands of pb service (publish a name on a machine: one of its ports, a
 // host on its LAN, or a LAN network); main.go adds them to the group that already holds the unit's start/stop.
 // A service never grants access: only the publisher reaches it until a policy rule allows others.
 func serviceCommands() []*cobra.Command {
-	return []*cobra.Command{servicePublishCommand(), serviceListCommand(), serviceRenameCommand(), serviceUnpublishCommand(), servicePortsCommand()}
+	return []*cobra.Command{servicePublishCommand(), serviceListCommand(), serviceHostsCommand(), serviceRenameCommand(), serviceUnpublishCommand(), servicePortsCommand()}
 }
 
 // isServicesCommand tells a Services command (publish, ls, rename, unpublish, ports add|remove) from the
@@ -31,7 +32,7 @@ func isServicesCommand(command *cobra.Command) bool {
 	for ; command != nil && command.Parent() != nil; command = command.Parent() {
 		if command.Parent().Name() == "service" && command.Parent().Parent() != nil && command.Parent().Parent().Parent() == nil {
 			switch command.Name() {
-			case "publish", "ls", "list", "rename", "unpublish", "ports":
+			case "publish", "ls", "list", "hosts", "rename", "unpublish", "ports":
 				return true
 			}
 			return false
@@ -41,16 +42,19 @@ func isServicesCommand(command *cobra.Command) bool {
 }
 
 func servicePublishCommand() *cobra.Command {
-	command := &cobra.Command{Use: "publish <machine> <port|ip|host|cidr>", Short: "Publish a port, a LAN host or a LAN network of a machine", Long: `Publish a name on a machine. A port number names one of the machine's own ports
-(--name is required). An IP address or a DNS name publishes a host the machine can reach on
-its LAN; a network such as 192.168.1.0/24 publishes the whole range. A LAN service has a
-list of ports: the ones you give with --ports, plus the ones found on the host when you publish
-(the machine tries a short list of common ports on that one host) and the ones the device
-announced. Add or remove ports later with pb service ports. --scope applies to port services
-only. Without --name a LAN service is named after what the device announced, else
-host-<last octet> or net-<a>-<b>-<c>-<d>-<length>. The service is reachable only by you until
-a policy rule allows others. pb discover lists the devices a machine can see and prints a ready
-pb service publish command for each.`,
+	command := &cobra.Command{Use: "publish <machine> <port|ip|host|subnet>", Short: "Publish a port, a host or a subnet through a machine", Long: `Publish something a machine can reach, so you can use it from your other machines.
+
+A port number names one of the machine's own ports (--name is required). An IP address or a
+DNS name publishes one host on the machine's network. A subnet such as 192.168.1.0/24 publishes
+every host in it: pb scans it, and each host gets its own address when it is found or first used.
+
+Every published host gets a 127.100.128.x address that works in every app on your computers:
+browsers, ssh, databases. pb prints it with ready commands for the ports it finds; add a port
+with --ports or pb service ports add. A host also has the name <name>.<machine>.<domain> for
+browsers (https) and ssh.
+
+Only you can reach a new service until an access rule allows others. pb discover lists the hosts
+a machine sees.`,
 		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.0/24",
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
@@ -137,9 +141,9 @@ func publishFlags(command *cobra.Command, target serviceTarget, in *api.ServiceP
 	if !known {
 		return localArgumentError("--scope is machine, all-machines or top-level")
 	}
-	if target.kind == api.ServiceKindPort {
+	if target.kind == wire.KindPort {
 		if ports != "" {
-			return localArgumentError("--ports is for a LAN host or network; a port service names the one port")
+			return localArgumentError("--ports is for a host or a subnet; a port service names the one port")
 		}
 		if in.Name == "" {
 			return localArgumentError("a port service needs --name: the name is what <name>.<machine>.<domain> opens, for example --name app")
@@ -147,7 +151,7 @@ func publishFlags(command *cobra.Command, target serviceTarget, in *api.ServiceP
 		in.Scope = serverScope
 		return nil
 	}
-	if command.Flags().Changed("scope") && serverScope != api.ServiceScopeMachine {
+	if command.Flags().Changed("scope") && serverScope != wire.ScopeMachine {
 		return localArgumentError("--scope all-machines and top-level are for port services; a LAN service is named on its machine")
 	}
 	if ports == "" {
@@ -179,54 +183,31 @@ func neighborNames(ctx context.Context, client *api.Client, machineID, ip string
 // printPublished says what was published and gives the commands that now work.
 func printPublished(w io.Writer, s api.Service, alias string) error {
 	var out strings.Builder
-	fmt.Fprintf(&out, "Published %s on %s: %s.\n", s.FQDN, alias, serviceTargetText(s))
-	if s.Address != "" {
-		fmt.Fprintf(&out, "Local address: %s (works in every app on this computer).\n", s.Address)
-	}
-	switch lines := serviceTryLines(s); {
-	case s.PortsChecking:
-		fmt.Fprintf(&out, "The port check is still running; pb service ls shows the ports when it ends. Add a port now: pb service ports add %s.%s <port>\n", s.Name, alias)
-	case len(lines) == 0:
-		out.WriteString("No ports yet. Add the port this service uses: pb service ports add <svc> <port>\n")
+	fmt.Fprintf(&out, "Published %s: %s.\n", serviceTargetText(s), s.Name+"."+alias)
+	switch {
+	case s.Kind == wire.KindSubnet:
+		fmt.Fprintf(&out, "%s is scanning it. Hosts get an address as they are found: pb service hosts %s.%s\nssh reaches any host in it: ssh user@<address>.%s\n", alias, s.Name, alias, strings.TrimPrefix(s.FQDN, s.Name+"."))
+	case s.Kind == wire.KindPort:
+		fmt.Fprintf(&out, "Open https://%s\n", s.FQDN)
 	default:
-		out.WriteString("Try:\n")
-		for _, line := range lines {
+		fmt.Fprintf(&out, "Address: %s (works in every app on this computer)\n", s.Address)
+		for _, line := range connectLines(s.Address, s.Ports) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
+		fmt.Fprintf(&out, "Browser: https://%s\n", s.FQDN)
+		if s.PortsChecking {
+			fmt.Fprintf(&out, "Still checking its ports; pb service ls shows them.\n")
+		} else if s.Ports == "" {
+			fmt.Fprintf(&out, "No open port found. Add the one it uses: pb service ports add %s.%s <port>\n", s.Name, alias)
+		}
 	}
-	fmt.Fprintf(&out, "Only you can reach it until a policy rule allows others: pb policy get > policy.jsonc, add an allow rule with dst \"service:%s/%s\" and action \"private_access\", then pb policy set policy.jsonc.\n", alias, s.Name)
+	fmt.Fprintf(&out, "Only you can reach it until an access rule allows others (pb policy).\n")
 	_, err := io.WriteString(w, out.String())
 	return err
 }
 
-// serviceTryLines are ready-to-run commands for a service, by what its ports include; none while a LAN
-// service has no ports.
-func serviceTryLines(s api.Service) []string {
-	var lines []string
-	has := func(port int) bool {
-		return s.Kind == api.ServiceKindPort && s.Port == port || s.Kind != api.ServiceKindPort && portSetHas(s.Ports, port)
-	}
-	if s.Kind == api.ServiceKindSubnet {
-		return []string{"any address in " + s.Target + " opens in a browser, and over ssh user@<address>, from this computer"}
-	}
-	if has(22) {
-		lines = append(lines, "ssh user@"+s.FQDN)
-	}
-	if s.Kind == api.ServiceKindPort || has(80) || has(443) {
-		scheme := "http"
-		if has(443) && !has(80) {
-			scheme = "https"
-		}
-		lines = append(lines, "open "+scheme+"://"+s.FQDN)
-	}
-	if len(lines) == 0 && s.Ports != "" {
-		lines = append(lines, "connect any app to "+s.FQDN+" on port "+s.Ports)
-	}
-	return lines
-}
-
 func serviceTargetText(s api.Service) string {
-	if s.Kind == api.ServiceKindPort {
+	if s.Kind == wire.KindPort {
 		return "port " + strconv.Itoa(s.Port)
 	}
 	return s.Target + " (" + servicePortsText(s) + ")"
@@ -238,15 +219,15 @@ func servicePortsText(s api.Service) string {
 	case s.Ports != "":
 		return "ports " + s.Ports
 	case s.PortsChecking:
-		return "ports being checked"
+		return "checking"
 	}
-	return "ports none yet"
+	return "none yet"
 }
 
 func serviceListCommand() *cobra.Command {
-	command := &cobra.Command{Use: "ls [machine]", Aliases: []string{"list"}, Short: "List published services", Long: `List the services you may see: the ports and LAN hosts and networks published on
-your machines, with the local 127.100.128.x address of each LAN host and whether you can
-reach it. Say a machine to list only its services.`, Example: "  pb service ls\n  pb service ls homelab --json",
+	command := &cobra.Command{Use: "ls [machine]", Aliases: []string{"list"}, Short: "List published services", Long: `List published services with the address to use: a 127.100.128.x address for a host, which works
+in every app on this computer, or a browser address for a port. Name a machine to list only its
+services; pb service hosts lists a subnet's hosts.`, Example: "  pb service ls\n  pb service ls homelab --json",
 		Args: commandArgs(cobra.MaximumNArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {
@@ -273,28 +254,86 @@ reach it. Say a machine to list only its services.`, Example: "  pb service ls\n
 	return command
 }
 
-func printServices(w io.Writer, services []api.Service) error {
-	if len(services) == 0 {
-		_, err := fmt.Fprintln(w, "No services. Publish one with pb service publish <machine> <port|ip|host|cidr>.")
+// serviceHostsCommand lists the hosts of a published subnet and their addresses, or gives one an address.
+func serviceHostsCommand() *cobra.Command {
+	command := &cobra.Command{Use: "hosts <subnet> [ip]", Short: "Show the hosts of a published subnet and their addresses", Long: `List the hosts of a published subnet with the 127.100.128.x address each one has on your
+computers. Hosts appear when the machine finds them or when someone first uses them. Name an IP
+address in the subnet to give that host an address now. <subnet> is <name>.<machine> or its id.`,
+		Example: "  pb service hosts office.homelab\n  pb service hosts office.homelab 192.168.1.50",
+		Args:    commandArgs(cobra.RangeArgs(1, 2)), RunE: func(command *cobra.Command, args []string) error {
+			client, err := backendClient(actionContext(command, args))
+			if err != nil {
+				return err
+			}
+			found, err := resolveService(command.Context(), client, args[0])
+			if err != nil {
+				return err
+			}
+			if found.Kind != wire.KindSubnet {
+				return refusalError(found.Name + "." + found.MachineAlias + " is not a subnet; pb service ls shows its address")
+			}
+			var hosts []api.SubnetHost
+			if len(args) == 2 {
+				host, err := client.AddSubnetHost(command.Context(), found.ID, args[1])
+				if err != nil {
+					return friendlyCommandError(err)
+				}
+				hosts = []api.SubnetHost{host}
+			} else if hosts, err = client.SubnetHosts(command.Context(), found.ID); err != nil {
+				return friendlyCommandError(err)
+			}
+			if wantsJSON(command) {
+				return writeJSON(command.OutOrStdout(), hosts)
+			}
+			return printSubnetHosts(command.OutOrStdout(), found, hosts)
+		}}
+	command.Flags().Bool("json", false, "print JSON")
+	return command
+}
+
+func printSubnetHosts(w io.Writer, subnet api.Service, hosts []api.SubnetHost) error {
+	if len(hosts) == 0 {
+		_, err := fmt.Fprintf(w, "No hosts found in %s yet. Scan again with pb discover %s, or add one: pb service hosts %s.%s <ip>\n", subnet.Target, subnet.MachineAlias, subnet.Name, subnet.MachineAlias)
 		return err
 	}
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "ADDRESS\tKIND\tTARGET\tLOCAL\tNOTE")
+	fmt.Fprintln(writer, "ADDRESS\tHOST\tNAME\tPORTS")
+	for _, h := range hosts {
+		ports := servicePortsText(api.Service{Ports: h.Ports, PortsChecking: h.PortsChecking})
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", h.Address, h.IP, h.Name, strings.TrimPrefix(ports, "ports "))
+	}
+	return writer.Flush()
+}
+
+func printServices(w io.Writer, services []api.Service) error {
+	if len(services) == 0 {
+		_, err := fmt.Fprintln(w, "No services. Publish one with pb service publish <machine> <port|ip|host|subnet>.")
+		return err
+	}
+	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "SERVICE\tADDRESS\tTARGET\tPORTS\tNOTE")
 	for _, s := range services {
-		target := s.Target
-		if s.Kind == api.ServiceKindPort {
-			target = "port " + strconv.Itoa(s.Port)
-		} else {
-			target += " " + servicePortsText(s)
+		name, address, target, ports := s.Name+"."+s.MachineAlias, s.Address, s.Target, strings.TrimPrefix(servicePortsText(s), "ports ")
+		switch {
+		case s.Kind == wire.KindPort:
+			address, target, ports = "https://"+s.FQDN, "this machine", strconv.Itoa(s.Port)
+			if s.Scope != wire.ScopeMachine {
+				name = s.Name
+			}
+			if s.Scope == wire.ScopeAllMachines {
+				target = "every machine"
+			}
+		case s.Kind == wire.KindSubnet:
+			address, ports = strconv.Itoa(s.HostCount)+" hosts", "any"
 		}
 		note := ""
 		switch {
 		case s.Shadowed:
-			note = "shadowed: a machine has this name and wins"
+			note = "a machine has this name and wins"
 		case !s.ReachableByYou:
-			note = "you cannot reach it yet: a policy rule must allow you"
+			note = "no access yet: an access rule must allow you"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", s.FQDN, s.Kind, target, s.Address, note)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", name, address, target, ports, note)
 	}
 	return writer.Flush()
 }
@@ -381,9 +420,9 @@ and you can publish it again.`, Example: "  pb service unpublish nas.homelab",
 
 // servicePortsCommand adds and removes ports of a published LAN host or network.
 func servicePortsCommand() *cobra.Command {
-	ports := &cobra.Command{Use: "ports", Short: "Add or remove the ports of a published LAN service", Long: `A LAN service opens only the ports it lists: the ones you gave, the ones found on the host
-when it was published, and the ones the device announced. Add the port an app uses with
-pb service ports add, and remove one the service should no longer open with pb service ports remove.
+	ports := &cobra.Command{Use: "ports", Short: "Add or remove the ports of a published LAN service", Long: `A published host's address listens on the ports the service lists: the ones you gave, the ones
+found on the host when it was published, and the ones it announced. Add the port an app uses with
+pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
 <service> is <name>.<machine> or its id.`}
 	for _, add := range []bool{true, false} {
 		verb, short := "remove", "Stop a published service opening these ports"
@@ -392,7 +431,7 @@ pb service ports add, and remove one the service should no longer open with pb s
 		}
 		command := &cobra.Command{Use: verb + " <service> <port>...", Short: short, Long: short + ". Ports are numbers from 1 to 65535; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.",
 			Example: "  pb service ports " + verb + " nas.homelab 5000 8080", Args: commandArgs(cobra.MinimumNArgs(2)), RunE: func(command *cobra.Command, args []string) error {
-				numbers, err := parsePortNumbers(args[1:])
+				list, err := canonicalPorts(strings.Join(args[1:], ","))
 				if err != nil {
 					return err
 				}
@@ -404,11 +443,11 @@ pb service ports add, and remove one the service should no longer open with pb s
 				if err != nil {
 					return err
 				}
-				var add, remove []int
+				var add, remove []string
 				if verb == "add" {
-					add = numbers
+					add = strings.Split(list, ",")
 				} else {
-					remove = numbers
+					remove = strings.Split(list, ",")
 				}
 				changed, err := client.ChangeServicePorts(command.Context(), found.ID, add, remove)
 				if err != nil {
@@ -417,27 +456,11 @@ pb service ports add, and remove one the service should no longer open with pb s
 				if wantsJSON(command) {
 					return writeJSON(command.OutOrStdout(), changed)
 				}
-				_, err = fmt.Fprintf(command.OutOrStdout(), "%s now has %s.\n", changed.FQDN, servicePortsText(changed))
+				_, err = fmt.Fprintf(command.OutOrStdout(), "%s ports: %s.\n", changed.Name+"."+changed.MachineAlias, strings.TrimPrefix(servicePortsText(changed), "ports "))
 				return err
 			}}
 		command.Flags().Bool("json", false, "print JSON")
 		ports.AddCommand(command)
 	}
 	return ports
-}
-
-// parsePortNumbers reads port arguments: plain numbers from 1 to 65535, at most maxPortRanges of them.
-func parsePortNumbers(args []string) ([]int, error) {
-	if len(args) > maxPortRanges {
-		return nil, localArgumentError(fmt.Sprintf("name at most %d ports at a time", maxPortRanges))
-	}
-	numbers := make([]int, 0, len(args))
-	for _, arg := range args {
-		number, err := strconv.Atoi(arg)
-		if err != nil || number < 1 || number > 65535 {
-			return nil, localArgumentError("a port is a number from 1 to 65535")
-		}
-		numbers = append(numbers, number)
-	}
-	return numbers, nil
 }

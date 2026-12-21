@@ -707,6 +707,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/services", userMachineAuth("machines:connect", requireCSRF(opts.Auth, services(opts.MachineServices))))
 				mux.Handle("PATCH /v1/services/{service_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceItem(opts.MachineServices))))
 				mux.Handle("DELETE /v1/services/{service_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceItem(opts.MachineServices))))
+				mux.Handle("GET /v1/services/{service_id}/hosts", userMachineAuth("machines:read", serviceHosts(opts.MachineServices)))
+				mux.Handle("POST /v1/services/{service_id}/hosts", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceHosts(opts.MachineServices))))
 				mux.Handle("POST /v1/services/{service_id}/wake", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceWake(opts.MachineServices))))
 				mux.Handle("POST /v1/machines/{machine_id}/discover", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineDiscover(opts.MachineServices))))
 				mux.Handle("GET /v1/machines/{machine_id}/discovered", userMachineAuth("machines:read", machineDiscovered(opts.MachineServices)))

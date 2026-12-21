@@ -8,7 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlifetime"
@@ -18,7 +17,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -282,9 +280,6 @@ func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port ui
 
 func actionSSHProxy(command *cobra.Command, _ []string) error {
 	host, _ := command.Flags().GetString("host")
-	if prefixes, _ := command.Flags().GetString("direct-check"); prefixes != "" {
-		return lanSSHDirectCheck(host, prefixes, lanroute.LocalPrefixes)
-	}
 	if err := processlifetime.ArmParentDeath(command.Context()); err != nil {
 		return err
 	}
@@ -292,9 +287,6 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	proxyUser, _ := command.Flags().GetString("user")
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
-	}
-	if _, err := netip.ParseAddr(host); err == nil || managedssh.NumericIPv4Spelling(host) {
-		return proxyLANSSH(command, actionContext(command, nil), host, portText)
 	}
 	// The connection's one deadline (its parent pb ssh's, else a whole budget), shorter than OpenSSH's banner timer, so a
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".

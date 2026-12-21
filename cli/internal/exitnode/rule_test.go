@@ -25,7 +25,7 @@ func exitMachines(online bool) []api.UserMachine {
 func TestRuleRoutesOnlyAnActiveExitThroughTheRouteTable(t *testing.T) {
 	path := Path(t.TempDir())
 	var reported []State
-	rule := NewRule(path, func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")} }, func(s Status) { reported = append(reported, s.State) })
+	rule := NewRule(path, func() ([]netip.Prefix, bool) { return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}, true }, func(s Status) { reported = append(reported, s.State) })
 	router := lanroute.NewRouter(nil)
 	router.SetExit(rule)
 	var _ lanroute.ExitRule = rule
@@ -63,9 +63,9 @@ func TestRuleRoutesOnlyAnActiveExitThroughTheRouteTable(t *testing.T) {
 	assertCarries("offline", false)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
 	assertCarries("back online", true)
-	rule.ObserveServices(exitSnapshot(false))
+	rule.Observe(exitMachines(true), exitSnapshot(false), "example.test")
 	assertCarries("offer withdrawn", false)
-	rule.ObserveServices(exitSnapshot(true))
+	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
 	assertCarries("offered again", true)
 	if _, err := Clear(path); err != nil {
 		t.Fatal(err)

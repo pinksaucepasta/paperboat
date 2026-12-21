@@ -82,17 +82,14 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			}
 		}
 	}
-	// The exported helpers read the same functions (the last policy has private access off: publishers only).
+	// The viewer question reads the same functions (the last policy has private access off: publishers only).
 	for _, x := range []struct {
 		actor, service string
 		want           bool
-	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, app, false}} {
-		got, err := ServiceReachAllowed(f.ctx, f.store.SQL(), x.actor, x.service)
-		if err != nil || got != x.want {
-			t.Errorf("ServiceReachAllowed(%s, %s) = %v %v, want %v", x.actor, x.service, got, err, x.want)
+	}{{f.member, lan, true}, {f.admin, nas, true}, {f.member, nas, false}, {f.owner, nas, false}, {f.owner, app, false}} {
+		var got bool
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.viewer_reaches_service($1,$2)`, x.actor, x.service).Scan(&got); err != nil || got != x.want {
+			t.Errorf("viewer_reaches_service(%s, %s) = %v %v, want %v", x.actor, x.service, got, err, x.want)
 		}
-	}
-	if denied, err := PublishServiceDenied(f.ctx, f.store.SQL(), f.owner, f.db1); err != nil || denied {
-		t.Fatalf("publish on db1 under the last policy: %v %v", denied, err)
 	}
 }

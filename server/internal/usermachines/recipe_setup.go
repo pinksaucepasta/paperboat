@@ -10,9 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	machineserviceswire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // ErrRecipeUnavailable means the session's recipe was revoked while the machine was pairing.
@@ -69,8 +67,8 @@ func refuseRecipeNewMachineTx(ctx context.Context) error {
 
 // attachRecipeMachineTx makes a machine set up by a recipe session the recipe's (PLAN F26 section
 // 6), in the setup transaction: counted against max_machines, shared into a team recipe's team,
-// tagged with the recipe's tags, given its machine_lifetime deadline, bound to the session so
-// the reach never limits the machine's own pb, with the recipe's services published and its exit node offered.
+// tagged with the recipe's tags, given its machine_lifetime deadline, and bound to the session so
+// the reach never limits the machine's own pb. The machine itself publishes the recipe's services.
 func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
 	recipeID, ok := auth.RecipeFromContext(ctx)
 	if !ok {
@@ -113,59 +111,10 @@ func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, s
 		w = teams.Workspace{TeamID: teamID}
 	}
 	var stored struct {
-		Tags     []string        `json:"tags"`
-		Services []recipeService `json:"services"`
-		ExitNode bool            `json:"exit_node"`
+		Tags []string `json:"tags"`
 	}
 	if err := json.Unmarshal(canonical, &stored); err != nil {
 		return err
 	}
-	if err := teams.SetRecipeMachineTagsTx(ctx, tx, w, account, name, machineID, stored.Tags); err != nil {
-		return err
-	}
-	return applyRecipeServicesTx(ctx, tx, account, machineID, stored.Services, stored.ExitNode)
-}
-
-// recipeService is a canonical recipe services entry (shared/recipe.Service: name filled in, ports canonical).
-type recipeService struct {
-	Target string `json:"target"`
-	Name   string `json:"name"`
-	Ports  string `json:"ports"`
-}
-
-// applyRecipeServicesTx publishes a recipe's services from the new machine, its owner as the publisher, through the
-// same statement as pb service publish (a retried setup keeps what it published), offers the machine as an exit
-// node, and tells every daemon that lists the machine (and the machine itself, to check its host services' ports).
-// shortcut: no workspace service cap here (a recipe adds at most 16 per machine); check it if recipes grow.
-func applyRecipeServicesTx(ctx context.Context, tx *db.Tx, account, machineID string, services []recipeService, exitNode bool) error {
-	if len(services) == 0 && !exitNode {
-		return nil
-	}
-	hosts := false
-	for _, svc := range services {
-		kind, port, target, err := machineserviceswire.ParseTarget(svc.Target)
-		if err != nil {
-			return err
-		}
-		in, err := machineserviceswire.ValidateServicePublish(machineserviceswire.ServicePublish{MachineID: machineID, Name: svc.Name, Kind: kind, Port: port, Target: target, Ports: svc.Ports})
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, machineservices.InsertServiceSQL+` ON CONFLICT DO NOTHING`, machineservices.InsertServiceArgs(account, in)...); err != nil {
-			return err
-		}
-		hosts = hosts || kind == machineserviceswire.KindHost
-	}
-	if exitNode {
-		if _, err := tx.Exec(ctx, `UPDATE user_machines SET exit_node_offered=true WHERE id=$1`, machineID); err != nil {
-			return err
-		}
-	}
-	if hosts {
-		if _, err := tx.Exec(ctx, `SELECT publish_machine_topic(ARRAY[$1::text],'lan_requests')`, machineID); err != nil {
-			return err
-		}
-	}
-	_, err := tx.Exec(ctx, `SELECT publish_account_topic(machine_audience_accounts($1),'machine_services')`, machineID)
-	return err
+	return teams.SetRecipeMachineTagsTx(ctx, tx, w, account, name, machineID, stored.Tags)
 }

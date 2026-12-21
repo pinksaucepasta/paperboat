@@ -30,7 +30,7 @@ func (b lanBrokerFunc) OpenLAN(_ context.Context, host string, port uint16) (net
 // refusals come back as lanroute's errors with the daemon's sentence.
 func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "lan.sock")
-	routes := lanroute.Routes{Hosts: []string{"nas.home.example.test"}, Subnets: []string{"10.20.0.0/16"}, Skipped: []string{"192.168.1.0/24"}}
+	routes := lanroute.Routes{Exit: "  return proxy;\n"}
 	broker := lanBrokerFunc{routes: routes, open: func(host string, port uint16) (net.Conn, error) {
 		switch host {
 		case "nas.home.example.test":
@@ -42,7 +42,7 @@ func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 		case "10.20.0.9":
 			return nil, &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 81 of 10.20.0.9."}
 		}
-		return nil, lanroute.ErrNotRouted
+		return nil, &lanroute.Refusal{Err: lanroute.ErrNotRouted, Message: host + " is not a published service."}
 	}}
 	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 		Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),

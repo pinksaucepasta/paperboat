@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +26,7 @@ var (
 )
 
 func discoverCobraCommand() *cobra.Command {
-	command := &cobra.Command{Use: "discover <machine>", Short: "Scan a machine's LAN for devices to publish", Long: `Ask a machine to look at its local network and list what it sees: the neighbour
+	command := &cobra.Command{Use: "discover <machine>", Short: "Find hosts on a machine's network to publish", Long: `Ask a machine to look at its local network and list what it sees: the neighbour
 table and devices that announce names over mDNS. It never sweeps ports. Each device is
 shown with a ready pb service publish command. --warm first pings the machine's /24 so quiet
 devices appear (opt-in; it makes some network noise). pb waits up to 30 seconds; results
@@ -55,7 +56,7 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 			}
 			return printDiscovered(command.OutOrStdout(), machine.Alias, found)
 		}}
-	command.Flags().Bool("warm", false, "ping the machine's /24 first so quiet devices show up")
+	command.Flags().Bool("warm", false, "ping the machine's /24 first so quiet hosts show up")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -72,9 +73,9 @@ func waitForDiscovery(ctx context.Context, client *api.Client, machineID string)
 			return found, errDiscoverStillBusy
 		case err != nil:
 			return found, err
-		case found.State == api.DiscoveryDone:
+		case found.State == wire.DiscoveryDone:
 			return found, nil
-		case found.State == api.DiscoveryFailed:
+		case found.State == wire.DiscoveryFailed:
 			return found, refusalError("the scan failed on the machine: " + cmp.Or(found.Error, "no reason given") + ". Check that it is online, then run pb discover again")
 		}
 		timer := time.NewTimer(pause)
@@ -90,7 +91,7 @@ func waitForDiscovery(ctx context.Context, client *api.Client, machineID string)
 
 func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 	if len(found.Items) == 0 {
-		_, err := fmt.Fprintf(w, "%s saw no devices on its network. Try pb discover %s --warm.\n", alias, alias)
+		_, err := fmt.Fprintf(w, "%s saw no hosts on its network. Try pb discover %s --warm.\n", alias, alias)
 		return err
 	}
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -109,10 +110,10 @@ func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 	return writer.Flush()
 }
 
-// publishHint is the ready-to-copy publish command for a neighbour: named after the device, and limited to
+// publishHint is the ready-to-copy publish command for a neighbour: named after the host, and limited to
 // the ports it announced over mDNS when it announced any.
 func publishHint(alias string, n api.Neighbor) string {
-	hint := "pb service publish " + alias + " " + n.IP + " --name " + defaultServiceName(serviceTarget{kind: api.ServiceKindHost, target: n.IP}, n.Names)
+	hint := "pb service publish " + alias + " " + n.IP + " --name " + defaultServiceName(serviceTarget{kind: wire.KindHost, target: n.IP}, n.Names)
 	var ports []string
 	for _, s := range n.MDNSServices {
 		ports = append(ports, strconv.Itoa(s.Port))

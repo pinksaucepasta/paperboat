@@ -14,14 +14,15 @@ type PeerUpdate struct {
 	Online        bool
 	Approved      bool
 	ExportedPorts []int32
-	// Services are the machine's published LAN host services this computer serves locally.
+	// Services are the machine's published LAN hosts this computer serves locally: host services, then subnets' hosts.
 	Services []ServiceUpdate
 }
 
-// ServiceUpdate is one published LAN host service: its name label, the server's preferred local address and its
-// canonical known port set ("22,80,8000-8100"; empty: no ports yet).
+// ServiceUpdate is one published LAN host: its name label (lanaddr.HostLabels for a subnet's host), the server's
+// preferred local address and its canonical known port set ("22,80,8000-8100"; empty: no ports yet).
 type ServiceUpdate struct {
 	ID, Name, Address, Ports string
+	SubnetHost               bool
 }
 
 func (p *PeerUpdate) GetServices() []ServiceUpdate {

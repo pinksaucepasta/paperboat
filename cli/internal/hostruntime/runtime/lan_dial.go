@@ -24,10 +24,10 @@ import (
 
 const (
 	lanResolveTimeout = 5 * time.Second
-	lanDialTimeout    = 10 * time.Second // resolve and connect, all addresses together
-	lanScopeLimit     = 4096             // live LAN admissions remembered between validation and dial
-	lanScopesPerGrant = 64               // per access session, so one viewer cannot fill the machine's table
-	lanDialAddresses  = 4                // resolved addresses tried per flow
+	lanDialTimeout    = 8 * time.Second // resolve and connect, all addresses together: under the client's 10 s wait, so its answer arrives
+	lanScopeLimit     = 4096            // live LAN admissions remembered between validation and dial
+	lanScopesPerGrant = 64              // per access session, so one viewer cannot fill the machine's table
+	lanDialAddresses  = 4               // resolved addresses tried per flow
 )
 
 // errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").

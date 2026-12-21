@@ -194,7 +194,7 @@ func TestValidateDiscoveryReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := func(f func(*ProbeReport)) DiscoveryReport {
-		p := ProbeReport{ServiceID: "pn_1", RequestedAt: now, OpenPorts: []int{22, 443}}
+		p := ProbeReport{ServiceID: "pn_1", Target: "10.0.0.2", RequestedAt: now, OpenPorts: []int{22, 443}}
 		f(&p)
 		return DiscoveryReport{Probe: &p}
 	}
@@ -234,6 +234,7 @@ func TestValidateDiscoveryReport(t *testing.T) {
 		"no last seen":     mutate(func(n *Neighbor) { n.LastSeen = time.Time{} }),
 		"probe and items":  {Items: []Neighbor{good}, Probe: probe(func(*ProbeReport) {}).Probe},
 		"probe no service": probe(func(p *ProbeReport) { p.ServiceID = "" }),
+		"probe no target":  probe(func(p *ProbeReport) { p.Target = "" }),
 		"probe no time":    probe(func(p *ProbeReport) { p.RequestedAt = time.Time{} }),
 		"probe bad port":   probe(func(p *ProbeReport) { p.OpenPorts = []int{0} }),
 		"probe many ports": probe(func(p *ProbeReport) { p.OpenPorts = make([]int, 65) }),

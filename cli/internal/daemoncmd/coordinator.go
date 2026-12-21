@@ -269,6 +269,9 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		return err
 	}
 	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
+	if c.cfg.ObserveServices != nil {
+		c.cfg.ObserveServices(machines, services, names, c.localDomain())
+	}
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
@@ -283,11 +286,9 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 			byID[service.MachineID] = service
 		}
 	}
-	for _, service := range byID { // a published LAN host service holds a claim like a machine
-		for _, lan := range service.LANServices {
-			if lan.Kind == "host" && lan.ID != "" {
-				claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
-			}
+	for _, service := range byID { // a published LAN host holds a claim like a machine
+		for _, lan := range servedLANHosts(service.LANServices) {
+			claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
 		}
 	}
 	machineAliases := make(map[string]int, len(machines))
@@ -314,14 +315,8 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 				}
 			}
 		}
-		var lan []daemonrpc.ServiceUpdate
-		for _, item := range service.LANServices { // subnets go through the proxy, not a local address
-			if item.Kind == "host" {
-				lan = append(lan, daemonrpc.ServiceUpdate{ID: item.ID, Name: item.Name, Address: item.Address, Ports: item.Ports})
-			}
-		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: lan})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: servedLANHosts(service.LANServices)})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision

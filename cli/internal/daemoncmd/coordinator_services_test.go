@@ -14,7 +14,7 @@ import (
 )
 
 // A published LAN host service gets one listener per known port at one claimed address and its
-// <service>.<machine>.<domain> name; a connection is forwarded with DialService to (machine, service, port); a
+// <service>.<machine>.<domain> name; a connection is forwarded with DialService to (service, port); a
 // service with no ports yet listens nowhere; withdrawing the service closes its listeners.
 func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	names := &coordinatorNameClient{}
@@ -22,8 +22,8 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	coordinator, err := NewCoordinator(CoordinatorConfig{
 		AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
 		DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not a machine") },
-		DialService: func(_ context.Context, machine, service string, port int) (net.Conn, error) {
-			dialed <- machine + "/" + service + ":" + strconv.Itoa(port)
+		DialService: func(_ context.Context, service string, port uint16) (net.Conn, error) {
+			dialed <- service + ":" + strconv.Itoa(int(port))
 			return nil, errors.New("dial recorded")
 		},
 	})
@@ -59,7 +59,7 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	conn.Close()
 	select {
 	case got := <-dialed:
-		if got != "m_home/svc_nas:445" {
+		if got != "svc_nas:445" {
 			t.Fatalf("dialed %s", got)
 		}
 	case <-time.After(5 * time.Second):

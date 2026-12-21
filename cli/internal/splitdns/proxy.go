@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -404,11 +405,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
-		title, message := "This app isn't responding", gatewayFailureMessage(fault.Stage)
-		if route.ServiceID != "" && fault.Stage == "target_connect" {
-			title, message = "Nothing is answering", serviceNotAnsweringMessage(host, p.domain, targetPort)
+		if refusal := (*lanroute.Refusal)(nil); errors.As(err, &refusal) { // a LAN service: which reason, and what to do
+			WriteError(w, http.StatusBadGateway, refusal.Title(), refusal.Message, true)
+			return
 		}
-		WriteError(w, http.StatusBadGateway, title, message, true)
+		WriteError(w, http.StatusBadGateway, "This app isn't responding", gatewayFailureMessage(fault.Stage), true)
 	}
 
 	proxy.ErrorLog = log.New(gatewayServerLog{}, "", 0) // a response cut off after its headers
@@ -464,15 +465,6 @@ func gatewayFailureMessage(stage string) string {
 	default:
 		return "Paperboat could not complete the service request. Retry; if this continues, run `pb doctor`."
 	}
-}
-
-// serviceNotAnsweringMessage names the port and the service (<service>.<machine>) nothing answered on.
-func serviceNotAnsweringMessage(host, domain string, port int) string {
-	if base, _, ok := ParseServicePortHostname(host, domain); ok {
-		host = base
-	}
-	service, machine, _ := strings.Cut(strings.TrimSuffix(host, "."+domain), ".")
-	return "Nothing is answering on port " + strconv.Itoa(port) + " of " + service + " (through " + machine + "). Check that the service listens on this port, then retry."
 }
 
 // GetCertificate serves a locally trusted certificate only for an active route.

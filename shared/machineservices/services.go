@@ -34,7 +34,9 @@ const (
 	maxVendor        = 64
 	maxMDNSServices  = 16
 	MaxDiscoveryBody = 256 << 10
-	maxReportError   = 512
+	// MaxSubnetHosts bounds the hosts of one published subnet that hold an address.
+	MaxSubnetHosts = 1024
+	maxReportError = 512
 )
 
 // ErrTargetRefused refuses a target that is well formed but never a LAN service: loopback, link-local, cloud
@@ -51,6 +53,11 @@ type ServicePublish struct {
 	Target    string `json:"target,omitempty"`
 	Ports     string `json:"ports,omitempty"`
 	Scope     string `json:"scope,omitempty"`
+}
+
+// SubnetHostAdd is the body of POST /v1/services/{service_id}/hosts: one address inside the subnet.
+type SubnetHostAdd struct {
+	IP string `json:"ip"`
 }
 
 // ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, and ports ("22" or "8000-8100") to add
@@ -81,11 +88,13 @@ type Service struct {
 	// Ports of a host or subnet service ("22,80,8000-8100"); empty until known.
 	Ports string `json:"ports,omitempty"`
 	// PortsChecking: the publishing machine is checking the host's common ports; found ones join Ports.
-	PortsChecking bool           `json:"ports_checking"`
-	Address       string         `json:"address,omitempty"`
-	MAC           string         `json:"mac,omitempty"`
-	CreatedBy     ServiceCreator `json:"created_by"`
-	CreatedAt     time.Time      `json:"created_at"`
+	PortsChecking bool   `json:"ports_checking"`
+	Address       string `json:"address,omitempty"`
+	// HostCount is how many hosts of a subnet service have an address (GET /v1/services/{service_id}/hosts).
+	HostCount int            `json:"host_count,omitempty"`
+	MAC       string         `json:"mac,omitempty"`
+	CreatedBy ServiceCreator `json:"created_by"`
+	CreatedAt time.Time      `json:"created_at"`
 	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
 	Shadowed       bool `json:"shadowed"`
 	CanManage      bool `json:"can_manage"`
@@ -102,6 +111,19 @@ type LANService struct {
 	Ports  string `json:"ports"`
 	// Address is the server's preferred client address (127.100.128.1-127.100.255.254) of a host service.
 	Address string `json:"address,omitempty"`
+	// Hosts are a subnet service's hosts that have an address: found by a scan, added or used once.
+	Hosts []SubnetHost `json:"hosts,omitempty"`
+}
+
+// SubnetHost is one host of a published subnet: reached at Address in every app, and over ssh by its name
+// (lanaddr.HostLabels above the machine's name). The rest of the range gets no address until it is used.
+type SubnetHost struct {
+	IP      string `json:"ip"`
+	Address string `json:"address"`
+	Ports   string `json:"ports"`
+	// Name is a hint from the last scan ("" if none), for display only.
+	Name          string `json:"name,omitempty"`
+	PortsChecking bool   `json:"ports_checking"`
 }
 
 // Neighbor is one LAN neighbour a machine found on demand (ARP/neighbour table and mDNS answers).
@@ -154,8 +176,10 @@ type DiscoveryReport struct {
 type ProbeReport struct {
 	ServiceID   string    `json:"service_id"`
 	RequestedAt time.Time `json:"requested_at"`
-	OpenPorts   []int     `json:"open_ports"`
-	Error       string    `json:"error,omitempty"`
+	// Target is the probed target, telling a subnet's hosts apart.
+	Target    string `json:"target"`
+	OpenPorts []int  `json:"open_ports"`
+	Error     string `json:"error,omitempty"`
 }
 
 // LANRequests is what a machine fetches from /v1/runtime-lan-requests when its lan_requests topic moves: a pending
@@ -480,7 +504,7 @@ var mdnsType = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Probe != nil {
 		p := in.Probe
-		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.RequestedAt.IsZero() ||
+		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.Target == "" || len(p.Target) > maxNameHint || p.RequestedAt.IsZero() ||
 			len(p.OpenPorts) > maxProbePorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts) > 0) {
 			return in, ErrInvalid
 		}

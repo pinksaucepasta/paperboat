@@ -2,7 +2,6 @@ package privatepreviewproxy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,13 +62,10 @@ func lanError(err error) error {
 	var refusal *lanroute.Refusal
 	if errors.As(err, &refusal) && refusal.Message != "" && !strings.ContainsAny(refusal.Message, "\r\n") {
 		base := ErrAccessForbidden
-		if errors.Is(refusal, lanroute.ErrNotAnswering) {
+		if refusal.Err == lanroute.ErrNotAnswering || refusal.Err == lanroute.ErrOffline {
 			base = errLANNotAnswering
 		}
 		return &lanAnswer{base: base, message: refusal.Message}
-	}
-	if errors.Is(err, lanroute.ErrNotRouted) {
-		return ErrAccessForbidden
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -102,42 +98,6 @@ func normalizeLANAuthority(authority string) (string, uint16, error) {
 		return "", 0, err
 	}
 	return host, uint16(port), nil
-}
-
-// renderLANPAC writes the PAC statements for LAN routes: exact service names, IPv4 ranges with isInNet and IPv6
-// ranges with isInNetEx (where the browser has it), each only for IP-literal hosts so no rule makes the browser
-// resolve a name, then the exit rule's statements. They follow the preview rules, before the final DIRECT. An
-// entry that is not a valid name or canonical range is left out (that name goes DIRECT), never the whole PAC.
-func renderLANPAC(builder *strings.Builder, routes lanroute.Routes) {
-	for _, host := range routes.Hosts {
-		normalized, err := normalizeAccessHost(host)
-		if err != nil {
-			continue
-		}
-		encoded, _ := json.Marshal(normalized)
-		fmt.Fprintf(builder, "  if (host === %s) return proxy;\n", encoded)
-	}
-	if len(routes.Subnets) > 0 {
-		builder.WriteString("  var ip4 = /^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(host), ip6 = host.indexOf(':') >= 0;\n")
-	}
-	for _, text := range routes.Subnets {
-		prefix, err := netip.ParsePrefix(text)
-		if err != nil || prefix != prefix.Masked() || prefix.Addr().Is4In6() {
-			continue
-		}
-		if prefix.Addr().Is4() {
-			mask := net.CIDRMask(prefix.Bits(), 32)
-			fmt.Fprintf(builder, "  if (ip4 && isInNet(host, %q, %q)) return proxy;\n", prefix.Addr().String(), net.IP(mask).String())
-		} else {
-			fmt.Fprintf(builder, "  if (ip6 && typeof isInNetEx === 'function' && isInNetEx(host, %q)) return proxy;\n", prefix.String())
-		}
-	}
-	if routes.Exit != "" {
-		builder.WriteString(routes.Exit)
-		if !strings.HasSuffix(routes.Exit, "\n") {
-			builder.WriteString("\n")
-		}
-	}
 }
 
 // openLAN opens one LAN or exit stream within the proxy's open bound.

@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '5s';
 -- the one name list per machine; LAN kinds are machine scope only. ports is the canonical set of a LAN service
 -- ("22,80,8000-8100"; NULL until known, never "all"); ports_check_requested_at is set while the publishing machine
 -- checks a host's common ports (probe_host); address is the server's preferred client address of a host service
--- (127.100.128.1 to 127.100.255.254, unique per workspace, allocate_service_address); mac comes from discovery.
+-- (127.100.128.1 to 127.100.255.254, unique per workspace, free_service_addresses in 603); mac comes from discovery.
 -- The checks are added NOT VALID and validated by 589.
 ALTER TABLE paperboat.machine_port_names
  ADD COLUMN kind text NOT NULL DEFAULT 'port',
@@ -27,25 +27,6 @@ ALTER TABLE paperboat.machine_port_names
  ADD CONSTRAINT machine_port_names_target_check CHECK (target IS NULL OR length(target) BETWEEN 1 AND 253) NOT VALID,
  ADD CONSTRAINT machine_port_names_ports_check CHECK (ports IS NULL OR ports ~ '^[0-9][0-9,-]{0,1023}$') NOT VALID,
  ADD CONSTRAINT machine_port_names_mac_check CHECK (mac IS NULL OR kind = 'host') NOT VALID;
-
--- allocate_service_address returns the lowest free host-service address of the machine's workspace (its team, or
--- its owner's personal machines). A per-workspace transaction lock serializes concurrent publishes. The workspace
--- service cap (limits PortNames) keeps it far from full; NULL when full fails the address check.
--- +goose StatementBegin
-CREATE FUNCTION paperboat.allocate_service_address(target_machine text) RETURNS inet LANGUAGE plpgsql AS $$
-DECLARE
- ws text;
- picked inet;
-BEGIN
- SELECT coalesce(owner_team_id, user_id) INTO ws FROM paperboat.user_machines WHERE id = target_machine;
- PERFORM pg_advisory_xact_lock(hashtextextended('service-address:' || ws, 0));
- SELECT inet '127.100.128.0' + n INTO picked FROM generate_series(1, 32766) n
-  LEFT JOIN (SELECT p.address FROM paperboat.machine_port_names p JOIN paperboat.user_machines m ON m.id = p.machine_id
-   WHERE p.address IS NOT NULL AND coalesce(m.owner_team_id, m.user_id) = ws) used ON used.address = inet '127.100.128.0' + n
-  WHERE used.address IS NULL ORDER BY n LIMIT 1;
- RETURN picked;
-END $$;
--- +goose StatementEnd
 
 -- +goose Down
 -- Forward only.

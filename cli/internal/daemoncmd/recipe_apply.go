@@ -60,21 +60,6 @@ type recipeApplyState struct {
 	SystemHook bool `json:"system_hook"`
 }
 
-// recipeService is one recipe "services" entry (CONTRACT section 7): published from the joining machine.
-type recipeService struct {
-	Target string `json:"target"`
-	Name   string `json:"name,omitempty"`
-	Ports  []int  `json:"ports,omitempty"`
-}
-
-// recipeBody is the recipe as the daemon applies it: the shared sections plus the Services and exit-node
-// blocks, read here until shared/recipe carries them.
-type recipeBody struct {
-	recipe.Recipe
-	Services []recipeService `json:"services"`
-	ExitNode bool            `json:"exit_node"`
-}
-
 // recipeRunner runs one pb command and returns its stdout.
 type recipeRunner func(ctx context.Context, args ...string) ([]byte, error)
 
@@ -242,7 +227,7 @@ func (a *recipeApplier) save(state recipeApplyState) error {
 }
 
 // apply ensures every section of r and returns each section's outcome for the server.
-func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipeBody) (map[string]any, error) {
+func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Recipe) (map[string]any, error) {
 	state := a.load()
 	sections := map[string]any{}
 	var failed []error
@@ -424,19 +409,15 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 }
 
 // serviceSpecs builds the pb service publish command of each recipe service, published on this machine.
-func serviceSpecs(services []recipeService, machine string) map[string][]string {
+func serviceSpecs(services []recipe.Service, machine string) map[string][]string {
 	out := map[string][]string{}
 	for _, v := range services {
 		args := []string{"service", "publish", machine, v.Target, "--json"}
 		if v.Name != "" {
 			args = append(args, "--name", v.Name)
 		}
-		if len(v.Ports) > 0 {
-			list := make([]string, len(v.Ports))
-			for i, port := range v.Ports {
-				list[i] = strconv.Itoa(port)
-			}
-			args = append(args, "--ports", strings.Join(list, ","))
+		if v.Ports != "" {
+			args = append(args, "--ports", v.Ports)
 		}
 		out[specKey("service", v)] = args
 	}
@@ -560,7 +541,7 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	if err != nil {
 		return err
 	}
-	var r recipeBody
+	var r recipe.Recipe
 	if err := json.Unmarshal(state.Recipe, &r); err != nil {
 		return fmt.Errorf("read the recipe: %w", err)
 	}

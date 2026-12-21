@@ -10,7 +10,7 @@ import (
 )
 
 func TestDoctorLANCheckSaysWhatGoesThroughTheProxy(t *testing.T) {
-	routes := lanroute.Routes{Hosts: []string{"nas.home.example.test"}, Subnets: []string{"10.20.0.0/16"}, Skipped: []string{"192.168.1.0/24"}, Exit: "  return proxy;\n"}
+	exit := lanroute.Routes{Exit: "  return proxy;\n"}
 	cases := []struct {
 		name, goos, pac string
 		routes          lanroute.Routes
@@ -21,16 +21,16 @@ func TestDoctorLANCheckSaysWhatGoesThroughTheProxy(t *testing.T) {
 		recovery        string
 	}{
 		{name: "daemon down", goos: "linux", routesErr: errors.New("dial"), status: doctorpkg.StatusUnavailable, summary: []string{"could not be read"}},
-		{name: "nothing published", goos: "linux", status: doctorpkg.StatusPass, summary: []string{"No LAN services"}},
-		{name: "installed", goos: "windows", pac: "http://127.0.0.1:5/proxy-a.pac", routes: lanroute.Routes{Hosts: []string{"nas.home.example.test"}}, status: doctorpkg.StatusPass, summary: []string{"1 LAN services and 0 subnets"}},
-		{name: "overlap and exit", goos: "darwin", routes: routes, status: doctorpkg.StatusWarning, summary: []string{"exit node is selected", "overlap this computer's own network: 192.168.1.0/24"}, recovery: "reach them directly"},
-		{name: "no desktop", goos: "linux", routes: lanroute.Routes{Subnets: []string{"10.20.0.0/16"}}, status: doctorpkg.StatusWarning, summary: []string{"browsers are not set to use the proxy"}, recovery: "GNOME-family desktop"},
-		{name: "journal unreadable", goos: "windows", routes: lanroute.Routes{Subnets: []string{"10.20.0.0/16"}}, pacErr: errors.New("bad journal"), status: doctorpkg.StatusWarning, summary: []string{"could not be read"}, recovery: "pb service restart"},
+		{name: "no exit node", goos: "linux", status: doctorpkg.StatusPass, summary: []string{"No exit node is in use"}},
+		{name: "installed", goos: "windows", pac: "http://127.0.0.1:5/proxy-a.pac", routes: exit, status: doctorpkg.StatusPass, summary: []string{"goes through your exit node"}},
+		{name: "macOS setting is the guard's", goos: "darwin", routes: exit, status: doctorpkg.StatusPass, summary: []string{"goes through your exit node"}},
+		{name: "no desktop", goos: "linux", routes: exit, status: doctorpkg.StatusWarning, summary: []string{"browsers are not set to use the proxy"}, recovery: "GNOME-family desktop"},
+		{name: "journal unreadable", goos: "windows", routes: exit, pacErr: errors.New("bad journal"), status: doctorpkg.StatusWarning, summary: []string{"could not be read"}, recovery: "pb service restart"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := doctorLANCheck(c.goos, c.routes, c.routesErr, c.pac, c.pacErr)
-			if got.Status != c.status || got.Code != "lan_routes" {
+			if got.Status != c.status || got.Code != "exit_node" {
 				t.Fatalf("check = %+v", got)
 			}
 			for _, part := range c.summary {

@@ -130,7 +130,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 			return nil, err
 		}
 		if route.ServiceID != "" {
-			return c.cfg.DialService(ctx, route.MachineID, route.ServiceID, port)
+			return c.cfg.DialService(ctx, route.ServiceID, uint16(port))
 		}
 		return c.cfg.DialMachine(ctx, route.MachineID, port)
 	}})

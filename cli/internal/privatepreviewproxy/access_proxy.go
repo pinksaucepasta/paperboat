@@ -564,10 +564,10 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 		}
 	}
 	previews := builder.Len()
-	renderLANPAC(&builder, lan)
+	builder.WriteString(lan.Exit)
 	if builder.Len()-previews > maximumLANPACBytes || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
-		// Too many LAN routes for one PAC (macOS's guard takes 32 KiB in all): keep the preview rules rather than
-		// lose every route. The proxy itself still routes them for clients that use it directly.
+		// No room for the exit rule in one PAC (macOS's guard takes 32 KiB in all): keep the preview rules rather than
+		// lose every route.
 		text := builder.String()[:previews]
 		builder.Reset()
 		builder.WriteString(text)
@@ -708,7 +708,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if err != nil {
 		return "", err
 	}
-	// The LAN table is in the digest, so a new service, a network change (overlap) or an exit switch republishes.
+	// The LAN table is in the digest, so an exit switch or a network change republishes.
 	tuples, err := json.Marshal(struct {
 		Routes []AccessRoute
 		LAN    lanroute.Routes

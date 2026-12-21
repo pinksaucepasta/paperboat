@@ -56,21 +56,15 @@ func MaxWorkspaceServices() int { return limits.Teams().PortNames }
 const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL
  AND CASE WHEN $2='' THEN m.user_id=$1 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$2 END`
 
-// InsertServiceSQL stores a validated machine-scope service ($1 name, $2 port or 0, $3 machine, $4 creator, $5 kind,
-// $6 target, $7 ports; InsertServiceArgs): a host service gets the workspace's next client address, the MAC that
-// discovery saw at its address in the last 24 hours, and a common-port check by the machine (probe_host; the caller
-// moves the machine's lan_requests topic). Recipe setup (usermachines) runs it too, so a recipe publishes exactly like
-// pb service publish.
-const InsertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,created_by,kind,target,ports,address,ports_check_requested_at,mac)
+// insertServiceSQL stores a validated machine-scope service ($1 name, $2 port or 0, $3 machine, $4 creator, $5 kind,
+// $6 target, $7 ports): a host service gets the workspace's next client address, the MAC that
+// discovery saw at its address in the last 24 hours, and a common-port check by the machine (the caller moves the
+// machine's lan_requests topic).
+const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,name,port,machine_id,created_by,kind,target,ports,address,ports_check_requested_at,mac)
  VALUES ('machine',$1,nullif($2::integer,0),$3,$4,$5,nullif($6,''),nullif($7,''),
- CASE WHEN $5='host' THEN paperboat.allocate_service_address($3) END,CASE WHEN $5='host' THEN now() END,
+ CASE WHEN $5='host' THEN (SELECT f.address FROM paperboat.free_service_addresses($3,1) f) END,CASE WHEN $5='host' THEN now() END,
  CASE WHEN $5='host' THEN (SELECT (i->>'mac')::macaddr FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i
   WHERE d.machine_id=$3 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$6 AND i->>'mac' IS NOT NULL LIMIT 1) END)`
-
-// InsertServiceArgs are InsertServiceSQL's arguments for a request wire.ValidateServicePublish accepted.
-func InsertServiceArgs(creator string, in wire.ServicePublish) []any {
-	return []any{in.Name, in.Port, in.MachineID, creator, in.Kind, in.Target, in.Ports}
-}
 
 // serviceSelect lists services: one by id ($4, already authorized by the caller), or a page of the selected
 // workspace's ($1 actor, $2 team), optionally of one machine ($5) and matching $6 in the name, fqdn ($11 the domain),
@@ -78,8 +72,8 @@ func InsertServiceArgs(creator string, in wire.ServicePublish) []any {
 // machine alias, name and scope, then id; $7/$8 are the previous page's last key and id, $3 the limit, $9 the offset.
 // total counts every match; $10 is how long a host's common-port check may run (probeAnswerWait, seconds).
 const serviceSelect = `WITH ws AS (` + workspaceMachines + `),
-base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(t.owner_account,m.user_id,'') AS workspace_owner,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k
- FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id LEFT JOIN paperboat.teams t ON t.team_id=m.owner_team_id
+base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k
+ FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
  WHERE CASE WHEN $4<>'' THEN n.id=$4 ELSE (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws)
   OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END) AND ($5='' OR n.machine_id=$5)
   AND ($6='' OR strpos(n.name||'.'||coalesce(m.alias,'')||'.'||$11||' '||coalesce(n.target,'')||' '||coalesce(m.alias,''),lower($6))>0) END),
@@ -87,7 +81,8 @@ counted AS (SELECT base.*,count(*) OVER () AS total FROM base)
 SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.port,0),coalesce(c.target,''),coalesce(c.ports,''),
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
  c.scope='top_level' AND EXISTS(SELECT 1 FROM ws other WHERE other.alias=c.name),
- c.scope='machine' AND paperboat.machine_management_allowed($1,c.machine_id),c.workspace_owner,c.k,c.total
+ c.scope='machine' AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
+ (SELECT count(*) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=c.id),c.k,c.total
 FROM counted c LEFT JOIN paperboat.users u ON u.id=c.created_by
 WHERE $7='' OR (c.k,c.id)>($8::text,$7::text)
 ORDER BY c.k,c.id LIMIT $3 OFFSET $9`
@@ -107,41 +102,26 @@ type ServicePage struct {
 	NextKey, NextID string
 }
 
-// serviceReach is what viewerMayReachService decides on.
-type serviceReach struct {
-	ID, Kind, MachineID, CreatedBy, WorkspaceOwner string
-}
-
-// viewerMayReachService is the one place that decides whether actor may reach a host or subnet service: the
-// snapshot's lan_services, a listed service's reachable_by_you and wake all ask it.
-// shortcut: publisher or workspace owner only; lane A2 replaces the body with the policy decision (service: targets,
-// action private_access), keeping every caller on this function.
-func viewerMayReachService(_ context.Context, _ *sql.Tx, actor string, s serviceReach) (bool, error) {
-	return actor == s.CreatedBy || actor == s.WorkspaceOwner, nil
-}
-
-// viewerMayUseExitNode decides whether actor may use an offered exit node.
-// shortcut: the machine owner only (the policy default); lane A2 adds the exit_node policy action here.
-func viewerMayUseExitNode(_ context.Context, _ *sql.Tx, actor, machineOwner string) (bool, error) {
-	return actor == machineOwner, nil
-}
-
 // publishServiceAllowedTx returns the alias and workspace (team, or owner for a personal machine) of a machine the
-// actor may publish services on: a machine manager (else ErrDenied).
-// shortcut: lane A2 adds the publish_service policy deny here (ErrPublishDenied).
+// actor may publish services on: a machine manager (else ErrDenied) whom no policy deny takes it from (else
+// ErrPublishDenied).
 func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor, machine string) (alias, team, owner string, e error) {
-	e = tx.QueryRowContext(ctx, `SELECT alias,coalesce(owner_team_id,''),user_id FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND revoked_at IS NULL
- AND paperboat.machine_management_allowed($2,id)`, machine, actor).Scan(&alias, &team, &owner)
-	if machineServiceRowMissing(e) {
+	var denied bool
+	e = tx.QueryRowContext(ctx, `SELECT alias,coalesce(owner_team_id,''),user_id,paperboat.machine_publish_service_denied($2,id) FROM paperboat.user_machines WHERE id=$1 AND deleted_at IS NULL AND revoked_at IS NULL
+ AND paperboat.machine_management_allowed($2,id)`, machine, actor).Scan(&alias, &team, &owner, &denied)
+	switch {
+	case machineServiceRowMissing(e):
 		return "", "", "", ErrDenied
+	case e == nil && denied:
+		return "", "", "", ErrPublishDenied
 	}
 	return alias, team, owner, e
 }
 
-// listedService is one serviceSelect row: the record, its page key and its workspace owner (viewerMayReachService).
+// listedService is one serviceSelect row: the record and its page key.
 type listedService struct {
 	wire.Service
-	key, owner string
+	key string
 }
 
 // ListServices lists a page of the selected workspace's services (of one machine when q.MachineID is set): its
@@ -197,7 +177,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	for rows.Next() {
 		var r listedService
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
-			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.owner, &r.key, &total); e != nil {
+			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.Shadowed, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.key, &total); e != nil {
 			return nil, 0, e
 		}
 		r.CanManage = r.CanManage || (r.Scope != wire.ScopeMachine && admin)
@@ -207,22 +187,16 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	return out, total, rows.Err()
 }
 
-// markReachable returns the records with reachable_by_you set: host and subnet services through
-// viewerMayReachService, a machine's port through the same per-port authority the snapshot uses. An all-machines
-// name names no single machine.
+// markReachable returns the records with reachable_by_you set for ports too (serviceSelect sets it for host and subnet
+// services): a machine's port through the same per-port authority the snapshot uses. An all-machines name names no
+// single machine.
 func (s *Service) markReachable(ctx context.Context, tx *sql.Tx, actor string, rows []listedService) ([]wire.Service, error) {
 	out := make([]wire.Service, len(rows))
 	var machines []string
 	var ports []int32
 	for i, r := range rows {
 		out[i] = r.Service
-		if r.Kind != wire.KindPort {
-			ok, e := viewerMayReachService(ctx, tx, actor, serviceReach{ID: r.ID, Kind: r.Kind, MachineID: r.MachineID, CreatedBy: r.CreatedBy.ID, WorkspaceOwner: r.owner})
-			if e != nil {
-				return nil, e
-			}
-			out[i].ReachableByYou = ok
-		} else if r.MachineID != "" {
+		if r.Kind == wire.KindPort && r.MachineID != "" {
 			machines, ports = append(machines, r.MachineID), append(ports, int32(r.Port))
 		}
 	}
@@ -324,9 +298,12 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 			}
 			in.Ports = unionPorts(in.Ports, hinted)
 		}
-		e = tx.QueryRowContext(ctx, InsertServiceSQL+` RETURNING id`, InsertServiceArgs(actor, in)...).Scan(&id)
+		e = tx.QueryRowContext(ctx, insertServiceSQL+` RETURNING id`, in.Name, in.Port, in.MachineID, actor, in.Kind, in.Target, in.Ports).Scan(&id)
 	}
-	if e == nil && in.Kind == wire.KindHost {
+	if e == nil && in.Kind == wire.KindSubnet {
+		e = scanSubnetTx(ctx, tx, actor, in.MachineID, id)
+	}
+	if e == nil && in.Kind != wire.KindPort {
 		_, e = tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, in.MachineID)
 	}
 	return id, e
@@ -409,16 +386,17 @@ func workspaceServiceLimitTx(ctx context.Context, tx *sql.Tx, team, owner string
 
 // changedService is a service of the selected workspace that a rename, unpublish or wake acts on.
 type changedService struct {
-	scope, machine, name, kind, target, ports, mac, createdBy, workspaceOwner string
-	port                                                                      int
+	scope, machine, name, kind, target, ports, mac string
+	port                                           int
+	reachable                                      bool // host and subnet services: by the actor
 }
 
 func serviceForChangeTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, id string) (c changedService, e error) {
 	e = tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT n.scope,coalesce(n.machine_id,''),n.name,n.kind,coalesce(n.target,''),coalesce(n.ports,''),coalesce(n.mac::text,''),
- n.created_by,coalesce(t.owner_account,m.user_id,''),coalesce(n.port,0)
-FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id LEFT JOIN paperboat.teams t ON t.team_id=m.owner_team_id
+ paperboat.viewer_reaches_service($1,n.id),coalesce(n.port,0)
+FROM paperboat.machine_port_names n
 WHERE n.id=$3 AND (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws) OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)`,
-		actor, scope.TeamID, id).Scan(&c.scope, &c.machine, &c.name, &c.kind, &c.target, &c.ports, &c.mac, &c.createdBy, &c.workspaceOwner, &c.port)
+		actor, scope.TeamID, id).Scan(&c.scope, &c.machine, &c.name, &c.kind, &c.target, &c.ports, &c.mac, &c.reachable, &c.port)
 	if machineServiceRowMissing(e) {
 		return c, ErrServiceNotFound
 	}
@@ -556,11 +534,7 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 		if e != nil {
 			return e
 		}
-		ok, e := viewerMayReachService(ctx, tx, actor, serviceReach{ID: id, Kind: c.kind, MachineID: c.machine, CreatedBy: c.createdBy, WorkspaceOwner: c.workspaceOwner})
-		if e != nil {
-			return e
-		}
-		if !ok {
+		if !c.reachable {
 			if e = requireServiceManagerTx(ctx, tx, actor, scope, c); e != nil {
 				return e
 			}

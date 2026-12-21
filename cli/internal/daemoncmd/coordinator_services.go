@@ -8,17 +8,40 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
-// Published LAN host services (CONTRACT §5, v1.2) are ordinary guard leases (AcquireMachine) under the claim key
-// machineguard.ServiceClaimPrefix+<id>: a 127.100.128.x address, its name <service>.<machine>.<domain> and one
-// listener per known port; a connection there is forwarded to the publishing machine, which dials the LAN target
-// (DialService). Every OS works alike: no catch-all.
+// Published LAN hosts (host services, and the hosts of a published subnet the server gave an address) are ordinary guard
+// leases (AcquireMachine) under the claim key machineguard.ServiceClaimPrefix+<id>: a 127.100.128.x address, its name
+// below the machine's and one listener per known port; a connection there is forwarded to the publishing machine, which
+// dials the LAN target (DialService). Every OS works alike: no catch-all.
+
+// servedLANHosts are a machine's published LAN hosts: its host services first, so they win when there are more hosts
+// than this computer serves.
+func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
+	var named, found []daemonrpc.ServiceUpdate
+	for _, service := range services {
+		if service.ID == "" {
+			continue
+		}
+		if service.Kind == "host" {
+			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports})
+		}
+		for _, host := range service.Hosts {
+			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == "subnet" {
+				found = append(found, daemonrpc.ServiceUpdate{ID: lanroute.HostID(service.ID, ip), Name: lanaddr.HostLabels(ip), Address: host.Address, Ports: host.Ports, SubnetHost: true})
+			}
+		}
+	}
+	return append(named, found...)
+}
 
 // maxServicePorts bounds the listeners of one service; a wider set listens on its lowest ports.
 const maxServicePorts = 64
@@ -46,7 +69,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 			set, parseErr := parsePorts(service.Ports)
 			hostname := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
 			label := strings.ToLower(service.Name)
-			if parseErr != nil || service.ID == "" || !splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label) {
+			if parseErr != nil || service.ID == "" || !service.SubnetHost && (!splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label)) {
 				diagnosticlog.TryWarn("a published service the server listed is invalid; it is left out", "error", parseErr)
 				continue
 			}
@@ -98,7 +121,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		}
 	}
 	if skipped > 0 {
-		diagnosticlog.TryWarn("this account publishes more services or ports than this computer serves; the rest are not served",
+		diagnosticlog.TryWarn("this account publishes more LAN hosts or ports than this computer serves; the rest are not served",
 			"services", machineguard.MaxRoutedServices, "listeners", machineguard.MaxServiceListeners, "not_served", skipped)
 	}
 	return conflicted, nil
@@ -131,7 +154,7 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 		for _, service := range peer.GetServices() {
 			set, parseErr := parsePorts(service.Ports)
 			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
-			if parseErr != nil || service.ID == "" {
+			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue
 			}
 			if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {

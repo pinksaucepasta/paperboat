@@ -13,7 +13,7 @@ type prefix struct {
 	p      netip.Prefix
 }
 
-// Checked before the netip classes, so a metadata address is named as such rather than as link-local.
+// Checked before link-local, so a metadata address is named as such rather than as link-local.
 var blocked = []prefix{
 	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::254/128")},
 	{"metadata", netip.MustParsePrefix("100.100.100.200/32")}, {"metadata", netip.MustParsePrefix("168.63.129.16/32")}, // Alibaba, Azure WireServer
@@ -43,7 +43,7 @@ func reached(ip netip.Addr) netip.Addr {
 	return ip
 }
 
-// Blocked reports whether a LAN service may never reach ip, and why: loopback, link_local, metadata, unspecified,
+// Blocked reports whether a LAN service may never reach ip, and why: loopback, link_local, metadata,
 // multicast, broadcast, reserved, this_network, translated or invalid. An IPv4-mapped, NAT64 or 6to4 address is judged as
 // the IPv4 address it reaches.
 func Blocked(ip netip.Addr) (reason string, refused bool) {
@@ -51,20 +51,19 @@ func Blocked(ip netip.Addr) (reason string, refused bool) {
 		return "invalid", true
 	}
 	ip = reached(ip)
+	switch {
+	case ip.IsLoopback():
+		return "loopback", true
+	case ip.IsMulticast():
+		return "multicast", true
+	}
 	for _, b := range blocked {
 		if b.p.Contains(ip) {
 			return b.reason, true
 		}
 	}
-	switch {
-	case ip.IsUnspecified():
-		return "unspecified", true
-	case ip.IsLoopback():
-		return "loopback", true
-	case ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast():
+	if ip.IsLinkLocalUnicast() {
 		return "link_local", true
-	case ip.IsMulticast():
-		return "multicast", true
 	}
 	return "", false
 }

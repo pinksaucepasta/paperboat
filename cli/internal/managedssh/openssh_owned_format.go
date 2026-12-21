@@ -2,7 +2,6 @@ package managedssh
 
 import (
 	"fmt"
-	"net/netip"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -26,10 +25,8 @@ import (
 //	    BatchMode yes
 //	    PasswordAuthentication no
 //	    KbdInteractiveAuthentication no
-//	Host *.*.<domain>                     published LAN host services: transport only, the user's own known_hosts
+//	Host *.*.<domain>                     published LAN hosts: transport only, the user's own known_hosts
 //	    ProxyCommand ...
-//	Match host "<ip patterns>" !exec "<pb> __ssh-proxy --host %h --direct-check <prefixes>"   only with subnets
-//	    ProxyCommand ...                  addresses inside published subnets (see lanMatchLine)
 //	Host *.<domain> !*.*.<domain>         machines: transport and host-key trust for every user
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...
@@ -49,8 +46,6 @@ type ownedOpenSSH struct {
 	// certificate file; a ProxyCommand runs too late) and keeps that machine's certificate file fresh. `pb ssh` fetches
 	// the certificate itself and skips it (certificateHelperSkip).
 	CertificateCommand string
-	// LANPrefixes are the published subnets the viewer may reach, canonical, sorted and unique.
-	LANPrefixes []netip.Prefix
 }
 
 // CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
@@ -171,13 +166,6 @@ func formatOwnedOpenSSH(domain string, owned ownedOpenSSH) ([]byte, error) {
 		out.WriteString(ownedOpenSSHManagedAuth)
 	}
 	out.WriteString("Host *.*." + domain + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
-	if len(owned.LANPrefixes) > 0 {
-		line, err := lanMatchLine(owned.CertificateCommand, owned.LANPrefixes)
-		if err != nil {
-			return nil, err
-		}
-		out.WriteString(line + "    ProxyCommand " + owned.ProxyCommand + "\n")
-	}
 	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
 	out.WriteString("Host *." + domain + " !*.*." + domain + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
@@ -218,17 +206,6 @@ func parseOwnedOpenSSH(value []byte, domain string) (ownedOpenSSH, bool) {
 		return ownedOpenSSH{}, false
 	}
 	index += 2
-	if strings.HasPrefix(lines[index], "Match host ") {
-		command, prefixes, ok := parseLANMatchLine(lines[index])
-		if !ok {
-			return ownedOpenSSH{}, false
-		}
-		if len(owned.Targets) == 0 {
-			owned.CertificateCommand = command
-		}
-		owned.LANPrefixes = prefixes
-		index += 2
-	}
 	if index+3 >= len(lines) || lines[index] != "Host *."+domain+" !*.*."+domain || !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
 	}

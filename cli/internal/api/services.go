@@ -4,119 +4,67 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"time"
+	"strconv"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// Service kinds and port-service scopes (CONTRACT §0, §2).
-const (
-	ServiceKindPort   = "port"
-	ServiceKindHost   = "host"
-	ServiceKindSubnet = "subnet"
-
-	ServiceScopeMachine     = "machine"
-	ServiceScopeAllMachines = "all_machines"
-	ServiceScopeTopLevel    = "top_level"
+// The services API speaks shared/machineservices' types.
+type (
+	PortName       = wire.PortName
+	FrontDesk      = wire.FrontDesk
+	Service        = wire.Service
+	ServicePublish = wire.ServicePublish
+	Neighbor       = wire.Neighbor
+	Discovered     = wire.Discovery
+	LANService     = wire.LANService
+	SubnetHost     = wire.SubnetHost
 )
 
-// PortName names a listed port in the machine-services snapshot: <name>.<alias>.<domain> opens the port.
-type PortName struct {
-	Name string `json:"name"`
-	Port int    `json:"port"`
-}
-
-// FrontDesk is where an unmatched <name>.<machine>.<domain> goes (default port 80 over http).
-type FrontDesk struct {
-	Port   int    `json:"port"`
-	Scheme string `json:"scheme"`
-}
-
-// ServiceCreator is who published a service.
-type ServiceCreator struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-}
-
-// Service is a name on a machine for one of its ports, a LAN host or a LAN CIDR.
-type Service struct {
-	ID           string `json:"id"`
-	MachineID    string `json:"machine_id"`
-	MachineAlias string `json:"machine_alias"`
-	Name         string `json:"name"`
-	FQDN         string `json:"fqdn"`
-	Kind         string `json:"kind"`
-	Scope        string `json:"scope"`
-	Port         int    `json:"port,omitempty"`
-	Target       string `json:"target,omitempty"`
-	Ports        string `json:"ports,omitempty"`
-	// PortsChecking is true while the publishing machine tries the common ports of a new host; Ports
-	// grows by what answers. Ports is "" (none yet) until a port is detected or added.
-	PortsChecking  bool           `json:"ports_checking,omitempty"`
-	Address        string         `json:"address,omitempty"`
-	MAC            string         `json:"mac,omitempty"`
-	CreatedBy      ServiceCreator `json:"created_by"`
-	CreatedAt      time.Time      `json:"created_at"`
-	Shadowed       bool           `json:"shadowed"`
-	CanManage      bool           `json:"can_manage"`
-	ReachableByYou bool           `json:"reachable_by_you"`
-}
-
-// ServicePublish is the publish request; Port is for kind=port, Target and Ports for the LAN kinds.
-type ServicePublish struct {
-	MachineID string `json:"machine_id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	Port      int    `json:"port,omitempty"`
-	Target    string `json:"target,omitempty"`
-	Ports     string `json:"ports,omitempty"`
-	Scope     string `json:"scope,omitempty"`
-}
-
-// MDNSService is a service type a neighbour announced over mDNS.
-type MDNSService struct {
-	Type string `json:"type"`
-	Port int    `json:"port"`
-}
-
-// Neighbor is one device the publishing machine saw on its LAN.
-type Neighbor struct {
-	IP                 string        `json:"ip"`
-	MAC                string        `json:"mac,omitempty"`
-	Vendor             string        `json:"vendor,omitempty"`
-	Names              []string      `json:"names"`
-	Sources            []string      `json:"sources"`
-	MDNSServices       []MDNSService `json:"mdns_services"`
-	PublishedServiceID string        `json:"published_service_id,omitempty"`
-	LastSeen           time.Time     `json:"last_seen"`
-}
-
-// Discovery states of a machine's latest LAN scan.
-const (
-	DiscoveryPending = "pending"
-	DiscoveryDone    = "done"
-	DiscoveryFailed  = "failed"
-)
-
-// Discovered is the latest LAN scan of one machine.
-type Discovered struct {
-	State       string     `json:"state"`
-	RequestedAt time.Time  `json:"requested_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	Error       string     `json:"error,omitempty"`
-	Warm        bool       `json:"warm"`
-	Items       []Neighbor `json:"items"`
-}
-
-// ListServices lists the services the viewer may see; machineID narrows it to one machine.
+// ListServices lists the services the viewer may see, every page; machineID narrows it to one machine.
 func (c *Client) ListServices(ctx context.Context, machineID string) ([]Service, error) {
-	path := "/v1/services"
+	query := url.Values{"limit": {"200"}}
 	if machineID != "" {
-		path += "?machine_id=" + url.QueryEscape(machineID)
+		query.Set("machine_id", machineID)
 	}
-	var response struct {
-		Items []Service `json:"items"`
+	var all []Service
+	for {
+		var page struct {
+			Items      []Service `json:"items"`
+			NextCursor string    `json:"next_cursor"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/services?"+query.Encode(), nil, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if page.NextCursor == "" || len(page.Items) == 0 {
+			return all, nil
+		}
+		query.Set("cursor", page.NextCursor)
 	}
-	err := c.do(ctx, http.MethodGet, path, nil, &response)
-	return response.Items, err
+}
+
+// AddSubnetHost gives one host of a published subnet its local address.
+func (c *Client) AddSubnetHost(ctx context.Context, id, ip string) (out SubnetHost, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/services/"+url.PathEscape(id)+"/hosts", wire.SubnetHostAdd{IP: ip}, &out)
+	return out, err
+}
+
+// SubnetHosts lists a published subnet's hosts that have a local address, every page.
+func (c *Client) SubnetHosts(ctx context.Context, id string) ([]SubnetHost, error) {
+	var all []SubnetHost
+	for {
+		var page struct {
+			Items []SubnetHost `json:"items"`
+			Total int          `json:"total"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/services/"+url.PathEscape(id)+"/hosts?limit=200&offset="+strconv.Itoa(len(all)), nil, &page); err != nil {
+			return nil, err
+		}
+		if all = append(all, page.Items...); len(page.Items) == 0 || len(all) >= page.Total {
+			return all, nil
+		}
+	}
 }
 
 func (c *Client) PublishService(ctx context.Context, in ServicePublish) (out Service, err error) {
@@ -124,21 +72,17 @@ func (c *Client) PublishService(ctx context.Context, in ServicePublish) (out Ser
 	return out, err
 }
 
-func (c *Client) RenameService(ctx context.Context, id, name string) (out Service, err error) {
-	err = c.do(ctx, http.MethodPatch, "/v1/services/"+url.PathEscape(id), map[string]string{"name": name}, &out)
-	return out, err
+func (c *Client) RenameService(ctx context.Context, id, name string) (Service, error) {
+	return c.changeService(ctx, id, wire.ServiceChange{Name: name})
 }
 
-// ChangeServicePorts adds and removes ports of a LAN service and returns it with its new port set.
-func (c *Client) ChangeServicePorts(ctx context.Context, id string, add, remove []int) (out Service, err error) {
-	body := map[string][]int{}
-	if len(add) > 0 {
-		body["add_ports"] = add
-	}
-	if len(remove) > 0 {
-		body["remove_ports"] = remove
-	}
-	err = c.do(ctx, http.MethodPatch, "/v1/services/"+url.PathEscape(id), body, &out)
+// ChangeServicePorts adds and removes ports ("22", "8000-8100") of a LAN service and returns it with its new port set.
+func (c *Client) ChangeServicePorts(ctx context.Context, id string, add, remove []string) (Service, error) {
+	return c.changeService(ctx, id, wire.ServiceChange{AddPorts: add, RemovePorts: remove})
+}
+
+func (c *Client) changeService(ctx context.Context, id string, change wire.ServiceChange) (out Service, err error) {
+	err = c.do(ctx, http.MethodPatch, "/v1/services/"+url.PathEscape(id), change, &out)
 	return out, err
 }
 
@@ -162,7 +106,7 @@ func (c *Client) Discovered(ctx context.Context, machineID string) (out Discover
 
 // SetExitOffer offers or withdraws a machine as an exit node.
 func (c *Client) SetExitOffer(ctx context.Context, machineID string, offered bool) error {
-	return c.do(ctx, http.MethodPut, "/v1/machines/"+url.PathEscape(machineID)+"/exit-node", map[string]bool{"offered": offered}, nil)
+	return c.do(ctx, http.MethodPut, "/v1/machines/"+url.PathEscape(machineID)+"/exit-node", wire.ExitNode{Offered: offered}, nil)
 }
 
 func (c *Client) GetFrontDesk(ctx context.Context, machineID string) (out FrontDesk, err error) {

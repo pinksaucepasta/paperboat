@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -69,7 +68,7 @@ func TestLANSSHProxyExplainsEveryRefusal(t *testing.T) {
 		err  error
 		want string
 	}{
-		{errors.Join(lanroute.ErrNotRouted, errors.New("local")), "10.20.3.4 (port 22) is not a published service or inside a published subnet you can reach"},
+		{&lanroute.Refusal{Err: lanroute.ErrNotRouted, Message: "nas.home is not a published service."}, "nas.home is not a published service."},
 		{&lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 22 of 10.20.3.4: an access rule must allow it."}, "No access to port 22 of 10.20.3.4"},
 		{&lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 22 of 10.20.3.4."}, "Nothing is answering on port 22 of 10.20.3.4."},
 		{&net.OpError{Op: "dial", Net: "unix", Err: errors.New("connection refused")}, "(step: open stream)"},
@@ -89,31 +88,11 @@ func TestLANSSHProxyExplainsEveryRefusal(t *testing.T) {
 	}
 }
 
-func TestLANSSHDirectCheckExitsZeroOnlyToLeaveOpenSSHAlone(t *testing.T) {
-	local := func() ([]netip.Prefix, bool) { return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}, true }
-	if err := lanSSHDirectCheck("10.20.3.4", "10.20.0.0/16", local); err == nil {
-		t.Fatal("a published remote address must go to the proxy (non-zero exit)")
-	}
-	for _, host := range []string{"10.21.0.1", "192.168.1.5", "example.test"} {
-		if err := lanSSHDirectCheck(host, "10.20.0.0/16,192.168.1.0/24", local); err != nil {
-			t.Errorf("%s: OpenSSH must connect itself, got %v", host, err)
-		}
-	}
-	var exit exitCodeError
-	if err := lanSSHDirectCheck("10.21.0.1", "10.0.0.0/8", local); !errors.As(err, &exit) || exit.Error() != "" {
-		t.Fatalf("an unreadable list fails closed, silently: %v", err)
-	}
-	unknown := func() ([]netip.Prefix, bool) { return nil, false }
-	if err := lanSSHDirectCheck("example.test", "10.20.0.0/16", unknown); !errors.As(err, &exit) {
-		t.Fatalf("unknown local networks fail closed: %v", err)
-	}
-}
-
 func TestPbSSHLANOperandAndArguments(t *testing.T) {
 	asked := 0
 	domain := func() string { asked++; return "machines.example.test" }
 	for operand, want := range map[string]string{
-		"10.20.3.4": " 10.20.3.4", "root@10.20.3.4": "root 10.20.3.4", "fd00::1": " fd00::1", "::ffff:10.20.3.4": " 10.20.3.4",
+		"10.20.3.4": "-", "root@10.20.3.4": "-", "10.20.3.4.home": " 10.20.3.4.home.machines.example.test", "root@10.20.3.4.home.machines.example.test": "root 10.20.3.4.home.machines.example.test",
 		"nas.home": " nas.home.machines.example.test", "root@NAS.Home.machines.example.test": "root nas.home.machines.example.test",
 		"box": "-", "root@box": "-", "machine_abc": "-", "box.machines.example.test": "-", "fe80::1%eth0": "-",
 		"22.home": "-", "a.b.c": "-", "a@b@10.0.0.1": "-",
@@ -131,8 +110,8 @@ func TestPbSSHLANOperandAndArguments(t *testing.T) {
 	if _, _, ok := lanSSHOperand("box", domain); ok || asked != 0 {
 		t.Fatalf("a plain machine name must not ask for the domain (asked %d)", asked)
 	}
-	got := strings.Join(lanOpenSSHArguments(`"/opt/pb" __ssh-proxy --host %h --port %p --user "%r"`, "10.20.3.4", "root", []string{"-p", "2222", "uptime"}, true), "|")
-	if got != `-o|ProxyCommand="/opt/pb" __ssh-proxy --host %h --port %p --user "%r"|root@10.20.3.4|-p|2222|uptime` {
+	got := strings.Join(lanOpenSSHArguments(`"/opt/pb" __ssh-proxy --host %h --port %p --user "%r"`, "10.20.3.4.home.machines.example.test", "root", []string{"-p", "2222", "uptime"}, true), "|")
+	if got != `-o|ProxyCommand="/opt/pb" __ssh-proxy --host %h --port %p --user "%r"|root@10.20.3.4.home.machines.example.test|-p|2222|uptime` {
 		t.Fatalf("got %s", got)
 	}
 	if got := strings.Join(lanOpenSSHArguments("pb-proxy", "nas.home.machines.example.test", "", []string{"uptime"}, false), "|"); got != "-o|ProxyCommand=pb-proxy|nas.home.machines.example.test" {

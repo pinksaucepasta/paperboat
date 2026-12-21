@@ -27,9 +27,6 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
-	// LANSubnets returns the published subnets this computer may route (the LAN route table); OpenSSH sends raw
-	// addresses inside them to pb's proxy. Nil: none. The fragment is rewritten at each inventory refresh.
-	LANSubnets func() []string
 }
 
 type DaemonConfig struct {

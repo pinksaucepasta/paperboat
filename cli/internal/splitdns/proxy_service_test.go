@@ -10,12 +10,9 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
-
-type stagedDialError struct{ stage string }
-
-func (e stagedDialError) Error() string           { return "dial failed at " + e.stage }
-func (e stagedDialError) DiagnosticStage() string { return e.stage }
 
 // serviceProxy routes the LAN service nas.home with dial standing in for DialService: it gets the port asked for.
 func serviceProxy(t *testing.T, dial func(port string) (net.Conn, error)) *Proxy {
@@ -70,21 +67,17 @@ func TestGatewayReachesAnUnlistedPortOfAService(t *testing.T) {
 	}
 }
 
-// Nothing listening on the port (the remote machine's LAN dial is refused or times out): the page names the port
-// and the service, never a bare 404 or a hang.
-func TestGatewaySaysNothingIsAnsweringOnAServicePort(t *testing.T) {
-	proxy := serviceProxy(t, func(string) (net.Conn, error) { return nil, stagedDialError{stage: "target_connect"} })
-	got := serviceRequest(proxy, "8123.nas.home."+testBrowserDomain)
-	if got.Code != http.StatusBadGateway || !strings.Contains(got.Body.String(), "Nothing is answering on port 8123 of nas (through home).") {
-		t.Fatalf("%d %q", got.Code, got.Body.String())
-	}
-}
-
-// A grant the policy refuses for that port gets the gateway's existing no-access page.
-func TestGatewayShowsNoAccessWhenPolicyBlocksAServicePort(t *testing.T) {
-	proxy := serviceProxy(t, func(string) (net.Conn, error) { return nil, stagedDialError{stage: "grant_issue"} })
-	got := serviceRequest(proxy, "8123.nas.home."+testBrowserDomain)
-	if got.Code != http.StatusBadGateway || !strings.Contains(got.Body.String(), gatewayFailureMessage("grant_issue")) {
-		t.Fatalf("%d %q", got.Code, got.Body.String())
+// The page for a refused or failed service port says which reason it is and what to do (lanroute.Refusal).
+func TestGatewaySaysWhyAServicePortDidNotOpen(t *testing.T) {
+	for _, refusal := range []*lanroute.Refusal{
+		{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 8123 of nas.home."},
+		{Err: lanroute.ErrNoAccess, Message: "You do not have access to port 8123 of nas.home."},
+		{Err: lanroute.ErrOffline, Message: "Paperboat could not connect to home."},
+	} {
+		proxy := serviceProxy(t, func(string) (net.Conn, error) { return nil, refusal })
+		got := serviceRequest(proxy, "8123.nas.home."+testBrowserDomain)
+		if got.Code != http.StatusBadGateway || !strings.Contains(got.Body.String(), refusal.Title()) || !strings.Contains(got.Body.String(), refusal.Message) {
+			t.Fatalf("%v: %d %q", refusal.Err, got.Code, got.Body.String())
+		}
 	}
 }

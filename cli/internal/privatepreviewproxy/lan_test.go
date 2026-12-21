@@ -93,73 +93,29 @@ func connect(t *testing.T, proxy *AccessProxy, authority string) (int, net.Conn,
 	return response.StatusCode, connection, reader
 }
 
-func TestRenderPACRoutesLANServicesSubnetsAndExitAfterPreviews(t *testing.T) {
+func TestRenderPACPutsTheExitRuleAfterPreviews(t *testing.T) {
 	previews := []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"}}
-	payload, err := renderPAC("127.0.0.1:9", previews, lanroute.Routes{
-		Hosts:   []string{"nas.home.example.test"},
-		Subnets: []string{"192.168.0.0/16", "10.1.2.0/23", "fd00:1::/48"},
-		Exit:    "  if (!isPlainHostName(host)) return proxy;",
-	})
+	payload, err := renderPAC("127.0.0.1:9", previews, lanroute.Routes{Exit: "  if (!isPlainHostName(host)) return proxy;\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(payload)
-	ordered := []string{
+	text, at := string(payload), 0
+	for _, line := range []string{
 		`var proxy = "PROXY 127.0.0.1:9";`,
 		`if (host === "app.preview.example.test") return "PROXY 127.0.0.1:9";`,
-		`if (host === "nas.home.example.test") return proxy;`,
-		`if (ip4 && isInNet(host, "192.168.0.0", "255.255.0.0")) return proxy;`,
-		`if (ip4 && isInNet(host, "10.1.2.0", "255.255.254.0")) return proxy;`,
-		`if (ip6 && typeof isInNetEx === 'function' && isInNetEx(host, "fd00:1::/48")) return proxy;`,
 		`if (!isPlainHostName(host)) return proxy;`,
 		`return 'DIRECT';`,
-	}
-	at := 0
-	for _, line := range ordered {
+	} {
 		next := strings.Index(text[at:], line)
 		if next < 0 {
 			t.Fatalf("PAC missing or out of order %q:\n%s", line, text)
 		}
 		at += next + len(line)
 	}
-	// IP ranges never make the browser resolve a name: isInNet runs only for IP-literal hosts.
-	if !strings.Contains(text, `var ip4 = /^\d+\.\d+\.\d+\.\d+$/.test(host)`) {
-		t.Fatalf("PAC lacks the IP-literal guard:\n%s", text)
-	}
-	plain, _ := renderPAC("127.0.0.1:9", previews, lanroute.Routes{})
-	if strings.Contains(string(plain), "isInNet") || strings.Contains(string(plain), "var ip4") {
-		t.Fatalf("PAC without LAN routes has LAN rules:\n%s", plain)
-	}
-}
-
-// A bad LAN entry (or too many) never costs the previews their PAC: it is left out and the rest still renders.
-func TestRenderPACLeavesOutMalformedLANRoutes(t *testing.T) {
-	previews := []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"}}
-	payload, err := renderPAC("127.0.0.1:9", previews, lanroute.Routes{
-		Hosts:   []string{`x"); evil(); ("`, "10.0.0.1", "my_db.home.example.test", "nas.home.example.test"},
-		Subnets: []string{"10.1.2.3/16", "not-a-range", "::ffff:192.168.9.0/120", "10.20.0.0/16"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(payload)
-	for _, bad := range []string{"evil", "10.0.0.1", "my_db", "10.1.2.3", "not-a-range", "ffff"} {
-		if strings.Contains(text, bad) {
-			t.Fatalf("PAC kept %q:\n%s", bad, text)
-		}
-	}
-	for _, good := range []string{"app.preview.example.test", "nas.home.example.test", `"10.20.0.0", "255.255.0.0"`} {
-		if !strings.Contains(text, good) {
-			t.Fatalf("PAC lost %q:\n%s", good, text)
-		}
-	}
-	var huge lanroute.Routes
-	for i := range 1000 {
-		huge.Hosts = append(huge.Hosts, "host-"+strconv.Itoa(i)+".home.example.test")
-	}
-	payload, err = renderPAC("127.0.0.1:9", previews, huge)
-	if err != nil || !strings.Contains(string(payload), "app.preview.example.test") || strings.Contains(string(payload), "host-1.home") {
-		t.Fatalf("oversize LAN table: err=%v size=%d", err, len(payload))
+	// A rule too large for the PAC never costs the previews theirs.
+	payload, err = renderPAC("127.0.0.1:9", previews, lanroute.Routes{Exit: strings.Repeat("  // x\n", maximumLANPACBytes)})
+	if err != nil || !strings.Contains(string(payload), "app.preview.example.test") || strings.Contains(string(payload), "// x") {
+		t.Fatalf("%v: %d bytes", err, len(payload))
 	}
 }
 
@@ -187,7 +143,7 @@ func TestConnectRoutesLANHostsOnAnyPortAndStreamsBytes(t *testing.T) {
 
 func TestConnectRefusals(t *testing.T) {
 	lan := &lanTestSource{refuse: map[string]error{
-		"example.org":            lanroute.ErrNotRouted,
+		"example.org":            &lanroute.Refusal{Err: lanroute.ErrNotRouted, Message: "example.org is not routed."},
 		"nas.home.example.test":  &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 9999 of nas.home.example.test: an access rule must allow it."},
 		"tv.home.example.test":   &lanroute.Refusal{Err: lanroute.ErrNotAnswering, Message: "Nothing is answering on port 81 of tv.home.example.test."},
 		"down.home.example.test": lanroute.ErrUnavailable,
@@ -248,7 +204,7 @@ func TestWithoutLANTheProxyKeepsItsPreviewOnlyRules(t *testing.T) {
 }
 
 func TestAbsoluteURIRequestsGoThroughALANStream(t *testing.T) {
-	lan := &lanTestSource{refuse: map[string]error{"example.org": lanroute.ErrNotRouted}}
+	lan := &lanTestSource{refuse: map[string]error{"example.org": &lanroute.Refusal{Err: lanroute.ErrNotRouted, Message: "example.org is not routed."}}}
 	lan.serve = func(conn net.Conn) {
 		request, err := http.ReadRequest(bufio.NewReader(conn))
 		if err != nil {
@@ -331,8 +287,8 @@ func TestAbsoluteURIForAPreviewHostIsRefused(t *testing.T) {
 	}
 }
 
-func TestPACServesLANRoutesAndSurvivesADaemonOutage(t *testing.T) {
-	lan := &lanTestSource{routes: lanroute.Routes{Hosts: []string{"nas.home.example.test"}, Subnets: []string{"192.168.0.0/16"}}}
+func TestPACServesTheExitRuleAndSurvivesADaemonOutage(t *testing.T) {
+	lan := &lanTestSource{routes: lanroute.Routes{Exit: "  return proxy;\n"}}
 	proxy := startLANProxy(t, lan, AccessRoute{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"})
 	read := func() string {
 		response, err := http.Get(proxy.PACURL)
@@ -346,7 +302,7 @@ func TestPACServesLANRoutesAndSurvivesADaemonOutage(t *testing.T) {
 		}
 		return string(body)
 	}
-	if text := read(); !strings.Contains(text, "nas.home.example.test") || !strings.Contains(text, `"192.168.0.0", "255.255.0.0"`) {
+	if text := read(); !strings.Contains(text, "return proxy;") {
 		t.Fatalf("PAC:\n%s", text)
 	}
 	first, err := proxy.publishPAC(context.Background(), "")
@@ -356,12 +312,12 @@ func TestPACServesLANRoutesAndSurvivesADaemonOutage(t *testing.T) {
 	lan.mu.Lock()
 	lan.err = errors.New("daemon restarting")
 	lan.mu.Unlock()
-	if text := read(); strings.Contains(text, "nas.home.example.test") || !strings.Contains(text, "app.preview.example.test") {
-		t.Fatalf("PAC during an outage must keep previews and drop LAN routes:\n%s", text)
+	if text := read(); strings.Contains(text, "return proxy;") || !strings.Contains(text, "app.preview.example.test") {
+		t.Fatalf("PAC during an outage must keep previews and drop the exit rule:\n%s", text)
 	}
 	second, err := proxy.publishPAC(context.Background(), first)
 	if err != nil || second == first {
-		t.Fatalf("a LAN table change must publish a new PAC revision: %q %q %v", first, second, err)
+		t.Fatalf("an exit change must publish a new PAC revision: %q %q %v", first, second, err)
 	}
 }
 

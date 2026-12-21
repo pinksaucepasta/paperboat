@@ -56,6 +56,20 @@ CREATE FUNCTION paperboat.service_reach_allowed(actor text, team text, service t
 $$;
 -- +goose StatementEnd
 
+-- Whether viewer may reach a published host or subnet service on at least one port now, under the personal workspace of
+-- its machine's owner or a team the machine is shared with: what the viewer snapshot, the service lists and wake ask.
+-- A grant checks its exact port again (machine_lan_service_authorities).
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.viewer_reaches_service(viewer text, service text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ SELECT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = service AND n.kind <> 'port' AND (service_reach_allowed(viewer, NULL, n.id, NULL)
+  OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind = 'machine' AND b.resource_id = n.machine_id AND b.active
+   AND service_reach_allowed(viewer, b.team_id, n.id, NULL))));
+$$;
+-- +goose StatementEnd
+
 -- The authorities under which actor may reach a published host or subnet service of machine on port, like
 -- machine_service_authorities: the personal workspace of the machine's owner and every team it is shared with. Any
 -- TCP port the policy allows: the service's own port list only decides which local listeners raw TCP apps get.

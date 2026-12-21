@@ -58,7 +58,7 @@ func (c *Coordinator) serveRoute(route *guardedRoute) {
 			defer func() { <-c.connections }()
 			if route.serviceID != "" {
 				c.forwardDial(route.ctx, local, func(ctx context.Context) (net.Conn, error) {
-					return c.cfg.DialService(ctx, route.machineID, route.serviceID, route.port)
+					return c.cfg.DialService(ctx, route.serviceID, uint16(route.port))
 				})
 				return
 			}

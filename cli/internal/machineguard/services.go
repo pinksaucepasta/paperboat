@@ -7,14 +7,18 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
-// Published LAN services (CONTRACT §5, v1.2) are ordinary machine leases: a claim keyed service:<id> holds an
-// address in 127.100.128.0/17, one listener per known port, its name <service>.<machine>.<domain>.
+// Published LAN hosts are ordinary machine leases: a claim keyed service:<id> holds an address in 127.100.128.0/17,
+// one listener per known port, its name <service>.<machine>.<domain>.
 
-// validServiceName admits <service>.<machine>.<domain>: a non-numeric service label (numbers are ports) above one
-// machine name.
+// validServiceName admits <service>.<machine>.<domain>, a non-numeric service label (numbers are ports) above one
+// machine name, and <address>.<machine>.<domain>, a published subnet's host (lanaddr.HostLabels).
 func validServiceName(host, domain string) bool {
+	if _, machine, ok := lanaddr.CutHostLabels(host); ok {
+		return validName(machine, domain)
+	}
 	label, machine, ok := strings.Cut(host, ".")
 	return ok && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) && validName(machine, domain)
 }

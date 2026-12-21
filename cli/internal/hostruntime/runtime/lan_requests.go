@@ -27,7 +27,7 @@ import (
 const (
 	lanRequestPoll     = 30 * time.Second // while the machine-events loop is unhealthy
 	lanWakesPerPull    = 16
-	lanProbesPerPull   = 4
+	lanProbesAtOnce    = 4
 	lanFailureMaxBytes = 512
 )
 
@@ -71,9 +71,13 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 		defer close(s.done)
 		failures := 0
 		for {
-			pass, stop := context.WithTimeout(run, 5*time.Minute) // ≥ 16 wakes, 4 probes, one scan and their reports
-			err := s.pull(pass)
+			pass, stop := context.WithTimeout(run, 5*time.Minute) // ≥ 16 wakes, one fetch of port checks, one scan and their reports
+			more, err := s.pull(pass)
 			stop()
+			if more && err == nil {
+				failures = 0
+				continue // a scan can queue more checks than one fetch hands out
+			}
 			interval := lanRequestPoll
 			if err != nil {
 				failures++
@@ -106,15 +110,37 @@ func (s *lanRequestService) Shutdown(ctx context.Context) error {
 	}
 }
 
-// pull fetches the queued work and runs it: wakes first (instant), then port checks, then the discovery scan.
-func (s *lanRequestService) pull(ctx context.Context) error {
+// runProbes checks hosts' common ports, a few hosts at once, and reports each.
+func (s *lanRequestService) runProbes(ctx context.Context, probes []wire.ProbeRequest) error {
+	results := make([]error, len(probes))
+	slots := make(chan struct{}, lanProbesAtOnce)
+	var wg sync.WaitGroup
+	for i, probe := range probes {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer safego.Report()
+			defer wg.Done()
+			defer func() { <-slots }()
+			open, err := s.probe(ctx, probe.Target)
+			report := wire.DiscoveryReport{Probe: &wire.ProbeReport{ServiceID: probe.ServiceID, Target: probe.Target, RequestedAt: probe.RequestedAt, OpenPorts: append([]int{}, open...), Error: failureText(err)}}
+			results[i] = s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) })
+		}()
+	}
+	wg.Wait()
+	return errors.Join(results...)
+}
+
+// pull fetches the queued work and runs it: wakes first (instant), then port checks, then the discovery scan. more: it
+// ran checks, so others may be waiting.
+func (s *lanRequestService) pull(ctx context.Context) (more bool, resultErr error) {
 	operation, err := s.operationID()
 	if err != nil {
-		return err
+		return false, err
 	}
 	requests, err := s.client.MachineLANRequests(ctx, operation)
 	if err != nil {
-		return fmt.Errorf("fetch the queued LAN requests: %w", err)
+		return false, fmt.Errorf("fetch the queued LAN requests: %w", err)
 	}
 	var failures error
 	for _, wake := range requests.Wakes[:min(len(requests.Wakes), lanWakesPerPull)] {
@@ -123,17 +149,13 @@ func (s *lanRequestService) pull(ctx context.Context) error {
 			diagnosticlog.TryWarn("a Wake-on-LAN packet could not be sent")
 		}
 	}
-	for _, probe := range requests.Probes[:min(len(requests.Probes), lanProbesPerPull)] {
-		open, err := s.probe(ctx, probe.Target)
-		report := wire.DiscoveryReport{Probe: &wire.ProbeReport{ServiceID: probe.ServiceID, RequestedAt: probe.RequestedAt, OpenPorts: append([]int{}, open...), Error: failureText(err)}}
-		failures = errors.Join(failures, s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }))
-	}
+	failures = errors.Join(failures, s.runProbes(ctx, requests.Probes))
 	if discovery := requests.Discovery; discovery != nil {
 		items, err := s.scan(ctx, discovery.Warm)
 		report := wire.DiscoveryReport{RequestedAt: discovery.RequestedAt, Items: append([]wire.Neighbor{}, items...), Error: failureText(err)}
 		failures = errors.Join(failures, s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) }))
 	}
-	return failures
+	return len(requests.Probes) > 0, failures
 }
 
 func (s *lanRequestService) report(ctx context.Context, send func(operation string) error) error {

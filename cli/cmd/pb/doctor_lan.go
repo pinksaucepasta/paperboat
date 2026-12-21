@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -15,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// probeDoctorLAN reads the daemon's LAN route table and this user's installed browser proxy setting.
+// probeDoctorLAN reads the exit node in use from the daemon and this user's installed browser proxy setting.
 func probeDoctorLAN(ctx context.Context) doctorpkg.Check {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -34,31 +33,21 @@ func probeDoctorLAN(ctx context.Context) doctorpkg.Check {
 	return doctorLANCheck(runtime.GOOS, routes, err, pac, pacErr)
 }
 
-// doctorLANCheck says what goes through Paperboat's browser proxy here: LAN services, subnets (and those left out
-// because they overlap this computer's own network), the exit node, and whether browsers are set to use it.
+// doctorLANCheck says whether an exit node carries this computer's browser traffic and whether browsers are set to use it.
 func doctorLANCheck(goos string, routes lanroute.Routes, routesErr error, pac string, pacErr error) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "local", Code: "lan_routes", Status: doctorpkg.StatusPass}
+	check := doctorpkg.Check{Category: "local", Code: "exit_node", Status: doctorpkg.StatusPass}
 	if routesErr != nil {
 		check.Status = doctorpkg.StatusUnavailable
-		check.Summary = "LAN routes could not be read from the local Paperboat service."
+		check.Summary = "The exit node could not be read from the local Paperboat service."
 		check.Recovery = "Start it with `pb service start`, then run pb doctor again."
 		return check
 	}
-	if len(routes.Hosts)+len(routes.Subnets)+len(routes.Skipped) == 0 && routes.Exit == "" {
-		check.Summary = "No LAN services or subnets are published to you."
+	if routes.Exit == "" {
+		check.Summary = "No exit node is in use."
 		return check
 	}
-	parts := []string{fmt.Sprintf("%d LAN services and %d subnets go through Paperboat's browser proxy", len(routes.Hosts), len(routes.Subnets))}
-	if routes.Exit != "" {
-		parts = append(parts, "an exit node is selected")
-	}
+	parts := []string{"Web browsing goes through your exit node"}
 	var recovery []string
-	if len(routes.Skipped) > 0 {
-		check.Status = doctorpkg.StatusWarning
-		shown := routes.Skipped[:min(len(routes.Skipped), 4)]
-		parts = append(parts, "not routed because they overlap this computer's own network: "+strings.Join(shown, ", "))
-		recovery = append(recovery, "Addresses in those ranges are on the network this computer is on; reach them directly.")
-	}
 	switch {
 	case goos == "darwin":
 	case pacErr != nil:

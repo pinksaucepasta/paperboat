@@ -357,20 +357,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if accessErr != nil {
 		return accessErr
 	}
-	// The one LAN route table (published LAN services, subnets, exit node) behind the PAC + proxy and ssh. The
-	// viewer snapshot fills its services, the exit selection its exit rule; streams open through its dialer.
-	lan := lanroute.NewRouter(nil)
-	if managedConfig != nil {
-		// Managed OpenSSH sends raw addresses inside these subnets to pb's proxy (its Match exec re-checks this
-		// computer's networks per connection). shortcut: LANRoutes already leaves out ranges overlapping this
-		// computer's networks at fragment-write time, so after a network change such a range waits for the next
-		// inventory refresh; use the unfiltered list once the route table offers one.
-		managedConfig.LANSubnets = func() []string {
-			routes, _ := lan.LANRoutes(ctx)
-			return routes.Subnets
-		}
-	}
-	exitRule := newExitRule(paths.StateRoot, lan)
+	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
+	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
+	lan := lanroute.NewRouter(access.DialLAN)
+	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
@@ -381,7 +371,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
-		coordinatorConfig.DialService = access.DialService
+		coordinatorConfig.DialService = lan.OpenService
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}
@@ -446,7 +436,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			return err
 		}
 		defer events.stop(context.WithoutCancel(ctx))
-		go refreshMachineServices(ctx, steps, exitObservingServices{coordinator, exitRule}, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
+		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.
 		if _, isRecipe, _ := recipekey.Load(cfg.Path()); isRecipe && source.SourceMachineID != "" {
 			fetchRecipe, reportRecipe := recipeClients(cfg.ServerURL, authSource, controlTransport)
@@ -532,10 +522,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				if workspaceErr != nil {
 					workspaceProblem = workspaceErr.Error()
 				}
-				applyErr := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own))
-				exitRule.Observe(machines, services, coordinator.localDomain())
-				if applyErr != nil {
-					return localAccessStepped(applyErr)
+				if err := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own)); err != nil {
+					return localAccessStepped(err)
 				}
 				if workspaceErr != nil {
 					return localdaemon.LocalAccessPendingError{Step: "workspace_preference", Detail: workspaceProblem}

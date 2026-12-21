@@ -49,15 +49,3 @@ type MachineServicesMachine struct {
 	LANServices []LANService `json:"lan_services"`
 	ExitNode    bool         `json:"exit_node"`
 }
-
-// LANService is one published LAN service reached through its machine: kind "host" (Target an IP or DNS name,
-// Address the server's preferred 127.100.128.x) or "subnet" (Target a CIDR). Ports is the canonical known port set
-// ("22,80,8000-8100"; empty: no ports yet).
-type LANService struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Target  string `json:"target"`
-	Ports   string `json:"ports"`
-	Address string `json:"address,omitempty"`
-}

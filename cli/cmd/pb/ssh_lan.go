@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -18,15 +16,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// SSH to published LAN services (contract §5, v1.3): the managed OpenSSH fragment sends `<svc>.<machine>.<domain>` and
-// raw addresses inside published subnets to `pb __ssh-proxy`, which asks the daemon's LAN route table for one
-// authorized stream to host:port (any port: the grant's policy check decides) and copies OpenSSH's bytes over it.
+// SSH to published LAN hosts: the managed OpenSSH fragment sends `<service>.<machine>.<domain>` and, for a host of a
+// published subnet, `192.168.1.50.<machine>.<domain>` to `pb __ssh-proxy`, which asks the daemon's LAN route table for
+// one authorized stream to host:port (any port: the grant's policy check decides) and copies OpenSSH's bytes over it.
 // Prior art: tailscale/cmd/tailscale/cli/nc.go (a ProxyCommand that asks the local daemon to dial host:port).
 
 // lanSSHOpen opens one authorized stream to host:port through the daemon's route table (localapi.Client.OpenLAN).
 type lanSSHOpen func(ctx context.Context, host string, port uint16) (net.Conn, error)
 
-// proxyLANSSH is `pb __ssh-proxy` for a service name or a raw LAN address.
+// proxyLANSSH is `pb __ssh-proxy` for a published LAN host.
 func proxyLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, portText string) error {
 	d, err := buildDeps(ctx)
 	if err != nil {
@@ -58,42 +56,22 @@ func lanSSHOpenError(setupCtx, parent context.Context, host string, port uint16,
 	if timedOut := sshSetupStepError(setupCtx, parent, host, "open stream", err); timedOut != err {
 		return timedOut
 	}
-	// A refused grant or a LAN address nobody answers on already names the port and host (lanroute.Refusal).
+	// It already names the reason, the port and the host.
 	if refusal := (*lanroute.Refusal)(nil); errors.As(err, &refusal) {
 		return refusal
-	}
-	if errors.Is(err, lanroute.ErrNotRouted) {
-		return &sshDialError{fmt.Sprintf("%s (port %d) is not a published service or inside a published subnet you can reach from this computer, or it is on this computer's own network; `pb service ls` lists what you can reach", host, port), err}
 	}
 	return explainSSHDial(host, err)
 }
 
-// lanSSHDirectCheck is the fragment's Match exec: exit 0 tells OpenSSH to connect on its own, any other exit (this
-// one, or any failure) sends the connection to the proxy (managedssh.LANConnectsDirectly). It prints nothing.
-func lanSSHDirectCheck(host, prefixes string, local func() ([]netip.Prefix, bool)) error {
-	routed, err := managedssh.ParseLANPrefixes(prefixes)
-	networks, ok := local()
-	if err != nil || !ok || !managedssh.LANConnectsDirectly(host, routed, networks) {
-		return exitCodeError{code: 1}
-	}
-	return nil
-}
-
-// lanSSHOperand reads pb ssh's operand as a LAN host: [user@]<ip>, or [user@]<svc>.<machine>[.<domain>] (a machine
-// name has no dot, so two labels name a service). domain is asked only for a dotted operand that is no IP.
+// lanSSHOperand reads pb ssh's operand as a LAN host: [user@]<service>.<machine>[.<domain>], or an address in place of
+// the service for a host of a published subnet (a machine name has no dot). domain is asked only for a dotted operand.
 func lanSSHOperand(operand string, domain func() string) (host, user string, ok bool) {
 	target, user, err := managedssh.ParseMachineTarget(operand)
-	if err != nil {
-		return "", "", false
-	}
-	if address, err := netip.ParseAddr(target); err == nil {
-		return address.Unmap().String(), user, address.Zone() == ""
-	}
-	if !strings.Contains(target, ".") || domain == nil {
+	if err != nil || !strings.Contains(target, ".") || domain == nil {
 		return "", "", false
 	}
 	suffix := domain()
-	if strings.Count(target, ".") == 1 && suffix != "" {
+	if !strings.HasSuffix(strings.ToLower(target), "."+suffix) {
 		target += "." + suffix
 	}
 	service, machine, err := managedssh.ParseServiceHost(target, suffix)
@@ -103,7 +81,7 @@ func lanSSHOperand(operand string, domain func() string) (host, user string, ok 
 	return service + "." + machine + "." + suffix, user, true
 }
 
-// actionLANSSH is `pb ssh [user@]<ip|svc.machine>`: OpenSSH with pb's proxy for a LAN host.
+// actionLANSSH is `pb ssh [user@]<service|address>.<machine>`: OpenSSH with pb's proxy for a LAN host.
 func actionLANSSH(cobraCommand *cobra.Command, ctx *command.Context, host, operandUser string, passthrough []string, includePassthrough bool) error {
 	flagUser, _ := cobraCommand.Flags().GetString("user")
 	user, err := resolveSSHRequestedUser(operandUser, flagUser)
