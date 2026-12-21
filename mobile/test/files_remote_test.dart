@@ -1,8 +1,12 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
+import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/remote_inbox_model.dart';
 import 'package:paperboat/ui/files/remote_inbox.dart';
+import 'package:paperboat/ui/format.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
@@ -231,6 +235,56 @@ void main() {
     expect(loading, findsNothing);
   });
 
+  // A tap on a machine's file only downloaded it and said so, so "tapping a file does nothing" for the person looking
+  // for it. It now opens the copy once it is saved, under the name the Inbox gave it (a taken name gets " (2)").
+  testWidgets(
+    'a tap on a machine’s file downloads it and opens it when saved',
+    (tester) async {
+      final core = FakeCore()..remoteFiles = files;
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      await openNasInbox(tester);
+
+      await tester.tap(find.text('backup.tar'));
+      await settle(tester);
+      expect(core.calls, contains('machines.inboxDownload m1 f1'));
+      expect(core.calls, isNot(contains('inbox.open backup (2).tar')));
+
+      core.emit(
+        const TransferEvent(
+          Transfer(
+            id: 'd1',
+            machineId: 'm1',
+            name: 'backup.tar',
+            phase: TransferPhase.done,
+            incoming: true,
+            inboxId: 'backup (2).tar',
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(core.calls, contains('inbox.open backup (2).tar'));
+
+      // The menu's Download only copies it.
+      core.calls.clear();
+      await pickAction(tester, 'notes.txt', 'Download');
+      core.emit(
+        const TransferEvent(
+          Transfer(
+            id: 'd1',
+            machineId: 'm1',
+            name: 'notes.txt',
+            phase: TransferPhase.done,
+            incoming: true,
+            inboxId: 'notes.txt',
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(core.calls.where((c) => c.startsWith('inbox.open')), isEmpty);
+    },
+  );
+
   testWidgets('Share link: choose access and lifetime, then copy the link', (
     tester,
   ) async {
@@ -246,8 +300,61 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('machines.inboxShare m1 f1 private 8'));
     expect(find.text('https://share.example.test/f/f1'), findsOneWidget);
-    expect(find.text('Copy link'), findsOneWidget);
+    // The link sits in a read-only field with its copy button inside; no Done, and the line says who and until when.
+    final dialog = find.byType(AlertDialog);
+    final field = find.descendant(of: dialog, matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field).readOnly, isTrue);
+    expect(find.text('Done'), findsNothing);
+    expect(
+      find.textContaining(
+        RegExp(r'^Only you can open it · expires \d+ (Dec|Jan) 20(29|30)$'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Copy link'));
+    await settle(tester);
+    expect(find.text('Copied link'), findsOneWidget);
+    // Open and Share are one row at the dialog's right edge.
+    final open = tester.getRect(
+      find.descendant(of: dialog, matching: find.text('Open')),
+    );
+    final share = tester.getRect(
+      find.descendant(of: dialog, matching: find.text('Share')),
+    );
+    expect(open.center.dy, share.center.dy);
+    expect(open.right, lessThan(share.left));
+    // The link can go to another app, which is what "Share" a link means on a phone.
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Share')));
+    await settle(tester);
+    expect(core.calls, contains('link.share https://share.example.test/f/f1'));
+    // Tapping outside closes it.
+    await tester.tapAt(const Offset(4, 4));
+    await settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
   });
+
+  test(
+    'an expiry reads as a count while it is near and as a date once it is far',
+    () {
+      final now = DateTime.utc(2026, 12, 21, 12);
+      expect(
+        expiryText(now.add(const Duration(hours: 3)), now),
+        'expires in 3 h',
+      );
+      expect(
+        expiryText(now.add(const Duration(hours: 30)), now),
+        'expires in 1 day',
+      );
+      expect(
+        expiryText(now.add(const Duration(days: 29)), now),
+        'expires in 29 days',
+      );
+      expect(
+        expiryText(DateTime(2027, 3, 4, 12), DateTime(2026, 12, 21, 12)),
+        'expires 4 Mar 2027',
+      );
+    },
+  );
 
   testWidgets('Settings: the file transfer mode can be changed', (
     tester,
@@ -259,5 +366,28 @@ void main() {
     await tester.tap(find.text('Unlimited'));
     await settle(tester);
     expect(core.calls, contains('files.setTransferMode unlimited'));
+  });
+
+  // ListTile.selected paints title and body in the primary colour; a radio marks the choice and the text stays normal.
+  testWidgets('Settings: the chosen transfer mode is a radio, not blue text', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await openSettings(tester);
+    await tester.scrollUntilVisible(find.text('Unlimited'), 200);
+    expect(
+      tester
+          .widget<RadioGroup<TransferMode>>(
+            find.byType(RadioGroup<TransferMode>),
+          )
+          .groupValue,
+      TransferMode.automatic,
+    );
+    expect(find.byType(RadioListTile<TransferMode>), findsNWidgets(2));
+    final cs = Theme.of(tester.element(find.text('Automatic'))).colorScheme;
+    Color? colorOf(String text) =>
+        tester.renderObject<RenderParagraph>(find.text(text)).text.style?.color;
+    expect(colorOf('Automatic'), cs.onSurface);
+    expect(colorOf(TransferMode.automatic.detail), isNot(cs.primary));
   });
 }

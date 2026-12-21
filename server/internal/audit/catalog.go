@@ -55,6 +55,7 @@ func init() {
 			"user_machine.installation_failed":            "couldn't finish installing",
 			"user_machine.installation_retried":           "retried installing",
 			"user_machine.renamed":                        "renamed the machine",
+			"user_machine.device_type_set":                "set the device type of the machine",
 			"user_machine.deleted":                        "removed the machine",
 			"user_machine.disconnected":                   "disconnected",
 			"user_machine.denied":                         "denied the machine",

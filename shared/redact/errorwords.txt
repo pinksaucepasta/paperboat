@@ -69,6 +69,7 @@ account_deletion_jobs
 account_demand
 account_e2ee_root
 account_email
+account_events_limit
 account_id
 account_ips
 account_key_reference
@@ -1038,6 +1039,7 @@ channel
 character
 characters
 charge
+chassis_type
 check
 check-in
 check_failed
@@ -1745,9 +1747,14 @@ device_request_expired
 device_request_not_found
 device_request_not_pending
 device_requested_total
+device_session_required
 device_token_redemptions
 device_type
+device_type_detected
+device_type_override
+devicedetect
 devices
+devicetype
 diagnostic
 diagnostic_bundle
 diagnostic_bundle_uploaded
@@ -3236,6 +3243,7 @@ invalid_content_type
 invalid_credentials
 invalid_cursor
 invalid_deadline
+invalid_device_type
 invalid_dimension
 invalid_domain
 invalid_email
@@ -3724,6 +3732,7 @@ machine_control_proof_invalid
 machine_control_renewals
 machine_count
 machine_credentials
+machine_device_type_failed
 machine_edge_unavailable
 machine_enrolled
 machine_enrollment
@@ -5427,6 +5436,7 @@ product
 product_changed
 product_code
 product_id
+product_name
 product_unavailable
 product_version
 production
@@ -7267,6 +7277,7 @@ sync_revision
 sync_revision_floor
 sync_uncertain
 syntax
+sys_vendor
 syscall
 sysctl
 system

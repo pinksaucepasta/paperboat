@@ -6,6 +6,8 @@ import type { Machine } from "@/lib/api"
 import { useMachineHostnames } from "@/lib/machine-domains"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { DeviceIcon } from "@/components/device-icon"
+import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
 import { TagChips } from "@/components/machine-tags"
 import { RemoveMachineDialog } from "@/components/machine-remove"
@@ -23,6 +25,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
   return (
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
+        <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
         <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{machine.alias}</h1>
         {machine.can_manage && (
           <Button
@@ -58,6 +61,13 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
       onKeyDown={(event) => event.key === "Escape" && !edit.save.isPending && onDone()}
     >
       <div className="flex min-w-0 items-center gap-1">
+        <DeviceTypePicker
+          compact
+          value={edit.deviceType}
+          detected={machine.device_type_detected}
+          onChange={edit.setDeviceType}
+          disabled={edit.save.isPending}
+        />
         <Input
           autoFocus
           aria-label="Name"

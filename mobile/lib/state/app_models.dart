@@ -13,6 +13,9 @@ import 'cert_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
+import 'list_refresh.dart';
+import 'page_cache.dart';
+import 'route_stack.dart';
 import 'session_model.dart';
 import 'settings.dart';
 import 'terminal_hub.dart';
@@ -50,6 +53,7 @@ class AppModels {
 
   /// The app's navigator, for what comes from outside the widget tree (a tapped bell notification).
   final navigatorKey = GlobalKey<NavigatorState>();
+  final routes = RouteStack();
   late final terminalOpener = TerminalOpener(this, navigatorKey);
   final Haptics haptics;
   final SessionModel session = SessionModel();
@@ -58,6 +62,12 @@ class AppModels {
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
+
+  /// The lists seen so far, shown again at once while they refresh.
+  final PageCache pages = PageCache();
+
+  /// Asks the opened lists to read again, quietly.
+  final ListRefresh lists = ListRefresh();
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -133,12 +143,27 @@ class AppModels {
     await _startOver(core.init(serverUrl), notice: notice);
   }
 
-  /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws,
-  /// and the app stays as it is.
+  /// Uses the saved account [id] without signing in again; '' signs in one more. Throws what `account.switch` throws:
+  /// the app keeps its account and screens, except that the VPN, which the core stops first, is shown as it is. One
+  /// switch runs at a time; a second call while one runs does nothing (a dismissed and reopened sheet can ask twice).
   Future<void> switchAccount(String id) async {
-    final state = await core.switchAccount(id);
-    await _startOver(Future.value(state));
+    if (_switchingAccount) return;
+    _switchingAccount = true;
+    try {
+      final CoreState state;
+      try {
+        state = await core.switchAccount(id);
+      } catch (_) {
+        unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
+        rethrow;
+      }
+      await _startOver(Future.value(state));
+    } finally {
+      _switchingAccount = false;
+    }
   }
+
+  bool _switchingAccount = false;
 
   /// Drops everything shown of the account that ended and shows [next] from the start, as at launch: the open
   /// screens close and the lists load again.
@@ -158,13 +183,19 @@ class AppModels {
   }
 
   /// The app came back to the foreground.
+  /// The app left the screen: the core stops asking the server what changed.
+  void backgrounded() =>
+      unawaited(core.setForeground(false).catchError((Object _) {}));
+
   void resumed() {
+    unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(cert.refresh());
     terminals.reconnectLost();
+    lists.refresh();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
 
@@ -187,6 +218,13 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final DataChangedEvent e:
+        if (e.kinds.contains('machines')) {
+          unawaited(machines.load(silent: true));
+        }
+        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+          lists.refresh(e.kinds);
+        }
       case final WorkspaceEvent e:
         workspace.onEvent(e);
     }
@@ -209,10 +247,12 @@ class AppModels {
   }
 
   void _invalidate({bool switching = false}) {
+    unawaited(core.forgetCached().catchError((Object _) {}));
     terminals.clear();
     machines.clear();
     files.clear(keepDevice: switching);
     cert.clear();
+    pages.clear();
   }
 
   void _reset() {

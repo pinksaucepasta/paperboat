@@ -1688,6 +1688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/events/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wait for a change to anything the signed-in account lists
+         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and its live personal machines. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's. A team machine, a team's previews and tunnels and other members' machines do not wake it, so the app also reads its lists when it returns to the foreground. An account holds at most 4 waits at once. API tokens and sessions started from one are refused, and so is a workspace selector: the answer is for the whole account.
+         */
+        post: operations["post_v1_account_events_wait"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tunnels/{tunnel_id}/logs": {
         parameters: {
             query?: never;
@@ -2716,7 +2736,7 @@ export interface paths {
         delete: operations["delete_v1_user_machines_machine_id"];
         options?: never;
         head?: never;
-        /** Rename machine */
+        /** Rename machine or set its device type */
         patch: operations["patch_v1_user_machines_machine_id"];
         trace?: never;
     };
@@ -11710,6 +11730,18 @@ export interface components {
                 [key: string]: number;
             };
         };
+        AccountEventsRequest: {
+            /** @description The generation of each topic the client last saw; a topic that is not listed is not waited on, and 0 is the generation of a topic that never changed. */
+            topics: {
+                [key: string]: number;
+            };
+        };
+        AccountEventsResponse: {
+            /** @description Only the topics whose generation differs from the one the client sent, with their current generation. */
+            topics: {
+                [key: string]: number;
+            };
+        };
         EnvironmentPasswordVault: {
             issuer: string;
             account_id: string;
@@ -13841,6 +13873,21 @@ export interface components {
             environment_id: string;
             alias: string;
             platform: string;
+            /**
+             * @description The machine's effective device type: device_type_override when set, else device_type_detected, else empty.
+             * @enum {string}
+             */
+            device_type: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
+            /**
+             * @description What the machine's daemon detected at install; empty when unknown.
+             * @enum {string}
+             */
+            device_type_detected: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
+            /**
+             * @description The type its user picked; null is Automatic (use the detected type). Set with PATCH /v1/machines/{machine_id}.
+             * @enum {string|null}
+             */
+            device_type_override: null | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
             architecture: string;
             workspace_root: string;
             state: string;
@@ -19802,6 +19849,44 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_account_events_wait: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description At least one topic changed. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountEventsResponse"];
+                };
+            };
+            /** @description No topic changed within the wait. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_tunnels_tunnel_id_logs: {
         parameters: {
             query?: {
@@ -21335,6 +21420,8 @@ export interface operations {
                     alias: string;
                     /** @enum {string} */
                     platform: "darwin" | "linux" | "windows";
+                    /** @description The device type the daemon detected (an id from the Machine.device_type enum). Optional; an unknown or empty value is stored as unset, never refused, because the daemon may be newer than the server. */
+                    device_type?: string;
                     /** @enum {string} */
                     architecture: "amd64" | "arm64";
                     workspace_root: string;
@@ -21865,12 +21952,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    alias: string;
+                    alias?: string;
+                    /**
+                     * @description The device type override; an empty string returns the machine to Automatic (the detected type).
+                     * @enum {string}
+                     */
+                    device_type?: "" | "laptop" | "desktop" | "server" | "cloud" | "mac-mini" | "mac-studio" | "raspberry-pi" | "phone" | "linux" | "macos" | "windows" | "android";
                 };
             };
         };
         responses: {
-            /** @description Machine renamed. */
+            /** @description Machine updated. */
             200: {
                 headers: {
                     [name: string]: unknown;

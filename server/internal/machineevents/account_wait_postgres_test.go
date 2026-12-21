@@ -1,0 +1,237 @@
+package machineevents
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+)
+
+// accountWaitFixture is two accounts, each with one personal machine (account+"_m"), and a hub listening.
+type accountWaitFixture struct {
+	ctx         context.Context
+	database    *db.DB
+	hub         *Hub
+	mine, other string
+	exec        func(query string, args ...any)
+}
+
+func newAccountWaitFixture(t *testing.T) *accountWaitFixture {
+	t.Helper()
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	database, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if err = db.Migrate(context.Background(), database); err != nil {
+		t.Fatal(err)
+	}
+	stamp := fmt.Sprint(time.Now().UnixNano())
+	f := &accountWaitFixture{ctx: ctx, database: database, mine: "acct_wait_mine_" + stamp, other: "acct_wait_other_" + stamp}
+	f.exec = func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v: %s", err, query)
+		}
+	}
+	for _, account := range []string{f.mine, f.other} {
+		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account)
+		f.exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,last_seen_at) VALUES ($1,$2,$3,'box','linux','amd64','/workspace','online','occupied',now())`, account+"_m", account, "env_"+account)
+		account := account
+		t.Cleanup(func() {
+			_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, account)
+		})
+	}
+	f.hub = NewHub(database.Pool(), database.Direct())
+	go func() {
+		for ctx.Err() == nil {
+			_ = f.hub.ListenFor(ctx, 10*time.Second)
+		}
+	}()
+	waitListening(t, ctx, database)
+	return f
+}
+
+// An account's wait is answered at once by its own audience-wide topics and by the topics of any machine it owns,
+// and never by another account's.
+func TestAccountWaitSeesItsAccountAndMachinesOnlyOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	ctx, hub, mine, other, exec := f.ctx, f.hub, f.mine, f.other, f.exec
+	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicTeamInbox: 0}
+	// Inserting the machine already moved some topics: start from what the account reads now.
+	baseline, err := hub.WaitAccount(ctx, mine, known, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for topic, generation := range baseline {
+		known[topic] = generation
+	}
+	wait := func(maxWait time.Duration) <-chan map[string]int64 {
+		out := make(chan map[string]int64, 1)
+		go func() {
+			changed, err := hub.WaitAccount(ctx, mine, known, maxWait)
+			if err != nil {
+				t.Error(err)
+			}
+			out <- changed
+		}()
+		return out
+	}
+
+	// Another account's changes, and a topic the caller did not list, do not answer the wait.
+	idle := wait(500 * time.Millisecond)
+	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'tunnels')`, other+"_m")
+	exec(`SELECT paperboat.publish_account_topic(ARRAY[$1],'inventory')`, other)
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'previews')`, mine+"_m")
+	if changed := <-idle; len(changed) != 0 {
+		t.Fatalf("woken by another account or an unlisted topic: %v", changed)
+	}
+
+	// A topic of an owned machine answers at once.
+	machineMoved := wait(MaxWait)
+	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
+	started := time.Now()
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'tunnels')`, mine+"_m")
+	select {
+	case changed := <-machineMoved:
+		if changed[TopicTunnels] != known[TopicTunnels]+1 || len(changed) != 1 || time.Since(started) > 3*time.Second {
+			t.Fatalf("machine topic: %v after %v (known %v), want tunnels moved by one at once", changed, time.Since(started), known)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a tunnel change on an owned machine never woke the account wait")
+	}
+	known[TopicTunnels]++
+
+	// An account topic answers at once too.
+	accountMoved := wait(MaxWait)
+	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
+	exec(`SELECT paperboat.publish_account_topic(ARRAY[$1],'inventory')`, mine)
+	select {
+	case changed := <-accountMoved:
+		if changed[TopicInventory] != known[TopicInventory]+1 || len(changed) != 1 {
+			t.Fatalf("account topic: %v (known %v), want inventory moved by one only", changed, known)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("an account inventory change never woke the account wait")
+	}
+}
+
+// Only the account's own live personal machines move its answer: a team machine it enrolled (user_id is still the
+// enroller's) stays out once the account has left the team, a revoked machine stays out, and another account's machine
+// never moves it.
+func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	ctx, hub, mine, other, exec := f.ctx, f.hub, f.mine, f.other, f.exec
+	team := "awt-" + mine[len(mine)-10:]
+	teamMachine, revoked := mine+"_tm", mine+"_rm"
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, other)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, other, mine)
+	t.Cleanup(func() {
+		c := context.Background()
+		_, _ = f.database.SQL().ExecContext(c, `DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, team)
+		_, _ = f.database.SQL().ExecContext(c, `DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{teamMachine, revoked})
+		_, _ = f.database.SQL().ExecContext(c, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
+	for _, m := range [][2]string{{teamMachine, team}, {revoked, ""}} {
+		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,regexp_replace(lower($1),'[^a-z0-9]','-','g'),'linux','amd64','/w','online','occupied',true,nullif($3,''))`, m[0], mine, m[1])
+	}
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, teamMachine, mine)
+	// The account leaves the team and one of its personal machines is revoked.
+	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, mine)
+	exec(`UPDATE paperboat.user_machines SET state='revoked',revoked_at=now(),seat_state='released' WHERE id=$1`, revoked)
+
+	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicPreviews: 0, TopicMachineAccess: 0, TopicStoredFiles: 0}
+	baseline, err := hub.WaitAccount(ctx, mine, known, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for topic, generation := range baseline {
+		known[topic] = generation
+	}
+	idle := make(chan map[string]int64, 1)
+	go func() {
+		changed, err := hub.WaitAccount(ctx, mine, known, 2*time.Second)
+		if err != nil {
+			t.Error(err)
+		}
+		idle <- changed
+	}()
+	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
+	for _, machine := range []string{teamMachine, revoked, other + "_m"} {
+		for _, topic := range []string{"tunnels", "previews", "machine_access", "stored_files"} {
+			exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],$2)`, machine, topic)
+		}
+	}
+	if changed := <-idle; len(changed) != 0 {
+		t.Fatalf("woken by a team machine of a member who left, a revoked machine or another account's machine: %v", changed)
+	}
+	// The same publish on its live personal machine still answers.
+	moved := make(chan map[string]int64, 1)
+	go func() {
+		changed, err := hub.WaitAccount(ctx, mine, known, MaxWait)
+		if err != nil {
+			t.Error(err)
+		}
+		moved <- changed
+	}()
+	waitSubscribed(t, hub, mine+"_m")
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'tunnels')`, mine+"_m")
+	select {
+	case changed := <-moved:
+		if changed[TopicTunnels] != known[TopicTunnels]+1 || len(changed) != 1 {
+			t.Fatalf("personal machine: %v (known %v), want tunnels moved by one only", changed, known)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a tunnel change on a live personal machine never woke the account wait")
+	}
+}
+
+// An account holds at most MaxAccountWaits waits; a wait that ends (here, abandoned) gives its slot back.
+func TestAccountWaitCapIsReleasedWhenWaitsEndOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	hub, mine := f.hub, f.mine
+	known := map[string]int64{TopicInventory: 0}
+	baseline, err := hub.WaitAccount(f.ctx, mine, known, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known[TopicInventory] = baseline[TopicInventory]
+	held, abandon := context.WithCancel(f.ctx)
+	defer abandon()
+	ended := make(chan error, MaxAccountWaits)
+	for range MaxAccountWaits {
+		go func() { _, err := hub.WaitAccount(held, mine, known, MaxWait); ended <- err }()
+	}
+	eventually(t, "every wait to hold its slot", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return hub.accountWaits[mine] == MaxAccountWaits
+	})
+	if _, err := hub.WaitAccount(f.ctx, mine, known, time.Second); err != ErrTooManyWaits {
+		t.Fatalf("wait past the cap: err = %v, want ErrTooManyWaits", err)
+	}
+	abandon()
+	for range MaxAccountWaits {
+		if err := <-ended; err != context.Canceled {
+			t.Fatalf("abandoned wait: err = %v, want context.Canceled", err)
+		}
+	}
+	if _, err := hub.WaitAccount(f.ctx, mine, known, 200*time.Millisecond); err != nil {
+		t.Fatalf("wait after the others ended: %v", err)
+	}
+}

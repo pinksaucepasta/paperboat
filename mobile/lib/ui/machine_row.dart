@@ -3,19 +3,44 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
-import '../widgets/skeleton.dart';
+import '../widgets/device_icon.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction {
-  terminal,
-  quickTerminal,
-  browser,
-  files,
-  details,
-  copyName,
+enum MachineAction { terminal, browser, files, details, changeIcon, copyName }
+
+/// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
+/// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
+class MachineName extends StatelessWidget {
+  const MachineName(this.machine, {super.key});
+
+  final Machine machine;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            machine.alias,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        const SizedBox(width: Space.x2),
+        Tooltip(
+          message: machineStatus(machine, DateTime.now()),
+          child: Semantics(
+            label: machine.online ? 'Connected' : 'Offline',
+            child: StatusDot(on: machine.online),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// A machine: tap opens its terminal at once (ConnectBot, Termius); the ⋮ menu or a long press holds the rest
@@ -48,10 +73,11 @@ class _MachineRowState extends State<MachineRow> {
     final machine = widget.machine;
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final ready = machine.terminalReady;
     final name = machine.dnsName ?? machine.address;
     final why = machine.online ? blockedWord(machine.terminalWhy) : null;
+    final mono = AppText.mono(size: 13).copyWith(color: cs.onSurfaceVariant);
     return Semantics(
       hint: ready ? 'Opens terminal' : 'Opens details',
       child: TapRow(
@@ -60,63 +86,42 @@ class _MachineRowState extends State<MachineRow> {
         minHeight: 72,
         child: Row(
           children: [
+            // One look for every machine, whatever its state: the icon is its device type, and whether it is
+            // online is the dot after its name.
             CircleAvatar(
-              backgroundColor: ready
-                  ? cs.primaryContainer
-                  : cs.surfaceContainerHighest,
-              foregroundColor: ready
-                  ? cs.onPrimaryContainer
-                  : cs.onSurfaceVariant,
-              child: const Icon(Icons.terminal),
+              backgroundColor: cs.surfaceContainerHighest,
+              foregroundColor: cs.onSurfaceVariant,
+              child: DeviceIcon(machine.deviceType),
             ),
             const SizedBox(width: Space.x3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    machine.alias,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
-                  ),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: Space.x2,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          StatusDot(on: machine.online),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              machineStatus(machine, DateTime.now()),
-                              style: muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (machine.platform.isNotEmpty) ...[
-                        Text('·', style: muted),
-                        Text(platformName(machine.platform), style: muted),
-                      ],
-                    ],
-                  ),
-                  if (name != null)
+                  MachineName(machine),
+                  if (machine.dnsName != null)
                     Text(
-                      name,
+                      machine.dnsName!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.mono(size: 13)
-                          .copyWith(color: cs.onSurfaceVariant),
+                      style: mono,
                     ),
+                  if (machine.address != null)
+                    Text(
+                      machine.address!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mono,
+                    ),
+                  // A machine waiting for approval or revoked is not "offline": the dot cannot say so.
+                  if (machine.state == 'pending' || machine.state == 'revoked')
+                    Text(machineStatus(machine, DateTime.now()), style: muted),
                   if (widget.openTerminals > 0)
                     Text(
                       widget.openTerminals == 1
                           ? '1 terminal open'
                           : '${widget.openTerminals} terminals open',
-                      style: text.bodySmall?.copyWith(color: cs.primary),
+                      style: text.bodyMedium?.copyWith(color: cs.primary),
                     )
                   else if (why != null)
                     Text(why, style: muted?.copyWith(color: cs.warning))
@@ -136,10 +141,6 @@ class _MachineRowState extends State<MachineRow> {
                   child: Text('Open terminal'),
                 ),
                 const PopupMenuItem(
-                  value: MachineAction.quickTerminal,
-                  child: Text('Quick terminal'),
-                ),
-                const PopupMenuItem(
                   value: MachineAction.browser,
                   child: Text('Open in browser'),
                 ),
@@ -151,6 +152,11 @@ class _MachineRowState extends State<MachineRow> {
                   value: MachineAction.details,
                   child: Text('Details'),
                 ),
+                if (machine.canManage)
+                  const PopupMenuItem(
+                    value: MachineAction.changeIcon,
+                    child: Text('Change icon'),
+                  ),
                 if (name != null)
                   const PopupMenuItem(
                     value: MachineAction.copyName,
@@ -160,42 +166,6 @@ class _MachineRowState extends State<MachineRow> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A row-shaped placeholder while the list loads: same height, same lines.
-class MachineRowSkeleton extends StatelessWidget {
-  const MachineRowSkeleton({super.key, required this.widthFactor});
-
-  final double widthFactor;
-
-  @override
-  Widget build(BuildContext context) {
-    return TapRow(
-      minHeight: 72,
-      child: Row(
-        children: [
-          const Skeleton(width: 40, height: 40),
-          const SizedBox(width: Space.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FractionallySizedBox(
-                  widthFactor: 0.4 * widthFactor,
-                  child: const Skeleton(height: 16),
-                ),
-                const SizedBox(height: Space.x2),
-                FractionallySizedBox(
-                  widthFactor: 0.6 * widthFactor,
-                  child: const Skeleton(height: 14),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

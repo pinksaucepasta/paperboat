@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
@@ -253,5 +254,102 @@ func TestMachineEventsWaitRecordsPresenceAndSurvivesAFailingRecord(t *testing.T)
 		if response.Code != http.StatusOK || len(presence.machines) != 1 || presence.machines[0] != "machine_01" {
 			t.Fatalf("failing=%v: status=%d recorded=%v", failing, response.Code, presence.machines)
 		}
+	}
+}
+
+type accountEventWaiterFake struct {
+	account string
+	known   map[string]int64
+	maxWait time.Duration
+	changed map[string]int64
+	err     error
+	calls   int
+}
+
+func (f *accountEventWaiterFake) WaitAccount(_ context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error) {
+	f.calls++
+	f.account, f.known, f.maxWait = account, known, maxWait
+	return f.changed, f.err
+}
+
+// An API token (directly, or as a session started from one) and a workspace selector are refused before any wait; the
+// per-account cap answers 429 with Retry-After and a stable code.
+func TestAccountEventsWaitRefusesTokensWorkspacesAndTooManyWaits(t *testing.T) {
+	send := func(waiter *accountEventWaiterFake, target string, who principal, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, who))
+		response := httptest.NewRecorder()
+		accountEventsWait(waiter).ServeHTTP(response, request)
+		return response
+	}
+	user := auth.User{ID: "account_01"}
+	for name, who := range map[string]principal{
+		"api token":               {User: user, APIToken: &apitokens.Principal{TokenID: "tok_01"}},
+		"session from an api key": {User: user, Client: &auth.ClientPrincipal{User: user, APITokenID: "tok_01"}},
+	} {
+		waiter := &accountEventWaiterFake{}
+		if r := send(waiter, AccountEventsPath, who, `{"topics":{}}`); r.Code != http.StatusForbidden || waiter.calls != 0 || !strings.Contains(r.Body.String(), "device_session_required") {
+			t.Errorf("%s: status=%d waited=%v body=%s, want 403 device_session_required and no wait", name, r.Code, waiter.calls != 0, r.Body.String())
+		}
+	}
+	device := principal{User: user, Client: &auth.ClientPrincipal{User: user}}
+	waiter := &accountEventWaiterFake{}
+	if r := send(waiter, AccountEventsPath+"?workspace=personal", device, `{"topics":{}}`); r.Code != http.StatusBadRequest || waiter.calls != 0 {
+		t.Errorf("workspace selector: status=%d waited=%v, want 400 and no wait", r.Code, waiter.calls != 0)
+	}
+	if r := send(waiter, AccountEventsPath, device, `{"topics":{},"workspace":"team_a"}`); r.Code != http.StatusBadRequest || waiter.calls != 0 {
+		t.Errorf("unknown body field: status=%d waited=%v, want 400 and no wait", r.Code, waiter.calls != 0)
+	}
+	full := &accountEventWaiterFake{err: machineevents.ErrTooManyWaits}
+	if r := send(full, AccountEventsPath, device, `{"topics":{}}`); r.Code != http.StatusTooManyRequests || r.Header().Get("Retry-After") == "" || !strings.Contains(r.Body.String(), "account_events_limit") {
+		t.Errorf("too many waits: status=%d retry-after=%q body=%s", r.Code, r.Header().Get("Retry-After"), r.Body.String())
+	}
+	// Only a POST skips the request timeout.
+	if isStreamingRoute(httptest.NewRequest(http.MethodGet, AccountEventsPath, nil)) || !isStreamingRoute(httptest.NewRequest(http.MethodPost, AccountEventsPath, nil)) {
+		t.Error("the account wait skips the request timeout for a GET, or does not for a POST")
+	}
+}
+
+// The account wait answers for the authenticated account only, with the account's topics only, and bounds its input.
+func TestAccountEventsWaitIsLimitedToThePrincipalsAccountAndTopics(t *testing.T) {
+	send := func(waiter *accountEventWaiterFake, body string, authenticated bool, mutate func(*http.Request)) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, AccountEventsPath, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		if authenticated {
+			request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "account_01"}}))
+		}
+		if mutate != nil {
+			mutate(request)
+		}
+		response := httptest.NewRecorder()
+		accountEventsWait(waiter).ServeHTTP(response, request)
+		return response
+	}
+	changed := &accountEventWaiterFake{changed: map[string]int64{"inventory": 7}}
+	if r := send(changed, `{"topics":{"inventory":3,"team_inbox":0}}`, true, nil); r.Code != http.StatusOK || strings.TrimSpace(r.Body.String()) != `{"topics":{"inventory":7}}` ||
+		changed.account != "account_01" || changed.known["inventory"] != 3 || changed.maxWait != machineevents.MaxWait || r.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("changed: status=%d body=%s waiter=%+v", r.Code, r.Body.String(), changed)
+	}
+	if r := send(&accountEventWaiterFake{changed: map[string]int64{}}, `{"topics":{}}`, true, nil); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+		t.Fatalf("no change: status=%d body=%q", r.Code, r.Body.String())
+	}
+	reject := func(name string, status int, body string, authenticated bool, mutate func(*http.Request)) {
+		t.Helper()
+		waiter := &accountEventWaiterFake{}
+		if r := send(waiter, body, authenticated, mutate); r.Code != status || waiter.calls != 0 {
+			t.Errorf("%s: status=%d waited=%v, want %d and no wait", name, r.Code, waiter.calls != 0, status)
+		}
+	}
+	reject("unauthenticated", http.StatusUnauthorized, `{"topics":{}}`, false, nil)
+	reject("wrong content type", http.StatusUnsupportedMediaType, `{"topics":{}}`, true, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
+	reject("no topics field", http.StatusBadRequest, `{}`, true, nil)
+	reject("unknown topic", http.StatusBadRequest, `{"topics":{"billing":1}}`, true, nil)
+	reject("a host-only topic", http.StatusBadRequest, `{"topics":{"config":1}}`, true, nil)
+	reject("negative generation", http.StatusBadRequest, `{"topics":{"inventory":-1}}`, true, nil)
+	reject("trailing data", http.StatusBadRequest, `{"topics":{}} {}`, true, nil)
+	reject("oversized body", http.StatusBadRequest, `{"topics":{},"pad":"`+strings.Repeat("a", machineEventsBodyLimit)+`"}`, true, nil)
+	if !isMachineEventsWait(AccountEventsPath) {
+		t.Error("the account wait would be cut by the request timeout")
 	}
 }

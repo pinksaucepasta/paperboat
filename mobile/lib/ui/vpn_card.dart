@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 
 String vpnWord(VpnState s) => switch (s.phase) {
@@ -37,8 +38,8 @@ Future<void> toggleVpn(BuildContext context) async {
   }
 }
 
-Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
-  context: context,
+Future<bool?> _explain(BuildContext context) => showSheet<bool>(
+  context,
   builder: (sheet) => Padding(
     padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
     child: Column(
@@ -74,8 +75,8 @@ Future<bool?> _explain(BuildContext context) => showModalBottomSheet<bool>(
 );
 
 Future<void> _denied(BuildContext context, String message) async {
-  final again = await showDialog<bool>(
-    context: context,
+  final again = await showAppDialog<bool>(
+    context,
     builder: (dialog) => AlertDialog(
       title: const Text('VPN permission needed'),
       content: Text(message),
@@ -124,11 +125,8 @@ class _Card extends StatelessWidget {
     final on = phase == VpnPhase.on;
     final busy = phase == VpnPhase.starting || phase == VpnPhase.stopping;
     final failed = phase == VpnPhase.error;
-    final wash = on
-        ? cs.primaryContainer
-        : failed
-        ? cs.errorContainer
-        : cs.surfaceContainerHighest;
+    // Neutral in every state: a status dot never sits on a coloured ground, the dot and the words carry the state.
+    final wash = cs.surfaceContainerHighest;
     final dot = on
         ? cs.success
         : busy
@@ -136,11 +134,7 @@ class _Card extends StatelessWidget {
         : failed
         ? cs.error
         : null;
-    final ink = on
-        ? cs.onPrimaryContainer
-        : failed
-        ? cs.onErrorContainer
-        : cs.onSurface;
+    final ink = failed ? cs.error : cs.onSurface;
     return Card(
       color: wash,
       elevation: 0,
@@ -196,7 +190,7 @@ class _Card extends StatelessWidget {
                                     vpnWord(state),
                                     key: ValueKey(phase),
                                     style: text.bodyMedium?.copyWith(
-                                      color: failed ? cs.onErrorContainer : ink,
+                                      color: ink,
                                     ),
                                   ),
                                 ),
@@ -247,9 +241,7 @@ class _Card extends StatelessWidget {
                         children: [
                           Text(
                             state.message!,
-                            style: text.bodyMedium?.copyWith(
-                              color: cs.onErrorContainer,
-                            ),
+                            style: text.bodyMedium?.copyWith(color: cs.error),
                           ),
                           TextButton.icon(
                             onPressed: () => copyText(
@@ -263,20 +255,6 @@ class _Card extends StatelessWidget {
                         ],
                       ),
                     ),
-                  ),
-                ),
-              if (on && state.privateDns != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Space.x4,
-                    0,
-                    Space.x4,
-                    Space.x3,
-                  ),
-                  child: Text(
-                    'Private DNS is set to ${state.privateDns}, so machine names won’t resolve. '
-                    'Use addresses, or set Private DNS to Automatic in Android settings.',
-                    style: text.bodyMedium?.copyWith(color: ink),
                   ),
                 ),
             ],

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/devicedetect"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
@@ -110,7 +111,7 @@ func CreatePairing(ctx context.Context, config Config) (Pairing, error) {
 	fields := map[string]any{
 		"enrollment_token": config.EnrollmentToken, "verifier": config.Verifier,
 		"alias": strings.ToLower(config.Alias), "platform": runtime.GOOS, "architecture": runtime.GOARCH,
-		"workspace_root": config.WorkspaceRoot, "runtime_versions": config.RuntimeVersions, "public_identity_key": config.PublicIdentityKey,
+		"device_type": devicedetect.Detect(), "workspace_root": config.WorkspaceRoot, "runtime_versions": config.RuntimeVersions, "public_identity_key": config.PublicIdentityKey,
 		"can_reuse_runtime_identity": config.CanReuseRuntimeIdentity, "alias_explicit": config.AliasExplicit,
 		"ssh_user": strings.TrimSpace(config.SSHUser), "ssh_port": config.SSHPort,
 	}

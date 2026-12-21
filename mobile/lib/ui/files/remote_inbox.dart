@@ -9,9 +9,11 @@ import '../../state/remote_inbox_model.dart';
 import '../../state/machines_model.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
+import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
-import '../../widgets/skeleton.dart';
+import '../../widgets/row_skeletons.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
@@ -63,8 +65,8 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     String alias,
     List<RemoteFile> files,
   ) async {
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await showAppDialog<bool>(
+      context,
       builder: (d) => AlertDialog(
         title: Text(
           files.length == 1
@@ -101,15 +103,36 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     }
   }
 
+  /// [open]: a tap on the row. The file is copied to this device and opened once it is saved, as a file manager does;
+  /// the menu's Download only copies it.
   Future<void> _download(
     BuildContext context,
     String machineId,
-    RemoteFile file,
-  ) async {
+    RemoteFile file, {
+    bool open = false,
+  }) async {
+    final files = AppScope.of(context).files;
     try {
-      await AppScope.of(context).files.download(machineId, file);
+      await files.download(
+        machineId,
+        file,
+        whenSaved: !open
+            ? null
+            : (inboxId) async {
+                try {
+                  await files.open(inboxId);
+                } catch (e) {
+                  if (context.mounted) showMessage(context, errorText(e));
+                }
+              },
+      );
       if (context.mounted) {
-        showMessage(context, 'Downloading ${file.name}');
+        showMessage(
+          context,
+          open
+              ? 'Downloading ${file.name}. It opens when it is saved.'
+              : 'Downloading ${file.name}',
+        );
       }
     } catch (e) {
       if (context.mounted) showMessage(context, errorText(e));
@@ -169,19 +192,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
     final text = Theme.of(context).textTheme;
     switch (model.state) {
       case LoadState.loading:
-        return [
-          for (var i = 0; i < 3; i++)
-            const TapRow(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Skeleton(width: 160, height: 16),
-                  SizedBox(height: Space.x2),
-                  Skeleton(width: 100, height: 13),
-                ],
-              ),
-            ),
-        ];
+        return const [DelayedSkeleton(child: TwoLineListSkeleton(rows: 3))];
       case LoadState.failed:
         return [_RemoteFailure(alias: alias, model: model)];
       case LoadState.ready:
@@ -219,6 +230,7 @@ class _RemoteInboxSectionState extends State<RemoteInboxSection> {
               selecting: _selected.isNotEmpty,
               selected: _selected.contains(f.id),
               onToggle: () => _toggle(f.id),
+              onOpen: () => _download(context, id, f, open: true),
               onDownload: () => _download(context, id, f),
               onShare: () => showShareDialog(context, id, f),
               onDelete: () => _delete(context, alias, [f]),
@@ -328,6 +340,7 @@ class _RemoteRow extends StatelessWidget {
     required this.selecting,
     required this.selected,
     required this.onToggle,
+    required this.onOpen,
     required this.onDownload,
     required this.onShare,
     required this.onDelete,
@@ -337,6 +350,7 @@ class _RemoteRow extends StatelessWidget {
   final bool selecting;
   final bool selected;
   final VoidCallback onToggle;
+  final VoidCallback onOpen;
   final VoidCallback onDownload;
   final VoidCallback onShare;
   final VoidCallback onDelete;
@@ -351,7 +365,7 @@ class _RemoteRow extends StatelessWidget {
       if (received != null) relativeTime(received, DateTime.now()),
     ].join(' · ');
     return TapRow(
-      onTap: selecting ? onToggle : onDownload,
+      onTap: selecting ? onToggle : onOpen,
       onLongPress: onToggle,
       child: Row(
         children: [
@@ -411,8 +425,8 @@ Future<void> showShareDialog(
   BuildContext context,
   String machineId,
   RemoteFile file,
-) => showDialog<void>(
-  context: context,
+) => showAppDialog<void>(
+  context,
   builder: (_) => _ShareDialog(machineId: machineId, file: file),
 );
 
@@ -453,6 +467,14 @@ class _ShareDialogState extends State<_ShareDialog> {
     }
   }
 
+  Future<void> _share(String url) async {
+    try {
+      await AppScope.of(context).core.shareLink(url);
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    }
+  }
+
   Future<void> _open(String url) async {
     final core = AppScope.of(context).core;
     try {
@@ -467,21 +489,37 @@ class _ShareDialogState extends State<_ShareDialog> {
     final link = _link;
     final cs = Theme.of(context).colorScheme;
     return AlertDialog(
+      // Wider than the default so "Anyone with the link can open it · expires 1 Jan 2030" stays on one line.
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x6,
+      ),
       title: Text('Share ${widget.file.name}'),
       content: SingleChildScrollView(
         child: link == null ? _form(context) : _done(context, link, cs),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(link == null ? 'Cancel' : 'Done'),
-        ),
-        if (link == null)
-          FilledButton(
-            onPressed: _busy ? null : _create,
-            child: Text(_busy ? 'Creating…' : 'Create link'),
-          ),
-      ],
+      // Once the link exists the dialog has no Done: tapping outside or Back closes it.
+      actions: link == null
+          ? [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _create,
+                child: Text(_busy ? 'Creating…' : 'Create link'),
+              ),
+            ]
+          : [
+              TextButton(
+                onPressed: () => _open(link.url),
+                child: const Text('Open'),
+              ),
+              FilledButton(
+                onPressed: () => _share(link.url),
+                child: const Text('Share'),
+              ),
+            ],
     );
   }
 
@@ -544,30 +582,28 @@ class _ShareDialogState extends State<_ShareDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SelectableText(link.url, style: AppText.mono()),
-        if (expires != null)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.x1),
-            child: Text(
-              'Expires ${untilText(expires, DateTime.now())} · ${link.accessMode == 'private' ? 'only you can open it' : 'anyone with the link can open it'}',
-              style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+        TextFormField(
+          initialValue: link.url,
+          readOnly: true,
+          maxLines: 1,
+          style: AppText.mono().copyWith(color: cs.onSurface),
+          decoration: InputDecoration(
+            suffixIcon: IconButton(
+              tooltip: 'Copy link',
+              onPressed: () => copyText(context, link.url, 'link'),
+              icon: const Icon(Icons.content_copy, size: 20),
             ),
           ),
-        const SizedBox(height: Space.x3),
-        Wrap(
-          spacing: Space.x2,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () => copyText(context, link.url, 'link'),
-              icon: const Icon(Icons.content_copy),
-              label: const Text('Copy link'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _open(link.url),
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('Open'),
-            ),
-          ],
+        ),
+        const SizedBox(height: Space.x2),
+        Text(
+          [
+            link.accessMode == 'private'
+                ? 'Only you can open it'
+                : 'Anyone with the link can open it',
+            if (expires != null) expiryText(expires, DateTime.now()),
+          ].join(' · '),
+          style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
       ],
     );

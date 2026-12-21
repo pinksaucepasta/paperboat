@@ -350,20 +350,24 @@ class _KeyCellState extends State<_KeyCell> {
             duration: Motion.of(context, Motion.short2),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: on || _down ? cs.primary : cs.secondaryContainer,
+              color: on || _down ? cs.primary : cs.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(10),
               border: widget.locked
                   ? Border(bottom: BorderSide(color: cs.onPrimary, width: 3))
                   : null,
             ),
+            // The stack fills the key: left to shrink to the label, the swipe-up mark below sat in the corner of the
+            // label's own box and was drawn over it ("/" over "\", "-" beside "|"), which read as a broken font.
             child: Stack(
-              alignment: Alignment.center,
+              fit: StackFit.expand,
               children: [
-                Text(
-                  def.label,
-                  maxLines: 1,
-                  style: AppText.mono(weight: 500).copyWith(
-                    color: on || _down ? cs.onPrimary : cs.onSecondaryContainer,
+                Center(
+                  child: Text(
+                    def.label,
+                    maxLines: 1,
+                    style: AppText.mono(weight: 500).copyWith(
+                      color: on || _down ? cs.onPrimary : cs.onSurface,
+                    ),
                   ),
                 ),
                 // A small mark in the corner says a swipe up does something.
@@ -374,11 +378,9 @@ class _KeyCellState extends State<_KeyCell> {
                     child: ExcludeSemantics(
                       child: Text(
                         popup.label,
-                        style: AppText.mono(size: 9).copyWith(
+                        style: AppText.mono(size: 12).copyWith(
                           color:
-                              (on || _down
-                                      ? cs.onPrimary
-                                      : cs.onSecondaryContainer)
+                              (on || _down ? cs.onPrimary : cs.onSurfaceVariant)
                                   .withValues(alpha: 0.6),
                         ),
                       ),

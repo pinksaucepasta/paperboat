@@ -15,8 +15,8 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 
 /**
- * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, minFontSize, maxFontSize, dark, ...})`.
- * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setDark {dark},
+ * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, minFontSize, maxFontSize, theme, ...})`.
+ * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setTheme {foreground, background, cursor, selection, palette},
  * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt, ctrlLock, altLock} (the row's sticky latch; a locked one stays on until turned off),
  * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown, insert, delete, f1..f12) and sendText {text},
  * setBell {sound, vibrate, notify, volume, label}, setVolumeKeys {on} (the volume keys resize the text),
@@ -40,14 +40,14 @@ internal class TerminalPlatformView(
       requireNotNull((params["minFontSize"] as? Number)?.toFloat()) { "terminal view needs minFontSize" },
       requireNotNull((params["maxFontSize"] as? Number)?.toFloat()) { "terminal view needs maxFontSize" },
     )
-    val dark = params["dark"] as? Boolean ?: true
+    val theme = requireNotNull(TerminalTheme.fromMap(params["theme"] as? Map<*, *>)) { "terminal view needs a theme" }
     TerminalAlerts.attach(context)
     terminalView = TerminalView(
       context,
       TerminalRegistry.model(handle),
       fontSize,
       fontRange,
-      dark,
+      theme,
       { size -> channel.invokeMethod("event", mapOf("type" to "fontSize", "size" to size.toDouble())) },
       { ctrl, alt -> channel.invokeMethod("event", mapOf("type" to "modifiers", "ctrl" to ctrl, "alt" to alt)) }
     )
@@ -75,9 +75,9 @@ internal class TerminalPlatformView(
   override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
     when (call.method) {
       "setFontSize" -> withNumber(call, "size", result) { terminalView.setFontSize(it.toFloat()) }
-      "setDark" -> {
-        val dark = call.argument<Boolean>("dark")
-        if (dark == null) badArguments(call, result) else terminalView.setDark(dark).also { result.success(null) }
+      "setTheme" -> {
+        val theme = TerminalTheme.fromMap(call.arguments as? Map<*, *>)
+        if (theme == null) badArguments(call, result) else terminalView.setTheme(theme).also { result.success(null) }
       }
       "setModifiers" -> {
         val ctrl = call.argument<Boolean>("ctrl")

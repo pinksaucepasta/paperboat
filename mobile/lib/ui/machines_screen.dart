@@ -7,6 +7,8 @@ import '../state/app_models.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/animated_keyed_list.dart';
+import '../widgets/async_content.dart';
+import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
 import '../widgets/states.dart';
 import 'machine_actions.dart';
@@ -73,7 +75,9 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
+    // Online machines first, always; then by name.
     int byName(Machine a, Machine b) {
+      if (a.online != b.online) return a.online ? -1 : 1;
       final c = a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
       return c != 0 ? c : a.id.compareTo(b.id);
     }
@@ -116,11 +120,9 @@ class _MachinesScreenState extends State<MachinesScreen> {
     final machines = models.machines;
     switch (machines.state) {
       case LoadState.loading:
-        return [
-          SliverList.builder(
-            itemCount: 5,
-            itemBuilder: (_, i) =>
-                MachineRowSkeleton(widthFactor: i.isEven ? 1 : 0.8),
+        return const [
+          SliverToBoxAdapter(
+            child: DelayedSkeleton(child: MachineListSkeleton()),
           ),
         ];
       case LoadState.failed:

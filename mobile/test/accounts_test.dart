@@ -1,8 +1,10 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/session_model.dart';
+import 'package:paperboat/ui/settings_screen.dart';
 import 'package:paperboat/ui/workspace_switcher.dart';
 
 import 'fake_core.dart';
@@ -80,6 +82,90 @@ void main() {
       expect(inSheet, findsNothing);
     },
   );
+
+  // Switching was only in the drawer's workspace sheet; Settings showed the account and nothing to do with it.
+  testWidgets('Settings: the account card lists the accounts and switches', (
+    tester,
+  ) async {
+    final core = twoAccounts();
+    final models = await pumpApp(tester, core);
+    final cacheScope = models.pages.scope;
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    expect(core.calls, contains('accounts.list'));
+    expect(
+      find.descendant(of: inSheet, matching: find.text('Add account')),
+      findsOneWidget,
+    );
+    // The account in use is marked; the other one switches without a sign-in.
+    await tester.tap(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+    );
+    await settle(tester);
+    expect(core.calls, contains('account.switch slot-grace'));
+    expect(core.calls, isNot(contains('signIn.start')));
+    expect(models.session.account?.email, 'grace@example.test');
+    // The first account's list pages are gone from the cache.
+    expect(models.pages.scope, greaterThan(cacheScope));
+    expect(inSheet, findsNothing);
+    // The app starts over in the account switched to, as at launch: Settings showed the account left, so it closes
+    // with the sheet (it used to look open only because the animated pop outlasted the test's wait).
+    expect(find.byType(SettingsScreen), findsNothing);
+    expect(find.byTooltip('Account and settings'), findsOneWidget);
+  });
+
+  // ListTile.selected paints the row's text in the primary colour; the check marks the account, the text stays normal.
+  testWidgets('Settings: the account in use has a check and normal text', (
+    tester,
+  ) async {
+    await pumpApp(tester, twoAccounts());
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    final ada = find.descendant(of: inSheet, matching: find.text('Ada'));
+    expect(
+      find.descendant(of: inSheet, matching: find.byIcon(Icons.check)),
+      findsOneWidget,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(ada).text.style?.color,
+      Theme.of(tester.element(ada)).colorScheme.onSurface,
+    );
+  });
+
+  testWidgets('Settings: a refused switch says why and stays in the sheet', (
+    tester,
+  ) async {
+    final core = twoAccounts()..accountStates.remove('slot-grace');
+    final models = await pumpApp(tester, core);
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await settle(tester);
+    expect(models.vpn.state.phase, VpnPhase.on);
+    await tester.tap(find.byTooltip('Account and settings'));
+    await settle(tester);
+    await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
+    await settle(tester);
+    await tester.tap(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+    );
+    await settle(tester);
+    expect(
+      find.text('This account is no longer signed in on this device.'),
+      findsOneWidget,
+    );
+    expect(inSheet, findsOneWidget);
+    expect(models.session.account?.email, 'ada@example.test');
+    // The VPN is stopped before the core is asked, so the state shown is read again (the fake core says off); and
+    // the list too: the account the core no longer has is gone from it.
+    expect(models.vpn.state.phase, VpnPhase.off);
+    expect(
+      find.descendant(of: inSheet, matching: find.text('grace@example.test')),
+      findsNothing,
+    );
+  });
 
   testWidgets('a refused switch says why and stays in the account', (
     tester,

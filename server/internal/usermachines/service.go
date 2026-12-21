@@ -42,6 +42,7 @@ var (
 	ErrMachineIdentityConflict              = errors.New("machine identity belongs to another account")
 	ErrMachineNameConflict                  = errors.New("machine name is already in use")
 	ErrInvalidMachineName                   = errors.New("invalid machine name")
+	ErrInvalidDeviceType                    = errors.New("invalid device type")
 	ErrPairingExpired                       = errors.New("user-machine pairing expired")
 	ErrPairingUsed                          = errors.New("user-machine pairing is no longer pending")
 	ErrSeatUnavailable                      = errors.New("user-machine seat unavailable")
@@ -524,12 +525,14 @@ func New(store *db.DB, auditWriter *audit.Writer, policy Policy, seats SeatAutho
 
 type PairingInput struct {
 	Verifier, EnrollmentToken, Alias, Platform, Architecture, WorkspaceRoot, PublicIdentityKey string
-	SSHUser                                                                                    string
-	SSHPort                                                                                    uint16
-	RuntimeVersions                                                                            json.RawMessage
-	AcceptBetaPlatform                                                                         bool
-	CanReuseRuntimeIdentity                                                                    bool
-	KeepAwake                                                                                  bool
+	// DeviceType is the daemon's detected device type; unknown or empty is stored as unset.
+	DeviceType              string
+	SSHUser                 string
+	SSHPort                 uint16
+	RuntimeVersions         json.RawMessage
+	AcceptBetaPlatform      bool
+	CanReuseRuntimeIdentity bool
+	KeepAwake               bool
 	// AliasExplicit is set when the user typed Alias; a derived (hostname) alias that is taken gets the next free
 	// suffix instead of a conflict.
 	AliasExplicit bool

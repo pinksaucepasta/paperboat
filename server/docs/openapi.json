@@ -7614,6 +7614,64 @@
           }
         }
       },
+      "AccountEventsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topics"
+        ],
+        "properties": {
+          "topics": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "inventory",
+                "machine_services",
+                "machine_access",
+                "previews",
+                "private_routes",
+                "tunnels",
+                "stored_files",
+                "team_inbox"
+              ]
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The generation of each topic the client last saw; a topic that is not listed is not waited on, and 0 is the generation of a topic that never changed."
+          }
+        }
+      },
+      "AccountEventsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topics"
+        ],
+        "properties": {
+          "topics": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "inventory",
+                "machine_services",
+                "machine_access",
+                "previews",
+                "private_routes",
+                "tunnels",
+                "stored_files",
+                "team_inbox"
+              ]
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only the topics whose generation differs from the one the client sent, with their current generation."
+          }
+        }
+      },
       "EnvironmentPasswordVault": {
         "type": "object",
         "additionalProperties": false,
@@ -15529,6 +15587,9 @@
           "environment_id",
           "alias",
           "platform",
+          "device_type",
+          "device_type_detected",
+          "device_type_override",
           "architecture",
           "workspace_root",
           "state",
@@ -15570,6 +15631,66 @@
           },
           "platform": {
             "type": "string"
+          },
+          "device_type": {
+            "type": "string",
+            "enum": [
+              "",
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "The machine's effective device type: device_type_override when set, else device_type_detected, else empty."
+          },
+          "device_type_detected": {
+            "type": "string",
+            "enum": [
+              "",
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "What the machine's daemon detected at install; empty when unknown."
+          },
+          "device_type_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "laptop",
+              "desktop",
+              "server",
+              "cloud",
+              "mac-mini",
+              "mac-studio",
+              "raspberry-pi",
+              "phone",
+              "linux",
+              "macos",
+              "windows",
+              "android"
+            ],
+            "description": "The type its user picked; null is Automatic (use the detected type). Set with PATCH /v1/machines/{machine_id}."
           },
           "architecture": {
             "type": "string"
@@ -29924,6 +30045,76 @@
         ]
       }
     },
+    "/v1/account/events/wait": {
+      "post": {
+        "summary": "Wait for a change to anything the signed-in account lists",
+        "description": "One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and its live personal machines. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's. A team machine, a team's previews and tunnels and other members' machines do not wake it, so the app also reads its lists when it returns to the foreground. An account holds at most 4 waits at once. API tokens and sessions started from one are refused, and so is a workspace selector: the answer is for the whole account.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountEventsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "At least one topic changed.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEventsResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No topic changed within the wait."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_account_events_wait"
+      }
+    },
     "/v1/tunnels/{tunnel_id}/logs": {
       "parameters": [
         {
@@ -32604,6 +32795,10 @@
                       "windows"
                     ]
                   },
+                  "device_type": {
+                    "type": "string",
+                    "description": "The device type the daemon detected (an id from the Machine.device_type enum). Optional; an unknown or empty value is stored as unset, never refused, because the daemon may be newer than the server."
+                  },
                   "architecture": {
                     "type": "string",
                     "enum": [
@@ -33729,7 +33924,7 @@
         ]
       },
       "patch": {
-        "summary": "Rename machine",
+        "summary": "Rename machine or set its device type",
         "security": [
           {
             "cookieSession": []
@@ -33747,9 +33942,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "alias"
-                ],
                 "additionalProperties": false,
                 "properties": {
                   "alias": {
@@ -33757,15 +33949,35 @@
                     "minLength": 1,
                     "maxLength": 63,
                     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                  },
+                  "device_type": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "laptop",
+                      "desktop",
+                      "server",
+                      "cloud",
+                      "mac-mini",
+                      "mac-studio",
+                      "raspberry-pi",
+                      "phone",
+                      "linux",
+                      "macos",
+                      "windows",
+                      "android"
+                    ],
+                    "description": "The device type override; an empty string returns the machine to Automatic (the detected type)."
                   }
-                }
+                },
+                "minProperties": 1
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Machine renamed.",
+            "description": "Machine updated.",
             "content": {
               "application/json": {
                 "schema": {

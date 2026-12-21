@@ -81,7 +81,7 @@ type Core struct {
 	dns         []string // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
-	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so.
+	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
 	privateDNS string
 	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
 	// 0 for none) and its interface: when either moves, terminals reconnect (NetworkChanged). lastNetwork is the last
@@ -97,6 +97,10 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
+	background atomic.Bool
+	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
+	eventsAfter func(time.Duration) <-chan time.Time
 
 	scopes    atomic.Uint64 // hands out inventory generations: one per session and per workspace switch
 	switching sync.Mutex    // one workspace switch at a time (workspace.go)
@@ -186,24 +190,26 @@ type handler func(arguments) (any, error)
 
 func (c *Core) methods() map[string]handler {
 	return map[string]handler{
-		"core.state":        c.state,
-		"server.set":        c.serverSet,
-		"signIn.start":      c.signInStart,
-		"signIn.wait":       c.signInWait,
-		"signIn.cancel":     c.signInCancel,
-		"signOut":           c.signOut,
-		"accounts.list":     c.accountsList,
-		"account.switch":    c.accountSwitch,
-		"reporting.set":     c.reportingSet,
-		"machines.list":     c.listMachines,
-		"workspaces.list":   c.workspacesList,
-		"workspace.set":     c.workspaceSet,
-		"terminal.sessions": c.terminalSessions,
-		"terminals.list":    c.terminalsList,
-		"previews.list":     c.previewsList,
-		"tunnels.list":      c.tunnelsList,
-		"console.url":       c.consoleURL,
-		"terminal.open":     c.terminalOpen,
+		"core.state":            c.state,
+		"server.set":            c.serverSet,
+		"signIn.start":          c.signInStart,
+		"signIn.wait":           c.signInWait,
+		"signIn.cancel":         c.signInCancel,
+		"signOut":               c.signOut,
+		"accounts.list":         c.accountsList,
+		"account.switch":        c.accountSwitch,
+		"reporting.set":         c.reportingSet,
+		"machines.list":         c.listMachines,
+		"machine.setDeviceType": c.setDeviceType,
+		"workspaces.list":       c.workspacesList,
+		"workspace.set":         c.workspaceSet,
+		"app.foreground":        c.appForeground, // account_events.go
+		"terminal.sessions":     c.terminalSessions,
+		"terminals.list":        c.terminalsList,
+		"previews.list":         c.previewsList,
+		"tunnels.list":          c.tunnelsList,
+		"console.url":           c.consoleURL,
+		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
 		},

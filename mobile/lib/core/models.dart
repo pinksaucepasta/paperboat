@@ -89,6 +89,10 @@ class Machine {
     this.online = false,
     this.state = 'online',
     this.platform = '',
+    this.deviceType = '',
+    this.deviceTypeDetected = '',
+    this.deviceTypeOverride,
+    this.canManage = false,
     this.address,
     this.localAddress,
     this.dnsName,
@@ -113,6 +117,10 @@ class Machine {
     online: j['online'] == true,
     state: asText(j['state']) ?? 'online',
     platform: asText(j['platform']) ?? '',
+    deviceType: asText(j['deviceType']) ?? '',
+    deviceTypeDetected: asText(j['deviceTypeDetected']) ?? '',
+    deviceTypeOverride: asText(j['deviceTypeOverride']),
+    canManage: j['canManage'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
     dnsName: asText(j['dnsName']),
@@ -143,6 +151,19 @@ class Machine {
   /// "online", "offline", "pending", "disconnected", "revoked"
   final String state;
   final String platform;
+
+  /// The machine's icon id (`device_types.dart`): the person's choice when there is one, else what the machine
+  /// reported; '' when neither is known.
+  final String deviceType;
+
+  /// What the machine reported, '' when unknown.
+  final String deviceTypeDetected;
+
+  /// The person's choice; null is Automatic (the detected type).
+  final String? deviceTypeOverride;
+
+  /// The person may change the machine (its icon): the server decides.
+  final bool canManage;
 
   /// 100.127.x.y
   final String? address;
@@ -546,7 +567,7 @@ class SystemPermissions {
 }
 
 /// The Android settings pages the app can open (`settings.open`).
-enum SystemSettingsPage { app, notifications, battery, vpn }
+enum SystemSettingsPage { app, notifications, battery, vpn, network }
 
 /// The console's role names (console/lib/teams.ts `roleLabels`).
 const roleLabels = {
@@ -745,6 +766,7 @@ class Transfer {
     this.message,
     this.incoming = false,
     this.path,
+    this.inboxId,
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -757,6 +779,7 @@ class Transfer {
     message: asText(j['message']),
     incoming: j['incoming'] == true,
     path: ConnectionPath.parse(j['path']),
+    inboxId: asText(j['inboxId']),
   );
 
   final String id;
@@ -772,6 +795,9 @@ class Transfer {
 
   /// How a send is travelling; set on `sending` and `done`.
   final ConnectionPath? path;
+
+  /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
+  final String? inboxId;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

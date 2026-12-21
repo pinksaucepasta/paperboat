@@ -108,6 +108,15 @@ class FilesModel extends ChangeNotifier {
   }
 
   void onTransfer(Transfer next) {
+    final saved = _whenSaved[next.id];
+    if (saved != null) {
+      if (next.phase == TransferPhase.done && next.inboxId != null) {
+        _whenSaved.remove(next.id);
+        saved(next.inboxId!);
+      } else if (next.phase == TransferPhase.cancelled) {
+        _whenSaved.remove(next.id);
+      }
+    }
     if (next.incoming && !_downloads.contains(next.id)) {
       // Received files land in the Inbox (an inbox event reloads it); they have no Cancel or Retry.
       receiving = next.active;
@@ -183,12 +192,21 @@ class FilesModel extends ChangeNotifier {
 
   final Set<String> _downloads = {};
 
+  /// What to do with a download once it is saved (open it), by transfer id; dropped when it is cancelled.
+  final Map<String, void Function(String inboxId)> _whenSaved = {};
+
   bool isDownload(String transferId) => _downloads.contains(transferId);
 
-  /// Copies a machine's Inbox file to this device; it shows under Transfers, then in This device's Inbox.
-  Future<void> download(String machineId, RemoteFile file) async {
+  /// Copies a machine's Inbox file to this device; it shows under Transfers, then in This device's Inbox. [whenSaved]
+  /// gets the name it was saved under once it is there.
+  Future<void> download(
+    String machineId,
+    RemoteFile file, {
+    void Function(String inboxId)? whenSaved,
+  }) async {
     final id = await _core.machineInboxDownload(machineId, file.id, file.name);
     _downloads.add(id);
+    if (whenSaved != null) _whenSaved[id] = whenSaved;
     if (transfers.any((t) => t.id == id)) return;
     onTransfer(
       Transfer(
@@ -268,11 +286,14 @@ class FilesModel extends ChangeNotifier {
     if (!keepDevice) {
       transfers = const [];
       incoming = const [];
+      receiveError = null;
     }
+    inboxError = null;
     _inbox = const [];
     inboxQuery = '';
     _hidden.clear();
     _downloads.clear();
+    _whenSaved.clear();
     requests = const [];
     serverTransfers = const [];
     requestsState = LoadState.loading;

@@ -19,6 +19,19 @@ String untilText(DateTime when, DateTime now) {
   return 'in ${d.inDays} d';
 }
 
+/// "expires in 3 h" and "expires in 2 days" soon; "expires 21 Dec 2026" from 30 days on, where a day count is unreadable.
+String expiryText(DateTime when, DateTime now) {
+  final days = when.difference(now).inDays;
+  if (days < 1) return 'expires ${untilText(when, now)}';
+  if (days < 30) return 'expires in $days ${days == 1 ? 'day' : 'days'}';
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final local = when.toLocal();
+  return 'expires ${local.day} ${months[local.month - 1]} ${local.year}';
+}
+
 /// The console's status words (components/machine-status.tsx).
 String machineStatus(Machine m, DateTime now) {
   if (m.state == 'revoked') return 'Revoked';
@@ -90,6 +103,7 @@ String platformName(String platform) => switch (platform.toLowerCase()) {
   'linux' => 'Linux',
   'windows' => 'Windows',
   'freebsd' => 'FreeBSD',
+  'android' => 'Android',
   _ => platform,
 };
 

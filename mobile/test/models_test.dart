@@ -155,6 +155,38 @@ void main() {
       expect(m.services, isEmpty);
     });
 
+    test(
+      'a machine parses its device type, the detected one and the choice',
+      () {
+        final chosen = Machine.fromJson({
+          'id': 'm1',
+          'alias': 'nas',
+          'deviceType': 'raspberry-pi',
+          'deviceTypeDetected': 'server',
+          'deviceTypeOverride': 'raspberry-pi',
+          'canManage': true,
+        });
+        expect(chosen.deviceType, 'raspberry-pi');
+        expect(chosen.deviceTypeDetected, 'server');
+        expect(chosen.deviceTypeOverride, 'raspberry-pi');
+        expect(chosen.canManage, isTrue);
+        final automatic = Machine.fromJson({
+          'id': 'm2',
+          'alias': 'pc',
+          'deviceType': 'laptop',
+          'deviceTypeDetected': 'laptop',
+          'deviceTypeOverride': null,
+        });
+        expect(automatic.deviceType, 'laptop');
+        expect(automatic.deviceTypeOverride, isNull); // Automatic
+        expect(automatic.canManage, isFalse);
+        final unknown = Machine.fromJson({'id': 'm3', 'alias': 'old'});
+        expect(unknown.deviceType, '');
+        expect(unknown.deviceTypeDetected, '');
+        expect(unknown.deviceTypeOverride, isNull);
+      },
+    );
+
     test('a machine parses why it is blocked and its published ports', () {
       final m = Machine.fromJson({
         'id': 'm3',

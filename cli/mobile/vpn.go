@@ -72,14 +72,16 @@ type vpnStack struct {
 func (c *Core) vpnState() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	state := map[string]any{"state": "off"}
 	if c.vpn != nil {
-		state := map[string]any{"state": "on", "address": vpnGateway.String()}
-		if c.privateDNS != "" {
-			state["privateDns"] = c.privateDNS
-		}
-		return state
+		state = map[string]any{"state": "on", "address": vpnGateway.String()}
 	}
-	return map[string]any{"state": "off"}
+	// Named with the VPN off too: Android sends the app's own lookups to a Private DNS host as well, so the app is
+	// slow or fails there, and the person is told wherever they are.
+	if c.privateDNS != "" {
+		state["privateDns"] = c.privateDNS
+	}
+	return state
 }
 
 // StartVPN serves the established TUN fd. The fd is owned by Go from here and closed by StopVPN.
@@ -203,7 +205,6 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	c.dns = servers
 	changed := c.privateDNS != privateDNS
 	c.privateDNS = privateDNS
-	on := c.vpn != nil
 	moved := network != c.network || defaultInterface != c.networkInterface
 	replaced := network != 0 && c.lastNetwork != 0 && network != c.lastNetwork
 	c.network, c.networkInterface = network, defaultInterface
@@ -212,7 +213,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	}
 	s := c.session
 	c.mu.Unlock()
-	if changed && on {
+	if changed {
 		c.emit("vpn", c.vpnState())
 	}
 	networkmonitor.SetDefaultInterface(defaultInterface)

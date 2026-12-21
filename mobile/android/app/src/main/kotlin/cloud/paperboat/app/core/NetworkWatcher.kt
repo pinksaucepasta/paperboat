@@ -54,6 +54,19 @@ object NetworkWatcher {
         refresh()
     }
 
+    /**
+     * A core opened after an account switch, a sign-out or a server change was told nothing yet, and nothing changed
+     * to tell it: it would forward DNS to no server and keep its peer engines on no network, and never know Private
+     * DNS. It gets the state now, changed or not.
+     */
+    fun coreReopened() {
+        val manager = manager ?: return
+        worker.execute {
+            reported = null
+            report(manager)
+        }
+    }
+
     /** Reads the network again: on each callback, and when the app returns to the foreground. */
     fun refresh() {
         val manager = manager ?: return

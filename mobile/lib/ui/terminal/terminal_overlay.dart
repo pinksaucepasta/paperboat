@@ -13,6 +13,8 @@ class TerminalOverlay extends StatelessWidget {
     required this.online,
     required this.onReconnect,
     required this.onClose,
+    required this.background,
+    required this.foreground,
     this.message,
   });
 
@@ -21,6 +23,10 @@ class TerminalOverlay extends StatelessWidget {
   final String? message;
   final VoidCallback onReconnect;
   final VoidCallback onClose;
+
+  /// The terminal theme's colours: the card is the terminal's own ground, not the app's.
+  final Color background;
+  final Color foreground;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +41,8 @@ class TerminalOverlay extends StatelessWidget {
               message: message,
               onReconnect: onReconnect,
               onClose: onClose,
+              background: background,
+              foreground: foreground,
             ),
     );
   }
@@ -47,6 +55,8 @@ class _Card extends StatelessWidget {
     required this.online,
     required this.onReconnect,
     required this.onClose,
+    required this.background,
+    required this.foreground,
     this.message,
   });
 
@@ -55,11 +65,12 @@ class _Card extends StatelessWidget {
   final String? message;
   final VoidCallback onReconnect;
   final VoidCallback onClose;
+  final Color background;
+  final Color foreground;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final fg = cs.onSurface;
+    final fg = foreground;
     final title = switch (phase) {
       TerminalPhase.connecting => 'Connecting',
       TerminalPhase.reconnecting when !online =>
@@ -86,7 +97,7 @@ class _Card extends StatelessWidget {
       _ => null,
     };
     return Container(
-      color: cs.surface.withValues(alpha: 0.92),
+      color: background.withValues(alpha: 0.92),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(Space.x6),
       child: Semantics(
@@ -97,9 +108,9 @@ class _Card extends StatelessWidget {
           children: [
             if (busy) ...[
               SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 3, color: fg),
               ),
               const SizedBox(height: Space.x3),
             ],

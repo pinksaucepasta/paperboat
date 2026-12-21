@@ -8,6 +8,7 @@ import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/sheets.dart';
 import '../widgets/states.dart';
 
 const ssoFirst = 'Sign in with SSO on the web console first';
@@ -49,6 +50,122 @@ class _AccountRow extends StatelessWidget {
       trailing: account.current ? const Icon(Icons.check) : null,
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
       onTap: onTap,
+    );
+  }
+}
+
+/// Settings' account card: the accounts signed in on this device, to use one or add another, as the drawer's workspace
+/// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
+Future<void> showAccountSheet(BuildContext context) {
+  final models = AppScope.of(context);
+  return showSheet<void>(context, builder: (_) => _AccountSheet(models));
+}
+
+class _AccountSheet extends StatefulWidget {
+  const _AccountSheet(this.models);
+
+  final AppModels models;
+
+  @override
+  State<_AccountSheet> createState() => _AccountSheetState();
+}
+
+class _AccountSheetState extends State<_AccountSheet> {
+  List<SavedAccount> _accounts = const [];
+
+  /// The id being switched to ('+' for a new sign-in); the list waits while it is set.
+  String? _busy;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final all = await widget.models.core.accounts();
+      if (mounted) setState(() => _accounts = all);
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    }
+  }
+
+  /// Uses the account [id], or signs in one more for ''; the accounts already signed in stay.
+  Future<void> _use(String id) async {
+    if (_busy != null) return;
+    setState(() {
+      _busy = id.isEmpty ? '+' : id;
+      _error = null;
+    });
+    try {
+      await widget.models.switchAccount(id);
+      // A switch already running makes this call return at once.
+      if (mounted) {
+        setState(() => _busy = null);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = null;
+        _error = errorText(e);
+      });
+      unawaited(_load()); // a removed or revoked account is not listed any more
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.x4,
+                0,
+                Space.x4,
+                Space.x2,
+              ),
+              child: Text('Accounts', style: text.titleMedium),
+            ),
+            if (_busy != null) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                  vertical: Space.x2,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: text.bodyMedium?.copyWith(color: cs.error),
+                  ),
+                ),
+              ),
+            for (final a in _accounts)
+              _AccountRow(
+                a,
+                enabled: _busy == null,
+                onTap: a.current ? null : () => _use(a.id),
+              ),
+            ListTile(
+              enabled: _busy == null,
+              leading: const Icon(Icons.person_add_alt),
+              title: const Text('Add account'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
+              onTap: () => _use(''),
+            ),
+            const SizedBox(height: Space.x4),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -178,12 +295,11 @@ class WorkspaceTile extends StatelessWidget {
           trailing: const Icon(Icons.unfold_more),
           shape: const StadiumBorder(),
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          onTap: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            showDragHandle: true,
-            builder: (_) => _WorkspaceSheet(models),
+          // It carries the accounts and a search above the list, so it opens taller than a plain list sheet.
+          onTap: () => showListSheet<void>(
+            context,
+            initialSize: 0.9,
+            builder: (_, controller) => _WorkspaceSheet(models, controller),
           ),
         );
       },
@@ -192,9 +308,10 @@ class WorkspaceTile extends StatelessWidget {
 }
 
 class _WorkspaceSheet extends StatefulWidget {
-  const _WorkspaceSheet(this.models);
+  const _WorkspaceSheet(this.models, this.controller);
 
   final AppModels models;
+  final ScrollController controller;
 
   @override
   State<_WorkspaceSheet> createState() => _WorkspaceSheetState();
@@ -339,8 +456,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     }
     final current = model.current?.id;
     return ListView.builder(
-      // A few rows hug the sheet; hundreds fill it and build only the rows in view (a shrink-wrapped list builds all).
-      shrinkWrap: shown.length <= 12,
+      controller: widget.controller,
       itemCount: shown.length,
       itemBuilder: (context, i) {
         final w = shown[i];
@@ -377,7 +493,6 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
           final loading =
               model.state == LoadState.loading && model.items.isEmpty;
           return Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _accountList(text.titleMedium),
@@ -412,7 +527,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
                   onRetry: () => unawaited(model.load()),
                 )
               else
-                Flexible(child: _list(shown, text.bodyMedium, cs)),
+                Expanded(child: _list(shown, text.bodyMedium, cs)),
             ],
           );
         },

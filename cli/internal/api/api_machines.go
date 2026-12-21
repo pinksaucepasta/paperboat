@@ -40,6 +40,11 @@ type UserMachine struct {
 	Platform      string   `json:"platform"`
 	Architecture  string   `json:"architecture"`
 	WorkspaceRoot string   `json:"workspace_root"`
+	// DeviceType is the effective type (shared/devicetype id, "" unknown); DeviceTypeDetected is what the
+	// machine reported; DeviceTypeOverride is the user's choice, nil for Automatic.
+	DeviceType         string  `json:"device_type"`
+	DeviceTypeDetected string  `json:"device_type_detected"`
+	DeviceTypeOverride *string `json:"device_type_override"`
 
 	Capabilities           MachineCapabilities `json:"capabilities"`
 	PublicIdentityKey      string              `json:"public_identity_key"`
@@ -170,6 +175,7 @@ type MachineSetupInput struct {
 	Alias             string            `json:"alias"`
 	Platform          string            `json:"platform"`
 	Architecture      string            `json:"architecture"`
+	DeviceType        string            `json:"device_type,omitempty"` // devicedetect.Detect(); "" is unknown
 	WorkspaceRoot     string            `json:"workspace_root"`
 	PublicIdentityKey string            `json:"public_identity_key"`
 	RuntimeVersions   map[string]string `json:"runtime_versions"`
@@ -341,6 +347,17 @@ func (c *Client) RenameUserMachine(ctx context.Context, machineID, alias string)
 	}
 	var out UserMachine
 	err := c.do(ctx, http.MethodPatch, "/v1/machines/"+url.PathEscape(machineID), map[string]string{"alias": alias}, &out)
+	return out, err
+}
+
+// SetUserMachineDeviceType sets the user's device type for a machine (a shared/devicetype id); "" returns it to
+// Automatic. The server validates the id (400 invalid_device_type).
+func (c *Client) SetUserMachineDeviceType(ctx context.Context, machineID, deviceType string) (UserMachine, error) {
+	if strings.TrimSpace(machineID) == "" {
+		return UserMachine{}, errors.New("machine ID is required")
+	}
+	var out UserMachine
+	err := c.do(ctx, http.MethodPatch, "/v1/machines/"+url.PathEscape(machineID), map[string]string{"device_type": deviceType}, &out)
 	return out, err
 }
 

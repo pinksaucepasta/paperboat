@@ -19,10 +19,21 @@ func (c *Client) WaitMachineEvents(ctx context.Context, machineID string, known 
 	if machineID == "" {
 		return nil, fmt.Errorf("machine events need a machine id")
 	}
+	return c.waitEvents(ctx, "/v1/machines/"+url.PathEscape(machineID)+"/events/wait", known)
+}
+
+// WaitAccountEvents is WaitMachineEvents for the signed-in account's own topics (POST /v1/account/events/wait: the
+// phone app holds one). The server answers only for the topics named in known, so a topic is waited on by being
+// listed, with generation 0 when none is known yet.
+func (c *Client) WaitAccountEvents(ctx context.Context, known map[string]int64) (map[string]int64, error) {
+	return c.waitEvents(ctx, "/v1/account/events/wait", known)
+}
+
+func (c *Client) waitEvents(ctx context.Context, endpoint string, known map[string]int64) (map[string]int64, error) {
 	if known == nil {
 		known = map[string]int64{}
 	}
-	request, _, supportReference, path, err := c.newRequest(httptransport.LongPoll(ctx), http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/events/wait", struct {
+	request, _, supportReference, path, err := c.newRequest(httptransport.LongPoll(ctx), http.MethodPost, endpoint, struct {
 		Topics map[string]int64 `json:"topics"`
 	}{known}, nil)
 	if err != nil {

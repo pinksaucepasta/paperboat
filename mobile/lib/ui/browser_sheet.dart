@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
+import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 import 'format.dart';
@@ -15,10 +16,8 @@ import 'vpn_card.dart';
 /// "Open in browser": one row per published port, each opening a full URL (https once this device's certificate
 /// is installed, otherwise http). Needs the VPN; says so, and turns it on from here.
 Future<void> showBrowserSheet(BuildContext context, Machine machine) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    showSheet<void>(
+      context,
       builder: (sheet) => _BrowserSheet(machineId: machine.id, outer: context),
     );
 
@@ -225,7 +224,7 @@ class _ServiceRow extends StatelessWidget {
                       n,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
+                      style: text.bodyMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
                     ),

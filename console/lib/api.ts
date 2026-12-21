@@ -511,11 +511,12 @@ export const machineLatencyQuery = (machineId: string) =>
     refetchInterval: 120_000,
   })
 
-export function updateMachine(id: string, alias: string): Promise<Machine> {
+/** Changes what is given: a new name, or a device type ("" returns to the detected one). */
+export function updateMachine(id: string, patch: { alias?: string; device_type?: string }): Promise<Machine> {
   return api<Machine>(`machines/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ alias }),
+    body: JSON.stringify(patch),
   })
 }
 

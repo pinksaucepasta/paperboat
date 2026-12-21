@@ -8,8 +8,16 @@ import '../theme/app_theme.dart';
 import '../theme/space.dart';
 
 /// Shows one short message at a time, never a stack of them.
-void showMessage(BuildContext context, String text, {SnackBarAction? action}) {
-  ScaffoldMessenger.of(context)
+void showMessage(BuildContext context, String text, {SnackBarAction? action}) =>
+    showMessageOn(ScaffoldMessenger.of(context), text, action: action);
+
+/// [showMessage] for a screen that may be gone by the time there is something to say: take the messenger first.
+void showMessageOn(
+  ScaffoldMessengerState messenger,
+  String text, {
+  SnackBarAction? action,
+}) {
+  messenger
     ..removeCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text), action: action));
 }

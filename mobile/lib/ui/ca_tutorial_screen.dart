@@ -3,9 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
+import '../state/machines_model.dart' show LoadState;
 import '../theme/space.dart';
+import '../widgets/async_content.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
+import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
 import '../widgets/states.dart';
 
@@ -20,7 +23,8 @@ class CaTutorialScreen extends StatefulWidget {
 
 class _CaTutorialScreenState extends State<CaTutorialScreen>
     with WidgetsBindingObserver {
-  bool _loading = true;
+  // The certificate the app knew last shows at once; the check behind it only updates it.
+  late bool _loading = AppScope.read(context).cert.info == null;
 
   @override
   void initState() {
@@ -73,20 +77,23 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
           listenable: cert,
           builder: (context, _) {
             final info = cert.info;
-            if (_loading) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (info == null) {
-              return LoadError(
+            return AsyncContent(
+              state: _loading
+                  ? LoadState.loading
+                  : info == null
+                  ? LoadState.failed
+                  : LoadState.ready,
+              skeleton: const LinesSkeleton(),
+              failed: (context) => LoadError(
                 what: 'the certificate',
                 message: cert.error,
                 onRetry: () {
                   setState(() => _loading = true);
                   _refresh();
                 },
-              );
-            }
-            return _content(context, info);
+              ),
+              ready: (context) => _content(context, info!),
+            );
           },
         ),
       ),

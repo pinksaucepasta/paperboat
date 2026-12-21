@@ -768,8 +768,9 @@ func TestGatewayRoutesFollowTheLaptopRules(t *testing.T) {
 	}
 }
 
-// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915).
-// The VPN state names it while the VPN is on, and a change while on is announced.
+// Android's Private DNS in hostname mode bypasses the VPN's DNS, so machine names fail (tailscale/tailscale#915), and
+// it takes the app's own lookups too: the app is slow or fails with the VPN off as well. The VPN state names it on or
+// off, and every change is announced.
 func TestVPNStateNamesPrivateDNS(t *testing.T) {
 	platform := &eventPlatform{events: make(chan map[string]any, 16)}
 	c, err := New(t.TempDir(), "https://api.example.test", "Test device", platform)
@@ -777,25 +778,33 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case event := <-platform.events:
+			return event
+		case <-time.After(time.Second):
+			t.Fatal("a change of Private DNS was not announced")
+			return nil
+		}
+	}
 	c.NetworkChanged("192.0.2.1", "dns.adguard-dns.com", "wlan0", 100)
-	if _, shown := c.vpnState()["privateDns"]; shown {
-		t.Fatal("named while the VPN is off")
+	if got := c.vpnState(); got["state"] != "off" || got["privateDns"] != "dns.adguard-dns.com" {
+		t.Fatalf("with the VPN off: %v", got)
+	}
+	if event := next(); event["type"] != "vpn" || event["privateDns"] != "dns.adguard-dns.com" {
+		t.Fatalf("event %v; want the vpn state naming Private DNS", event)
 	}
 	c.mu.Lock()
 	c.vpn = &vpnStack{}
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); c.vpn = nil; c.mu.Unlock() }()
-	if got := c.vpnState()["privateDns"]; got != "dns.adguard-dns.com" {
-		t.Fatalf("privateDns = %v", got)
+	if got := c.vpnState(); got["state"] != "on" || got["privateDns"] != "dns.adguard-dns.com" {
+		t.Fatalf("with the VPN on: %v", got)
 	}
 	c.NetworkChanged("192.0.2.1", "", "wlan0", 100)
-	select {
-	case event := <-platform.events:
-		if event["type"] != "vpn" || event["privateDns"] != nil {
-			t.Fatalf("event %v; want a vpn state without privateDns", event)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("turning Private DNS off while on was not announced")
+	if event := next(); event["type"] != "vpn" || event["privateDns"] != nil {
+		t.Fatalf("event %v; want a vpn state without privateDns", event)
 	}
 }
 

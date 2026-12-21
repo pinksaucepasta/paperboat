@@ -13,12 +13,14 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
+import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
+import 'workspace_switcher.dart';
 
 /// Settings: account, appearance, browser HTTPS, terminal text size, Help (permissions, report a problem, about), Sign out.
 class SettingsScreen extends StatelessWidget {
@@ -26,8 +28,8 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _signOut(BuildContext context) async {
     final models = AppScope.of(context);
-    final sure = await showDialog<bool>(
-      context: context,
+    final sure = await showAppDialog<bool>(
+      context,
       builder: (dialog) => AlertDialog(
         title: const Text('Sign out of Paperboat on this device?'),
         actions: [
@@ -108,19 +110,25 @@ class SettingsScreen extends StatelessWidget {
               _ThemePicker(settings: settings, models: models),
               if (models.files.transferMode != null) ...[
                 const SectionHeader('File transfers'),
-                for (final mode in TransferMode.values)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: Space.x4,
-                    ),
-                    title: Text(mode.label),
-                    subtitle: Text(mode.detail),
-                    trailing: models.files.transferMode == mode
-                        ? const Icon(Icons.check)
-                        : null,
-                    selected: models.files.transferMode == mode,
-                    onTap: () => _setMode(context, mode),
+                RadioGroup<TransferMode>(
+                  groupValue: models.files.transferMode,
+                  onChanged: (mode) {
+                    if (mode != null) unawaited(_setMode(context, mode));
+                  },
+                  child: Column(
+                    children: [
+                      for (final mode in TransferMode.values)
+                        RadioListTile<TransferMode>(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: Space.x4,
+                          ),
+                          value: mode,
+                          title: Text(mode.label),
+                          subtitle: Text(mode.detail),
+                        ),
+                    ],
                   ),
+                ),
               ],
               const SectionHeader('Browser'),
               _CertRow(installed: models.cert.installed),
@@ -131,7 +139,7 @@ class SettingsScreen extends StatelessWidget {
               NavRow(
                 icon: Icons.keyboard_outlined,
                 title: 'Terminal settings',
-                subtitle: 'Bell, volume keys and extra keys',
+                subtitle: 'Theme, bell, volume keys and extra keys',
                 onTap: () => _push(context, const TerminalSettingsScreen()),
               ),
               SwitchListTile(
@@ -227,6 +235,9 @@ class _AccountCard extends StatelessWidget {
           account.displayName.isNotEmpty ? account.displayName : account.email,
         ),
         subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
+        // The account in use, and a way to use another: the accounts signed in on this device, as the drawer lists them.
+        trailing: const Icon(Icons.unfold_more),
+        onTap: () => showAccountSheet(context),
       ),
     );
   }

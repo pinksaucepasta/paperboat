@@ -6,9 +6,11 @@ import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
+import '../widgets/sheets.dart';
 import 'browser_sheet.dart';
 import 'format.dart';
 import 'machine_detail_screen.dart';
+import 'machine_icon_sheet.dart';
 import 'machine_row.dart';
 import 'terminal/terminal_screen.dart';
 
@@ -65,8 +67,8 @@ Future<void> showWhyBlocked(
     what: files ? 'files' : 'terminal',
     workspace: AppScope.of(context).workspace.current,
   );
-  return showModalBottomSheet<void>(
-    context: context,
+  return showSheet<void>(
+    context,
     builder: (sheet) => Padding(
       padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x6),
       child: ReasonCard(
@@ -98,19 +100,14 @@ Future<void> runMachineAction(
       } else {
         await showWhyBlocked(context, machine, files: false);
       }
-    case MachineAction.quickTerminal:
-      // The console's Quick terminal: a new shell on this machine, never a session that was already there.
-      if (machine.terminalReady) {
-        await openTerminal(context, machine, newSession: true);
-      } else {
-        await showWhyBlocked(context, machine, files: false);
-      }
     case MachineAction.browser:
       await showBrowserSheet(context, machine);
     case MachineAction.files:
       await sendFilesTo(context, machine);
     case MachineAction.details:
       await openDetails(context, machine);
+    case MachineAction.changeIcon:
+      await showMachineIconSheet(context, machine);
     case MachineAction.copyName:
       final name = machine.dnsName ?? machine.address;
       if (name != null) copyText(context, name, 'name');

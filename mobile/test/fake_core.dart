@@ -16,6 +16,9 @@ final nas = Machine(
   alias: 'nas',
   online: true,
   platform: 'linux',
+  deviceType: 'server',
+  deviceTypeDetected: 'server',
+  canManage: true,
   address: '100.127.0.5',
   localAddress: '127.100.0.5',
   dnsName: 'nas.example.test',
@@ -35,6 +38,10 @@ final laptop = Machine(
   id: 'm2',
   alias: 'laptop',
   platform: 'darwin',
+  deviceType: 'macos',
+  deviceTypeDetected: 'laptop',
+  deviceTypeOverride: 'macos',
+  canManage: true,
   address: '100.127.0.6',
   dnsName: 'laptop.example.test',
   lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
@@ -48,6 +55,9 @@ const desk = Machine(
   alias: 'desk',
   online: true,
   platform: 'windows',
+  deviceType: 'desktop',
+  deviceTypeDetected: 'desktop',
+  canManage: true,
   address: '100.127.0.7',
   dnsName: 'desk.example.test',
   terminalBlocked: Blocked.notAllowed,
@@ -60,6 +70,9 @@ const pi = Machine(
   alias: 'pi',
   online: true,
   platform: 'linux',
+  deviceType: 'raspberry-pi',
+  deviceTypeDetected: 'raspberry-pi',
+  canManage: true,
   address: '100.127.0.8',
   dnsName: 'pi.example.test',
   canTerminal: true,
@@ -122,6 +135,9 @@ class FakeCore implements Core {
 
   /// Thrown by every list call while set.
   Object? listError;
+
+  /// While set, terminal lists wait for it: a test holds a refresh open to see what shows meanwhile.
+  Completer<void>? listGate;
   String consoleAddress = 'https://console.example.test';
   Future<List<LocalFile>> Function() onPick = () async => const [
     LocalFile(uri: 'content://a', name: 'photo.jpg', size: 2048),
@@ -214,6 +230,10 @@ class FakeCore implements Core {
     calls.add('account.switch $id');
     final next = accountStates[id];
     if (next == null) {
+      savedAccounts = [
+        for (final a in savedAccounts)
+          if (a.id != id) a,
+      ];
       throw failure(
         'not_found',
         'This account is no longer signed in on this device.',
@@ -226,6 +246,53 @@ class FakeCore implements Core {
   Future<void> setErrorReports(bool on) async {
     calls.add('reporting.set $on');
     errorReports = on;
+  }
+
+  @override
+  Future<void> setForeground(bool foreground) async =>
+      calls.add('app.foreground $foreground');
+
+  /// What the device kept of each list's first page from an earlier run.
+  Paged<TerminalRow>? keptTerminalPage;
+  Paged<PreviewLink>? keptPreviewPage;
+  Paged<TunnelLink>? keptTunnelPage;
+
+  @override
+  Future<Paged<TerminalRow>?> keptTerminals({
+    String? machineId,
+    bool closed = false,
+  }) async => keptTerminalPage;
+
+  @override
+  Future<Paged<PreviewLink>?> keptPreviews({
+    String? machineId,
+    String state = 'active',
+  }) async => keptPreviewPage;
+
+  @override
+  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) async =>
+      keptTunnelPage;
+
+  /// What the device kept of the machine list from an earlier run.
+  MachineList? kept;
+
+  /// Makes `machine.setDeviceType` fail, as the core does when the server refuses.
+  Object? deviceTypeError;
+
+  @override
+  Future<void> setDeviceType(String machineId, String deviceType) async {
+    calls.add('machine.setDeviceType $machineId $deviceType');
+    final error = deviceTypeError;
+    if (error != null) throw error;
+  }
+
+  @override
+  Future<MachineList?> cachedMachines() async => kept;
+
+  @override
+  Future<void> forgetCached() async {
+    calls.add('cached.forget');
+    kept = null;
   }
 
   @override
@@ -276,6 +343,7 @@ class FakeCore implements Core {
     calls.add(
       'terminals.list ${machineId ?? '*'} ${closed ? 'closed' : 'open'} "$q" $offset',
     );
+    await listGate?.future;
     return _page(
       [
         for (final t in terminals)
@@ -436,6 +504,9 @@ class FakeCore implements Core {
   Future<void> inboxOpen(String id) async => calls.add('inbox.open $id');
 
   @override
+  Future<void> shareLink(String text) async => calls.add('link.share $text');
+
+  @override
   Future<void> inboxShare(String id) async => calls.add('inbox.share $id');
 
   @override
@@ -569,7 +640,10 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<VpnState> vpnState() async => VpnState.off;
+  Future<VpnState> vpnState() async {
+    calls.add('vpn.state');
+    return VpnState.off;
+  }
 
   bool? caInstalled = false;
 

@@ -47,6 +47,7 @@ class TerminalsList extends StatelessWidget {
     final core = AppScope.read(context).core;
     final now = DateTime.now();
     return PagedList<TerminalRow>(
+      cacheKey: 'terminals:${machine?.id ?? ''}',
       noun: 'terminals',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load terminals',
@@ -60,6 +61,10 @@ class TerminalsList extends StatelessWidget {
           : machine == null
           ? 'No terminals yet. Open one from a machine.'
           : 'No terminals running. Start one with New terminal.',
+      kept: (filter) => core.keptTerminals(
+        machineId: machine?.id,
+        closed: filter == 'closed',
+      ),
       fetch: (q, filter, next) => core.terminalsList(
         machineId: machine?.id,
         closed: filter == 'closed',
@@ -99,6 +104,7 @@ class PreviewsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final core = AppScope.read(context).core;
     return PagedList<PreviewLink>(
+      cacheKey: 'previews:${machine?.id ?? ''}',
       noun: 'previews',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load previews',
@@ -111,6 +117,8 @@ class PreviewsList extends StatelessWidget {
       empty: (filter) => filter == 'ended'
           ? 'No ended previews'
           : 'Nothing is live. Start a preview from a computer or the console.',
+      kept: (filter) =>
+          core.keptPreviews(machineId: machine?.id, state: filter),
       fetch: (q, filter, next) => core.previewsList(
         machineId: machine?.id,
         state: filter,
@@ -145,6 +153,7 @@ class TunnelsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final core = AppScope.read(context).core;
     return PagedList<TunnelLink>(
+      cacheKey: 'tunnels:${machine?.id ?? ''}',
       noun: 'tunnels',
       alwaysSearch: machine == null,
       failedTitle: 'Couldn’t load tunnels',
@@ -153,6 +162,7 @@ class TunnelsList extends StatelessWidget {
       empty: (_) => machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
           : 'This machine has no tunnels.',
+      kept: (_) => core.keptTunnels(machineId: machine?.id),
       fetch: (q, filter, next) =>
           core.tunnelsList(machineId: machine?.id, q: q, cursor: next),
       toItem: (t) {

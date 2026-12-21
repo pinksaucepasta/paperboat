@@ -341,6 +341,10 @@ func TestInboxDownloadSavesUnderACleanNameAndLeavesNoTemp(t *testing.T) {
 		if done["transferId"] != id || done["incoming"] != true || done["size"] != float64(5) || done["name"] != "passwd" {
 			t.Fatalf("done = %v", done)
 		}
+		// The app opens a tapped file once it is saved, and must open the name it got, not the name it asked for.
+		if done["inboxId"] != want {
+			t.Fatalf("saved as %v, want %q", done["inboxId"], want)
+		}
 		if data, err := os.ReadFile(filepath.Join(c.inboxDir(), want)); err != nil || string(data) != "hello" {
 			t.Fatalf("%s = %q, %v", want, data, err)
 		}

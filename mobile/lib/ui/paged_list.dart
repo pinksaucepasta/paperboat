@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
+import '../state/list_refresh.dart';
 import '../state/machines_model.dart';
+import '../state/page_cache.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
+import '../widgets/async_content.dart';
 import '../widgets/reason_card.dart';
-import '../widgets/skeleton.dart';
+import '../widgets/row_skeletons.dart';
 import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 
@@ -62,7 +65,9 @@ typedef ListFilter = ({String value, String label});
 class PagedList<T> extends StatefulWidget {
   const PagedList({
     super.key,
+    required this.cacheKey,
     required this.fetch,
+    this.kept,
     required this.toItem,
     required this.noun,
     required this.empty,
@@ -74,8 +79,16 @@ class PagedList<T> extends StatefulWidget {
     this.openIcon = Icons.chevron_right,
   });
 
+  /// What this list is (kind and machine), for the pages kept of it: with the filter and search it names the first
+  /// page seen, which shows at once the next time the list is opened while it refreshes.
+  final String cacheKey;
+
   /// One page: [next] is null for the first, or the previous page's `next`.
   final Future<Paged<T>> Function(String q, String filter, String? next) fetch;
+
+  /// What the device kept of this list's first page (no search) from an earlier run: shown at a cold start while the
+  /// first read runs.
+  final Future<Paged<T>?> Function(String filter)? kept;
   final ListItem Function(T item) toItem;
 
   /// Plural, lower case: "terminals" for "Search terminals" and "No terminals match “x”".
@@ -110,30 +123,107 @@ class _PagedListState<T> extends State<PagedList<T>>
   var _moreBusy = false;
   String? _moreError;
   var _wasLong = false;
+  String? _shownKey; // the search and filter the rows on screen are the page of
   var _generation = 0; // a late answer to an older search or filter is dropped
   Timer? _debounce;
+  late final PageCache _cache;
+  late final ListRefresh _lists;
+  var _pagedFurther = false;
+
+  /// Why the refresh behind a list shown from memory failed; the rows stay.
+  String? _refreshError;
 
   @override
   bool get wantKeepAlive => true;
 
+  String get _key => '${widget.cacheKey}|$_filter|$_q';
+
   @override
   void initState() {
     super.initState();
+    final models = AppScope.read(context);
+    _cache = models.pages;
+    _lists = models.lists..addListener(_listsMoved);
+    final seen = _cache.read<T>(_key);
+    if (seen != null) _show(seen);
     _fetch();
+    // After _fetch: its generation is the read the kept page waits behind.
+    if (seen == null) unawaited(_showKept());
+  }
+
+  /// The app asks for a read: it came back to the front, a page was chosen again, or the core says this kind of list
+  /// moved. Quiet when there are rows (they stay); a list that never loaded or failed reads again too. A list the
+  /// person has paged further keeps its rows (it would jump back to the first page).
+  void _listsMoved() {
+    final kind = widget.cacheKey.split(':').first;
+    if (_lists.covers(kind) && !_pagedFurther) {
+      unawaited(_load(keep: true));
+    }
   }
 
   @override
   void dispose() {
+    _lists.removeListener(_listsMoved);
     _debounce?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() {
+  /// Reads the first page again. What was seen for this search and filter shows meanwhile; with nothing seen the rows
+  /// already on screen stay until the reply (a filter or search changes what they are, never to a skeleton and back),
+  /// and a list with nothing yet shows its skeleton.
+  Future<void> _load({bool keep = false}) {
+    final seen = _cache.read<T>(_key);
     setState(() {
-      _state = LoadState.loading;
       _moreError = null;
+      _refreshError = null;
+      if (seen != null) {
+        _show(seen);
+      } else if (!keep && _state != LoadState.ready) {
+        _state = LoadState.loading;
+      }
     });
     return _fetch();
+  }
+
+  /// Puts [page] on screen as the list; the caller makes it a setState when the widget is built.
+  void _show(Paged<T> page) {
+    _items = [...page.items];
+    _pagedFurther = false;
+    _total = page.total;
+    _next = page.next;
+    _wasLong = _wasLong || page.total > searchFrom;
+    _state = LoadState.ready;
+    _shownKey = _key;
+    _refreshError = null;
+    if (_q.isEmpty && _filter == _defaultFilter) {
+      // A parent's count is set after the frame: this can run in initState.
+      final total = page.total;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onTotal?.call(total);
+      });
+    }
+  }
+
+  /// Shows what the device kept while the first read is out; the read replaces it (and a failure leaves it).
+  Future<void> _showKept() async {
+    final read = widget.kept;
+    if (read == null || _q.isNotEmpty) return;
+    final generation = _generation;
+    Paged<T>? kept;
+    try {
+      kept = await read(_filter);
+    } catch (_) {
+      return;
+    }
+    if (kept == null ||
+        !mounted ||
+        generation != _generation ||
+        _state != LoadState.loading ||
+        _stale(kept)) {
+      return;
+    }
+    final page = kept;
+    setState(() => _show(page));
   }
 
   /// A page read in another workspace than the app shows (a reply that crossed a switch) is not this list's.
@@ -144,24 +234,29 @@ class _PagedListState<T> extends State<PagedList<T>>
 
   Future<void> _fetch() async {
     final generation = ++_generation;
+    final key = _key;
+    final scope = _cache.scope;
     try {
       final page = await widget.fetch(_q, _filter, null);
-      if (!mounted || generation != _generation || _stale(page)) return;
-      setState(() {
-        _items = [...page.items];
-        _total = page.total;
-        _next = page.next;
-        _wasLong = _wasLong || page.total > searchFrom;
-        _state = LoadState.ready;
-      });
-      if (_q.isEmpty && _filter == _defaultFilter) {
-        widget.onTotal?.call(page.total);
+      if (!mounted ||
+          generation != _generation ||
+          scope != _cache.scope ||
+          _stale(page)) {
+        return;
       }
+      _cache.write<T>(key, page, scope: scope);
+      setState(() => _show(page));
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _error = errorText(e);
-        _state = LoadState.failed;
+        if (_state == LoadState.ready && _shownKey == key) {
+          _refreshError = errorText(
+            e,
+          ); // what is shown stays, and says it is not fresh
+        } else {
+          _error = errorText(e);
+          _state = LoadState.failed;
+        }
       });
     }
   }
@@ -171,15 +266,22 @@ class _PagedListState<T> extends State<PagedList<T>>
 
   Future<void> _more() async {
     final generation = _generation;
+    final scope = _cache.scope;
     setState(() {
       _moreBusy = true;
       _moreError = null;
     });
     try {
       final page = await widget.fetch(_q, _filter, _next);
-      if (!mounted || generation != _generation || _stale(page)) return;
+      if (!mounted ||
+          generation != _generation ||
+          scope != _cache.scope ||
+          _stale(page)) {
+        return;
+      }
       setState(() {
         _items = [..._items, ...page.items];
+        _pagedFurther = true;
         _total = page.total;
         _next = page.next;
         _moreBusy = false;
@@ -247,6 +349,27 @@ class _PagedListState<T> extends State<PagedList<T>>
               ],
             ),
           ),
+        if (_refreshError != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.x4,
+              vertical: Space.x1,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Couldn’t refresh: $_refreshError',
+                    style: muted?.copyWith(color: cs.error),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _load(keep: true),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         if (_state == LoadState.ready && _total > 0)
           Padding(
             padding: const EdgeInsets.symmetric(
@@ -266,14 +389,10 @@ class _PagedListState<T> extends State<PagedList<T>>
   }
 
   Widget _body(ColorScheme cs, TextTheme text, TextStyle? muted) {
-    if (_state == LoadState.loading) {
-      return const Padding(
-        padding: EdgeInsets.all(Space.x4),
-        child: Skeleton(height: 16),
-      );
-    }
-    if (_state == LoadState.failed) {
-      return ListView(
+    return AsyncContent(
+      state: _state,
+      skeleton: const ListSkeleton(),
+      failed: (context) => ListView(
         padding: const EdgeInsets.all(Space.x4),
         children: [
           ProblemCard(
@@ -282,8 +401,12 @@ class _PagedListState<T> extends State<PagedList<T>>
             onRetry: _load,
           ),
         ],
-      );
-    }
+      ),
+      ready: (context) => _rows(cs, text, muted),
+    );
+  }
+
+  Widget _rows(ColorScheme cs, TextTheme text, TextStyle? muted) {
     if (_items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(Space.x4),
@@ -299,7 +422,7 @@ class _PagedListState<T> extends State<PagedList<T>>
     }
     final tail = (_next != null ? 1 : 0) + (widget.footer == null ? 0 : 1);
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(keep: true),
       child: ListView.builder(
         itemCount: _items.length + tail,
         itemBuilder: (context, i) {

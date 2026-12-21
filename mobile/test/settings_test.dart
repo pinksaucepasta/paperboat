@@ -77,16 +77,15 @@ void main() {
     expect(find.text('nas'), findsOneWidget);
   });
 
-  test('the default scheme is generated from the brand blue', () {
+  test('the default scheme is the brand blue, light and dark', () {
     for (final brightness in Brightness.values) {
       final theme = buildTheme(brandScheme(brightness));
+      expect(theme.colorScheme, brandScheme(brightness));
+      expect(theme.colorScheme.brightness, brightness);
+      // Light's primary is the brand's cobalt; dark's is the lighter blue that holds contrast on near-black.
       expect(
-        theme.colorScheme,
-        ColorScheme.fromSeed(
-          seedColor: brandBlue,
-          brightness: brightness,
-          dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
-        ),
+        theme.colorScheme.primary,
+        brightness == Brightness.light ? brandBlue : isNot(brandBlue),
       );
       expect(theme.useMaterial3, isTrue);
     }

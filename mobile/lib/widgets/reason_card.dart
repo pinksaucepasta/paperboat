@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/space.dart';
 import 'copy.dart';
 
-enum ReasonTone { neutral, error, success }
+enum ReasonTone { neutral, error, success, warning }
 
 /// A filled card that says what is wrong and what to do about it: icon, a title, one fix sentence, an optional action.
 class ReasonCard extends StatelessWidget {
@@ -30,6 +30,7 @@ class ReasonCard extends StatelessWidget {
       ReasonTone.neutral => (cs.surfaceContainerHighest, cs.onSurfaceVariant),
       ReasonTone.error => (cs.errorContainer, cs.onErrorContainer),
       ReasonTone.success => (cs.primaryContainer, cs.onPrimaryContainer),
+      ReasonTone.warning => (cs.tertiaryContainer, cs.onTertiaryContainer),
     };
     return Card(
       color: wash,
@@ -106,6 +107,8 @@ class ProblemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final detail = message == null || message == title ? null : message;
+    // Buttons on the error wash take the error roles: the default primary/secondary ones are blue on pink.
+    final onError = Theme.of(context).colorScheme.onErrorContainer;
     return Semantics(
       liveRegion: true,
       child: ReasonCard(
@@ -117,9 +120,17 @@ class ProblemCard extends StatelessWidget {
           spacing: Space.x2,
           children: [
             if (onRetry != null)
-              FilledButton.tonal(onPressed: onRetry, child: Text(retryLabel)),
+              OutlinedButton(
+                onPressed: onRetry,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: onError,
+                  side: BorderSide(color: onError),
+                ),
+                child: Text(retryLabel),
+              ),
             if (detail != null)
               TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: onError),
                 onPressed: () => copyText(context, detail, 'error details'),
                 icon: const Icon(Icons.content_copy),
                 label: const Text('Copy details'),

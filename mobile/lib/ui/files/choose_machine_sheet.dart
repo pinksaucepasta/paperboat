@@ -6,9 +6,12 @@ import '../../state/errors.dart';
 import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
-import '../../widgets/status_dot.dart';
+import '../../widgets/device_icon.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
+import '../machine_row.dart';
+import 'machine_order.dart';
 
 String _filesWord(List<LocalFile> files) =>
     files.length == 1 ? files.first.name : '${files.length} files';
@@ -25,12 +28,12 @@ String filesReason(Machine m, Workspace? workspace) {
 /// greyed, each with why and what to do.
 Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   final models = AppScope.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => _ChooseMachine(
+  return showListSheet<void>(
+    context,
+    title: 'Send ${_filesWord(files)} to',
+    builder: (sheet, controller) => _ChooseMachine(
       files: files,
+      controller: controller,
       onChosen: (machine) async {
         Navigator.of(sheet).pop();
         try {
@@ -46,11 +49,23 @@ Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   );
 }
 
-class _ChooseMachine extends StatelessWidget {
-  const _ChooseMachine({required this.files, required this.onChosen});
+class _ChooseMachine extends StatefulWidget {
+  const _ChooseMachine({
+    required this.files,
+    required this.controller,
+    required this.onChosen,
+  });
 
   final List<LocalFile> files;
+  final ScrollController controller;
   final void Function(Machine machine) onChosen;
+
+  @override
+  State<_ChooseMachine> createState() => _ChooseMachineState();
+}
+
+class _ChooseMachineState extends State<_ChooseMachine> {
+  final _order = MachineOrder();
 
   @override
   Widget build(BuildContext context) {
@@ -67,25 +82,10 @@ class _ChooseMachine extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final all = models.machines.machines;
     final loading = models.machines.state == LoadState.loading;
-    // Ready machines first, in list order; the rest keep theirs under them.
-    final machines = [
-      ...all.where((m) => m.filesReady),
-      ...all.where((m) => !m.filesReady),
-    ];
+    final machines = _order.of(all);
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x3),
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Send ${_filesWord(files)} to',
-              style: text.titleMedium,
-            ),
-          ),
-        ),
         if (machines.isEmpty)
           Padding(
             padding: const EdgeInsets.all(Space.x4),
@@ -95,26 +95,23 @@ class _ChooseMachine extends StatelessWidget {
             ),
           )
         else
-          Flexible(
+          Expanded(
             child: ListView(
-              shrinkWrap: true,
+              controller: widget.controller,
               children: [
                 for (final m in machines)
                   TapRow(
                     minHeight: 64,
-                    onTap: m.filesReady ? () => onChosen(m) : null,
+                    onTap: m.filesReady ? () => widget.onChosen(m) : null,
                     child: Row(
                       children: [
+                        DeviceIcon(m.deviceType, color: cs.onSurfaceVariant),
+                        const SizedBox(width: Space.x3),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                m.alias,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.titleMedium,
-                              ),
+                              MachineName(m),
                               if (!m.filesReady)
                                 Text(
                                   filesReason(
@@ -129,17 +126,6 @@ class _ChooseMachine extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (m.filesReady) ...[
-                          const SizedBox(width: Space.x2),
-                          const StatusDot(on: true),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Connected',
-                            style: text.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),

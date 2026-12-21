@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"path"
 	"slices"
@@ -266,28 +267,66 @@ func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous s
 }
 
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
-	blank := strings.TrimSpace(alias) == "" // a cleared name is refused, never replaced by a fallback
-	userID, userMachineID, alias = strings.TrimSpace(userID), strings.TrimSpace(userMachineID), sanitizeMachineAlias(alias)
-	if blank || userID == "" || userMachineID == "" || invalidMachineAlias(alias) {
-		return UserMachine{}, ErrInvalidMachineName
+	return s.Update(ctx, userID, userMachineID, &alias, nil)
+}
+
+// SetDeviceType sets the device type override, or returns it to Automatic when deviceType is "".
+func (s *Service) SetDeviceType(ctx context.Context, userID, userMachineID, deviceType string) (UserMachine, error) {
+	return s.Update(ctx, userID, userMachineID, nil, &deviceType)
+}
+
+// Update applies the alias and/or the device type override (devicetype.Valid; "" = Automatic) in one transaction:
+// all of it or none. The permission is the SQL's machine_management_allowed in both statements, so a machine the
+// caller may not manage is ErrNotFound.
+func (s *Service) Update(ctx context.Context, userID, userMachineID string, alias, deviceType *string) (UserMachine, error) {
+	userID, userMachineID = strings.TrimSpace(userID), strings.TrimSpace(userMachineID)
+	if alias != nil {
+		blank := strings.TrimSpace(*alias) == "" // a cleared name is refused, never replaced by a fallback
+		clean := sanitizeMachineAlias(*alias)
+		if blank || userID == "" || userMachineID == "" || invalidMachineAlias(clean) {
+			return UserMachine{}, ErrInvalidMachineName
+		}
+		alias = &clean
+	}
+	if deviceType != nil && *deviceType != "" && !devicetype.Valid(*deviceType) {
+		return UserMachine{}, ErrInvalidDeviceType
+	}
+	if userID == "" || userMachineID == "" {
+		return UserMachine{}, ErrNotFound
 	}
 	var result UserMachine
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		row, err := tx.Queries().RenameUserMachine(ctx, dbsqlc.RenameUserMachineParams{Alias: alias, ID: userMachineID, UserID: userID})
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+		if alias != nil {
+			row, err := tx.Queries().RenameUserMachine(ctx, dbsqlc.RenameUserMachineParams{Alias: *alias, ID: userMachineID, UserID: userID})
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			if userMachineTerminalSessionUniqueViolation(err) {
+				return ErrMachineNameConflict
+			}
+			if err != nil {
+				return err
+			}
+			result = mapMachine(row)
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
+				return err
+			}
 		}
-		if userMachineTerminalSessionUniqueViolation(err) {
-			return ErrMachineNameConflict
+		if deviceType != nil {
+			row, err := tx.Queries().SetUserMachineDeviceTypeOverride(ctx, dbsqlc.SetUserMachineDeviceTypeOverrideParams{DeviceTypeOverride: sql.NullString{String: *deviceType, Valid: *deviceType != ""}, ID: userMachineID, UserID: userID})
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			result = mapMachine(row)
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.device_type_set", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.device_type_set:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
 		}
-		if err != nil {
-			return err
-		}
-		result = mapMachine(row)
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": alias, "version": row.Version}})
+		return nil
 	})
 	if err == nil {
 		err = s.describeMachineAccess(ctx, userID, &result)

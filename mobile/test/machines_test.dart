@@ -2,15 +2,23 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/theme/motion.dart';
 import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
+
+Finder osMark(String name) => find.byWidgetPredicate(
+  (w) =>
+      w is SvgPicture &&
+      (w.bytesLoader as SvgAssetLoader).assetName == 'assets/icons/$name.svg',
+);
 
 void main() {
   testWidgets('lists machines with status words, names and addresses', (
@@ -18,16 +26,213 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     expect(find.text('nas'), findsOneWidget);
-    expect(find.text('Connected'), findsOneWidget);
     expect(find.text('nas.example.test'), findsOneWidget);
-    expect(find.text('Linux'), findsOneWidget);
+    expect(find.text('100.127.0.5'), findsOneWidget);
     expect(find.text('laptop'), findsOneWidget);
-    expect(find.text('Last seen 3 h ago'), findsOneWidget);
+    // The status and the system are no words on the row: a dot after the name and an icon for the device type.
+    expect(find.text('Connected'), findsNothing);
+    expect(find.text('Linux'), findsNothing);
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget); // nas, a server
+    expect(osMark('apple'), findsOneWidget); // laptop, set to the macOS logo
+  });
+
+  group('device type icons', () {
+    Machine typed(String id, String type) =>
+        Machine(id: id, alias: id, deviceType: type, canManage: true);
+
+    // A few machines at a time: the list builds only the rows on screen.
+    for (final (icons, types) in [
+      (
+        [Icons.laptop, Icons.desktop_windows_outlined, Icons.cloud_outlined],
+        ['laptop', 'desktop', 'cloud'],
+      ),
+      (
+        [Icons.smartphone, Icons.developer_board, Icons.dns_outlined],
+        ['phone', 'raspberry-pi', 'server'],
+      ),
+      (
+        [Icons.desktop_mac_outlined, Icons.computer_outlined],
+        ['mac-mini', 'mac-studio'],
+      ),
+    ]) {
+      testWidgets('device kinds $types show their icons', (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async =>
+              MachineList([for (final t in types) typed(t, t)]);
+        await pumpApp(tester, core);
+        for (final icon in icons) {
+          expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
+        }
+      });
+    }
+
+    testWidgets('an unknown or missing type shows a computer', (tester) async {
+      final core = FakeCore()
+        ..onMachines = () async =>
+            MachineList([typed('a', ''), typed('b', 'toaster')]);
+      await pumpApp(tester, core);
+      expect(find.byIcon(Icons.computer_outlined), findsNWidgets(2));
+    });
+
+    testWidgets('an operating-system logo shows its mark', (tester) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          typed('a', 'linux'),
+          typed('b', 'windows'),
+          typed('c', 'android'),
+          typed('d', 'macos'),
+        ]);
+      await pumpApp(tester, core);
+      for (final mark in ['linux', 'windows', 'android', 'apple']) {
+        expect(osMark(mark), findsOneWidget, reason: mark);
+      }
+    });
+
+    Future<void> openPicker(WidgetTester tester, String alias) async {
+      await tester.tap(find.byTooltip('Actions for $alias'));
+      await settle(tester);
+      await tester.tap(find.text('Change icon'));
+      await settle(tester);
+    }
+
+    testWidgets('the picker lists Automatic, the kinds, then the logos', (
+      tester,
+    ) async {
+      final core = FakeCore()..onMachines = () async => MachineList([nas]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'nas');
+      expect(find.text('Icon for nas'), findsOneWidget);
+      expect(find.text('Automatic (Server)'), findsOneWidget);
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      expect(top('Automatic (Server)'), lessThan(top('Laptop')));
+      expect(top('Laptop'), lessThan(top('Phone')));
+      expect(top('Phone'), lessThan(top('Operating system')));
+      expect(top('Operating system'), lessThan(top('Linux')));
+      // Nothing was chosen: Automatic carries the check.
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(Row, 'Automatic (Server)'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the picker checks the current choice', (tester) async {
+      final core = FakeCore()..onMachines = () async => MachineList([laptop]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'laptop');
+      expect(find.text('Automatic (Laptop)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(Row, 'macOS'),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.check), findsOneWidget);
+    });
+
+    testWidgets(
+      'picking a type saves it and the row follows after the reload',
+      (tester) async {
+        var current = 'server';
+        final core = FakeCore()
+          ..onMachines = () async => MachineList([
+            Machine(
+              id: 'm1',
+              alias: 'nas',
+              deviceType: current,
+              deviceTypeDetected: 'server',
+              deviceTypeOverride: current == 'server' ? null : current,
+              canManage: true,
+            ),
+          ]);
+        await pumpApp(tester, core);
+        expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+        await openPicker(tester, 'nas');
+        current = 'raspberry-pi'; // what the server answers once it has saved
+        await tester.tap(find.text('Raspberry Pi'));
+        await settle(tester);
+        expect(core.calls, contains('machine.setDeviceType m1 raspberry-pi'));
+        expect(find.text('Icon for nas'), findsNothing); // the sheet closed
+        expect(find.byIcon(Icons.developer_board), findsOneWidget);
+        expect(find.byIcon(Icons.dns_outlined), findsNothing);
+      },
+    );
+
+    testWidgets('picking Automatic sends an empty type', (tester) async {
+      final core = FakeCore()..onMachines = () async => MachineList([laptop]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'laptop');
+      await tester.tap(find.text('Automatic (Laptop)'));
+      await settle(tester);
+      expect(core.calls, contains('machine.setDeviceType m2 '));
+    });
+
+    testWidgets('a refusal is said and the icon stays', (tester) async {
+      final core = FakeCore()
+        ..deviceTypeError = failure(
+          'forbidden',
+          'Only an owner can change this machine.',
+        )
+        ..onMachines = () async => MachineList([nas]);
+      await pumpApp(tester, core);
+      await openPicker(tester, 'nas');
+      await tester.tap(find.text('Laptop'));
+      await settle(tester);
+      expect(
+        find.text('Only an owner can change this machine.'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    });
+
+    testWidgets('a machine the person cannot manage has no Change icon', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async =>
+            MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
+      await pumpApp(tester, core);
+      await tester.tap(find.byTooltip('Actions for shared-box'));
+      await settle(tester);
+      expect(find.text('Details'), findsOneWidget);
+      expect(find.text('Change icon'), findsNothing);
+    });
+  });
+
+  testWidgets(
+    'the dot after the name says Connected or Offline, and when it was seen',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, FakeCore());
+      expect(find.bySemanticsLabel(RegExp('Connected')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
+      expect(find.byTooltip('Connected'), findsOneWidget);
+      expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
+      handle.dispose();
+    },
+  );
+
+  testWidgets('online machines come first, then by name', (tester) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([laptop, desk, nas, pi]);
+    await pumpApp(tester, core);
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('desk'), lessThan(top('nas')));
+    expect(top('nas'), lessThan(top('pi')));
+    expect(
+      top('pi'),
+      lessThan(top('laptop')),
+    ); // offline last, though "laptop" sorts before "nas"
   });
 
   testWidgets('shows placeholders while the list loads', (tester) async {
     final core = FakeCore()..onMachines = () => Completer<MachineList>().future;
     await pumpApp(tester, core);
+    // pumpApp ran past the delay: the placeholders are up (that none show before it is polish_system_test's).
     expect(find.byType(Skeleton), findsWidgets);
     expect(find.text('nas'), findsNothing);
   });
@@ -59,6 +264,34 @@ void main() {
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('Couldn’t load machines.'), findsNothing);
   });
+
+  testWidgets(
+    'opens on the machines the device kept while the server is slow',
+    (tester) async {
+      final core = FakeCore()
+        ..kept = MachineList([nas])
+        ..onMachines = () => Completer<MachineList>().future;
+      await pumpApp(tester, core);
+      expect(find.text('nas'), findsOneWidget);
+      await tester.pump(
+        Motion.skeletonDelay + const Duration(milliseconds: 50),
+      );
+      expect(find.byType(Skeleton), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the machines the device kept stay when the server cannot be reached',
+    (tester) async {
+      final core = FakeCore()
+        ..kept = MachineList([nas])
+        ..onMachines = () async => throw failure('network', 'offline');
+      await pumpApp(tester, core);
+      await settle(tester);
+      expect(find.text('nas'), findsOneWidget);
+      expect(find.text('Couldn’t load machines.'), findsNothing);
+    },
+  );
 
   testWidgets('the offline banner follows network events', (tester) async {
     final core = FakeCore();
@@ -487,6 +720,50 @@ void main() {
     expect(find.text('Install or update Paperboat on pi.'), findsOneWidget);
   });
 
+  testWidgets('Details marks each address with where it works, as icons', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await tester.tap(find.byTooltip('Actions for nas'));
+    await settle(tester);
+    await tester.tap(find.text('Details'));
+    await settle(tester);
+    await tester.tap(find.text('Connected').first);
+    await settle(tester);
+    // The name works on both, the VPN address on the phone, the local address on a computer; no words.
+    expect(
+      find.byTooltip('Works on this phone with the VPN on'),
+      findsNWidgets(2),
+    );
+    expect(find.byTooltip('Works on a computer with pb'), findsNWidgets(2));
+    expect(find.text('This phone'), findsNothing);
+    expect(find.text('Computer'), findsNothing);
+    expect(find.text('Needs VPN'), findsNothing);
+    double phoneAlpha() =>
+        tester.widgetList<Icon>(find.byIcon(Icons.smartphone)).first.color!.a;
+    // With the VPN off the phone icon is dimmed; the computer icons are not.
+    final dimmed = phoneAlpha();
+    expect(
+      find.bySemanticsLabel(
+        'Works on this phone with the VPN on. The VPN is off',
+      ),
+      findsNWidgets(2),
+    );
+    core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
+    await settle(tester);
+    expect(phoneAlpha(), greaterThan(dimmed));
+    // A screen reader hears the same, and that the VPN is off while it is.
+    expect(
+      find.bySemanticsLabel(
+        'Works on this phone with the VPN on. The VPN is off',
+      ),
+      findsNothing,
+    );
+    handle.dispose();
+  });
+
   testWidgets('the menu holds the other actions, and a long press opens it', (
     tester,
   ) async {
@@ -495,7 +772,6 @@ void main() {
     await settle(tester);
     for (final item in [
       'Open terminal',
-      'Quick terminal',
       'Open in browser',
       'Send files',
       'Details',
@@ -503,6 +779,9 @@ void main() {
     ]) {
       expect(find.text(item), findsOneWidget);
     }
+    // One way to start a new shell: the machine page's New terminal, not a second entry here.
+    expect(find.text('New terminal'), findsNothing);
+    expect(find.text('Quick terminal'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await settle(tester);
     expect(find.text('Open in browser'), findsNothing);
@@ -867,6 +1146,36 @@ void main() {
     await tester.tap(find.text('Copy name'));
     await settle(tester);
     expect(find.text('Copied name'), findsOneWidget);
+  });
+
+  testWidgets('a list opened again shows what it had while it refreshes', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..terminals = [
+        const TerminalRow(
+          id: 'work',
+          name: 'work',
+          machineId: 'm1',
+          machine: 'nas',
+          state: 'running',
+        ),
+      ];
+    await pumpApp(tester, core);
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('work'), findsOneWidget);
+
+    await openDrawerTo(tester, 'Previews');
+    core.listGate = Completer<void>(); // the next fetch stays open
+    await openDrawerTo(tester, 'Terminals');
+    expect(find.text('work'), findsOneWidget);
+    expect(find.byType(Skeleton), findsNothing);
+    // The rows are the cache's: the list was built again and its read is still pending.
+    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 2);
+
+    core.listGate!.complete();
+    await settle(tester);
+    expect(find.text('work'), findsOneWidget);
   });
 
   group('Open in browser', () {

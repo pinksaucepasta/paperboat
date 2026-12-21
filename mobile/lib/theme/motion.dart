@@ -13,6 +13,12 @@ abstract final class Motion {
   static const medium1 = Duration(milliseconds: 250);
   static const medium2 = Duration(milliseconds: 300);
 
+  /// How long a load runs before its skeleton shows: a reply faster than this never flashes one.
+  static const skeletonDelay = medium2;
+
+  /// Content and skeleton cross-fade, and a skeleton fades in, over this.
+  static const fade = short4;
+
   static const enter = Cubic(0.05, 0.7, 0.1, 1.0);
   static const exit = Cubic(0.3, 0.0, 0.8, 0.15);
   static const standard = Cubic(0.2, 0.0, 0.0, 1.0);

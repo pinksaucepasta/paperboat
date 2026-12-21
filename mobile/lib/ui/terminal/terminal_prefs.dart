@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/settings.dart';
 import 'extra_key_defs.dart';
+import 'terminal_themes.dart';
 
 final _defaultJson = jsonEncode([for (final k in defaultExtraKeys) k.toJson()]);
 
@@ -62,7 +63,7 @@ class BellPrefs {
   int get hashCode => Object.hash(sound, vibrate, notify, volume);
 }
 
-/// The terminal's own preferences: the bell, the volume keys and the extra-keys row. Saved as they change.
+/// The terminal's own preferences: the theme, the bell, the volume keys and the extra-keys row. Saved as they change.
 class TerminalPrefs extends ChangeNotifier {
   TerminalPrefs(this._store);
 
@@ -76,6 +77,8 @@ class TerminalPrefs extends ChangeNotifier {
       volume: (volume ?? BellPrefs.defaultVolume).clamp(0.0, 1.0),
     );
     p._volumeKeys = await store.read(_volumeKeysKey) != 'off';
+    final theme = await store.read(_themeKey);
+    p._themeId = terminalThemes.any((t) => t.id == theme) ? theme : null;
     p._extraKeys = _parseKeys(await store.read(_extraKeysKey));
     final scale = double.tryParse(await store.read(_keyScaleKey) ?? '');
     p._keyScale = (scale ?? 1.0).clamp(minKeyScale, maxKeyScale);
@@ -89,6 +92,7 @@ class TerminalPrefs extends ChangeNotifier {
   static const _volumeKeysKey = 'terminal.volumeKeys';
   static const _extraKeysKey = 'terminal.extraKeys';
   static const _keyScaleKey = 'terminal.keyScale';
+  static const _themeKey = 'terminal.theme';
 
   /// How much taller or shorter than 44 dp the key rows are (Termux's terminal-toolbar-height scale factor,
   /// TermuxPropertyConstants.java:263-266).
@@ -100,6 +104,7 @@ class TerminalPrefs extends ChangeNotifier {
   bool _volumeKeys = true;
   List<ExtraKeyDef> _extraKeys = defaultExtraKeys;
   double _keyScale = 1.0;
+  String? _themeId;
 
   BellPrefs get bell => _bell;
 
@@ -109,6 +114,16 @@ class TerminalPrefs extends ChangeNotifier {
   bool get extraKeysAreDefault =>
       jsonEncode([for (final k in _extraKeys) k.toJson()]) == _defaultJson;
   double get keyScale => _keyScale;
+
+  /// The chosen theme's id; null is Automatic (Paperboat Dark or Light to suit the app, as the console does).
+  String? get themeId => _themeId;
+
+  void setTheme(String? id) {
+    if (id == _themeId) return;
+    _themeId = id;
+    notifyListeners();
+    _save(_themeKey, id ?? '');
+  }
 
   void setKeyScale(double scale) {
     final next = scale.clamp(minKeyScale, maxKeyScale);

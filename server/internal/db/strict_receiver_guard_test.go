@@ -28,6 +28,7 @@ var strictDecoders = map[string]string{
 	"internal/httpapi/device_auth_handlers.go:decodeBody":                          "decodeStrictJSON only: web-app bodies and E2EE/identity tripwires; decodeClientJSON is tolerant",
 	"internal/httpapi/browser_access_handlers.go:browserDecode":                    "browser-only bodies (refuses CLI principals)",
 	"internal/httpapi/client_update_policy.go:clientUpdatePolicyPut":               "admin body",
+	"internal/httpapi/machine_events_handler.go:readMachineEventsRequest":          "account events wait: a workspace field in the body must fail loudly (the wait is account-wide), never be ignored",
 	"internal/httpapi/operator_auth_handlers.go:operatorSetupRequest":              "admin body",
 	"internal/httpapi/operator_mfa_handlers.go:registerOperatorMFA":                "admin body",
 	"internal/httpapi/release_authority_handlers.go:releaseAuthorityRequestCreate": "admin body",

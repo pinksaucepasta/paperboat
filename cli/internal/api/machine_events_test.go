@@ -84,3 +84,31 @@ func TestWaitMachineEventsSurvivesARolloutCut(t *testing.T) {
 		t.Fatalf("server saw %d waits, want 3 (one resent)", requests.Load())
 	}
 }
+
+// The account's own wait names its topics in the body and is not scoped to a machine.
+func TestWaitAccountEvents(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotBody struct {
+		Topics map[string]int64 `json:"topics"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path+"?"+r.URL.RawQuery, r.Header.Get("Authorization")
+		gotBody.Topics = nil
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		if len(gotBody.Topics) == 1 {
+			_, _ = w.Write([]byte(`{"topics":{"tunnels":3}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client := New(server.URL, config.Credential{AccessToken: "user-token"}, server.Client())
+
+	moved, err := client.WaitAccountEvents(context.Background(), map[string]int64{"tunnels": 0})
+	if err != nil || moved["tunnels"] != 3 || gotPath != "/v1/account/events/wait?" || gotAuth != "Bearer user-token" {
+		t.Fatalf("moved=%v err=%v path=%q auth=%q", moved, err, gotPath, gotAuth)
+	}
+	if moved, err = client.WaitAccountEvents(context.Background(), nil); err != nil || len(moved) != 0 {
+		t.Fatalf("204: moved=%v err=%v", moved, err)
+	}
+}

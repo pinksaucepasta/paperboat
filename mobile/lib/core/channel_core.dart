@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core.dart';
 import 'events.dart';
@@ -67,9 +71,68 @@ class ChannelCore implements Core {
   @override
   Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
+  /// What the device keeps so the app opens on it before the network answers: the machine list and the first page of
+  /// each list, as the core's own JSON, under `cache.` keys. [forgetCached] counts, so a reply that was on its way
+  /// when it ran (a sign-out, a switch) is not kept.
+  static const _cachePrefix = 'cache.';
+  final _prefs = SharedPreferencesAsync();
+  var _forgets = 0;
+
+  /// Calls [method] and keeps the answer under [key] unless it is not a first page of an unsearched list.
+  Future<Json> _callKept(
+    String key,
+    String method, [
+    Json args = const {},
+    bool keep = true,
+  ]) async {
+    final forgotten = _forgets;
+    final j = await _call(method, args);
+    if (keep && forgotten == _forgets) {
+      unawaited(
+        _prefs
+            .setString('$_cachePrefix$key', jsonEncode(j))
+            .catchError((Object _) {}),
+      );
+    }
+    return j;
+  }
+
+  /// The kept answer under [key], parsed; an unreadable copy is no copy (the network answer replaces it).
+  Future<T?> _readKept<T>(String key, T Function(Json) parse) async {
+    final kept = await _prefs.getString('$_cachePrefix$key');
+    if (kept == null) return null;
+    try {
+      return parse(asJson(jsonDecode(kept)));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> setForeground(bool foreground) =>
+      _call('app.foreground', {'foreground': foreground});
+
   @override
   Future<MachineList> machines() async =>
-      MachineList.fromJson(await _call('machines.list'));
+      MachineList.fromJson(await _callKept('machines', 'machines.list'));
+
+  @override
+  Future<void> setDeviceType(String machineId, String deviceType) => _call(
+    'machine.setDeviceType',
+    {'machineId': machineId, 'deviceType': deviceType},
+  );
+
+  @override
+  Future<MachineList?> cachedMachines() =>
+      _readKept('machines', MachineList.fromJson);
+
+  @override
+  Future<void> forgetCached() async {
+    _forgets++;
+    for (final key in await _prefs.getKeys()) {
+      if (key.startsWith(_cachePrefix)) await _prefs.remove(key);
+    }
+  }
 
   @override
   Future<List<TerminalSession>> terminalSessions(String machineId) async => [
@@ -87,13 +150,25 @@ class ChannelCore implements Core {
     int limit = 50,
     int offset = 0,
   }) async {
-    final j = await _call('terminals.list', {
-      'machineId': ?machineId,
-      'closed': closed,
-      'q': q,
-      'limit': limit,
-      'offset': offset,
-    });
+    final j = await _callKept(
+      _terminalsKey(machineId, closed),
+      'terminals.list',
+      {
+        'machineId': ?machineId,
+        'closed': closed,
+        'q': q,
+        'limit': limit,
+        'offset': offset,
+      },
+      q.isEmpty && offset == 0,
+    );
+    return _terminals(j);
+  }
+
+  static String _terminalsKey(String? machineId, bool closed) =>
+      'terminals.${machineId ?? '*'}.$closed';
+
+  static Paged<TerminalRow> _terminals(Json j) {
     final next = j['nextOffset'];
     return Paged(
       [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
@@ -104,6 +179,12 @@ class ChannelCore implements Core {
   }
 
   @override
+  Future<Paged<TerminalRow>?> keptTerminals({
+    String? machineId,
+    bool closed = false,
+  }) => _readKept(_terminalsKey(machineId, closed), _terminals);
+
+  @override
   Future<Paged<PreviewLink>> previewsList({
     String? machineId,
     String state = 'active',
@@ -111,20 +192,31 @@ class ChannelCore implements Core {
     int limit = 50,
     String? cursor,
   }) async {
-    final j = await _call('previews.list', {
+    final j = await _callKept(_previewsKey(machineId, state), 'previews.list', {
       'machineId': ?machineId,
       'state': state,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
-    });
-    return Paged(
-      [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
-      asInt(j['total']),
-      asText(j['nextCursor']),
-      workspace: asText(j['workspace']),
-    );
+    }, q.isEmpty && cursor == null);
+    return _previews(j);
   }
+
+  static String _previewsKey(String? machineId, String state) =>
+      'previews.${machineId ?? '*'}.$state';
+
+  static Paged<PreviewLink> _previews(Json j) => Paged(
+    [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
+    asInt(j['total']),
+    asText(j['nextCursor']),
+    workspace: asText(j['workspace']),
+  );
+
+  @override
+  Future<Paged<PreviewLink>?> keptPreviews({
+    String? machineId,
+    String state = 'active',
+  }) => _readKept(_previewsKey(machineId, state), _previews);
 
   @override
   Future<Paged<TunnelLink>> tunnelsList({
@@ -133,19 +225,27 @@ class ChannelCore implements Core {
     int limit = 50,
     String? cursor,
   }) async {
-    final j = await _call('tunnels.list', {
+    final j = await _callKept(_tunnelsKey(machineId), 'tunnels.list', {
       'machineId': ?machineId,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
-    });
-    return Paged(
-      [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
-      asInt(j['total']),
-      asText(j['nextCursor']),
-      workspace: asText(j['workspace']),
-    );
+    }, q.isEmpty && cursor == null);
+    return _tunnels(j);
   }
+
+  static String _tunnelsKey(String? machineId) => 'tunnels.${machineId ?? '*'}';
+
+  static Paged<TunnelLink> _tunnels(Json j) => Paged(
+    [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
+    asInt(j['total']),
+    asText(j['nextCursor']),
+    workspace: asText(j['workspace']),
+  );
+
+  @override
+  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) =>
+      _readKept(_tunnelsKey(machineId), _tunnels);
 
   @override
   Future<WorkspaceList> workspaces() async =>
@@ -220,6 +320,9 @@ class ChannelCore implements Core {
 
   @override
   Future<void> inboxShare(String id) => _call('inbox.share', {'id': id});
+
+  @override
+  Future<void> shareLink(String text) => _call('link.share', {'text': text});
 
   @override
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});

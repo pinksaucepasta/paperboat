@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/app.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
@@ -32,6 +33,13 @@ Future<List<String>> screensFlow(
     FakeCore core, {
     Map<String, String> stored = const {},
   }) async {
+    // A phone is in touch mode: no keyboard focus highlight (the tests default to traditional mode, which draws it).
+    // flutter_test paints every elevation shadow (the FAB's, the menu's) as a solid black block; a device draws them soft.
+    // (the binding checks that the flag is back to its default, solid shadows, when the test ends)
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = true);
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTouch;
     final models = AppModels(
       core: core,
       settings: await Settings.load(
@@ -54,6 +62,11 @@ Future<List<String>> screensFlow(
 
   Future<void> shot(String name) async {
     await settle();
+    // Vector assets load on the real event loop: let them arrive before the frame is read.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
     await capture(name);
   }
 
@@ -206,6 +219,11 @@ Future<List<String>> screensFlow(
     core.emit(vpnOn);
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
+    await tap(find.text('Change icon'));
+    await shot('09b-machine-icon-picker');
+    await tester.tapAt(const Offset(10, 10)); // the scrim closes it
+    await settle();
+    await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Open in browser'));
     await shot('10-browser-http');
   });
@@ -240,7 +258,9 @@ Future<List<String>> screensFlow(
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
     await tap(find.text('Connected'));
-    await shot('13d-machine-info');
+    await shot('13d-machine-info-addresses-vpn-off');
+    core.emit(vpnOn);
+    await shot('13f-machine-info-addresses-vpn-on');
     await tap(find.textContaining('Files').first);
     await shot('13e-details-files');
     await tester.pageBack();
@@ -412,7 +432,7 @@ Future<List<String>> screensFlow(
     await tap(find.text('Browser HTTPS'));
     await shot('24-certificate-installed');
 
-    // The console's global pages, and the quick terminal.
+    // The console's global pages, and the new terminal.
   });
 
   await step(() async {
@@ -450,8 +470,80 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Quick terminal'));
-    await shot('29-quick-terminal');
+    await tap(find.text('Details'));
+    await tap(find.text('New terminal'));
+    await shot('29-new-terminal');
+  });
+
+  // The app-polish batch: Private DNS, the account sheet, the terminal theme, a remote file's share link.
+  await step(() async {
+    core = home();
+    await boot(core);
+    core.emit(
+      const VpnEvent(VpnState(VpnPhase.off, privateDns: 'dns.example.test')),
+    );
+    await shot('30-private-dns-notice');
+  });
+
+  await step(() async {
+    core = home()
+      ..savedAccounts = [
+        const SavedAccount(
+          id: 'slot-ada',
+          email: 'ada@example.test',
+          displayName: 'Ada',
+          current: true,
+        ),
+        const SavedAccount(id: 'slot-grace', email: 'grace@example.test'),
+      ];
+    await boot(core);
+    await tap(find.byTooltip('Account and settings'));
+    await tap(find.text('ada@example.test').first);
+    await shot('31-settings-account-sheet');
+  });
+
+  await step(() async {
+    core = home();
+    await boot(core);
+    await tap(find.byTooltip('Account and settings'));
+    await tap(find.text('Terminal settings'));
+    await shot('32-terminal-settings-theme');
+    await tap(find.text('Theme'));
+    await shot('32b-terminal-theme-picker');
+  });
+
+  // The list opens on the theme in use, far down: Solarized Light.
+  await step(() async {
+    core = home();
+    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    await tap(find.byTooltip('Account and settings'));
+    await tap(find.text('Terminal settings'));
+    await tap(find.text('Theme'));
+    await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
+  await step(() async {
+    core = home()
+      ..remoteFiles = [
+        RemoteFile(
+          id: 'f1',
+          name: 'backup.tar',
+          size: 2048,
+          receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+        const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
+      ];
+    await boot(core);
+    await goTo('Files');
+    await tap(find.text('Inbox of This device'));
+    await tap(
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('nas')),
+    );
+    await shot('33-remote-inbox');
+    await tap(find.byTooltip('Actions for backup.tar'));
+    await tap(find.text('Share link…'));
+    await tap(find.text('Create link'));
+    await shot('33b-share-link-dialog');
   });
   return failures;
 }

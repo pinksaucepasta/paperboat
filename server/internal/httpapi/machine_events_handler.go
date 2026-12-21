@@ -83,7 +83,7 @@ type machineEventsResponse struct {
 // Authentication is the renewable machine identity and a detached proof, as for other host calls.
 func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerifier, signing MachineEventSigning, presence machinePresenceToucher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, body, ok := readMachineEventsRequest(w, r)
+		request, body, ok := readMachineEventsRequest(w, r, machineevents.ValidTopic)
 		if !ok {
 			return
 		}
@@ -120,7 +120,7 @@ func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerif
 }
 
 // readMachineEventsRequest validates the request framing shared by both ways of authenticating.
-func readMachineEventsRequest(w http.ResponseWriter, r *http.Request) (machineEventsRequest, []byte, bool) {
+func readMachineEventsRequest(w http.ResponseWriter, r *http.Request, validTopic func(string) bool) (machineEventsRequest, []byte, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
@@ -134,12 +134,13 @@ func readMachineEventsRequest(w http.ResponseWriter, r *http.Request) (machineEv
 	}
 	var request machineEventsRequest
 	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	decoder.DisallowUnknownFields() // every client sends only "topics"
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Topics == nil {
 		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 		return machineEventsRequest{}, nil, false
 	}
 	for name, generation := range request.Topics {
-		if !machineevents.ValidTopic(name) || generation < 0 {
+		if !validTopic(name) || generation < 0 {
 			writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 			return machineEventsRequest{}, nil, false
 		}
@@ -185,7 +186,7 @@ func machineEventsWaitForUser(machines machineLookup, waiter machineEventWaiter,
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		request, body, ok := readMachineEventsRequest(w, r)
+		request, body, ok := readMachineEventsRequest(w, r, machineevents.ValidTopic)
 		if !ok {
 			return
 		}
@@ -202,9 +203,63 @@ func machineEventsWaitForUser(machines machineLookup, waiter machineEventWaiter,
 	}
 }
 
+// AccountEventsPath is the signed-in account's own wait (the phone app holds one): the same long poll as a machine's,
+// for the account topics (machineevents.ValidAccountTopic) of everything the account lists. Like Tailscale's single map
+// poll per node (control/controlclient/map.go), it answers only which topics moved, so the client re-reads just those.
+const AccountEventsPath = "/v1/account/events/wait"
+
+type accountEventWaiter interface {
+	WaitAccount(ctx context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
+}
+
+// accountEventsWait answers 200 with the topics whose generation differs from the caller's, or 204 after
+// machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another. It covers
+// the whole account, never a workspace, so a workspace selector is refused, and so is an API token (directly or as a
+// session started from one): a token is pinned to a workspace this answer would not honor.
+func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		if principal.APIToken != nil || principal.Client != nil && principal.Client.APITokenID != "" {
+			writeError(w, r, http.StatusForbidden, "device_session_required", "Account events are for a signed-in app; API tokens cannot use them.")
+			return
+		}
+		if r.URL.Query().Has("workspace") {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Account events cover the whole account; remove the workspace selector.")
+			return
+		}
+		request, _, ok := readMachineEventsRequest(w, r, machineevents.ValidAccountTopic)
+		if !ok {
+			return
+		}
+		changed, err := waiter.WaitAccount(r.Context(), principal.User.ID, request.Topics, machineevents.MaxWait)
+		if err != nil {
+			if errors.Is(err, machineevents.ErrTooManyWaits) {
+				w.Header().Set("Retry-After", "5")
+				writeError(w, r, http.StatusTooManyRequests, "account_events_limit", "This account already holds the most event waits it may. Close the other app or wait a few seconds.")
+				return
+			}
+			if errors.Is(err, r.Context().Err()) {
+				w.WriteHeader(statusClientClosedRequest)
+				return
+			}
+			writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Account events are temporarily unavailable.", "unchanged", true, "retry", err)
+			return
+		}
+		if len(changed) == 0 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, machineEventsResponse{Topics: changed})
+	}
+}
+
 // isMachineEventsWait reports whether path is one of the long-held event waits.
 func isMachineEventsWait(path string) bool {
-	if path == MachineEventsPath {
+	if path == MachineEventsPath || path == AccountEventsPath {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/v1/machines/")

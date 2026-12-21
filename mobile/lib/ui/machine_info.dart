@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
+import '../state/app_models.dart';
 import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
@@ -50,10 +51,19 @@ class MachineInfo extends StatelessWidget {
             ),
       children: [
         _Field('Owner', m.shared ? 'Shared with you' : 'You'),
-        if (m.dnsName != null) _Field('Address', m.dnsName!, copy: true),
-        if (m.address != null) _Field('IP', m.address!, copy: true),
+        // Where each address opens, as icons: the name on both, the VPN address on this phone (VPN on), the local one
+        // only on a computer running pb (it is that computer's loopback).
+        if (m.dnsName != null)
+          _AddressRow('Address', m.dnsName!, phone: true, computer: true),
+        if (m.address != null)
+          _AddressRow('IP', m.address!, phone: true, computer: false),
         if (m.localAddress != null)
-          _Field('Local address', m.localAddress!, copy: true),
+          _AddressRow(
+            'Local address',
+            m.localAddress!,
+            phone: false,
+            computer: true,
+          ),
         if (os.isNotEmpty) _Field('OS', os),
         if (m.version != null) _Field('Version', m.version!, mono: true),
         if (m.workspaceRoot != null)
@@ -112,6 +122,94 @@ class _Field extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// An address with where it works, as icons next to its label: a phone (this phone, while the VPN is on; dimmed
+/// when it is off) and a computer (one running pb). Each icon says so to a screen reader and on a long press.
+class _AddressRow extends StatelessWidget {
+  const _AddressRow(
+    this.label,
+    this.value, {
+    required this.phone,
+    required this.computer,
+  });
+
+  final String label;
+  final String value;
+  final bool phone;
+  final bool computer;
+
+  static const phoneHint = 'Works on this phone with the VPN on';
+  static const computerHint = 'Works on a computer with pb';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final models = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: models.vpn,
+      builder: (context, _) {
+        final vpnOn = models.vpn.state.phase == VpnPhase.on;
+        Widget mark(IconData icon, String hint, {bool dim = false}) => Padding(
+          padding: const EdgeInsets.only(left: Space.x2),
+          child: Tooltip(
+            message: hint,
+            child: Semantics(
+              label: dim ? '$hint. The VPN is off' : hint,
+              excludeSemantics: true,
+              child: Icon(
+                icon,
+                size: 16,
+                color: dim
+                    ? cs.onSurfaceVariant.withValues(alpha: 0.35)
+                    : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        );
+        return Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.only(left: Space.x4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          label,
+                          style: text.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        if (phone)
+                          mark(Icons.smartphone, phoneHint, dim: !vpnOn),
+                        if (computer) mark(Icons.computer, computerHint),
+                      ],
+                    ),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.mono().copyWith(color: cs.onSurface),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Copy $label',
+                onPressed: () => copyText(context, value, label.toLowerCase()),
+                icon: const Icon(Icons.content_copy, size: 20),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

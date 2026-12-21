@@ -2,12 +2,12 @@
 INSERT INTO user_machine_pairings (
   id, verifier_hash, user_code, requested_alias, platform, architecture,
   workspace_root, runtime_versions, public_identity_key, ssh_user, ssh_port,
-  can_reuse_runtime_identity, keep_awake, installation_state, generation, expires_at, replaces_machine_id, alias_explicit
+  can_reuse_runtime_identity, keep_awake, installation_state, generation, expires_at, replaces_machine_id, alias_explicit, device_type_detected
 ) VALUES (
   sqlc.arg(id), sqlc.arg(verifier_hash), sqlc.arg(user_code), sqlc.arg(requested_alias),
   sqlc.arg(platform), sqlc.arg(architecture), sqlc.arg(workspace_root), sqlc.arg(runtime_versions), sqlc.arg(public_identity_key),
   sqlc.narg(ssh_user), sqlc.narg(ssh_port), sqlc.arg(can_reuse_runtime_identity), sqlc.arg(keep_awake),
-  'awaiting_approval', 1, sqlc.arg(expires_at), sqlc.narg(replaces_machine_id), sqlc.arg(alias_explicit)
+  'awaiting_approval', 1, sqlc.arg(expires_at), sqlc.narg(replaces_machine_id), sqlc.arg(alias_explicit), sqlc.narg(device_type_detected)
 ) RETURNING *;
 
 -- name: CreateAuthenticatedMachineInstallationPairing :one
@@ -71,7 +71,7 @@ SET state='pending',installation_state='awaiting_approval',
     platform=sqlc.arg(platform),architecture=sqlc.arg(architecture),workspace_root=sqlc.arg(workspace_root),
     runtime_versions=sqlc.arg(runtime_versions),public_identity_key=sqlc.arg(public_identity_key),
     ssh_user=sqlc.arg(ssh_user),ssh_port=sqlc.arg(ssh_port),
-    can_reuse_runtime_identity=sqlc.arg(can_reuse_runtime_identity),keep_awake=sqlc.arg(keep_awake),replaces_machine_id=sqlc.narg(replaces_machine_id),alias_explicit=sqlc.arg(alias_explicit),updated_at=now()
+    can_reuse_runtime_identity=sqlc.arg(can_reuse_runtime_identity),keep_awake=sqlc.arg(keep_awake),replaces_machine_id=sqlc.narg(replaces_machine_id),alias_explicit=sqlc.arg(alias_explicit),device_type_detected=sqlc.narg(device_type_detected),updated_at=now()
 WHERE id=sqlc.arg(id) AND state='awaiting_bootstrap' AND installation_state='awaiting_bootstrap' AND expires_at>now()
 RETURNING *;
 
@@ -292,11 +292,11 @@ SELECT count(*)::bigint FROM expired;
 -- name: CreateEnrolledMachine :one
 INSERT INTO user_machines (
   id, user_id, environment_id, alias, platform, architecture, workspace_root,
-  state, seat_state, runtime_versions, configured_capabilities, public_identity_key, enrolled_at
+  state, seat_state, runtime_versions, configured_capabilities, public_identity_key, enrolled_at, device_type_detected
 ) VALUES (
   sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(environment_id), sqlc.arg(alias),
   sqlc.arg(platform), sqlc.arg(architecture), sqlc.arg(workspace_root),
-  'offline', 'released', sqlc.arg(runtime_versions), sqlc.arg(configured_capabilities), sqlc.arg(public_identity_key), now()
+  'offline', 'released', sqlc.arg(runtime_versions), sqlc.arg(configured_capabilities), sqlc.arg(public_identity_key), now(), sqlc.narg(device_type_detected)
 ) RETURNING *;
 
 -- name: OptInUserMachineKeepAwake :one
@@ -544,6 +544,21 @@ WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND
 UPDATE user_machines
 SET alias = sqlc.arg(alias), updated_at = now(), version = version + 1
 WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+RETURNING *;
+
+-- name: SetUserMachineDeviceTypeOverride :one
+-- Same permission as RenameUserMachine: whoever may manage the machine may pick its device type. NULL = Automatic.
+UPDATE user_machines
+SET device_type_override = sqlc.narg(device_type_override), updated_at = now(), version = version + 1
+WHERE id = sqlc.arg(id) AND machine_management_allowed(sqlc.arg(user_id),id) AND deleted_at IS NULL
+RETURNING *;
+
+-- name: SetUserMachineDeviceTypeDetected :one
+UPDATE user_machines
+SET device_type_detected = sqlc.narg(device_type_detected),
+    updated_at = CASE WHEN device_type_detected IS DISTINCT FROM sqlc.narg(device_type_detected) THEN now() ELSE updated_at END,
+    version = CASE WHEN device_type_detected IS DISTINCT FROM sqlc.narg(device_type_detected) THEN version + 1 ELSE version END
+WHERE id = sqlc.arg(id) AND deleted_at IS NULL
 RETURNING *;
 
 -- name: GetUserMachineAvailabilityOperation :one

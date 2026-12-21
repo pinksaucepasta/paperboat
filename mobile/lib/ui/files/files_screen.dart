@@ -8,10 +8,11 @@ import '../../state/errors.dart';
 import '../../state/files_model.dart';
 import '../../state/machines_model.dart';
 import '../../theme/space.dart';
+import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
 import '../../widgets/section_header.dart';
-import '../../widgets/skeleton.dart';
+import '../../widgets/row_skeletons.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
@@ -132,19 +133,7 @@ class _FilesScreenState extends State<FilesScreen> {
   List<Widget> _inbox(BuildContext context, FilesModel files) {
     switch (files.inboxState) {
       case LoadState.loading:
-        return [
-          for (var i = 0; i < 3; i++)
-            const TapRow(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Skeleton(width: 160, height: 16),
-                  SizedBox(height: Space.x2),
-                  Skeleton(width: 100, height: 13),
-                ],
-              ),
-            ),
-        ];
+        return const [DelayedSkeleton(child: TwoLineListSkeleton(rows: 3))];
       case LoadState.failed:
         return [
           SizedBox(

@@ -36,6 +36,19 @@ abstract class Core {
 
   Future<MachineList> machines();
 
+  /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
+  Future<void> setDeviceType(String machineId, String deviceType);
+
+  /// Whether the app is on screen: the core's account long poll (the `data.changed` events) runs only then.
+  Future<void> setForeground(bool foreground);
+
+  /// The machine list as it was when last read, kept on the device so the app opens on it before the network answers;
+  /// null when nothing is kept.
+  Future<MachineList?> cachedMachines();
+
+  /// Forgets what [cachedMachines] keeps: it belongs to the account and workspace that were in use.
+  Future<void> forgetCached();
+
   Future<List<TerminalSession>> terminalSessions(String machineId);
 
   /// One page of the console's Terminals list; [offset] is the previous page's `next`. [closed] lists closed ones.
@@ -62,6 +75,18 @@ abstract class Core {
     int limit = 50,
     String? cursor,
   });
+
+  /// The first page of each list as it was when last read (no search), kept on the device like [cachedMachines]; null
+  /// when nothing is kept.
+  Future<Paged<TerminalRow>?> keptTerminals({
+    String? machineId,
+    bool closed = false,
+  });
+  Future<Paged<PreviewLink>?> keptPreviews({
+    String? machineId,
+    String state = 'active',
+  });
+  Future<Paged<TunnelLink>?> keptTunnels({String? machineId});
 
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();
@@ -94,6 +119,9 @@ abstract class Core {
   Future<InboxList> inboxList();
   Future<void> inboxOpen(String id);
   Future<void> inboxShare(String id);
+
+  /// Offers [text] (a share link) to another app, in Android's share sheet.
+  Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
   /// Copies a received file to the device's shared storage (Downloads) and returns the name it was saved under.

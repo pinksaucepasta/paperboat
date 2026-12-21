@@ -10,12 +10,14 @@ import '../../theme/app_theme.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/protected_screen.dart';
+import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
 import 'terminal_settings_screen.dart';
+import 'terminal_themes.dart';
 import 'terminal_view.dart';
 
 enum _Action { selectAll, links, larger, smaller, settings, close, end }
@@ -161,18 +163,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
-    final machineId = widget.machineId;
+    final messenger = ScaffoldMessenger.of(context);
+    // The last tab: leave first, so the screen is not left empty while the session closes on the machine.
+    if (hub.tabsFor(widget.machineId).length == 1) Navigator.of(context).pop();
     try {
       await (end ? hub.end(tab.handle) : hub.close(tab.handle));
     } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
+      showMessageOn(messenger, errorText(e));
     }
-    if (mounted && hub.tabsFor(machineId).isEmpty) Navigator.of(context).pop();
   }
 
   Future<void> _confirmEnd(TerminalTab tab) async {
-    final sure = await showDialog<bool>(
-      context: context,
+    final sure = await showAppDialog<bool>(
+      context,
       builder: (context) => AlertDialog(
         title: const Text('End this session?'),
         content: const Text('Programs running in it stop.'),
@@ -285,6 +288,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
   ];
 
   Widget _body(BuildContext context, AppModels models, TerminalTab? tab) {
+    final theme = resolveTerminalTheme(
+      models.terminalPrefs.themeId,
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
     if (tab == null) {
       if (_openError != null) {
         return LoadError(
@@ -293,10 +300,22 @@ class _TerminalScreenState extends State<TerminalScreen> {
           onRetry: _retry,
         );
       }
-      return const Center(child: CircularProgressIndicator());
+      // The terminal's own black from the first frame, so it does not turn from the app's colour to black on attach;
+      // a screen that is closing (no tab left, not opening) stays blank.
+      return ColoredBox(
+        color: theme.backgroundColor,
+        child: _opening
+            ? TerminalOverlay(
+                phase: TerminalPhase.connecting,
+                online: models.session.online,
+                onReconnect: () {},
+                onClose: () {},
+                background: theme.backgroundColor,
+                foreground: theme.foregroundColor,
+              )
+            : null,
+      );
     }
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     // Each terminal's native view has its own latch, so a tab switch shows it cleared.
     if (_latchHandle != tab.handle) {
       _latchHandle = tab.handle;
@@ -312,7 +331,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
         Expanded(
           child: Container(
-            color: cs.surface,
+            color: theme.backgroundColor,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -324,7 +343,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                         TerminalViewRequest(
                           handle: tab.handle,
                           fontSize: models.settings.fontSize,
-                          dark: dark,
+                          theme: theme,
                           label:
                               models.machines.byId(widget.machineId)?.alias ??
                               '',
@@ -347,6 +366,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     online: models.session.online,
                     onReconnect: () => _reconnect(tab),
                     onClose: () => _closeTab(tab, end: false),
+                    background: theme.backgroundColor,
+                    foreground: theme.foregroundColor,
                   ),
                 ),
               ],
@@ -457,7 +478,7 @@ class _TabChip extends StatelessWidget {
       TerminalPhase.attached => cs.success,
       TerminalPhase.connecting || TerminalPhase.reconnecting => cs.warning,
       TerminalPhase.failed => cs.error,
-      _ => cs.onSurfaceVariant.withValues(alpha: 0.35),
+      _ => cs.outline,
     };
     return Semantics(
       button: true,
@@ -472,7 +493,6 @@ class _TabChip extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: Space.x3),
           decoration: BoxDecoration(
-            color: selected ? cs.secondaryContainer : null,
             border: selected
                 ? Border(bottom: BorderSide(color: cs.primary, width: 2))
                 : null,
@@ -488,9 +508,10 @@ class _TabChip extends StatelessWidget {
                   tab.name.isEmpty ? 'Terminal' : tab.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.mono(size: 13).copyWith(
-                    color: selected ? cs.onSurface : cs.onSurfaceVariant,
-                  ),
+                  style: AppText.mono(size: 13, weight: selected ? 600 : 400)
+                      .copyWith(
+                        color: selected ? cs.onSurface : cs.onSurfaceVariant,
+                      ),
                 ),
               ),
             ],
@@ -518,7 +539,7 @@ class _Title extends StatelessWidget {
         Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         Text(
           '${path!.label} · end-to-end encrypted',
-          style: text.labelSmall?.copyWith(
+          style: text.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),

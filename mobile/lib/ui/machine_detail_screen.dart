@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../state/page_cache.dart';
 import '../theme/space.dart';
+import '../widgets/device_icon.dart';
 import '../widgets/reason_card.dart';
 import 'browser_sheet.dart';
 import 'files/machine_files.dart';
@@ -64,23 +66,49 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    final core = AppScope.read(context).core;
+    final models = AppScope.read(context);
+    final core = models.core;
+    _pages = models.pages;
+    // The counts seen last show at once, and are read again behind them.
+    _terminals = _canTerminal ? _seen('terminals') : 0;
+    _previews = _seen('previews');
+    _tunnels = _seen('tunnels');
     if (_canTerminal) {
       _count(
+        'terminals',
         core.terminalsList(machineId: _m.id, limit: 1),
         (n) => _terminals = n,
       );
-    } else {
-      _terminals = 0;
     }
-    _count(core.previewsList(machineId: _m.id, limit: 1), (n) => _previews = n);
-    _count(core.tunnelsList(machineId: _m.id, limit: 1), (n) => _tunnels = n);
+    _count(
+      'previews',
+      core.previewsList(machineId: _m.id, limit: 1),
+      (n) => _previews = n,
+    );
+    _count(
+      'tunnels',
+      core.tunnelsList(machineId: _m.id, limit: 1),
+      (n) => _tunnels = n,
+    );
   }
 
-  void _count(Future<Paged<Object?>> page, void Function(int) set) =>
-      page.then((p) {
-        if (mounted) setState(() => set(p.total));
-      }, onError: (Object _) {});
+  late final PageCache _pages;
+
+  int? _seen(String kind) =>
+      _pages.read<Object?>('count:$kind:${_m.id}')?.total;
+
+  void _count(
+    String kind,
+    Future<Paged<Object?>> page,
+    void Function(int) set,
+  ) {
+    final scope = _pages.scope;
+    page.then((p) {
+      if (!mounted || scope != _pages.scope) return;
+      _pages.write<Object?>('count:$kind:${_m.id}', p, scope: scope);
+      setState(() => set(p.total));
+    }, onError: (Object _) {});
+  }
 
   @override
   void dispose() {
@@ -106,7 +134,22 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     final canTerminal = _canTerminal;
     return Scaffold(
       appBar: AppBar(
-        title: Text(m.alias),
+        title: Row(
+          children: [
+            DeviceIcon(
+              m.deviceType,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: Space.x2),
+            Flexible(
+              child: Text(
+                m.alias,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Send files',

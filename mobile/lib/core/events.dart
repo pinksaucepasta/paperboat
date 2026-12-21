@@ -26,6 +26,11 @@ sealed class CoreEvent {
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
+      'data.changed' => DataChangedEvent({
+        if (j['kinds'] case final List<Object?> kinds)
+          for (final k in kinds)
+            if (k is String) k,
+      }),
       'workspace' => WorkspaceEvent(
         id: asText(j['id']) ?? '',
         name: asText(j['name']) ?? '',
@@ -108,4 +113,11 @@ final class WorkspaceEvent extends CoreEvent {
 final class NetworkEvent extends CoreEvent {
   const NetworkEvent(this.online);
   final bool online;
+}
+
+/// The server says some of the account's data moved: [kinds] names it ('machines', 'terminals', 'previews',
+/// 'tunnels'); the app reads those again.
+final class DataChangedEvent extends CoreEvent {
+  const DataChangedEvent(this.kinds);
+  final Set<String> kinds;
 }
