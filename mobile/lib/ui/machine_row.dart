@@ -9,7 +9,7 @@ import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction { terminal, newTerminal, browser, files, details, copyName }
+enum MachineAction { terminal, browser, files, details, copyName }
 
 /// A machine: tap opens its terminal at once (ConnectBot, Termius); the ⋮ menu or a long press holds the rest
 /// (Tailscale). The leading tile says a terminal is ready; a line under the name says why one is not.
@@ -127,10 +127,6 @@ class _MachineRowState extends State<MachineRow> {
                 const PopupMenuItem(
                   value: MachineAction.terminal,
                   child: Text('Open terminal'),
-                ),
-                const PopupMenuItem(
-                  value: MachineAction.newTerminal,
-                  child: Text('New terminal'),
                 ),
                 const PopupMenuItem(
                   value: MachineAction.browser,

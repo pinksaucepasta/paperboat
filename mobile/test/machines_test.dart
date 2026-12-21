@@ -518,7 +518,6 @@ void main() {
     await settle(tester);
     for (final item in [
       'Open terminal',
-      'New terminal',
       'Open in browser',
       'Send files',
       'Details',
@@ -526,6 +525,9 @@ void main() {
     ]) {
       expect(find.text(item), findsOneWidget);
     }
+    // One way to start a new shell: the machine page's New terminal, not a second entry here.
+    expect(find.text('New terminal'), findsNothing);
+    expect(find.text('Quick terminal'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await settle(tester);
     expect(find.text('Open in browser'), findsNothing);

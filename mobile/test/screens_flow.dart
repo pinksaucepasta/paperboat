@@ -453,6 +453,7 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Details'));
     await tap(find.text('New terminal'));
     await shot('29-new-terminal');
   });

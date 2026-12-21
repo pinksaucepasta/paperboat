@@ -372,30 +372,6 @@ void main() {
     expect(models.terminals.tabsFor('m1').length, 1);
   });
 
-  testWidgets(
-    'New terminal in the machine menu adds a tab and reuses no session',
-    (tester) async {
-      final models = await openTerminal(tester);
-      final core = coreOf(models);
-      expect(models.terminals.tabsFor('m1').length, 1);
-      await tester.pageBack();
-      await settle(tester);
-      await tester.pageBack();
-      await settle(tester);
-      await tester.tap(find.byTooltip('Actions for nas'));
-      await settle(tester);
-      await tester.tap(find.text('New terminal'));
-      await settle(tester);
-      // Two sessions were started, none resumed, and the second is the tab in front.
-      expect(core.calls.where((c) => c == 'terminal.open new').length, 2);
-      expect(core.calls.where((c) => c.startsWith('terminal.open s')), isEmpty);
-      final tabs = models.terminals.tabsFor('m1');
-      expect(tabs.length, 2);
-      expect(find.text('terminal h2'), findsOneWidget);
-      expect(find.text('Quick terminal'), findsNothing);
-    },
-  );
-
   testWidgets('New terminal on the details starts another session', (
     tester,
   ) async {
