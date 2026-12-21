@@ -542,17 +542,39 @@ func (c *helperTerminalConn) reportLinkState(stalled bool) {
 
 func (c *helperTerminalConn) watchSilence() {
 	defer safego.Report()
-	ticker := time.NewTicker(min(time.Second, c.stallAfter/4))
+	interval := min(time.Second, c.stallAfter/4)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	previous := time.Now()
 	for {
 		select {
 		case <-c.done:
 			return
-		case now := <-ticker.C:
-			if now.Sub(time.Unix(0, c.lastMessage.Load())) > c.stallAfter {
-				c.reportLinkState(true)
+		case <-ticker.C:
+			now := time.Now()
+			c.checkSilence(now, previous, interval)
+			previous = now
+		}
+	}
+}
+
+// checkSilence reports the host silent once nothing came from it for stallAfter. A tick far later than the ticker's
+// interval means this process was not running (Android freezes an app in the background), so nothing could be heard
+// meanwhile: that time is left out of the silence, or switching apps for a moment made every terminal reconnect.
+// Silence before and after it still counts. Tailscale's netmon also reads a late timer as a process that slept
+// (~/ref/tailscale/net/netmon/netmon.go:736 checkWallTimeAdvanceLocked).
+func (c *helperTerminalConn) checkSilence(now, previousTick time.Time, interval time.Duration) {
+	if away := now.Sub(previousTick) - interval; away > 2*interval {
+		for { // forward only, never past now: readLoop may have stored a newer message meanwhile
+			last := c.lastMessage.Load()
+			next := max(last, min(last+int64(away), now.UnixNano()))
+			if c.lastMessage.CompareAndSwap(last, next) {
+				break
 			}
 		}
+	}
+	if now.Sub(time.Unix(0, c.lastMessage.Load())) > c.stallAfter {
+		c.reportLinkState(true)
 	}
 }
 
