@@ -49,9 +49,9 @@ TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": 
          "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
          "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
 
-OSES = ("macos-latest", "windows-latest", "windows-11-arm")
+OSES = ("macos-26", "windows-latest", "windows-11-arm")
 PACKAGES = {"linux-amd64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm", "windows-amd64": "windows-2025",
-            "windows-arm64": "windows-11-arm", "darwin-arm64": "blacksmith-6vcpu-macos-26"}
+            "windows-arm64": "windows-11-arm", "darwin-arm64": "macos-26"}
 
 # Groups that run no `go test` of a module and only build binaries from it (or read one file of it) are keyed by the Go source the jobs
 # compile, not by the module: a *.go file of a Go area that no build below compiles is no input of the group (like Go's build cache key and
