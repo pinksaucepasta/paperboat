@@ -447,16 +447,12 @@ func withholdBlocked(ctx context.Context, store *db.DB, decisions *[]wire.Ingres
 			return nil, err
 		}
 	}
-	// A banned owner's name is never served: those among this edge's decisions are withheld whatever the list's size.
-	withheld, err := bannedAmong(ctx, store, names)
-	if err != nil {
-		return nil, err
-	}
+	// The list covers every banned owner's name, so it also withholds those among this edge's decisions.
 	listed, err := bannedOwnerHostnames(ctx, store)
 	if err != nil {
 		return nil, err
 	}
-	for _, host := range append(withheld, listed...) {
+	for _, host := range listed {
 		if !taken[host] {
 			taken[host] = true
 			blocked = append(blocked, wire.IngressBlock{Hostname: host})
@@ -467,38 +463,31 @@ func withholdBlocked(ctx context.Context, store *db.DB, decisions *[]wire.Ingres
 	return blocked, nil
 }
 
-const bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
+// bannedOwnerHostnamesSQL reads the bans first (two arrays, evaluated once): joined to bans row by row, it compared every
+// endpoint ever kept (32,000 on prod) with an empty ban list, 67 ms on each edge pull.
+var bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
  SELECT r.hostname FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id AND e.desired_state='active'
-  JOIN bans b ON b.lifted_at IS NULL AND ((b.subject_kind='user' AND b.subject_id=e.account_id) OR (b.subject_kind='team' AND b.subject_id=e.owner_team_id))
+  WHERE ` + bannedOwner("e") + `
  UNION ALL
  SELECT substring(p.endpoint from 9) FROM preview_leases p
-  JOIN bans b ON b.lifted_at IS NULL AND ((b.subject_kind='user' AND b.subject_id=p.account_id) OR (b.subject_kind='team' AND b.subject_id=p.owner_team_id))
-  WHERE p.terminal_state='active' AND p.endpoint LIKE 'https://%'
+  WHERE p.terminal_state='active' AND p.endpoint LIKE 'https://%' AND ` + bannedOwner("p") + `
  UNION ALL
  SELECT d.hostname FROM tunnel_domains d JOIN tunnels t ON t.id=d.tunnel_id AND t.account_id=d.account_id
-  JOIN bans b ON b.lifted_at IS NULL AND ((b.subject_kind='user' AND b.subject_id=t.account_id) OR (b.subject_kind='team' AND b.subject_id=t.owner_team_id))
-  WHERE d.deleted_at IS NULL
+  WHERE d.deleted_at IS NULL AND ` + bannedOwner("t") + `
  UNION ALL
  SELECT d.hostname FROM preview_domains d JOIN preview_leases p ON p.id=d.preview_id AND p.account_id=d.account_id
-  JOIN bans b ON b.lifted_at IS NULL AND ((b.subject_kind='user' AND b.subject_id=p.account_id) OR (b.subject_kind='team' AND b.subject_id=p.owner_team_id))
-  WHERE p.terminal_state='active' AND d.deleted_at IS NULL
-) h WHERE hostname IS NOT NULL`
+  WHERE p.terminal_state='active' AND d.deleted_at IS NULL AND ` + bannedOwner("p") + `
+) h WHERE hostname IS NOT NULL ORDER BY hostname`
+
+// bannedOwner is the SQL test that the account or team owning alias's row is under a running ban.
+func bannedOwner(alias string) string {
+	return `(` + alias + `.account_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='user'))
+   OR ` + alias + `.owner_team_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='team')))`
+}
 
 // bannedOwnerHostnames lists the hostnames of the previews and tunnels of accounts and teams under a running ban.
 func bannedOwnerHostnames(ctx context.Context, store *db.DB) ([]string, error) {
-	return hostnames(ctx, store, bannedOwnerHostnamesSQL+` ORDER BY hostname`)
-}
-
-// bannedAmong returns those of names whose owner is under a running ban.
-func bannedAmong(ctx context.Context, store *db.DB, names []string) ([]string, error) {
-	if len(names) == 0 {
-		return nil, nil
-	}
-	return hostnames(ctx, store, bannedOwnerHostnamesSQL+` AND hostname = ANY($1::text[])`, names)
-}
-
-func hostnames(ctx context.Context, store *db.DB, query string, args ...any) ([]string, error) {
-	rows, err := store.Pool().Query(ctx, query, args...)
+	rows, err := store.Pool().Query(ctx, bannedOwnerHostnamesSQL)
 	if err != nil {
 		return nil, err
 	}
