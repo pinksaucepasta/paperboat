@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
+import '../state/list_refresh.dart';
 import '../state/machines_model.dart';
 import '../state/page_cache.dart';
 import '../theme/app_theme.dart';
@@ -122,6 +123,8 @@ class _PagedListState<T> extends State<PagedList<T>>
   var _generation = 0; // a late answer to an older search or filter is dropped
   Timer? _debounce;
   late final PageCache _cache;
+  late final ListRefresh _lists;
+  var _pagedFurther = false;
 
   /// Why the refresh behind a list shown from memory failed; the rows stay.
   String? _refreshError;
@@ -134,14 +137,26 @@ class _PagedListState<T> extends State<PagedList<T>>
   @override
   void initState() {
     super.initState();
-    _cache = AppScope.read(context).pages;
+    final models = AppScope.read(context);
+    _cache = models.pages;
+    _lists = models.lists..addListener(_listsMoved);
     final seen = _cache.read<T>(_key);
     if (seen != null) _show(seen);
     _fetch();
   }
 
+  /// The app asks for a quiet read: it came back to the front, or the core says this kind of list moved. A list the
+  /// person has paged further keeps its rows (it would jump back to the first page).
+  void _listsMoved() {
+    final kind = widget.cacheKey.split(':').first;
+    if (_lists.covers(kind) && !_pagedFurther && _state == LoadState.ready) {
+      unawaited(_load(keep: true));
+    }
+  }
+
   @override
   void dispose() {
+    _lists.removeListener(_listsMoved);
     _debounce?.cancel();
     super.dispose();
   }
@@ -166,6 +181,7 @@ class _PagedListState<T> extends State<PagedList<T>>
   /// Puts [page] on screen as the list; the caller makes it a setState when the widget is built.
   void _show(Paged<T> page) {
     _items = [...page.items];
+    _pagedFurther = false;
     _total = page.total;
     _next = page.next;
     _wasLong = _wasLong || page.total > searchFrom;
@@ -236,6 +252,7 @@ class _PagedListState<T> extends State<PagedList<T>>
       }
       setState(() {
         _items = [..._items, ...page.items];
+        _pagedFurther = true;
         _total = page.total;
         _next = page.next;
         _moreBusy = false;

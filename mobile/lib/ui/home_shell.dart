@@ -8,6 +8,7 @@ import '../state/errors.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/fade_on_change.dart';
 import '../widgets/states.dart';
 import 'app_drawer.dart';
 import 'files/choose_machine_sheet.dart';
@@ -36,6 +37,7 @@ class _HomeShellState extends State<HomeShell> {
   late final AppModels _models;
   final _search = TextEditingController();
   var _page = Destination.machines;
+  final _visited = {Destination.machines};
   late int _generation;
   final _scaffold = GlobalKey<ScaffoldState>();
 
@@ -71,10 +73,13 @@ class _HomeShellState extends State<HomeShell> {
     final asking = _asking;
     if (asking != null) _models.files.addIncoming(asking);
     _generation = workspace.generation;
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    _models.routes.closeAboveFirst();
     _scaffold.currentState?.closeDrawer(); // a drawer is no route of its own
     _search.clear();
-    setState(() => _page = Destination.machines);
+    setState(() {
+      _page = Destination.machines;
+      _visited.removeWhere((d) => d != Destination.machines);
+    });
     final notice = workspace.takeNotice();
     if (notice != null) showMessage(context, notice);
     unawaited(_files());
@@ -98,6 +103,11 @@ class _HomeShellState extends State<HomeShell> {
 
   void _select(Destination d) {
     Navigator.of(context).pop(); // the drawer
+    if (d != _page) {
+      _models.lists.refresh({d.name});
+      if (d == Destination.machines)
+        unawaited(_models.machines.load(silent: true));
+    }
     setState(() => _page = d);
   }
 
@@ -183,13 +193,29 @@ class _HomeShellState extends State<HomeShell> {
     ),
   );
 
-  Widget _body() => switch (_page) {
+  Widget _pageFor(Destination d) => switch (d) {
     Destination.machines => MachinesScreen(search: _search),
     Destination.terminals => const TerminalsList(),
     Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
     Destination.files => const FilesScreen(),
   };
+
+  /// Every page opened so far stays built (its list, scroll and search are as it was left); the first visit builds
+  /// it. A page chosen again reads quietly behind what it shows.
+  Widget _body() {
+    _visited.add(_page);
+    return FadeOnChange(
+      value: _page,
+      child: IndexedStack(
+        index: _page.index,
+        children: [
+          for (final d in Destination.values)
+            _visited.contains(d) ? _pageFor(d) : const SizedBox.shrink(),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -146,6 +146,8 @@ class AppDrawer extends StatelessWidget {
                     title: Text(p.label),
                     titleTextStyle: _rowStyle(context),
                     minTileHeight: 56,
+                    horizontalTitleGap:
+                        Space.x3, // the destinations' icon-to-label gap
                     shape: const StadiumBorder(),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: Space.x4,
@@ -166,6 +168,7 @@ class AppDrawer extends StatelessWidget {
                 title: const Text('Settings'),
                 titleTextStyle: _rowStyle(context),
                 minTileHeight: 56,
+                horizontalTitleGap: Space.x3,
                 shape: const StadiumBorder(),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: Space.x4,

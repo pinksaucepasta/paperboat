@@ -13,6 +13,7 @@ import 'cert_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
+import 'list_refresh.dart';
 import 'page_cache.dart';
 import 'route_stack.dart';
 import 'session_model.dart';
@@ -64,6 +65,9 @@ class AppModels {
 
   /// The lists seen so far, shown again at once while they refresh.
   final PageCache pages = PageCache();
+
+  /// Asks the opened lists to read again, quietly.
+  final ListRefresh lists = ListRefresh();
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -186,6 +190,7 @@ class AppModels {
     unawaited(files.loadShared());
     unawaited(cert.refresh());
     terminals.reconnectLost();
+    lists.refresh();
     unawaited(core.vpnState().then(vpn.set).catchError((Object _) {}));
   }
 
@@ -208,6 +213,12 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final DataChangedEvent e:
+        if (e.kinds.contains('machines'))
+          unawaited(machines.load(silent: true));
+        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+          lists.refresh(e.kinds);
+        }
       case final WorkspaceEvent e:
         workspace.onEvent(e);
     }

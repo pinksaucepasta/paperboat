@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/theme/app_theme.dart';
 
 import 'app_icon_preview.dart';
+import 'motion_strips.dart';
 import 'screens_flow.dart';
 
 /// Renders every redesigned screen to a PNG in light and dark, on the fake core, at a phone's size, with the app's own
@@ -90,6 +91,15 @@ void main() {
         capture: (name) async => save(tester, key, '$name-$mode'),
       );
       expect(failures, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  }
+
+  for (final mode in ['light', 'dark']) {
+    testWidgets('the motion strips render in $mode', (tester) async {
+      tester.view.physicalSize = _phone * _ratio;
+      tester.view.devicePixelRatio = _ratio;
+      addTearDown(tester.view.reset);
+      await motionStrips(Strips(tester, GlobalKey(), mode, out, 0.8));
     }, timeout: const Timeout(Duration(minutes: 10)));
   }
 

@@ -466,6 +466,7 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
+      await tester.ensureVisible(find.text('Nord'));
       await tester.tap(find.text('Nord'));
       await settle(tester);
       expect(models.terminalPrefs.themeId, 'nord');
