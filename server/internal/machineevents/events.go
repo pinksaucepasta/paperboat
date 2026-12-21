@@ -60,9 +60,16 @@ const (
 	recheckInterval = 50 * time.Second
 	maxMachinesPer  = 1024
 	channel         = "machine_events"
+	// MaxAccountWaits is how many WaitAccount requests one account may hold at once: each subscribes to every machine the
+	// account owns. The app holds one; the rest is room for its reconnect overlapping the old request's teardown.
+	MaxAccountWaits = 4
 )
 
-var ErrInvalid = errors.New("invalid machine event request")
+var (
+	ErrInvalid = errors.New("invalid machine event request")
+	// ErrTooManyWaits is WaitAccount refusing a request past MaxAccountWaits; the caller retries later.
+	ErrTooManyWaits = errors.New("too many account event waits")
+)
 
 // Execer is the part of a transaction or pool Publish needs.
 type Execer interface {
@@ -105,6 +112,8 @@ type Hub struct {
 	direct *pgxpool.Pool
 	mu     sync.Mutex
 	subs   map[string]map[chan struct{}]struct{}
+	// accountWaits counts the WaitAccount requests held per account (MaxAccountWaits), under mu.
+	accountWaits map[string]int
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
 	// host waits again on a server that stays up instead of having its request reset (F21-09).
 	draining  chan struct{}
@@ -112,7 +121,24 @@ type Hub struct {
 }
 
 func NewHub(pool *db.Pool, direct *pgxpool.Pool) *Hub {
-	return &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, draining: make(chan struct{})}
+	return &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, accountWaits: map[string]int{}, draining: make(chan struct{})}
+}
+
+// holdAccountWait takes one of the account's MaxAccountWaits slots; release gives it back (every exit path must).
+func (h *Hub) holdAccountWait(account string) (release func(), ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.accountWaits[account] >= MaxAccountWaits {
+		return nil, false
+	}
+	h.accountWaits[account]++
+	return func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.accountWaits[account]--; h.accountWaits[account] <= 0 {
+			delete(h.accountWaits, account)
+		}
+	}, true
 }
 
 func (h *Hub) subscribe(machineID string) (chan struct{}, func()) {
@@ -270,9 +296,14 @@ func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics,
 // error if the request is abandoned. A topic's generation is the account's own row (audience-wide changes) plus the
 // rows of the machines the account owns (previews, tunnels, files, access), so one wait covers everything the account
 // lists. It differs from known rather than exceeds it because deleting a machine removes its rows.
-// shortcut: machines of other owners that the account can see (team machines) move only the account topics, and an
-// account owning more than maxMachinesPer machines is woken for the extra ones only by the recheck; upgrade when the
-// app must follow a teammate's machine at once.
+// Only the account's personal machines count (owner_team_id IS NULL, not revoked or deleted): a team machine keeps the
+// enroller's user_id, so counting it would keep waking a member who has since left the team.
+// shortcut: machines of a team (including ones the account enrolled) and of other owners move only the account topics:
+// their previews, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
+// refreshes when it returns to the foreground; an account with more than maxMachinesPer personal machines is woken for
+// the extra ones only by the recheck. Upgrade when the app must follow a team machine at once (that needs a membership
+// check on the audience, and the same in migration 150's machine_audience_accounts, which still matches user_id alone).
+// At most MaxAccountWaits run per account: more is ErrTooManyWaits.
 func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error) {
 	if account == "" || maxWait <= 0 || maxWait > MaxWait {
 		return nil, ErrInvalid
@@ -282,6 +313,11 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 			return nil, ErrInvalid
 		}
 	}
+	release, ok := h.holdAccountWait(account)
+	if !ok {
+		return nil, ErrTooManyWaits
+	}
+	defer release()
 	wake := make(chan struct{}, 1)
 	unsubscribe := map[string]func(){}
 	defer func() {
@@ -326,9 +362,12 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 	}
 }
 
-// ownedMachines lists the account's live machines, at most maxMachinesPer of them.
+// personalMachine is the predicate for the account's own live machines (the personal-machines list's: shared_access.go).
+const personalMachine = `m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+
+// ownedMachines lists the account's live personal machines, at most maxMachinesPer of them.
 func (h *Hub) ownedMachines(ctx context.Context, account string) ([]string, error) {
-	rows, err := h.pool.Query(ctx, `SELECT id FROM paperboat.user_machines WHERE user_id=$1 AND deleted_at IS NULL LIMIT $2`, account, maxMachinesPer)
+	rows, err := h.pool.Query(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE `+personalMachine+` LIMIT $2`, account, maxMachinesPer)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +387,7 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	rows, err := h.pool.Query(ctx, `SELECT topic,sum(generation)::bigint FROM (
  SELECT topic,generation FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic = ANY($2::text[])
  UNION ALL SELECT g.topic,g.generation FROM paperboat.machine_topic_generations g
-  JOIN paperboat.user_machines m ON m.id=g.machine_id WHERE m.user_id=$1 AND g.topic = ANY($2::text[])) g GROUP BY topic`, account, accountTopics)
+  JOIN paperboat.user_machines m ON m.id=g.machine_id WHERE `+personalMachine+` AND g.topic = ANY($2::text[])) g GROUP BY topic`, account, accountTopics)
 	if err != nil {
 		return nil, err
 	}

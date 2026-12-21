@@ -1699,7 +1699,7 @@ export interface paths {
         put?: never;
         /**
          * Wait for a change to anything the signed-in account lists
-         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and every machine the account owns. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's.
+         * @description One long poll per signed-in app. The caller sends the generation of each account topic it last saw; the answer is 200 with the topics whose generation differs, or 204 after up to 55 seconds. A topic's generation covers the account's own audience-wide changes and its live personal machines. Generations only, never data: the client re-reads the named topics itself. The account is the authenticated principal's. A team machine, a team's previews and tunnels and other members' machines do not wake it, so the app also reads its lists when it returns to the foreground. An account holds at most 4 waits at once. API tokens and sessions started from one are refused, and so is a workspace selector: the answer is for the whole account.
          */
         post: operations["post_v1_account_events_wait"];
         delete?: never;
@@ -19836,10 +19836,7 @@ export interface operations {
     };
     post_v1_account_events_wait: {
         parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -19869,7 +19866,9 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             415: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

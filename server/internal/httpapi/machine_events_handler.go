@@ -134,6 +134,7 @@ func readMachineEventsRequest(w http.ResponseWriter, r *http.Request, validTopic
 	}
 	var request machineEventsRequest
 	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	decoder.DisallowUnknownFields() // every client sends only "topics"
 	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || request.Topics == nil {
 		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Machine events request is invalid.", "unchanged", false, "fix_request")
 		return machineEventsRequest{}, nil, false
@@ -212,12 +213,22 @@ type accountEventWaiter interface {
 }
 
 // accountEventsWait answers 200 with the topics whose generation differs from the caller's, or 204 after
-// machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another.
+// machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another. It covers
+// the whole account, never a workspace, so a workspace selector is refused, and so is an API token (directly or as a
+// session started from one): a token is pinned to a workspace this answer would not honor.
 func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		if principal.APIToken != nil || principal.Client != nil && principal.Client.APITokenID != "" {
+			writeError(w, r, http.StatusForbidden, "device_session_required", "Account events are for a signed-in app; API tokens cannot use them.")
+			return
+		}
+		if r.URL.Query().Has("workspace") {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Account events cover the whole account; remove the workspace selector.")
 			return
 		}
 		request, _, ok := readMachineEventsRequest(w, r, machineevents.ValidAccountTopic)
@@ -226,6 +237,11 @@ func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 		}
 		changed, err := waiter.WaitAccount(r.Context(), principal.User.ID, request.Topics, machineevents.MaxWait)
 		if err != nil {
+			if errors.Is(err, machineevents.ErrTooManyWaits) {
+				w.Header().Set("Retry-After", "5")
+				writeError(w, r, http.StatusTooManyRequests, "account_events_limit", "This account already holds the most event waits it may. Close the other app or wait a few seconds.")
+				return
+			}
 			if errors.Is(err, r.Context().Err()) {
 				w.WriteHeader(statusClientClosedRequest)
 				return

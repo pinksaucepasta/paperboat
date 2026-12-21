@@ -74,3 +74,39 @@ func TestWaitAccountRefusesWhatAnAccountMayNotWaitOn(t *testing.T) {
 		}
 	}
 }
+
+// One account holds at most MaxAccountWaits waits; another account is unaffected, and a released slot is reusable.
+func TestAccountWaitCapIsPerAccountAndReleased(t *testing.T) {
+	h := NewHub(nil, nil)
+	var releases []func()
+	for range MaxAccountWaits {
+		release, ok := h.holdAccountWait("a")
+		if !ok {
+			t.Fatalf("slot %d refused below the cap", len(releases)+1)
+		}
+		releases = append(releases, release)
+	}
+	if _, ok := h.holdAccountWait("a"); ok {
+		t.Fatal("a wait past the cap was admitted")
+	}
+	if _, err := h.WaitAccount(context.Background(), "a", nil, time.Second); err != ErrTooManyWaits {
+		t.Fatalf("WaitAccount past the cap: err = %v, want ErrTooManyWaits", err)
+	}
+	other, ok := h.holdAccountWait("b")
+	if !ok {
+		t.Fatal("another account was refused by this account's waits")
+	}
+	other()
+	releases[0]()
+	again, ok := h.holdAccountWait("a")
+	if !ok {
+		t.Fatal("a released slot was not reusable")
+	}
+	again()
+	for _, release := range releases[1:] {
+		release()
+	}
+	if len(h.accountWaits) != 0 {
+		t.Fatalf("slots left after every release: %v", h.accountWaits)
+	}
+}
