@@ -50,6 +50,39 @@ func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 	}
 }
 
+// A SQL function with a sublink is parsed and planned again for every calling statement (170-1,090 us for these, 20-45 us
+// with a kept plan). Replacing one as LANGUAGE sql in a later migration brings that back.
+func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
+	store := hotPathStore(t)
+	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denies", "machine_policy_denies_port",
+		"machines_audience_accounts", "node_pool_eligible", "node_preview_eligible", "preview_management_allowed", "selfhost_handoff_node_held",
+		"selfhost_preview_handoff_held", "team_machine_bound_for", "team_machine_capability_allowed", "team_member_sso_ok", "team_paid_entitled",
+		"workspace_edge_set_allows", "workspace_navigation_gated", "workspace_policy_ports", "workspace_policy_rule_ports",
+		"workspace_publisher_host_capability_allowed"}
+	rows, err := store.SQL().QueryContext(t.Context(), `SELECT p.proname FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang
+WHERE p.pronamespace='paperboat'::regnamespace AND l.lanname='plpgsql' AND 'plan_cache_mode=force_generic_plan'=ANY(p.proconfig)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var cached []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		cached = append(cached, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range hot {
+		if !slices.Contains(cached, name) {
+			t.Errorf("%s is planned again on every call", name)
+		}
+	}
+}
+
 func hotPathStore(t *testing.T) *DB {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
