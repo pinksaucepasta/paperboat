@@ -10,9 +10,9 @@ import { appQuery, renameApp, type AppDevice } from "@/lib/apps"
 import { signOutCliSession } from "@/lib/cli-sessions"
 import { formatPlatform } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
-import { StatusDot } from "@/components/machine-status"
+import { AppDot } from "@/components/app-rows"
 import { Detail } from "@/components/machine-overview"
-import { DeviceIcon } from "@/components/device-icon"
+import { DeviceIcon, appIconType } from "@/components/device-icon"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { DangerZone, SectionHeading } from "@/components/section"
@@ -21,9 +21,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
-
-/** The device an app is shown as: its Android logo, or the phone glyph for any other platform. */
-export const appIconType = (app: Pick<AppDevice, "platform">) => (app.platform === "android" ? "android" : "phone")
 
 /**
  * A signed-in phone's page, laid out like a machine's Overview with only what applies to a phone: its name (renamed
@@ -68,7 +65,6 @@ function Loaded({ app }: { app: AppDevice }) {
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           <Detail label="Name">{app.label}</Detail>
-          <Detail label="Type">Paperboat app</Detail>
           <Detail label="Platform">{app.platform && formatPlatform(app.platform)}</Detail>
           <Detail label="Last seen">
             {app.online ? "Connected" : app.last_seen_at && <Time iso={app.last_seen_at} relative />}
@@ -128,9 +124,7 @@ function AppTitle({ app }: { app: AppDevice }) {
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={appIconType(app)} className="mr-1 size-6" />
         <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{app.label}</h1>
-        <span className="ml-1.5 inline-flex" aria-label={app.online ? "Connected" : "Offline"}>
-          <StatusDot online={app.online} />
-        </span>
+        <AppDot app={app} className="ml-1.5" />
         <Button
           variant="ghost"
           size="icon-sm"
@@ -139,7 +133,7 @@ function AppTitle({ app }: { app: AppDevice }) {
             setName(app.label)
             setEditing(true)
           }}
-          className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+          className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100"
         >
           <PencilSimpleIcon className="size-4" />
         </Button>

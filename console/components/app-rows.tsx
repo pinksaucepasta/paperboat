@@ -7,8 +7,7 @@ import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { StatusDot } from "@/components/machine-status"
 import Link from "next/link"
-import { DeviceIcon } from "@/components/device-icon"
-import { appIconType } from "@/components/app-page"
+import { DeviceIcon, appIconType } from "@/components/device-icon"
 import { Time } from "@/components/time"
 import { formatPlatform } from "@/lib/format"
 import { SendToAppDialog } from "@/components/files/file-dialogs"
@@ -62,7 +61,7 @@ export function AppRow({ app }: { app: App }) {
 }
 
 /** The dot beside an app's name; hovering it says whether Paperboat is open on it. */
-function AppDot({ app, className }: { app: App; className?: string }) {
+export function AppDot({ app, className }: { app: App; className?: string }) {
   const time = useTimeFormat()
   const label = app.online ? "Connected" : app.last_seen_at && time.now ? `Last seen ${time.relative(app.last_seen_at)}` : "Offline"
   return (

@@ -44,3 +44,6 @@ export function DeviceIcon({ type, className }: { type: string | null | undefine
   const Icon = type && Object.hasOwn(DEVICE_ICONS, type) ? DEVICE_ICONS[type as DeviceType] : MonitorIcon
   return <Icon data-device-type={type || ""} className={cn("size-4 shrink-0 text-muted-foreground", className)} />
 }
+
+/** The device an app (a signed-in phone) is shown as: its Android logo, or the phone glyph for any other platform. */
+export const appIconType = (app: { platform: string }) => (app.platform === "android" ? "android" : "phone")
