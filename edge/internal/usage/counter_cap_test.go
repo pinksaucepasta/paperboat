@@ -11,7 +11,7 @@ func capMeter(limit int) (*Meter, *Queue, *time.Time) {
 	_, private, _ := ed25519.GenerateKey(nil)
 	queue, _ := NewQueue(1000, 1<<24)
 	now := time.Unix(1000, 0).UTC()
-	meter := &Meter{Node: "edge", Epoch: "epoch", Counters: NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private, MaxCounters: limit, Persist: func() error { return nil }, Now: func() time.Time { return now }}
+	meter := &Meter{Node: "edge", Epoch: "epoch", Counters: NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private, MaxCounters: limit, Now: func() time.Time { return now }}
 	return meter, queue, &now
 }
 

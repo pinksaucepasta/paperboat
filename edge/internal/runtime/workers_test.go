@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,6 +129,34 @@ func TestUsageWorkerPersistsAfterAcknowledgement(t *testing.T) {
 	if persisted != 1 || queue.Len() != 0 {
 		t.Fatalf("persisted=%d queue=%d", persisted, queue.Len())
 	}
+}
+
+// Reports that arrive leave nothing to write down; one that does not is written before the next, and its delivery is
+// written too, so a restart neither loses it nor sends it again.
+func TestUsageWorkerWritesOnlyWhatARestartWouldMiss(t *testing.T) {
+	_, private, _ := ed25519.GenerateKey(nil)
+	queue, _ := usage.NewQueue(8, 1<<20)
+	meter := &usage.Meter{Node: "edge", Epoch: "epoch", Counters: usage.NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private}
+	sink, persisted := &usageSink{}, 0
+	worker := &UsageWorker{Queue: queue, Sink: sink, Prepare: meter, Persist: func() error { persisted++; return nil }}
+	step := func(fail int, wantPersisted, wantQueued int) {
+		t.Helper()
+		sink.failures = fail
+		if err := meter.Record("env", "route", 1, 100, 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := worker.deliver(context.Background()); (err != nil) != (fail > 0) {
+			t.Fatal(err)
+		}
+		if persisted != wantPersisted || queue.Len() != wantQueued {
+			t.Fatalf("persisted=%d queued=%d, want %d and %d", persisted, queue.Len(), wantPersisted, wantQueued)
+		}
+	}
+	step(0, 0, 0)
+	step(0, 0, 0)
+	step(1, 1, 1) // the control plane did not answer: the report is on disk
+	step(0, 2, 0) // delivered: the disk no longer holds it
+	step(0, 2, 0)
 }
 
 // A full queue (the meter refuses new streams at this size) must drain in a few ticks, not

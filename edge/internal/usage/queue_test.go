@@ -52,13 +52,7 @@ func TestQueueBoundsReportsAndBytes(t *testing.T) {
 	}
 }
 
-func TestCounterAndQueueSnapshotsRestore(t *testing.T) {
-	counters := NewCounters()
-	key := Key{Node: "n", Epoch: "e", Environment: "env", Route: "r", Direction: "ingress"}
-	counters.Add(key, 42)
-	if got := RestoreCounters(counters.Snapshot()).Get(key); got != 42 {
-		t.Fatal(got)
-	}
+func TestQueueSnapshotRestores(t *testing.T) {
 	queue, _ := NewQueue(2, 16)
 	report := Report{OperationID: "op_1", Payload: []byte("report")}
 	if err := queue.Enqueue(report); err != nil {

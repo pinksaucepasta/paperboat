@@ -340,7 +340,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
-	counters, queue, err := restoreState(cfg.StatePath)
+	queue, err := restoreQueue(cfg.StatePath)
 	if err != nil {
 		return nil, fmt.Errorf("restore edge state: %w", err)
 	}
@@ -473,7 +473,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return nil, fmt.Errorf("create durable carrier admission registry: %w", err)
 	}
 	snapshotState := func() store.State {
-		return store.State{Version: store.CurrentVersion, CounterEpoch: epoch, Counters: counters.Snapshot(), PendingUsage: queue.Snapshot()}
+		return store.State{Version: store.CurrentVersion, CounterEpoch: epoch, PendingUsage: queue.Snapshot()}
 	}
 	verifier := &auth.Verifier{Issuer: deployment.CredentialIssuer, NodeID: cfg.NodeID, Keys: trust.Snapshot, Revocations: trust.Snapshot, ClockSkew: 30 * time.Second}
 	var ingressAuthority *control.IngressAuthority // set below; the preview registry asks it which route a host is admitted on
@@ -520,12 +520,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, err
 	}
-	meter := &usage.Meter{Node: cfg.NodeID, Epoch: epoch, Counters: counters, Queue: queue, KeyID: trust.UsageKeyID, PrivateKey: trust.UsagePrivateKey, Persist: func() error {
-		return store.Save(cfg.StatePath, snapshotState())
-	}}
-	if err := meter.RestoreBaseline(); err != nil {
-		return nil, fmt.Errorf("restore usage baseline: %w", err)
-	}
+	meter := &usage.Meter{Node: cfg.NodeID, Epoch: epoch, Counters: usage.NewCounters(), Queue: queue, KeyID: trust.UsageKeyID, PrivateKey: trust.UsagePrivateKey}
 	telemetryLifecycle.usageCounters = meter.CounterPressure
 	runtimeTransport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: runtimeRoutes, StreamOpenTimeout: deployment.ControlTimeout})
 	if err != nil {
@@ -614,7 +609,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return durableRoutes.SetIngressLimits(*answer.IngressLimits)
 	}}
 	routeWorker := &edgeruntime.RouteWorker{Quiet: client.Silent, NodeReady: nodeReady, Unavailable: unavailableRoutes, Reporter: reporter, Certificates: certificateRegistry, Registry: canonicalRoutes, LegacyRegistry: routes, Source: client, Observer: client, InvalidateIngressAuthority: ingressAuthority.Invalidate, State: state, NodeID: cfg.NodeID, ProcessEpoch: processEpoch, Carrier: durableRoutes, Wake: durableRoutes.Connected(), TunnelWake: tunnelWake, PublicTCP: publicTCP, DurableAdmissions: durableAdmissions, AccessorSource: client, AccessorAdmissions: accessorAdmissions, Interval: deployment.ControlInterval, DrainTimeout: deployment.ControlTimeout}
-	usageWorker := &edgeruntime.UsageWorker{Reporter: reporter, Queue: queue, Sink: client, Prepare: meter, Persist: meter.Persist, Interval: time.Second}
+	usageWorker := &edgeruntime.UsageWorker{Reporter: reporter, Queue: queue, Sink: client, Prepare: meter, Persist: func() error { return store.Save(cfg.StatePath, snapshotState()) }, Interval: time.Second}
 	trust.Snapshot.SetKeyRefresher(func(ctx context.Context) error {
 		keys, err := client.JWKS(ctx)
 		if err != nil {
@@ -861,7 +856,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		RouteErr:       routeWorker.LastError,
 		UsageErr:       usageWorker.LastError,
 		CarrierRunning: trackedCarrier.running.Load,
-		Traffic:        counters.Snapshot,
+		Traffic:        meter.Counters.Snapshot,
 		Health:         typedHealth.Snapshot,
 		Lifecycle:      typedEvents.Snapshot,
 		TypedMetrics:   typedMetrics.Snapshot,
@@ -1339,17 +1334,15 @@ func controlTLS(caPath string) (*tls.Config, error) {
 	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}, nil
 }
 
-func restoreState(path string) (*usage.Counters, *usage.Queue, error) {
+func restoreQueue(path string) (*usage.Queue, error) {
 	saved, err := store.Load(path)
 	if errors.Is(err, os.ErrNotExist) {
-		queue, queueErr := usage.NewQueue(usage.QueueReports, usage.QueueBytes)
-		return usage.NewCounters(), queue, queueErr
+		return usage.NewQueue(usage.QueueReports, usage.QueueBytes)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	queue, err := usage.RestoreQueue(saved.PendingUsage, usage.QueueReports, usage.QueueBytes)
-	return usage.RestoreCounters(saved.Counters), queue, err
+	return usage.RestoreQueue(saved.PendingUsage, usage.QueueReports, usage.QueueBytes)
 }
 
 func readCredential(path string) (string, error) {

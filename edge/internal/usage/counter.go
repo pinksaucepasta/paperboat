@@ -38,9 +38,8 @@ type Key struct {
 func (k Key) counterIdentity() Key { k.Revision = 0; return k }
 
 type Counters struct {
-	mu               sync.Mutex
-	values           map[Key]CounterRecord
-	restoredBaseline map[Key]uint64
+	mu     sync.Mutex
+	values map[Key]CounterRecord
 }
 
 type CounterRecord struct {
@@ -105,51 +104,17 @@ func (c *Counters) Snapshot() []CounterRecord {
 	return result
 }
 
-// RestoreCounters accepts durable revision partitions, deduplicates identical records by
-// their maximum absolute value, and sums distinct partitions once. The next
-// snapshot writes exactly one cumulative record per server counter identity.
-func RestoreCounters(records []CounterRecord) *Counters {
-	counters := NewCounters()
-	partitions := make(map[Key]uint64)
-	observed := make(map[Key]time.Time)
-	for _, record := range records {
-		k := record.Key
-		if k.Node == "" || k.Epoch == "" || k.Environment == "" || k.Route == "" || (k.Direction != "ingress" && k.Direction != "egress") {
-			continue
-		}
-		if record.ObservedAt.After(observed[k.counterIdentity()]) {
-			observed[k.counterIdentity()] = record.ObservedAt
-		}
-		if record.Bytes > partitions[k] {
-			partitions[k] = record.Bytes
-		}
-	}
-	counters.restoredBaseline = make(map[Key]uint64)
-	for key, bytes := range partitions {
-		counters.Add(key, bytes)
-		identity := key.counterIdentity()
-		// The server could only acknowledge the maximum partition. Any excess
-		// must be reported even when the old durable queue has already emptied.
-		if bytes > counters.restoredBaseline[identity] {
-			counters.restoredBaseline[identity] = bytes
-		}
-	}
-	for k, r := range counters.values {
-		if at := observed[k]; !at.IsZero() {
-			r.ObservedAt = at
-			counters.values[k] = r
-		}
-	}
-	return counters
-}
-
-func (c *Counters) baseline(record CounterRecord) uint64 {
+// unreported returns the counters with at least least bytes more than reported holds for them.
+func (c *Counters) unreported(reported map[Key]uint64, least uint64) []CounterRecord {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if value, ok := c.restoredBaseline[record.Key.counterIdentity()]; ok {
-		return value
+	var result []CounterRecord
+	for k, record := range c.values {
+		if last := reported[k]; record.Bytes > last && record.Bytes-last >= least {
+			result = append(result, record)
+		}
 	}
-	return record.Bytes
+	return result
 }
 
 type Report struct {
@@ -169,6 +134,20 @@ type Queue struct {
 	order      []string
 	dead       []DeadLetter
 	refused    uint64
+	changes    uint64
+}
+
+// QueueMark tells two contents of a queue apart: Changes grows with every report that entered or left.
+type QueueMark struct {
+	Changes uint64
+	Reports int
+	Refused uint64
+}
+
+func (q *Queue) Mark() QueueMark {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return QueueMark{Changes: q.changes, Reports: len(q.pending), Refused: q.refused}
 }
 
 type QueueState struct {
@@ -212,6 +191,7 @@ func (q *Queue) Enqueue(report Report) error {
 	}
 	report.Payload = append([]byte(nil), report.Payload...)
 	q.pending[report.OperationID] = report
+	q.changes++
 	q.order = append(q.order, report.OperationID)
 	q.bytes += len(report.Payload)
 	return nil
@@ -240,6 +220,7 @@ func (q *Queue) EnqueueLatest(report Report) error {
 		delete(q.pending, id)
 		report.Payload = append([]byte(nil), report.Payload...)
 		q.pending[report.OperationID] = report
+		q.changes++
 		q.bytes = newBytes
 		for index, ordered := range q.order {
 			if ordered == id {
@@ -254,6 +235,7 @@ func (q *Queue) EnqueueLatest(report Report) error {
 	}
 	report.Payload = append([]byte(nil), report.Payload...)
 	q.pending[report.OperationID] = report
+	q.changes++
 	q.order = append(q.order, report.OperationID)
 	q.bytes += len(report.Payload)
 	return nil
@@ -285,6 +267,7 @@ func (q *Queue) remove(operationID string) (Report, bool) {
 		return Report{}, false
 	}
 	delete(q.pending, operationID)
+	q.changes++
 	for index, id := range q.order {
 		if id == operationID {
 			copy(q.order[index:], q.order[index+1:])
@@ -382,7 +365,6 @@ func (c *Counters) pruneDelivered(now time.Time, q *Queue, reported map[Key]uint
 	for k, r := range c.values {
 		if !r.ObservedAt.IsZero() && now.Sub(r.ObservedAt) > DeliveryWindow && reported[k] >= r.Bytes && !q.HasKey(k) {
 			delete(c.values, k)
-			delete(c.restoredBaseline, k)
 			removed = append(removed, k)
 		}
 	}
@@ -413,7 +395,6 @@ func (c *Counters) evictDelivered(target int, reported map[Key]uint64, pending m
 		}
 		k := r.Key.counterIdentity()
 		delete(c.values, k)
-		delete(c.restoredBaseline, k)
 		removed = append(removed, k)
 	}
 	return removed
