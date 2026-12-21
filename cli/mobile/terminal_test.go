@@ -145,6 +145,54 @@ func TestSilentLinkShowsReconnectingAndRecovers(t *testing.T) {
 	}
 }
 
+// The engine starts a peer on the relay and moves the flow to a direct path seconds later; the path was read once at
+// the attach, so a phone on the Mac's Wi-Fi said "Via relay" until something made it reconnect. A change is shown on
+// the live link, and never over a stall (a silent link is not shown attached).
+func TestAttachedTerminalShowsTheCarrierItMovesTo(t *testing.T) {
+	var carrier atomic.Value
+	carrier.Store("relay")
+	previous := carrierOf
+	carrierOf = func(*Core, string) string { return carrier.Load().(string) }
+	defer func() { carrierOf = previous }()
+	c, p := apiCore(t, func(w http.ResponseWriter, r *http.Request) { refuse(w, http.StatusServiceUnavailable, "unavailable") })
+	term := &terminal{core: c, handle: "t_path", machineID: "mch_p", machineName: "mac", sessionID: "ts_1",
+		kick: make(chan struct{}, 1), cols: 80, rows: 24, queue: resolver.NewTerminalInputQueue(256)}
+	term.ctx, term.cancel = context.WithCancel(c.lifetime)
+	defer term.cancel()
+	raw := &stallingConn{streamConn: newStreamConn()}
+	c.mu.Lock()
+	s := c.session
+	c.mu.Unlock()
+	conn := term.supervised(s, raw)
+	defer conn.Close()
+	shown := func(path string) func(map[string]any) bool {
+		return func(e map[string]any) bool {
+			return e["type"] == "terminal" && e["handle"] == "t_path" && e["state"] == "attached" && e["path"] == path
+		}
+	}
+	term.link(conn, false, term.currentEpoch())
+	waitEvent(t, &p.eventPlatform, shown("relay"))
+	carrier.Store("direct")
+	term.refreshPath()
+	waitEvent(t, &p.eventPlatform, shown("direct"))
+
+	raw.stall(t, true)
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["handle"] == "t_path" && e["state"] == "reconnecting" })
+	carrier.Store("relay")
+	term.refreshPath()
+	quiet := time.After(200 * time.Millisecond)
+	for {
+		select {
+		case e := <-p.events:
+			if e["handle"] == "t_path" && e["state"] == "attached" {
+				t.Fatalf("a stalled link was shown as %v", e)
+			}
+		case <-quiet:
+			return
+		}
+	}
+}
+
 // A terminal whose attach was refused shows "Connection lost" with Reconnect. The tap must make a real attempt; it
 // used to reach a terminal whose loop had already returned, so nothing ever happened.
 func TestFailedTerminalTriesAgainOnReconnect(t *testing.T) {

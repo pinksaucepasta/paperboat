@@ -58,7 +58,9 @@ type terminal struct {
 	epoch        uint64 // counts drops: a link made before the latest one is not current
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
-	closedBy atomic.Pointer[string]
+	closedBy  atomic.Pointer[string]
+	shown     string // the state the app was last given, and its path when attached (refreshPath)
+	shownPath string
 }
 
 const (
@@ -67,7 +69,11 @@ const (
 	terminalReadSize = 32 << 10
 	maxPendingInput  = 64 << 10
 	pendingInputAge  = 3 * time.Second
+	pathCheckEvery   = 2 * time.Second
 )
+
+// carrierOf is Core.carrier; tests replace it, as the engine's paths need a live peer network.
+var carrierOf = (*Core).carrier
 
 func (c *Core) terminalSessions(a arguments) (any, error) {
 	machineID := a.str("machineId")
@@ -288,12 +294,33 @@ func (t *terminal) state(state, message string) {
 	if message != "" {
 		fields["message"] = message
 	}
+	path := ""
 	if state == "attached" {
-		if path := t.core.carrier(t.machineID); path != "" {
+		if path = carrierOf(t.core, t.machineID); path != "" {
 			fields["path"] = path
 		}
 	}
+	t.mu.Lock()
+	t.shown, t.shownPath = state, path
+	t.mu.Unlock()
 	t.core.emit("terminal", fields)
+}
+
+// refreshPath shows a new carrier under a live link. The engine starts every peer on the relay and moves the same
+// flow to a direct path once its probes get through, seconds after the attach (~/ref/tailscale/wgengine/magicsock/
+// endpoint.go:636 addrForSendLocked), so the path read at the attach stayed "Via relay" until the next reconnect.
+func (t *terminal) refreshPath() {
+	if t.core.background.Load() {
+		return // nothing is on screen; the app is told on its return, by the next tick
+	}
+	t.whileLinked(func() {
+		t.mu.Lock()
+		shown, path := t.shown, t.shownPath
+		t.mu.Unlock()
+		if shown == "attached" && carrierOf(t.core, t.machineID) != path {
+			t.state("attached", "")
+		}
+	})
 }
 
 // run attaches, pumps output to the native terminal and reattaches until the session ends or the user closes it.
@@ -414,6 +441,9 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
 			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
 			t.whileLinked(func() {
+				t.mu.Lock()
+				t.shown = "reconnecting"
+				t.mu.Unlock()
 				t.core.emit("terminal", map[string]any{"handle": t.handle, "state": "reconnecting", "message": "No reply from " +
 					t.machineName + ".", "lastContact": time.Now().Add(-terminalprotocol.StallAfter).UnixMilli()})
 			})
@@ -455,10 +485,15 @@ func (t *terminal) wait(delay time.Duration) bool {
 // pump copies output until the supervised stream ends; ended reports that the session itself finished.
 func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 	buf := make([]byte, terminalReadSize)
-	done := make(chan struct{})
+	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(stopped)
+		paths := time.NewTicker(pathCheckEvery)
+		defer paths.Stop()
 		for {
 			select {
+			case <-paths.C:
+				t.refreshPath()
 			case <-t.kick:
 				// The network changed under a live stream, or the user asked: redial now instead of waiting for the
 				// old path to time out. The supervisor knows it closed the link itself, so this is never an exit.
@@ -477,7 +512,6 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 			}
 		}
 	}()
-	defer close(done)
 	for {
 		n, err := conn.Read(buf)
 		if n > 0 {
@@ -487,6 +521,8 @@ func (t *terminal) pump(conn *tunnel.ReconnectingConn) (ended bool, code int) {
 			break
 		}
 	}
+	close(done)
+	<-stopped // a path refresh still running must not show "attached" after the terminal ended
 	t.mu.Lock()
 	if t.conn == tunnel.Conn(conn) {
 		t.conn, t.linked = nil, false
