@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/space.dart';
+import '../../widgets/list_sheet.dart';
 import '../../widgets/tap_row.dart';
 import 'choose_machine_sheet.dart';
 
@@ -32,11 +33,10 @@ class ScopeButton extends StatelessWidget {
 
   Future<void> _choose(BuildContext context) async {
     final models = AppScope.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheet) => _ScopeSheet(
+    await showListSheet<void>(
+      context,
+      builder: (sheet, controller) => _ScopeSheet(
+        controller: controller,
         onChosen: (id) {
           Navigator.of(sheet).pop();
           models.files.chooseScope(id);
@@ -47,8 +47,9 @@ class ScopeButton extends StatelessWidget {
 }
 
 class _ScopeSheet extends StatefulWidget {
-  const _ScopeSheet({required this.onChosen});
+  const _ScopeSheet({required this.controller, required this.onChosen});
 
+  final ScrollController controller;
   final void Function(String? machineId) onChosen;
 
   @override
@@ -70,7 +71,6 @@ class _ScopeSheetState extends State<_ScopeSheet> {
       ...all.where((m) => !m.filesReady),
     ].where((m) => m.alias.toLowerCase().contains(needle)).toList();
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -90,9 +90,9 @@ class _ScopeSheetState extends State<_ScopeSheet> {
               onChanged: (v) => setState(() => _q = v.trim()),
             ),
           ),
-        Flexible(
+        Expanded(
           child: ListView(
-            shrinkWrap: true,
+            controller: widget.controller,
             children: [
               if (needle.isEmpty)
                 TapRow(

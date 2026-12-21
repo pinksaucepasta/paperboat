@@ -464,6 +464,50 @@ void main() {
       expect(find.text('Nord'), findsOneWidget);
     });
 
+    testWidgets(
+      'the theme list is a half-height sheet that opens on the chosen theme',
+      (tester) async {
+        final models = await openTerminal(tester);
+        models.terminalPrefs.setTheme('solarized-light'); // far down the list
+        await openMenu(tester, 'Terminal settings');
+        await tester.tap(find.text('Theme'));
+        await settle(tester);
+        final screen =
+            tester.view.physicalSize.height / tester.view.devicePixelRatio;
+        final sheet = find.byType(DraggableScrollableSheet);
+        // About 60% of the screen, a title under the handle, and the chosen theme in view.
+        expect(tester.getSize(sheet).height / screen, closeTo(0.6, 0.05));
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Theme'),
+          ),
+          findsOneWidget,
+        );
+        final row = find.descendant(
+          of: sheet,
+          matching: find.text('Solarized Light'),
+        );
+        expect(row, findsOneWidget);
+        expect(
+          tester.getRect(row).bottom,
+          lessThanOrEqualTo(tester.getRect(sheet).bottom),
+        );
+        // Dragging up opens it further, never to the top of the screen.
+        await tester.drag(
+          find.descendant(of: sheet, matching: find.byType(ListView)),
+          const Offset(0, -700),
+        );
+        await settle(tester);
+        final grown = tester.getSize(sheet).height / screen;
+        expect(grown, greaterThan(0.8));
+        expect(
+          tester.getTopLeft(sheet).dy,
+          greaterThanOrEqualTo(screen * 0.09),
+        );
+      },
+    );
+
     testWidgets('the key height is a slider in terminal settings', (
       tester,
     ) async {

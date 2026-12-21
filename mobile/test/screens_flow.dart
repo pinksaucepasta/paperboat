@@ -495,6 +495,16 @@ Future<List<String>> screensFlow(
     await shot('32b-terminal-theme-picker');
   });
 
+  // The list opens on the theme in use, far down: Solarized Light.
+  await step(() async {
+    core = home();
+    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    await tap(find.byTooltip('Account and settings'));
+    await tap(find.text('Terminal settings'));
+    await tap(find.text('Theme'));
+    await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
   await step(() async {
     core = home()
       ..remoteFiles = [

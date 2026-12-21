@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/app_models.dart';
 import '../../theme/space.dart';
+import '../../widgets/list_sheet.dart';
 import '../../widgets/section_header.dart';
 import 'extra_key_defs.dart';
 import 'extra_keys_editor_screen.dart';
@@ -129,37 +130,51 @@ TerminalTheme _chosen(BuildContext context, TerminalPrefs prefs) =>
       dark: Theme.of(context).brightness == Brightness.dark,
     );
 
-/// Automatic first (Paperboat Dark or Light to suit the app, as the console does), then the console's themes.
-Future<void> _pickTheme(BuildContext context, TerminalPrefs prefs) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) {
-        final automatic = resolveTerminalTheme(
-          null,
-          dark: Theme.of(sheet).brightness == Brightness.dark,
+/// Automatic first (Paperboat Dark or Light to suit the app, as the console does), then the console's themes. The
+/// list opens scrolled to the theme in use.
+Future<void> _pickTheme(BuildContext context, TerminalPrefs prefs) {
+  const rowHeight = 64.0;
+  return showListSheet<void>(
+    context,
+    title: 'Theme',
+    builder: (sheet, controller) {
+      final automatic = resolveTerminalTheme(
+        null,
+        dark: Theme.of(sheet).brightness == Brightness.dark,
+      );
+      final rows = <(String?, TerminalTheme, String)>[
+        (null, automatic, 'Automatic'),
+        for (final t in terminalThemes) (t.id, t, t.name),
+      ];
+      final selected = rows.indexWhere((r) => r.$1 == prefs.themeId);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!controller.hasClients) return;
+        final target = ((selected - 1) * rowHeight).clamp(
+          0.0,
+          controller.position.maxScrollExtent,
         );
-        Widget row(String? id, TerminalTheme theme, String title) => ListTile(
-          leading: _ThemeSwatch(theme),
-          title: Text(title),
-          trailing: prefs.themeId == id ? const Icon(Icons.check) : null,
-          onTap: () {
-            prefs.setTheme(id);
-            Navigator.of(sheet).pop();
-          },
-        );
-        return SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              row(null, automatic, 'Automatic'),
-              for (final t in terminalThemes) row(t.id, t, t.name),
-            ],
-          ),
-        );
-      },
-    );
+        controller.jumpTo(target);
+      });
+      return ListView.builder(
+        controller: controller,
+        itemExtent: rowHeight,
+        itemCount: rows.length,
+        itemBuilder: (context, i) {
+          final (id, theme, title) = rows[i];
+          return ListTile(
+            leading: _ThemeSwatch(theme),
+            title: Text(title),
+            trailing: prefs.themeId == id ? const Icon(Icons.check) : null,
+            onTap: () {
+              prefs.setTheme(id);
+              Navigator.of(sheet).pop();
+            },
+          );
+        },
+      );
+    },
+  );
+}
 
 /// A theme at a glance: its background with the text colour and the six hues.
 class _ThemeSwatch extends StatelessWidget {

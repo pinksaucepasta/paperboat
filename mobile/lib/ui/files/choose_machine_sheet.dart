@@ -6,6 +6,7 @@ import '../../state/errors.dart';
 import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/list_sheet.dart';
 import '../../widgets/status_dot.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
@@ -25,12 +26,11 @@ String filesReason(Machine m, Workspace? workspace) {
 /// greyed, each with why and what to do.
 Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
   final models = AppScope.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => _ChooseMachine(
+  return showListSheet<void>(
+    context,
+    builder: (sheet, controller) => _ChooseMachine(
       files: files,
+      controller: controller,
       onChosen: (machine) async {
         Navigator.of(sheet).pop();
         try {
@@ -47,9 +47,14 @@ Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
 }
 
 class _ChooseMachine extends StatelessWidget {
-  const _ChooseMachine({required this.files, required this.onChosen});
+  const _ChooseMachine({
+    required this.files,
+    required this.controller,
+    required this.onChosen,
+  });
 
   final List<LocalFile> files;
+  final ScrollController controller;
   final void Function(Machine machine) onChosen;
 
   @override
@@ -73,7 +78,6 @@ class _ChooseMachine extends StatelessWidget {
       ...all.where((m) => !m.filesReady),
     ];
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -95,9 +99,9 @@ class _ChooseMachine extends StatelessWidget {
             ),
           )
         else
-          Flexible(
+          Expanded(
             child: ListView(
-              shrinkWrap: true,
+              controller: controller,
               children: [
                 for (final m in machines)
                   TapRow(

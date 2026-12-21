@@ -8,6 +8,7 @@ import '../state/errors.dart';
 import '../state/machines_model.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/list_sheet.dart';
 import '../widgets/states.dart';
 
 const ssoFirst = 'Sign in with SSO on the web console first';
@@ -300,12 +301,11 @@ class WorkspaceTile extends StatelessWidget {
           trailing: const Icon(Icons.unfold_more),
           shape: const StadiumBorder(),
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          onTap: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            showDragHandle: true,
-            builder: (_) => _WorkspaceSheet(models),
+          // It carries the accounts and a search above the list, so it opens taller than a plain list sheet.
+          onTap: () => showListSheet<void>(
+            context,
+            initialSize: 0.9,
+            builder: (_, controller) => _WorkspaceSheet(models, controller),
           ),
         );
       },
@@ -314,9 +314,10 @@ class WorkspaceTile extends StatelessWidget {
 }
 
 class _WorkspaceSheet extends StatefulWidget {
-  const _WorkspaceSheet(this.models);
+  const _WorkspaceSheet(this.models, this.controller);
 
   final AppModels models;
+  final ScrollController controller;
 
   @override
   State<_WorkspaceSheet> createState() => _WorkspaceSheetState();
@@ -461,8 +462,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     }
     final current = model.current?.id;
     return ListView.builder(
-      // A few rows hug the sheet; hundreds fill it and build only the rows in view (a shrink-wrapped list builds all).
-      shrinkWrap: shown.length <= 12,
+      controller: widget.controller,
       itemCount: shown.length,
       itemBuilder: (context, i) {
         final w = shown[i];
@@ -499,7 +499,6 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
           final loading =
               model.state == LoadState.loading && model.items.isEmpty;
           return Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _accountList(text.titleMedium),
@@ -534,7 +533,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
                   onRetry: () => unawaited(model.load()),
                 )
               else
-                Flexible(child: _list(shown, text.bodyMedium, cs)),
+                Expanded(child: _list(shown, text.bodyMedium, cs)),
             ],
           );
         },
