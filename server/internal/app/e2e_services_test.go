@@ -70,11 +70,24 @@ func TestE2EServices(t *testing.T) {
 		return nil
 	})
 
+	// check is a step the later ones do not need: it fails the test and lets them run, so one run shows everything broken.
+	check := func(name string, fn func() error) {
+		t.Helper()
+		started := time.Now()
+		if err := fn(); err != nil {
+			t.Errorf("step %q failed after %s: %v", name, time.Since(started).Round(time.Millisecond), err)
+		}
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			e.diagnose()
+		}
+	})
 	// use runs a command as the user would type it and wants its last line; the first use after publishing waits for the
 	// daemon to learn of the service.
 	use := func(want, command string) {
 		t.Helper()
-		e.step("$ "+command, func() error {
+		check("$ "+command, func() error {
 			started := time.Now()
 			return waitFor(45*time.Second, func() error {
 				out, err := e.shell(user, command)
@@ -97,7 +110,7 @@ func TestE2EServices(t *testing.T) {
 	})
 	t.Logf("published host: address %s, ports %s, name %s", nas.Address, nas.Ports, nas.FQDN)
 	if nas.Ports != "22,80" || nas.FQDN != "nas."+publisher+"."+domain {
-		t.Fatalf("published host = %+v, want ports 22,80 found and the name nas.%s.%s", nas, publisher, domain)
+		t.Errorf("published host = %+v, want ports 22,80 found and the name nas.%s.%s", nas, publisher, domain)
 	}
 	use("web on e2e-nas", "curl -fsS -m 10 http://"+nas.Address+"/")
 	use("e2e-nas", ssh+nas.Address+" hostname")
@@ -134,7 +147,7 @@ func TestE2EServices(t *testing.T) {
 
 	fails := func(what, command string) {
 		t.Helper()
-		e.step(what, func() error {
+		check(what, func() error {
 			return waitFor(30*time.Second, func() error {
 				out, err := e.shell(user, command)
 				if err == nil {
