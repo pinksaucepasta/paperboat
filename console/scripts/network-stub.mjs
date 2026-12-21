@@ -164,8 +164,9 @@ export async function startNetworkStub() {
       last_seen_at: iso(5_000),
     })
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
-  const listed = ({ workspace: _, checking, ...s }) => {
+  const listed = ({ checking, ...s }) => {
     const alias = s.machine_id && state.alias
+    delete s.workspace
     if (checking && checking < Date.now()) s.ports = "22,80"
     return {
       ...s,

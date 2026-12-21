@@ -206,7 +206,8 @@ function Connect({
           {lines.map(({ port, text, href }) => (
             <li key={port} className="flex min-h-11 items-center gap-1">
               <CopyRow value={text} className="-ml-2.5 min-w-0 font-mono text-code" />
-              {href && <OpenLink href={href} />}
+              {/* The copy icons stay in one column beside rows that also open. */}
+              {href ? <OpenLink href={href} /> : lines.some((line) => line.href) && <span className="size-8 shrink-0" />}
             </li>
           ))}
         </ul>
