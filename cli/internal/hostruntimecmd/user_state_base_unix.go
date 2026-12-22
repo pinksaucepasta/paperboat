@@ -27,6 +27,30 @@ func checkUserStateBases(environ func(string) string) error {
 			return paperboatdRefusal(fmt.Sprintf("%s %s is not a directory only this user controls (%v); point it at one, or unset it", key, base, err))
 		}
 	}
+	if home := environ("HOME"); !filepath.IsAbs(environ("XDG_STATE_HOME")) && filepath.IsAbs(home) {
+		return checkHomeStateOwner(home)
+	}
+	return nil
+}
+
+// checkHomeStateOwner refuses a ~/.local or ~/.local/state (statedir.Base's parent without XDG_STATE_HOME) of another
+// account: it could swap the state in it. The home itself may be root's and writable by all, as images make it for
+// `--user N`, and this user's own links are fine.
+func checkHomeStateOwner(home string) error {
+	for _, path := range []string{filepath.Join(home, ".local"), filepath.Join(home, ".local", "state")} {
+		for _, stat := range []func(string) (os.FileInfo, error){os.Lstat, os.Stat} {
+			info, err := stat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			if owner, ok := info.Sys().(*syscall.Stat_t); !ok || owner.Uid != uint32(os.Geteuid()) && owner.Uid != 0 {
+				return paperboatdRefusal(fmt.Sprintf("%s belongs to another account, which could replace Paperboat's state in it; give it to user id %d (chown), or set XDG_STATE_HOME to a directory of that user", path, os.Geteuid()))
+			}
+		}
+	}
 	return nil
 }
 
