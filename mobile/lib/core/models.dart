@@ -308,11 +308,7 @@ class MachineList {
 
 @immutable
 class TerminalSession {
-  const TerminalSession({
-    required this.id,
-    required this.name,
-    this.createdAt,
-  });
+  const TerminalSession({required this.id, required this.name, this.createdAt});
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
     id: asText(j['id']) ?? '',

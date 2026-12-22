@@ -254,9 +254,8 @@ class FilesModel extends ChangeNotifier {
       // The next refresh tries again; the requests are what needs an answer.
       read(
         _core.teamTransfers,
-        (list) => serverTransfers = [
-          for (final t in list) t.withFiles(_names[t.id]),
-        ],
+        (list) =>
+            serverTransfers = [for (final t in list) t.withFiles(_names[t.id])],
         () {},
       ),
     ]);

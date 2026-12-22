@@ -49,7 +49,7 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   await row("deploy logs").getByText(/^Idle$|· idle$/).filter({ visible: true }).first().waitFor()
   if (name === "desktop") {
     check("desktop: title and folder come from the machine", /vim main\.go/.test(await row("api server").innerText()) && /\/home\/ana\/src\/api/.test(await row("api server").innerText()))
-    await row("pairing with Ben").getByText("Running").waitFor() // m2 answers nothing about it
+    await row("pairing with Ben").getByText("Running").filter({ visible: true }).first().waitFor() // m2 answers nothing about it
   }
   const after = await boxes()
   check(`${name}: nothing moved when the answers came`, before === after)

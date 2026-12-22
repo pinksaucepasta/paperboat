@@ -1160,34 +1160,37 @@ void main() {
       expect(find.text('New terminal'), findsNothing);
     });
 
-    testWidgets('a session shows what its machine says about it, without a jump', (tester) async {
-      final core = FakeCore()
-        ..terminals = [
-          const TerminalRow(
-            id: 'work',
-            name: 'work',
-            machineId: 'm1',
-            state: 'running',
-          ),
-        ]
-        ..terminalDetails = {
-          'work': const TerminalDetails(
-            folder: '/srv/notes',
-            running: 'vim notes.md',
-            attached: 1,
-          ),
-        }
-        ..detailsGate = Completer<void>();
-      await openDetails(tester, core);
-      // The row is there before its machine answers, at the size it keeps.
-      expect(find.text('Running'), findsOneWidget);
-      final before = tester.getSize(find.byType(TapRow).last);
-      core.detailsGate!.complete();
-      await settle(tester);
-      expect(find.text('/srv/notes'), findsOneWidget);
-      expect(find.text('In use · vim notes.md'), findsOneWidget);
-      expect(tester.getSize(find.byType(TapRow).last), before);
-    });
+    testWidgets(
+      'a session shows what its machine says about it, without a jump',
+      (tester) async {
+        final core = FakeCore()
+          ..terminals = [
+            const TerminalRow(
+              id: 'work',
+              name: 'work',
+              machineId: 'm1',
+              state: 'running',
+            ),
+          ]
+          ..terminalDetails = {
+            'work': const TerminalDetails(
+              folder: '/srv/notes',
+              running: 'vim notes.md',
+              attached: 1,
+            ),
+          }
+          ..detailsGate = Completer<void>();
+        await openDetails(tester, core);
+        // The row is there before its machine answers, at the size it keeps.
+        expect(find.text('Running'), findsOneWidget);
+        final before = tester.getSize(find.byType(TapRow).last);
+        core.detailsGate!.complete();
+        await settle(tester);
+        expect(find.text('/srv/notes'), findsOneWidget);
+        expect(find.text('In use · vim notes.md'), findsOneWidget);
+        expect(tester.getSize(find.byType(TapRow).last), before);
+      },
+    );
   });
 
   testWidgets('Copy name copies the machine name', (tester) async {

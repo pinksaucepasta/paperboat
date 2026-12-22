@@ -817,10 +817,7 @@ class FakeCore implements Core {
   @override
   Future<Map<String, FileNames>> teamFiles(List<String> ids) async {
     calls.add('teamInbox.files ${ids.join(',')}');
-    return {
-      for (final id in ids)
-        id: ?fileNames[id],
-    };
+    return {for (final id in ids) id: ?fileNames[id]};
   }
 
   @override
