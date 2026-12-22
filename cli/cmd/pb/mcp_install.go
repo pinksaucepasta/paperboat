@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
@@ -89,27 +90,27 @@ func mcpUnder(variable string, otherwise func(string, string) string, file strin
 // mcpAgents are the agents pb sets up, with where each keeps its servers (their own documentation, December 2026).
 func mcpAgents() []mcpAgent {
 	restart := "Restart it to load Paperboat."
-	return []mcpAgent{
-		{id: "claude-code", title: "Claude Code", path: mcpUnder("CLAUDE_CONFIG_DIR", mcpHome(".claude.json"), ".claude.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("url", "http", true), next: "Start a new session, or run /mcp in an open one."},
-		{id: "claude-desktop", title: "Claude Desktop", path: mcpConfig("Claude", "claude_desktop_config.json"), keys: []string{"mcpServers"}, entry: func(e mcpEntry) map[string]any {
+	agents := []mcpAgent{
+		{id: "claude-code", path: mcpUnder("CLAUDE_CONFIG_DIR", mcpHome(".claude.json"), ".claude.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("url", "http", true), next: "Start a new session, or run /mcp in an open one."},
+		{id: "claude-desktop", path: mcpConfig("Claude", "claude_desktop_config.json"), keys: []string{"mcpServers"}, entry: func(e mcpEntry) map[string]any {
 			if e.URL != "" {
 				return nil
 			}
 			return mcpLocalEntry(e)
 		}, next: restart},
-		{id: "codex", title: "Codex", path: mcpUnder("CODEX_HOME", mcpHome(".codex", "config.toml"), "config.toml"), toml: true, entry: mcpEntryAs("url", "", false), next: "Start a new session."},
-		{id: "cursor", title: "Cursor", path: mcpHome(".cursor", "mcp.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("url", "", false), next: "Turn Paperboat on in Cursor's MCP settings if it asks."},
-		{id: "vscode", title: "VS Code", path: mcpConfig("Code", "User", "mcp.json"), keys: []string{"servers"}, entry: mcpEntryAs("url", "http", true), next: "Run \"MCP: List Servers\" in VS Code to start it."},
-		{id: "gemini-cli", title: "Gemini CLI", path: mcpHome(".gemini", "settings.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("httpUrl", "", false), next: restart},
-		{id: "windsurf", title: "Windsurf", path: mcpHome(".codeium", "windsurf", "mcp_config.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("serverUrl", "", false), next: restart},
-		{id: "zed", title: "Zed", path: mcpZedPath, keys: []string{"context_servers"}, entry: mcpEntryAs("url", "", false), next: "Zed loads it at once."},
-		{id: "opencode", title: "OpenCode", path: mcpOpenCodePath, keys: []string{"mcp", "servers"}, entry: func(e mcpEntry) map[string]any {
+		{id: "codex", path: mcpUnder("CODEX_HOME", mcpHome(".codex", "config.toml"), "config.toml"), toml: true, entry: mcpEntryAs("url", "", false), next: "Start a new session."},
+		{id: "cursor", path: mcpHome(".cursor", "mcp.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("url", "", false), next: "Turn Paperboat on in Cursor's MCP settings if it asks."},
+		{id: "vscode", path: mcpConfig("Code", "User", "mcp.json"), keys: []string{"servers"}, entry: mcpEntryAs("url", "http", true), next: "Run \"MCP: List Servers\" in VS Code to start it."},
+		{id: "gemini-cli", path: mcpHome(".gemini", "settings.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("httpUrl", "", false), next: restart},
+		{id: "windsurf", path: mcpHome(".codeium", "windsurf", "mcp_config.json"), keys: []string{"mcpServers"}, entry: mcpEntryAs("serverUrl", "", false), next: restart},
+		{id: "zed", path: mcpZedPath, keys: []string{"context_servers"}, entry: mcpEntryAs("url", "", false), next: "Zed loads it at once."},
+		{id: "opencode", path: mcpOpenCodePath, keys: []string{"mcp", "servers"}, entry: func(e mcpEntry) map[string]any {
 			if e.URL != "" {
 				return map[string]any{"type": "remote", "url": e.URL}
 			}
 			return map[string]any{"type": "local", "command": append([]string{e.Command}, e.Args...)}
 		}, next: restart},
-		{id: "copilot-cli", title: "Copilot CLI", path: mcpHome(".copilot", "mcp-config.json"), keys: []string{"mcpServers"}, entry: func(e mcpEntry) map[string]any {
+		{id: "copilot-cli", path: mcpHome(".copilot", "mcp-config.json"), keys: []string{"mcpServers"}, entry: func(e mcpEntry) map[string]any {
 			entry := mcpEntryAs("url", "http", false)(e)
 			if e.URL == "" {
 				entry["type"] = "local"
@@ -118,6 +119,10 @@ func mcpAgents() []mcpAgent {
 			return entry
 		}, next: restart},
 	}
+	for i := range agents {
+		agents[i].title = agentskill.Title(agents[i].id)
+	}
+	return agents
 }
 
 func mcpZedPath(home, config string) string {

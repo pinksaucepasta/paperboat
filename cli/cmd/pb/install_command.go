@@ -60,6 +60,13 @@ func platformInstallCommand() *cobra.Command {
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
 			}
+			skill := installDependenciesOf(ctx).agentSkill(ctx, installed)
+			if len(skill) > 0 {
+				result["agent_skill"] = skill
+				if !current {
+					fmt.Fprintln(c.ErrOrStderr(), agentSkillNotice)
+				}
+			}
 			asJSON, _ := c.Flags().GetBool("json")
 			if asJSON {
 				// The installers read only stdout's JSON; the person watching still sees why browser HTTPS is off.
