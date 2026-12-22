@@ -249,19 +249,19 @@ export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, 
   const query = useQuery(options)
   const [failure, setFailure] = useState<TError | null>(null)
   if (query.error && query.error !== failure) setFailure(query.error)
-  if (hydrated || fromServer) {
-    if (!failure || query.data !== undefined || !query.isPending || !query.errorUpdateCount) return query
-    return { ...query, error: failure, status: "error", isPending: false, isError: true } as unknown as UseQueryResult<TData, TError>
-  }
-  return {
-    ...query,
-    data: undefined,
-    error: null,
-    status: "pending",
-    isPending: true,
-    isError: false,
-    isSuccess: false,
-  } as UseQueryResult<TData, TError>
+  if (!hydrated && !fromServer)
+    return withFields(query, { data: undefined, error: null, status: "pending", isPending: true, isError: false, isSuccess: false })
+  if (failure && query.data === undefined && query.isPending && query.errorUpdateCount)
+    return withFields(query, { error: failure, status: "error", isPending: false, isError: true })
+  return query
+}
+
+/**
+ * `query` with some fields replaced. Not a copy: react-query re-renders a component for the fields it read, and
+ * spreading reads them all, so every background refresh would draw the page twice more with nothing changed.
+ */
+export function withFields<T extends object>(query: T, fields: Record<string, unknown>): T {
+  return new Proxy(query, { get: (target, key) => (key in fields ? fields[key as string] : Reflect.get(target, key)) })
 }
 
 /** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
