@@ -25,7 +25,7 @@ func teamOrPersonal(team string) workspace.Scope {
 
 // recipeRoute is what a recipe machine's pb session may call: every read (as the creator, in the
 // recipe's workspace), the machine actions whose authorization checks the reach
-// (usermachines.heldToCredential), its own machine's routes, pairing and the connection
+// (machineaccess.HeldToCredential), its own machine's routes, pairing and the connection
 // plumbing pb needs. Anything else (recipes, policy, team and account changes) is refused.
 func recipeRoute(r *http.Request, own string) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {

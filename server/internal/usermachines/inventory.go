@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -176,7 +177,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	if !terminalAllowed {
 		return []TerminalSession{}, 0, nil
 	}
-	scoped, team := workspaceTeamArgument(ctx)
+	scoped, team := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if team.Valid {
 		teamID = team.String
@@ -259,7 +260,7 @@ const teamManager = `EXISTS(SELECT 1 FROM teams mt JOIN team_members mm ON mm.te
 // inventoryFilter is the machine list's authorization and filters ($1..$10) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
-	scoped, team := workspaceTeamArgument(ctx)
+	scoped, team := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if team.Valid {
 		teamID = team.String

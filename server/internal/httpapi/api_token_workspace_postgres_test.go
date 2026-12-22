@@ -35,7 +35,7 @@ type tokenWorkspaceFixture struct {
 	teams   [2]string
 }
 
-func newTokenWorkspaceFixture(t *testing.T) tokenWorkspaceFixture {
+func newTokenWorkspaceFixture(t *testing.T, more ...func(*db.DB, *Options)) tokenWorkspaceFixture {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -65,10 +65,14 @@ func newTokenWorkspaceFixture(t *testing.T) tokenWorkspaceFixture {
 	devices.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	machines := usermachines.New(store, writer, usermachines.Policy{PairingLifetime: time.Minute}, nil)
 	machines.ConfigureInstallationEncryption("test-installation-key")
-	f.handler = NewRouter(Options{Config: cfg, Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false), DeviceAuth: devices,
+	opts := Options{Config: cfg, Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false), DeviceAuth: devices,
 		Workspaces: workspace.New(store), APITokens: f.tokens, Teams: teams.NewService(store), Policy: teams.NewService(store),
 		Recipes: recipes.New(store, writer, nil), Machines: machines,
-		GitHub: pbgithub.NewService(store, writer, &pbgithub.FakeClient{}, cfg), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		GitHub: pbgithub.NewService(store, writer, &pbgithub.FakeClient{}, cfg), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, configure := range more {
+		configure(store, &opts)
+	}
+	f.handler = NewRouter(opts)
 	return f
 }
 
@@ -100,6 +104,12 @@ func (f tokenWorkspaceFixture) credentials(t *testing.T, ws workspace.Scope) map
 	if err != nil {
 		t.Fatal(err)
 	}
+	return map[string]string{"token": secret, "pb session": f.session(t, secret)}
+}
+
+// session is the access token of a pb session made from an API token.
+func (f tokenWorkspaceFixture) session(t *testing.T, secret string) string {
+	t.Helper()
 	status, _, body := f.do(t, http.MethodPost, "/v1/auth/api-token-sessions", secret, `{"client_label":"ci","device_type":"server","os":"linux"}`)
 	var session struct {
 		Data struct {
@@ -109,7 +119,7 @@ func (f tokenWorkspaceFixture) credentials(t *testing.T, ws workspace.Scope) map
 	if err := json.Unmarshal([]byte(body), &session); err != nil || session.Data.AccessToken == "" {
 		t.Fatalf("session = %d %v", status, err)
 	}
-	return map[string]string{"token": secret, "pb session": session.Data.AccessToken}
+	return session.Data.AccessToken
 }
 
 // What a person approves in the console stays after an API token is revoked, so no token approves it: a pb sign-in

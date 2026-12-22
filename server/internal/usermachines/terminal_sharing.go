@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"math"
@@ -151,7 +152,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 			return nil, 0, err
 		}
 	}
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if workspaceTeamID.Valid {
 		teamID = workspaceTeamID.String
@@ -698,7 +699,7 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 	}
 
 	var team string
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4) ORDER BY active DESC LIMIT 1`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); errors.Is(err, sql.ErrNoRows) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	} else if err != nil {
@@ -731,7 +732,7 @@ func (s *Service) RemoveTerminalParticipant(ctx context.Context, account, sessio
 	}
 
 	var team string
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND active AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4)`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); err != nil {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}

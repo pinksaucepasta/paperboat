@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
@@ -14,7 +15,7 @@ import (
 // also needs files on that machine in its scope or reach. The Inbox itself is never
 // stored here: the machine answers live.
 func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID string) error {
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	var found bool
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT true FROM user_machines m
  WHERE m.id=$1 AND m.deleted_at IS NULL AND machine_management_allowed($2,m.id)
@@ -25,7 +26,7 @@ func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID stri
 	if err != nil {
 		return err
 	}
-	return heldToCredential(ctx, s.db.Queries(), userMachineID, "files")
+	return machineaccess.HeldToCredential(ctx, s.db.Queries(), userMachineID, "files")
 }
 
 // InboxStream mints the app's native stream to a machine whose Inbox it manages. It is an app collection credential

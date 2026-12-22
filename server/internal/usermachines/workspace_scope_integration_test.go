@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"testing"
@@ -386,7 +387,7 @@ func TestFilesOnlyTeamInventoryRequiresPaidEntitlement(t *testing.T) {
 		}
 	}
 	check(1)
-	if _, err := getMachineForCapability(team, f.store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: f.machine, UserID: member, Capability: "terminal"}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := machineaccess.ForCapability(team, f.store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: f.machine, UserID: member, Capability: "terminal"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("files-only grant authorized terminal: %v", err)
 	}
 	if _, total, _, err := f.service.ListInventory(workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"}), member, InventoryOptions{Limit: 50}); err != nil || total != 0 {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaddress"
 	"slices"
 
@@ -419,18 +420,6 @@ func (s *Service) publishAccessSession(ctx context.Context, machineIDs []string,
 	return machineevents.Publish(ctx, s.db.Pool(), machineIDs, machineevents.TopicPeerNetwork)
 }
 
-func workspaceTeamArgument(ctx context.Context) (bool, sql.NullString) {
-	scope, ok := workspace.FromContext(ctx)
-	if !ok {
-		return false, sql.NullString{}
-	}
-	teamID := sql.NullString{}
-	if scope.TeamID != "" {
-		teamID = sql.NullString{String: scope.TeamID, Valid: true}
-	}
-	return true, teamID
-}
-
 // transferSessionHost binds a transfer-destination lookup to the terminal
 // session's persisted workspace. An explicit selector must match that owner;
 // without one, the resource's owner_team_id still selects the authority used
@@ -496,7 +485,7 @@ func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID strin
 	if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {
 		return "", ErrTerminalSessionNotFound
 	}
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	var machineID string
 	if err := tx.QueryRow(ctx, `SELECT user_machine_id FROM user_machine_terminal_sessions
 		WHERE id=$1 AND owner_account=$2 AND owner_team_id IS NOT DISTINCT FROM $3::text
@@ -515,54 +504,8 @@ func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID strin
 	return machineID, nil
 }
 
-// getMachineForCapability is the one machine authorization of terminal, exec, managed SSH and
-// files. A request made with an API token is also held to the token's scope (PLAN F18-06).
-func getMachineForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams) (dbsqlc.UserMachine, error) {
-	var row dbsqlc.UserMachine
-	var err error
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
-	if !workspaceSet {
-		row, err = q.GetUserMachineForCapability(ctx, in)
-	} else {
-		row, err = q.GetUserMachineForCapabilityInWorkspace(ctx, dbsqlc.GetUserMachineForCapabilityInWorkspaceParams{
-			ID: in.ID, UserID: in.UserID, Capability: in.Capability, WorkspaceSet: true, WorkspaceTeamID: teamID,
-		})
-	}
-	if err != nil {
-		return row, err
-	}
-	if err := heldToCredential(ctx, q, row.ID, in.Capability); err != nil {
-		return dbsqlc.UserMachine{}, err
-	}
-	return row, nil
-}
-
-// heldToCredential refuses a machine action the request's own credential does not cover: an API token's scope or a
-// recipe's reach. What the account may do is the caller's separate check.
-func heldToCredential(ctx context.Context, q *dbsqlc.Queries, machineID, capability string) error {
-	if token, ok := auth.APITokenFromContext(ctx); ok {
-		allowed, err := q.APITokenScopeAllows(ctx, dbsqlc.APITokenScopeAllowsParams{TokenID: token, MachineID: machineID, Capability: capability})
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return auth.ErrOutsideTokenScope
-		}
-	}
-	if recipeID, check := auth.RecipeReachCheck(ctx, machineID); check {
-		allowed, err := q.RecipeReachAllows(ctx, dbsqlc.RecipeReachAllowsParams{RecipeID: recipeID, MachineID: machineID, Capability: capability})
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return auth.ErrOutsideReach
-		}
-	}
-	return nil
-}
-
 func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionParams) (dbsqlc.UserMachineTerminalSession, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.GetUserMachineTerminalSession(ctx, in)
 	}
@@ -576,7 +519,7 @@ func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUse
 func listTerminalSessions(ctx context.Context, q *dbsqlc.Queries, ids []string, machineID, account string) ([]dbsqlc.UserMachineTerminalSession, error) {
 	var rows []dbsqlc.UserMachineTerminalSession
 	var err error
-	if workspaceSet, teamID := workspaceTeamArgument(ctx); workspaceSet {
+	if workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx); workspaceSet {
 		rows, err = q.ListUserMachineTerminalSessionsByIDsInWorkspace(ctx, dbsqlc.ListUserMachineTerminalSessionsByIDsInWorkspaceParams{
 			Ids: ids, UserMachineID: machineID, UserID: account, WorkspaceTeamID: teamID,
 		})
@@ -602,7 +545,7 @@ func listTerminalSessions(ctx context.Context, q *dbsqlc.Queries, ids []string, 
 }
 
 func getTerminalSessionByIdempotencyKey(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionByIdempotencyKeyParams) (dbsqlc.UserMachineTerminalSession, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.GetUserMachineTerminalSessionByIdempotencyKey(ctx, in)
 	}
@@ -612,7 +555,7 @@ func getTerminalSessionByIdempotencyKey(ctx context.Context, q *dbsqlc.Queries, 
 }
 
 func lockTerminalSessions(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.LockUserMachineTerminalSessionsParams) (string, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.LockUserMachineTerminalSessions(ctx, in)
 	}

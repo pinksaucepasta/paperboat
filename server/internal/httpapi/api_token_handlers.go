@@ -235,7 +235,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 
 // scopedTokenRoute is what a scoped API token may call, directly or through a pb session made
 // from it: the reads in scopedTokenRead, the machine actions whose authorization checks the scope
-// (usermachines.heldToCredential), the connection plumbing pb needs for them, and revoking an API
+// (machineaccess.HeldToCredential), the connection plumbing pb needs for them, and revoking an API
 // token. Everything else is refused rather than widened.
 func scopedTokenRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
