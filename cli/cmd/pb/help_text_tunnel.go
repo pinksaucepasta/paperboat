@@ -123,8 +123,9 @@ happened; for the current state use pb tunnel status.`,
   pb tunnel logs web --limit 50 --json`},
 	"pb tunnel inspect": {
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
-route with --route when the tunnel has several; filter with --id, and page with --cursor and
---limit (1-100, default 20). --enable and --disable turn capturing on or off, --purge deletes
+route with --route when the tunnel has several. --id shows one capture with its headers and
+bodies, and --curl prints it as a curl command; page with --cursor and --limit (1-100, default
+20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
@@ -132,16 +133,22 @@ Captures can contain sensitive traffic such as tokens and personal data. Treat t
 accordingly.`,
 		Example: `
   pb tunnel inspect web --limit 10
+  pb tunnel inspect web --min-size 1MB
   pb tunnel inspect web --route route_xyz --id cap_123
+  pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body
   pb tunnel inspect web --purge`},
 	"pb tunnel replay": {
 		Long: `Send one captured HTTP request again to the same tunnel origin. This repeats whatever the
 request did, including side effects such as payments or writes. Name the capture by its ID
 (from pb tunnel inspect) and pass --route when the tunnel has several routes. An idempotency
-key is generated unless you pass --idempotency-key; reuse one key to retry safely.`,
+key is generated unless you pass --idempotency-key; reuse one key to retry safely.
+
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.`,
 		Example: `
   pb tunnel replay web cap_123
+  pb tunnel replay web cap_123 --header "X-Debug: 1" --data @body.json
   pb tunnel replay web cap_123 --route route_xyz --idempotency-key order-42`},
 	"pb tunnel pause": {
 		Long: `Stop new traffic to a durable tunnel while keeping its address, routes and domains.
@@ -355,9 +362,10 @@ previews and durable tunnels are not affected. The command prints the stopped pr
 	"pb preview delete": {Example: `
   pb preview delete preview_abc123`},
 	"pb preview inspect": {
-		Long: `Read or manage the HTTP requests this machine's daemon captured for a preview. Filter with
---id, and page with --cursor and --limit (1-100, default 20). --enable and --disable turn
-capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
+		Long: `Read or manage the HTTP requests this machine's daemon captured for a preview. --id
+shows one capture with its headers and bodies, and --curl prints it as a curl command; page with
+--cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
+bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
@@ -365,15 +373,21 @@ Captures can contain sensitive traffic such as tokens and personal data. Treat t
 accordingly.`,
 		Example: `
   pb preview inspect preview_abc123 --limit 10
+  pb preview inspect preview_abc123 --min-size 1MB
   pb preview inspect preview_abc123 --enable --body
+  pb preview inspect preview_abc123 --id cap_123 --curl
   pb preview inspect preview_abc123 --id cap_123 --json`},
 	"pb preview replay": {
 		Long: `Send one captured HTTP request again to the preview's origin, by capture ID (from
 pb preview inspect). This repeats whatever the request did, including side effects. Pass
 --idempotency-key when the origin supports one, to retry safely. A preview has one origin, so
-unlike pb tunnel replay there is no --route.`,
+unlike pb tunnel replay there is no --route.
+
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.`,
 		Example: `
   pb preview replay preview_abc123 cap_456
+  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
   pb preview replay preview_abc123 cap_456 --idempotency-key order-42`},
 	"pb preview access": {
 		Long: `Without anything else, show who can open this preview. Name public (anyone with the link), private

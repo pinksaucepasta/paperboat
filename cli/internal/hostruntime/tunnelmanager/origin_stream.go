@@ -3,6 +3,7 @@ package tunnelmanager
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -68,6 +69,8 @@ type OriginStreamForwarder struct {
 	Restricted bool
 	// UDP serves the public UDP routes; their clients outlive this forwarder and its carrier.
 	UDP *UDPOrigins
+	// cutAfter replaces inspector.CutAfter in tests.
+	cutAfter time.Duration
 }
 
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
@@ -142,6 +145,12 @@ func (f OriginStreamForwarder) StartFrom(parent context.Context, source StreamSo
 	}
 	ctx, cancel := context.WithCancel(parent)
 	transport := f.Transport.newGeneration()
+	if len(byID) == 1 && f.CaptureIdentity.valid() {
+		// Captures outlive a reconnect: they can be replayed at once, not only after the next request.
+		for _, route := range byID {
+			f.registerReplay(f.CaptureIdentity.ResourceID, route, transport, [3]uint64{f.CaptureIdentity.ResourceGeneration, f.CaptureIdentity.RouteGeneration, f.CaptureIdentity.TargetGeneration}, f.CaptureIdentity.ExpiresAt)
+		}
+	}
 	running := &RunningOriginStreams{cancel: cancel, done: make(chan struct{}), transport: transport}
 	go func() {
 		defer safego.Report()
@@ -371,6 +380,8 @@ func (f OriginStreamForwarder) ServePublicHTTP(ctx context.Context, stream io.Re
 // exchange forwards one parsed request with bounded capture taps. Forwarding
 // never waits for capture; a dropped store insert never fails the exchange.
 func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWriteCloser, reader *bufio.Reader, route hoststate.TunnelConfigRoute, transport *OriginHTTPTransport, request *http.Request, pending *inspector.Pending, capture *inspectorCapture) error {
+	begun := time.Now()
+	pending.Describe(request.Method, requestURLString(request))
 	requestTap := pending.RequestBodyTap()
 	var rawPrefix []byte
 	if pending.RawEnabled() {
@@ -379,13 +390,20 @@ func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWrite
 	rawTap := pending.RawRequestTap(rawPrefix)
 	originalBody := request.Body
 	tracked := &captureRequestReader{reader: io.TeeReader(originalBody, io.MultiWriter(requestTap, rawTap)), expected: request.ContentLength}
-	request.Body = &tapReadCloser{Reader: tracked, closer: originalBody}
+	forwarded := &forwardedRequestBody{Reader: tracked}
+	request.Body = forwarded
 	response, err := transport.RoundTrip(ctx, route, request)
 	if err != nil {
 		logOriginStreamFailure(ctx, "origin_roundtrip", err)
-		capture.finishError(request, err)
+		if pending.RawEnabled() && tracked.read.Load() == 0 && forwarded.closed.Load() && request.ContentLength > 0 && request.ContentLength <= inspector.RawMaxBytes {
+			// The service was never reached, so its request body is still unread: keep it for a replay. Only one of a known,
+			// kept size: the visitor's error page never waits for anything else.
+			_, _ = io.CopyN(io.Discard, tracked, inspector.RawMaxBytes)
+		}
+		capture.finishError(request, err, requestTap, rawTap, !tracked.complete())
 		return writeOriginFailure(stream, err)
 	}
+	respondedAt := time.Now().UTC()
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		capture.finishUpgrade(request, response)
@@ -398,8 +416,19 @@ func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWrite
 	responseTap := pending.ResponseBodyTap()
 	originalResponse := response.Body
 	response.Body = &tapReadCloser{Reader: responseTap.TapReader(originalResponse), closer: originalResponse}
+	var recorded sync.Once
+	record := func(cut bool, writeErr error) {
+		recorded.Do(func() {
+			capture.finish(request, response, respondedAt, requestTap, responseTap, rawTap, !tracked.complete(), cut, writeErr)
+		})
+	}
+	if pending != nil {
+		// An answer may run for hours (an event stream): it is recorded with what has arrived, and goes on.
+		cut := time.AfterFunc(cmp.Or(f.cutAfter, inspector.CutAfter)-time.Since(begun), func() { defer safego.Report(); record(true, nil) })
+		defer cut.Stop()
+	}
 	writeErr := writeOriginResponse(ctx, stream, reader, request, response)
-	capture.finish(request, response, requestTap, responseTap, rawTap, !tracked.complete(), writeErr)
+	record(false, writeErr)
 	if writeErr != nil {
 		logOriginStreamFailure(ctx, "http_write", writeErr)
 	}
@@ -425,6 +454,25 @@ func (r *captureRequestReader) Read(p []byte) (int, error) {
 }
 func (r *captureRequestReader) complete() bool {
 	return r.eof.Load() || (r.expected >= 0 && r.read.Load() == r.expected)
+}
+
+// forwardedRequestBody is the body the origin transport reads. Its Close stops the transport's reads and leaves the
+// visitor's body open; the stream's owner closes that.
+type forwardedRequestBody struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (b *forwardedRequestBody) Read(p []byte) (int, error) {
+	if b.closed.Load() {
+		return 0, http.ErrBodyReadAfterClose
+	}
+	return b.Reader.Read(p)
+}
+
+func (b *forwardedRequestBody) Close() error {
+	b.closed.Store(true)
+	return nil
 }
 
 // tapReadCloser forwards reads through a capture tap while preserving the
@@ -472,24 +520,33 @@ func (f OriginStreamForwarder) beginCapture(ctx context.Context, route hoststate
 		claimed := binding
 		capture.binding = &claimed
 	}
-	if f.Registry != nil && transport != nil {
-		if gens, expiry, ok := f.replayAuthority(ctx, capture); ok {
-			bound := route
-			// Best-effort registration: a failed registration only disables
-			// replay for this resource, never the traffic or its capture.
-			_ = f.Registry.Register(resourceID, inspector.ReplayBinding{
-				ResourceGeneration: gens[0],
-				RouteGeneration:    gens[1],
-				TargetGeneration:   gens[2],
-				ExpiresAt:          expiry,
-				Available:          func() bool { transport.mu.Lock(); defer transport.mu.Unlock(); return !transport.closed },
-				Forward: func(forwardCtx context.Context, method, requestURI string, header http.Header, body []byte) (int, http.Header, []byte, bool, error) {
-					return ReplayViaTransport(forwardCtx, transport, bound, method, requestURI, header, body)
-				},
-			})
-		}
+	if gens, expiry, ok := f.replayAuthority(ctx, capture); ok {
+		f.registerReplay(resourceID, route, transport, gens, expiry)
 	}
 	return pending, capture
+}
+
+// registerReplay publishes the route's current origin as the resource's replay target. It is best effort: a failed
+// registration only disables replay for this resource, never the traffic or its capture.
+func (f OriginStreamForwarder) registerReplay(resourceID string, route hoststate.TunnelConfigRoute, transport *OriginHTTPTransport, generations [3]uint64, expires time.Time) {
+	if f.Registry == nil || transport == nil || route.Protocol != "http" {
+		return
+	}
+	prefix := ""
+	if route.PathPrefix != nil {
+		prefix = *route.PathPrefix
+	}
+	_ = f.Registry.Register(resourceID, inspector.ReplayBinding{
+		ResourceGeneration: generations[0],
+		RouteGeneration:    generations[1],
+		TargetGeneration:   generations[2],
+		ExpiresAt:          expires,
+		PathPrefix:         prefix,
+		Available:          func() bool { transport.mu.Lock(); defer transport.mu.Unlock(); return !transport.closed },
+		Forward: func(forwardCtx context.Context, method, requestURI string, header http.Header, body []byte) (int, http.Header, []byte, bool, error) {
+			return ReplayViaTransport(forwardCtx, transport, route, method, requestURI, header, body)
+		},
+	})
 }
 
 // replayAuthority resolves the current replay generations and expiry: the
@@ -504,9 +561,12 @@ func (f OriginStreamForwarder) replayAuthority(ctx context.Context, capture *ins
 	// The target snapshot lasts only as long as raw capture can be retained.
 	// A fresh inspector decision (not the original ingress grant) authorizes
 	// every replay; local transport closure separately fences removal.
-	expiry := capture.pending.StartedAt.Add(inspector.RawRetention)
+	expiry := capture.pending.StartedAt.Add(inspector.Retention)
 	return [3]uint64{capture.binding.ResourceGeneration, capture.binding.RouteGeneration, capture.binding.TargetGeneration}, expiry, true
 }
+
+// replayStreamRead is how much of an event stream a replay waits for.
+const replayStreamRead = 5 * time.Second
 
 // ReplayViaTransport sends one deliberate replay request to the same current
 // origin through the route's transport and TLS policy. The caller supplies
@@ -534,28 +594,39 @@ func ReplayViaTransport(ctx context.Context, transport *OriginHTTPTransport, rou
 		return 0, nil, nil, false, err
 	}
 	defer response.Body.Close()
-	bounded, err := io.ReadAll(io.LimitReader(response.Body, inspector.BodyMaxBytes+1))
-	if err != nil {
-		return 0, nil, nil, false, errors.Join(ErrOriginUnavailable, err)
+	if strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+		// An event stream may never end: the replay shows its first seconds.
+		stop := time.AfterFunc(replayStreamRead, func() { _ = response.Body.Close() })
+		defer stop.Stop()
 	}
-	truncated := int64(len(bounded)) > inspector.BodyMaxBytes
-	if truncated {
+	// The service has answered, so a body cut short is a truncated answer, not a failed replay.
+	bounded, err := io.ReadAll(io.LimitReader(response.Body, inspector.BodyMaxBytes+1))
+	truncated := err != nil || int64(len(bounded)) > inspector.BodyMaxBytes
+	if int64(len(bounded)) > inspector.BodyMaxBytes {
 		bounded = bounded[:inspector.BodyMaxBytes]
 	}
 	return response.StatusCode, response.Header.Clone(), bounded, truncated, nil
 }
 
-func (c *inspectorCapture) finishError(request *http.Request, _ error) {
+// finishError records a request the origin never answered, with the same cause the visitor's error page gives. What
+// arrived of it is kept: a webhook sent while the service was down can be replayed once it runs.
+func (c *inspectorCapture) finishError(request *http.Request, cause error, requestTap, rawTap *inspector.BodyTap, incomplete bool) {
 	if c == nil || c.store == nil || c.pending == nil {
 		return
 	}
+	requestBody, requestTruncated := requestTap.Take()
+	raw, rawTruncated := rawTap.Take()
 	completed := inspector.CompletedCapture{
-		Method:         request.Method,
-		RawURL:         requestURLString(request),
-		RequestHeaders: request.Header,
-		ErrorCode:      "origin_unavailable",
-		StartedAt:      c.pending.StartedAt,
-		FinishedAt:     time.Now().UTC(),
+		Method:           request.Method,
+		RawURL:           requestURLString(request),
+		RequestHeaders:   request.Header,
+		RequestBody:      requestBody,
+		RequestTruncated: requestTruncated || incomplete,
+		RequestBytes:     requestTap.Total(),
+		RawRequest:       raw, RawTruncated: rawTruncated, RequestIncomplete: incomplete,
+		ErrorCode:  "origin_" + originHealthCode(originhealth.Classify(cause), cause),
+		StartedAt:  c.pending.StartedAt,
+		FinishedAt: time.Now().UTC(),
 	}
 	c.applyGenerations(&completed)
 	_, _ = c.store.Finish(c.pending, completed)
@@ -576,13 +647,14 @@ func (c *inspectorCapture) finishUpgrade(request *http.Request, response *http.R
 		ResponseUnsupported: true,
 		ResponseStatus:      response.StatusCode,
 		StartedAt:           c.pending.StartedAt,
+		RespondedAt:         time.Now().UTC(),
 		FinishedAt:          time.Now().UTC(),
 	}
 	c.applyGenerations(&completed)
 	_, _ = c.store.Finish(c.pending, completed)
 }
 
-func (c *inspectorCapture) finish(request *http.Request, response *http.Response, requestTap, responseTap, rawTap *inspector.BodyTap, incomplete bool, writeErr error) {
+func (c *inspectorCapture) finish(request *http.Request, response *http.Response, respondedAt time.Time, requestTap, responseTap, rawTap *inspector.BodyTap, incomplete, cut bool, writeErr error) {
 	if c == nil || c.store == nil || c.pending == nil {
 		return
 	}
@@ -597,10 +669,14 @@ func (c *inspectorCapture) finish(request *http.Request, response *http.Response
 		RequestBody:       requestBody,
 		RequestTruncated:  requestTruncated,
 		ResponseBody:      responseBody,
-		ResponseTruncated: responseTruncated,
+		ResponseTruncated: responseTruncated || cut,
+		Cut:               cut,
 		ResponseStatus:    response.StatusCode,
 		StartedAt:         c.pending.StartedAt,
+		RespondedAt:       respondedAt,
 		FinishedAt:        time.Now().UTC(),
+		RequestBytes:      requestTap.Total(),
+		ResponseBytes:     responseTap.Total(),
 		RawRequest:        raw, RawTruncated: rawTruncated, RequestIncomplete: incomplete,
 		RequestUnsupported:  unsupportedInspectorStream(request.Header),
 		ResponseUnsupported: unsupportedInspectorStream(response.Header),
@@ -615,8 +691,7 @@ func (c *inspectorCapture) finish(request *http.Request, response *http.Response
 // applyGenerations stamps the record with the product resource generations:
 // the explicit capture identity when set, else the admitted binding.
 func unsupportedInspectorStream(header http.Header) bool {
-	contentType := strings.ToLower(header.Get("Content-Type"))
-	return strings.HasPrefix(contentType, "text/event-stream") || strings.HasPrefix(contentType, "application/grpc")
+	return strings.HasPrefix(strings.ToLower(header.Get("Content-Type")), "application/grpc")
 }
 
 func (c *inspectorCapture) applyGenerations(completed *inspector.CompletedCapture) {

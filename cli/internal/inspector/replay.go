@@ -19,8 +19,10 @@ const (
 	ReplayMaxConcurrentPerResource = 1
 	ReplayMaxConcurrentDaemon      = 4
 	ReplayTimeout                  = 30 * time.Second
+	// ReplayOutcomeRetention is how long an outcome answers its idempotency key and stays in the audit.
+	ReplayOutcomeRetention = 15 * time.Minute
 	// ReplayAuditMaxEntries bounds safe audit/outcome metadata. Entries expire
-	// after Retention; when the bound is reached after expiry, replay is
+	// after ReplayOutcomeRetention; when the bound is reached after expiry, replay is
 	// rejected instead of dropping audit history. Replays are deliberate and
 	// infrequent, so 512 entries is ample without unbounded growth.
 	ReplayAuditMaxEntries = 512
@@ -44,9 +46,9 @@ func (e *IneligibleError) Is(target error) bool {
 	return target == ErrReplayIneligible
 }
 
-// ReplayRequest is the only replay input. There is no destination, header or
-// body override: the daemon replays the retained exact bytes to the same
-// current target through its own target-bound transport.
+// ReplayRequest is the only replay input. There is no destination override: the
+// daemon replays the retained exact bytes, or the viewer's edit of them, to the
+// same current target through its own target-bound transport.
 type ReplayRequest struct {
 	PrincipalID        string
 	ResourceID         string
@@ -55,6 +57,8 @@ type ReplayRequest struct {
 	RouteGeneration    uint64
 	TargetGeneration   uint64
 	IdempotencyKey     string
+	Edit               *ReplayEdit // nil sends the request exactly as captured
+	PathPrefix         string      // the route's; an edited path stays inside it
 	AuthorityReadAt    time.Time
 	ExpiresAt          time.Time
 }
@@ -159,7 +163,7 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 		}
 		for _, entry := range m.audit {
-			expiry := entry.OccurredAt.Add(Retention)
+			expiry := entry.OccurredAt.Add(ReplayOutcomeRetention)
 			if next.IsZero() || expiry.Before(next) {
 				next = expiry
 			}
@@ -205,6 +209,7 @@ func replayFingerprint(req ReplayRequest) string {
 	return strings.Join([]string{
 		req.ResourceID, req.CaptureID, req.PrincipalID,
 		uint64String(req.ResourceGeneration), uint64String(req.RouteGeneration), uint64String(req.TargetGeneration),
+		req.Edit.fingerprint(),
 	}, "\x00")
 }
 
@@ -235,7 +240,7 @@ func (m *Manager) expireLocked(now time.Time) {
 	}
 	kept := m.audit[:0]
 	for _, entry := range m.audit {
-		if now.Before(entry.OccurredAt.Add(Retention)) {
+		if now.Before(entry.OccurredAt.Add(ReplayOutcomeRetention)) {
 			kept = append(kept, entry)
 		}
 	}
@@ -340,7 +345,7 @@ func (m *Manager) Replay(ctx context.Context, req ReplayRequest, forward ReplayF
 		m.mu.Unlock()
 		return ReplayResult{}, ErrTooManyReads
 	}
-	op := &storedReplayOp{fingerprint: replayFingerprint(req), done: make(chan struct{}), expiresAt: now.Add(Retention)}
+	op := &storedReplayOp{fingerprint: replayFingerprint(req), done: make(chan struct{}), expiresAt: now.Add(ReplayOutcomeRetention)}
 	m.ops[key] = op
 	m.active++
 	m.perResource[req.ResourceID]++
@@ -382,6 +387,18 @@ func (m *Manager) Replay(ctx context.Context, req ReplayRequest, forward ReplayF
 	if err != nil {
 		return ReplayResult{}, err
 	}
+	if req.Edit != nil {
+		method, requestURI, body, err = req.Edit.apply(method, requestURI, header, body, req.PathPrefix)
+		if err != nil {
+			return ReplayResult{}, err
+		}
+		record.Method, record.URL = method, editedURL(record.URL, requestURI)
+		record.RequestHeaders = header.Clone()
+		record.RequestHeaders.Del("Host") // the URL names it
+		if req.Edit.Body != nil {
+			record.RequestBody, record.RequestBodyState = body, StateComplete
+		}
+	}
 	if !supportedReplayMethod(method, header, record) {
 		return ReplayResult{}, &IneligibleError{Reason: "unsupported"}
 	}
@@ -414,9 +431,13 @@ func (m *Manager) Replay(ctx context.Context, req ReplayRequest, forward ReplayF
 		RawURL:             record.URL,
 		RequestHeaders:     record.RequestHeaders,
 		RequestBody:        record.RequestBody,
+		RequestTruncated:   record.RequestBodyState == StateTruncated,
+		RequestBytes:       int64(len(body)),
 		ResponseHeaders:    responseHeader,
 		ResponseBody:       responseBody,
 		ResponseTruncated:  responseTruncated,
+		ResponseBytes:      int64(len(responseBody)),
+		RawRequest:         rawRequest(method, requestURI, header, body),
 		ResponseStatus:     status,
 		StartedAt:          started,
 		FinishedAt:         finished,
@@ -454,7 +475,6 @@ func (m *Manager) Replay(ctx context.Context, req ReplayRequest, forward ReplayF
 
 // fetchReplayable enforces replay-grant authorization, generation fencing,
 // freshness/expiry, revocation and raw retention with honest typed reasons.
-// It mirrors GetRaw without collapsing every failure to ErrExpired.
 func (m *Manager) fetchReplayable(ctx context.Context, credential Credential, id string) (*Record, []byte, error) {
 	if id == "" {
 		return nil, nil, ErrInvalid
@@ -484,15 +504,7 @@ func (m *Manager) fetchReplayable(ctx context.Context, credential Credential, id
 	if !ok {
 		return nil, nil, &IneligibleError{Reason: "raw_missing"}
 	}
-	if now.After(entry.expiresAt) {
-		delete(m.store.raw, id)
-		if record.ReplayIneligible == "" {
-			record.ReplayIneligible = "raw_expired"
-		}
-		return nil, nil, &IneligibleError{Reason: "raw_expired"}
-	}
-	raw := make([]byte, len(entry.bytes))
-	copy(raw, entry.bytes)
+	raw := bytes.Clone(entry)
 	copied := *record
 	return &copied, raw, nil
 }
@@ -528,8 +540,8 @@ func (m *Manager) storeReplayOp(now time.Time, req ReplayRequest, result ReplayR
 }
 
 // storeReplayResponse stores the replay response as a separate record governed
-// by the same budgets. It never attaches raw bytes, so a replay response is
-// honestly reported as non-replayable instead of chaining replays. A dropped
+// by the same budgets, with the request it sent, so an edited replay can be
+// changed and sent again. A dropped
 // or disabled store reports an empty ID without failing the replay itself:
 // forwarding already completed.
 func (m *Manager) storeReplayResponse(resourceID string, completed CompletedCapture) string {

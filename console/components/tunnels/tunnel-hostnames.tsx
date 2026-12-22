@@ -57,7 +57,7 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 
 /** The hostname a route answers, as people write it. */
-function routeHost(route: TunnelRoute) {
+export function routeHost(route: TunnelRoute) {
   const match = route.host_match
   if (match.type === "catch_all") return "Any other hostname"
   if (match.type === "one_label_wildcard") return `*.${(match.hostname ?? "").replace(/^\*\./, "")}`

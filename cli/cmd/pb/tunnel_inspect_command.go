@@ -72,7 +72,15 @@ func (e *inspectorDaemonError) Error() string {
 	case "inspector_not_found", "inspector_expired", "inspector_not_enabled":
 		return "capture is unavailable (expired, purged, disabled or never captured)"
 	case "inspector_replay_ineligible":
-		if e.Reason != "" {
+		switch e.Reason {
+		case "edit_path":
+			return "the edited path must be a path of the same service, starting with /"
+		case "edit_path_outside":
+			return "the edited path is outside this route's path"
+		case "edit_header":
+			return "an edited header is invalid or one Paperboat sets itself (Host, X-Forwarded-*, Content-Length)"
+		case "":
+		default:
 			return "capture cannot be replayed: " + e.Reason
 		}
 		return "capture cannot be replayed"
@@ -132,8 +140,12 @@ type inspectorCapture struct {
 	State             string              `json:"state"`
 	ReplayIneligible  string              `json:"replay_ineligible"`
 	ReplayOf          string              `json:"replay_of"`
+	RequestBytes      int64               `json:"request_bytes"`
+	ResponseBytes     int64               `json:"response_bytes"`
 	StartedAt         time.Time           `json:"started_at"`
+	RespondedAt       *time.Time          `json:"responded_at,omitempty"`
 	FinishedAt        time.Time           `json:"finished_at"`
+	Cut               bool                `json:"cut,omitempty"`
 }
 
 func inspectorReplayMarker(original string) string {
@@ -298,7 +310,10 @@ func tunnelInspectCommand() *cobra.Command {
 	command.Flags().String("route", "", "inspect one route ID (required when the tunnel has several routes)")
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
-	command.Flags().String("id", "", "show one capture by ID")
+	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
+	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
+	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
+	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
 	command.Flags().Bool("disable", false, "disable capture for this resource")
 	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
@@ -312,7 +327,10 @@ func previewInspectCommand() *cobra.Command {
 	command := tunnelCommand("inspect <preview>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runPreviewInspect)
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
-	command.Flags().String("id", "", "show one capture by ID")
+	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
+	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
+	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
+	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
 	command.Flags().Bool("disable", false, "disable capture for this resource")
 	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
@@ -331,6 +349,9 @@ type tunnelInspectOptions struct {
 	withBody  bool
 	withRaw   bool
 	purge     bool
+	curl      bool
+	minSize   int64
+	minBody   int64
 }
 
 func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, error) {
@@ -345,11 +366,21 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	if options.captureID, _ = command.Flags().GetString("id"); len(options.captureID) > 256 || strings.ContainsAny(options.captureID, "\x00\r\n/") {
 		return options, errors.New("id is invalid")
 	}
+	for name, size := range map[string]*int64{"min-size": &options.minSize, "min-request-size": &options.minBody} {
+		if value, _ := command.Flags().GetString(name); value != "" {
+			if *size, err = parseByteSize(value); err != nil {
+				return options, usageError{err: err, publicMessage: "--" + name + " takes a size such as 500, 100KB or 2MB"}
+			}
+		}
+	}
 	options.enable, _ = command.Flags().GetBool("enable")
 	options.disable, _ = command.Flags().GetBool("disable")
 	options.withBody, _ = command.Flags().GetBool("body")
 	options.withRaw, _ = command.Flags().GetBool("raw")
 	options.purge, _ = command.Flags().GetBool("purge")
+	if options.curl, _ = command.Flags().GetBool("curl"); options.curl && options.captureID == "" {
+		return options, usageError{err: errors.New("--curl requires --id"), publicMessage: "--curl prints one capture: name it with --id"}
+	}
 	if (options.withBody || options.withRaw) && !options.enable {
 		return options, usageError{err: errors.New("--body and --raw require --enable"),
 			publicMessage: "--body and --raw only work together with --enable, for example `pb preview inspect <preview> --enable --body`"}
@@ -455,9 +486,17 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			if err := decodeInspectorPayload(payload, &record); err != nil {
 				return false, err
 			}
-			return false, tunnelOutput(command, record, fmt.Sprintf("%s\t%s\t%d\t%s\t%s -> %s", record.ID, record.Method, record.ResponseStatus, record.State, record.StartedAt.Local().Format(time.RFC3339), record.FinishedAt.Local().Format(time.RFC3339))+inspectorReplayMarker(record.ReplayOf))
+			if options.curl {
+				line, err := captureCurl(record)
+				if err != nil {
+					return false, err
+				}
+				return false, tunnelOutput(command, map[string]string{"curl": line}, line)
+			}
+			return false, tunnelOutput(command, record, captureText(record))
 		default:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)}})
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)},
+				"min_response_bytes": {strconv.FormatInt(options.minSize, 10)}, "min_request_bytes": {strconv.FormatInt(options.minBody, 10)}})
 			if err != nil {
 				return false, err
 			}
@@ -478,12 +517,16 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 				return false, json.NewEncoder(command.OutOrStdout()).Encode(page)
 			}
 			writer := command.OutOrStdout()
+			if len(page.Records) == 0 && (options.minSize > 0 || options.minBody > 0) {
+				_, err := fmt.Fprintln(writer, "No captures of that size for "+display+".")
+				return false, err
+			}
 			if len(page.Records) == 0 {
 				_, err := fmt.Fprintln(writer, "No captures retained for "+display+". Enable capture first.")
 				return false, err
 			}
 			for _, record := range page.Records {
-				if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\t%s%s\n", record.ID, record.Method, record.State, record.ResponseStatus, record.URL, localStart(record), replayMark(record)); err != nil {
+				if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\t%s\t%s%s\n", record.ID, record.Method, record.State, record.ResponseStatus, printable(record.URL), localStart(record), formatTransferBytes(record.ResponseBytes), replayMark(record)); err != nil {
 					return false, err
 				}
 			}
@@ -513,16 +556,18 @@ func replayMark(record inspectorCapture) string {
 }
 
 func tunnelReplayCommand() *cobra.Command {
-	command := tunnelCommand("replay <tunnel> <capture-id>", "Deliberately replay one retained HTTP request to the same origin", cobra.ExactArgs(2), runTunnelReplay)
+	command := tunnelCommand("replay <tunnel> <capture-id>", "Send one captured HTTP request again, as it was or edited", cobra.ExactArgs(2), runTunnelReplay)
 	command.Flags().String("route", "", "replay a capture from one route ID (required when the tunnel has several routes)")
 	command.Flags().String("idempotency-key", "", "explicit idempotency key for safe retry (generated when omitted)")
+	replayEditFlags(command)
 	tunnelJSONFlag(command)
 	return command
 }
 
 func previewReplayCommand() *cobra.Command {
-	command := tunnelCommand("replay <preview> <capture-id>", "Deliberately replay one retained HTTP request to the same origin", cobra.ExactArgs(2), runPreviewReplay)
+	command := tunnelCommand("replay <preview> <capture-id>", "Send one captured HTTP request again, as it was or edited", cobra.ExactArgs(2), runPreviewReplay)
 	command.Flags().String("idempotency-key", "", "explicit idempotency key for safe retry (generated when omitted)")
+	replayEditFlags(command)
 	tunnelJSONFlag(command)
 	return command
 }
@@ -575,10 +620,16 @@ func runInspectorReplay(command *cobra.Command, clients *inspectorClients, targe
 	if len(key) > 256 || strings.TrimSpace(key) == "" {
 		return errors.New("idempotency key is invalid")
 	}
+	edit, err := readReplayEdit(command)
+	if err != nil {
+		return err
+	}
+	replay := map[string]any{"resource_kind": target.kind, "resource_id": target.resource, "route_id": target.route, "capture_id": captureID, "idempotency_key": key}
+	if edit != nil {
+		replay["edit"] = edit
+	}
 	return withInspectorGrant(clients, target, "replay", func(ctx context.Context, grant string) (bool, error) {
-		payload, status, err := clients.daemon.do(ctx, grant, http.MethodPost, "/v1/inspector/replay", map[string]any{
-			"resource_kind": target.kind, "resource_id": target.resource, "route_id": target.route, "capture_id": captureID, "idempotency_key": key,
-		}, nil)
+		payload, status, err := clients.daemon.do(ctx, grant, http.MethodPost, "/v1/inspector/replay", replay, nil)
 		if err != nil {
 			_ = writeTunnelReplayResult(command, inspectorReplayResult{SideEffects: "unknown", ErrorCode: "transport_unavailable"}, key)
 			return false, fmt.Errorf("replay outcome is unknown; recover with --idempotency-key %s: %w", key, err)
@@ -614,7 +665,7 @@ func writeTunnelReplayResult(command *cobra.Command, result inspectorReplayResul
 	}
 	lines := []string{
 		summary,
-		"Request: " + result.Method + " (retained bytes, same origin only)",
+		"Request: " + result.Method + " (same service only)",
 		"Side effects: " + result.SideEffects,
 		"Idempotency key: " + key + " (reuse it to recover this outcome; never retry with a new key after an ambiguous result)",
 	}

@@ -2,6 +2,7 @@
 
 import {
   CircleNotchIcon,
+  MagnifyingGlassIcon,
   PauseIcon,
   PlayIcon,
   ShieldWarningIcon,
@@ -30,13 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
-import {
-  LinkActions,
-  LinkAddress,
-  LinkHeader,
-  LinkPageSkeleton,
-  OnMachine,
-} from "@/components/tunnels/link-page"
+import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
 
 /**
  * A tunnel's page, laid out like a machine's Overview: who and where it serves, the hostnames
@@ -99,6 +94,17 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
+        {tunnel.stable_endpoint.startsWith("https://") && (
+          <Button
+            variant="secondary"
+            size="lg"
+            render={<Link href={`/tunnels/${encodeURIComponent(tunnel.id)}/inspect`} />}
+            nativeButton={false}
+          >
+            <MagnifyingGlassIcon data-icon="inline-start" />
+            See requests
+          </Button>
+        )}
         <LinkActions href={tunnel.stable_endpoint} />
       </LinkHeader>
 
@@ -175,7 +181,8 @@ function FloodNotice({ tunnel }: { tunnel: Tunnel }) {
       <ShieldWarningIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="font-medium">
-          {flood.refused} {flood.refused === 1 ? "request or packet" : "requests or packets"} refused since <Time iso={flood.since} />
+          {flood.refused} {flood.refused === 1 ? "request or packet" : "requests or packets"} refused since{" "}
+          <Time iso={flood.since} />
         </p>
         <p className="text-muted-foreground">{flood.summary}</p>
       </div>
