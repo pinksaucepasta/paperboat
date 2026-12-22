@@ -10,8 +10,8 @@
 // page has the same state. The server releases a held render by itself after ~3 s, so everything between the
 // push and the release stays event-driven and scoped to the shell's own tree (whole-page quiescence can outlast
 // the hold on a cold profile). Case routes stay unprefetched: a fresh prefetch entry would render at once
-// instead of suspending, so every push shows a shell. The machine route is never prefetched, so its push always
-// renders the live fallback.
+// instead of suspending, so every push shows a shell. A machine's page has no case: its shell comes with the page itself, and on a
+// click the server reads nothing that would keep it on screen.
 // The run starts with failing reads, so only static shells cache and every push suspends.
 // It runs the BUILT console (`NEXT_DIST_DIR=<dir> bun run build`, then this) against a fixture control plane, so no
 // WorkOS sign-in and no live account is needed.
@@ -107,8 +107,6 @@ async function appUp() {
 const checked = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).first()
 const pressed = async (page, name) => (await checked(page, name).getAttribute("aria-selected")) === "true"
 const menu = (p) => p.getByRole("menu")
-/** The previews' Status filter is on Ended. */
-const ended = async (p) => (await p.locator("[data-filter=state][data-filter-value=ended]").count()) > 0
 const clearSearch = async (p) => (await p.getByRole("button", { name: "Clear search" }).count()) > 0
 // How to tell the shell from the server page: every page under (console)/, machine tabs included,
 // shows WithSession's own scoped fallback (.shell-delay) while its Session suspends.
@@ -180,20 +178,6 @@ const cases = [
     undefined,
     async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
-  [
-    "Machine page: the Ended filter and search text on its previews",
-    "/machines/m1/previews",
-    async (p) => {
-      if (!(await ended(p))) {
-        await p.locator(".shell-delay").getByRole("button", { name: "Filter" }).click()
-        await p.getByRole("menuitemradio", { name: /^Ended/ }).click()
-      }
-      await p.getByPlaceholder("Search previews").fill("demo")
-    },
-    async (p) => (await ended(p)) && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
-    undefined,
-    async (p) => (await ended(p)) && (await p.getByPlaceholder("Search previews").count()) > 0 && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
-  ],
 ]
 
 const results = []
@@ -249,8 +233,7 @@ try {
   // can hold a render, so the first held shell would swap before it is interactive.
   await page.goto(`${ORIGIN}/account`, { waitUntil: "commit" })
   await settled(60000)
-  failing = false // reads work from here on. The machine route is never prefetched (no link points at
-  // a machine id), so its push always renders the live fallback instead of a cached page.
+  failing = false // reads work from here on
   // Prime the team workspace the /logs case's Streaming view needs in the cache.
   await page.evaluate(() => window.next.router.push("/team"))
   await settled(60000)
