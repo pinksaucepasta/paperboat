@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { headerEdits, headerLines, pathOf, type ReplayEdit } from "@/lib/inspector/capture"
+import { InspectorError } from "@/lib/inspector/channel"
 import type { Capture } from "@/lib/inspector/feed"
 import { ErrorMessage } from "@/components/error-reference"
 import { NativeSelect } from "@/components/native-select"
@@ -121,7 +122,12 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
           </Field>
           {run.isError && (
             <p className="text-sm text-destructive" role="alert">
-              <ErrorMessage error={run.error} />
+              {/* What was typed is refused: words are enough, a support reference is for our failures. */}
+              {run.error instanceof InspectorError && (run.error.status === 0 || run.error.status >= 500) ? (
+                <ErrorMessage error={run.error} />
+              ) : (
+                run.error.message
+              )}
             </p>
           )}
           <DialogFooter>
