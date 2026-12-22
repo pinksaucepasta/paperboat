@@ -4,14 +4,11 @@ package main
 
 import (
 	"context"
-	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 // probeDoctorGuardVersion reports whether the machine guard answers and whether browser HTTPS trust is pending. The
