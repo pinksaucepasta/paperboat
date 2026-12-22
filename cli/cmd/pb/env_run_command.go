@@ -15,6 +15,7 @@ import (
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
@@ -221,7 +222,7 @@ func waitMachineRecipeValues(ctx context.Context, env systemenv.Env, budget, int
 }
 
 // loadAccountEnvironmentForRun resolves the logged-in account and active workspace
-// and asks the runtime through the same path as the shell hook.
+// and asks the runtime, which asks Paperboat every time (the shell hook may get a copy up to a minute old).
 func loadAccountEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	fail := func(reason string) error {
 		return &envCommandFailure{message: "Paperboat ENV not loaded: " + reason + "; the command did not run."}
@@ -232,7 +233,11 @@ func loadAccountEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(command.Context(), envRunBudget)
 	defer cancel()
-	return accountValuesForRun(loadEnvironmentHook(ctx, command, record))
+	result := withRecipeVaults(ctx, command, loadFromRuntime(ctx, command, record, runtime.ShellEnvironmentLaunchPath))
+	if result.held && result.reason == "" {
+		fmt.Fprintln(command.ErrOrStderr(), environmentHeldMessage)
+	}
+	return accountValuesForRun(result)
 }
 
 // accountValuesForRun is what pb env run uses of one hook load; a failure keeps its typed cause.

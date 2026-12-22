@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ type layerControlPlane struct {
 	delivery  api.VaultLayerDelivery
 	record    api.VaultRecordState
 	withdrawn bool
+	silent    bool // no answer to a lookup
 	requests  []string
 	report    func() int // answers an observation report with a status; nil accepts it
 	set       func(value string)
@@ -66,11 +68,14 @@ func newLayerControlPlane(t *testing.T) *layerControlPlane {
 		}
 		plane.mu.Lock()
 		plane.requests = append(plane.requests, name)
-		delivery, record, withdrawn, report := plane.delivery, plane.record, plane.withdrawn, plane.report
+		delivery, record, withdrawn, silent, report := plane.delivery, plane.record, plane.withdrawn, plane.silent, plane.report
 		plane.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
 		switch name {
 		case "layers":
+			if silent {
+				panic(http.ErrAbortHandler)
+			}
 			if withdrawn {
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`{"error":{"code":"forbidden"}}`))
@@ -253,6 +258,63 @@ func TestEveryStartSeesTheLastChangeAndAWithdrawnGrant(t *testing.T) {
 	for range 2 {
 		if values, err := plane.service.EnvironmentForLaunch(plane.launch); err == nil || len(values) != 0 {
 			t.Fatalf("a start after the grant was withdrawn got %d values, %v", len(values), err)
+		}
+	}
+}
+
+// pb env run took the shell hook's copy, up to a minute old: a program started right after `pb env set` got the old
+// value, or one that was withdrawn. It asks at every start, and only shell startup keeps the copy.
+func TestEnvRunSeesAValueSetJustBefore(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	handler := newShellEnvironmentHandler(plane.service, "secret")
+	ask := func(path string) string {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"workspace_id":"personal","account_id":"account_1"}`))
+		request.Header.Set("Authorization", "Bearer secret")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response.Body.String()
+	}
+	if got := ask(ShellEnvironmentPath) + ask(ShellEnvironmentLaunchPath); strings.Count(got, "VALUE=one") != 2 {
+		t.Fatalf("first values = %s", got)
+	}
+	plane.set("two")
+	if got := ask(ShellEnvironmentLaunchPath); !strings.Contains(got, "VALUE=two") || !strings.Contains(got, `"held":false`) {
+		t.Fatalf("the run after the set got %s", got)
+	}
+	if got := ask(ShellEnvironmentPath); !strings.Contains(got, "VALUE=one") {
+		t.Fatalf("a new shell did not use its copy: %s", got)
+	}
+	plane.mu.Lock()
+	plane.silent = true
+	plane.mu.Unlock()
+	if got := ask(ShellEnvironmentLaunchPath); !strings.Contains(got, "VALUE=two") || !strings.Contains(got, `"held":true`) {
+		t.Fatalf("the run without an answer got %s", got)
+	}
+	plane.mu.Lock()
+	plane.silent, plane.withdrawn = false, true
+	plane.mu.Unlock()
+	if got := ask(ShellEnvironmentLaunchPath); strings.Contains(got, "VALUE=") {
+		t.Fatalf("a withdrawn value was given: %s", got)
+	}
+}
+
+// A start on the last known ENV says so; one Paperboat answered does not.
+func TestAStartOnTheHeldAnswerIsNoted(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	for _, silent := range []bool{false, true} {
+		plane.mu.Lock()
+		plane.silent = silent
+		plane.mu.Unlock()
+		ctx, notices := envinject.WithLaunchNotices(plane.launch)
+		values, err := plane.service.EnvironmentForLaunch(ctx)
+		if err != nil || !slices.Equal(values, []string{"VALUE=one"}) {
+			t.Fatalf("silent=%t: %d values, %v", silent, len(values), err)
+		}
+		if noted := slices.Equal(notices.Codes(), []string{envinject.LaunchNoticeHeld}); noted != silent {
+			t.Fatalf("silent=%t: notices %q", silent, notices.Codes())
 		}
 	}
 }
