@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -289,7 +290,10 @@ func scopedTokenRead(path string) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/"), "/")
 	switch parts[0] {
-	case "machines", "machine-services", "previews", "tunnels", "services", "apps", "endpoints", "schemas", "environment":
+	case "machines":
+		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
+		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
+	case "machine-services", "previews", "tunnels", "services", "apps", "endpoints", "schemas", "environment":
 		return true
 	case "terminal-sessions": // the rest is the console's
 		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
@@ -301,6 +305,15 @@ func scopedTokenRead(path string) bool {
 	return false
 }
 
+// scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace: the token's
+// own). An endpoint is a machine, or the session itself.
+var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
+	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "team_id": "workspace", "ws": "workspace"}
+
+// scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
+// are the same for everyone. TestScopedReadsNameOnlyKnownIDs fails for a parameter in neither list.
+var scopedPathHarmless = []string{"generation", "domain_id", "route_id", "file_id", "name"}
+
 type scopeReader interface {
 	ScopeSees(ctx context.Context, tokenID, kind, id string) (bool, error)
 }
@@ -311,9 +324,9 @@ var auditedMachineAction = map[string]bool{"exec-descriptor": true, "file-transf
 	"connection-descriptor": true, "terminal-sessions": true}
 
 // hideOutOfScope makes everything a scoped API token's scope does not cover answer as what does not exist, for every
-// method: the id in the path becomes one nothing has. own is the machine a pb session signed in on, which it always sees.
+// method: the id in the path becomes one nothing has. own is a pb session and the machine it signed in on, which it always sees.
 // It runs inside the mux, where the path values are known. False: it answered the request.
-func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, own string) bool {
+func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, own ...string) bool {
 	token := auth.ScopedToken(r.Context())
 	if !token.Valid {
 		return true
@@ -330,12 +343,16 @@ func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, o
 		}
 		return sees
 	}
-	for name, kind := range map[string]string{"machine_id": "machine", "session_id": "terminal", "preview_id": "preview", "tunnel_id": "tunnel", "service_id": "service", "app_id": "app"} {
+	workspace, _ := workspace.FromContext(r.Context())
+	for name, kind := range scopedPathKind {
 		id := r.PathValue(name)
-		if id == "" || kind == "machine" && (id == own || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+		if id == "" || kind == "workspace" && id == workspace.ID || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
 			continue
 		}
-		sees, err := scope.ScopeSees(r.Context(), token.String, kind, id)
+		sees, err := false, error(nil)
+		if kind != "workspace" {
+			sees, err = scope.ScopeSees(r.Context(), token.String, kind, id)
+		}
 		if err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
 			return false

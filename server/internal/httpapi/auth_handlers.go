@@ -241,7 +241,7 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 			}
 			bindSupportOwner(r.Context(), client.User.ID)
 			r = r.WithContext(clientContext(r.Context(), client))
-			if hideOutOfScope(w, r, machines, client.MachineID) {
+			if hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -275,7 +275,7 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 		}
 		bindSupportOwner(r.Context(), client.User.ID)
 		r = r.WithContext(clientContext(r.Context(), client))
-		if hideOutOfScope(w, r, machines, client.MachineID) {
+		if hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
 			next.ServeHTTP(w, r)
 		}
 	})
