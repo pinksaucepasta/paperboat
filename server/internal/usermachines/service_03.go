@@ -120,11 +120,15 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 		}
 		acceptedRequest = &accepted
 	}
-	routeMachine := destination
+	routeMachine, routeContext := destination, ctx
 	if sessionID != "" {
 		host, hostErr := s.db.Queries().GetUserMachineTerminalSessionHostForUser(ctx, dbsqlc.GetUserMachineTerminalSessionHostForUserParams{SessionID: sessionID, UserID: userID})
 		if hostErr == nil {
 			routeMachine = host
+			// The named workspace is the destination's; the terminal's host is authorized in the terminal's own.
+			if routeContext, err = s.terminalSessionContext(ctx, userID, sessionID); err != nil {
+				return FileTransferDescriptor{}, err
+			}
 		} else if !errors.Is(hostErr, sql.ErrNoRows) {
 			return FileTransferDescriptor{}, hostErr
 		}
@@ -157,7 +161,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	if err != nil {
 		return FileTransferDescriptor{}, err
 	}
-	if err := s.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{
+	if err := s.createAccessSession(routeContext, dbsqlc.CreateUserMachineAccessSessionParams{
 		Capabilities: []string{"files"}, OperationID: operationID, ID: accessSessionID, UserMachineID: routeMachine.ID, UserID: userID, EnvironmentID: routeMachine.EnvironmentID,
 		CLIClientSessionID: cliClientSessionID, HelperFileSessionID: jti, ExpiresAt: expiresAt,
 	}); err != nil {

@@ -464,6 +464,29 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 	return boundContext, host, nil
 }
 
+// terminalSessionContext is ctx in the workspace the terminal session belongs to, whatever workspace the request
+// names. A credential held to one workspace stays there. Whether the user may still act in that workspace is the
+// caller's check: createAccessSession makes it in its own transaction.
+func (s *Service) terminalSessionContext(ctx context.Context, userID, sessionID string) (context.Context, error) {
+	var ownerTeam sql.NullString
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT owner_team_id FROM user_machine_terminal_sessions
+		WHERE id=$1 AND owner_account=$2 AND deleted_at IS NULL`, sessionID, userID).Scan(&ownerTeam)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTerminalSessionNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	scope := workspace.Scope{ID: "personal"}
+	if ownerTeam.Valid {
+		scope = workspace.Scope{ID: ownerTeam.String, TeamID: ownerTeam.String}
+	}
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin != scope {
+		return nil, ErrTerminalSessionNotFound
+	}
+	return workspace.WithContext(ctx, scope), nil
+}
+
 // lockTransferSession applies the selected scope (or the scope derived from
 // the persisted terminal session) while holding the team mutation lock.
 func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID string) (string, error) {
