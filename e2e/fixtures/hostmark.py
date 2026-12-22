@@ -14,6 +14,7 @@ A read that fails or does not reach its end line says nothing about the host, so
 import shlex
 import time
 
+from e2e.core import config
 from e2e.core import verdict as V
 from e2e.platforms.windows import ps_quote
 
@@ -22,7 +23,7 @@ WINDOWS_MARKER = r'C:\ProgramData\pbe2e-host-used'
 READ_TO_THE_END = 'PBE2E-HOSTMARK-READ'
 WRITTEN = 'PBE2E-HOSTMARK-WRITTEN'
 LAUNCHD_LOG = '/var/log/com.apple.xpc.launchd/launchd.log'
-SERVICE = 'com.pinksaucepasta.paperboat'  # not "paperboat": the pool's own checkout is a folder of that name
+SERVICE = config.mac_names().DAEMON  # not "paperboat": the pool's own checkout is a folder of that name
 REFUSING = 'refusing it for a row that needs a host no pb was ever installed on'
 
 # `sudo -n test` says "no" both for a missing file and for a sudo that fails, so sudo is proven first

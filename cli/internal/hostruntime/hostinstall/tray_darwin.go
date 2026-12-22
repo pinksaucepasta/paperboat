@@ -32,10 +32,8 @@ var (
 	trayRun           = runCommand
 )
 
-const (
-	trayDarwinLabel    = "com.pinksaucepasta.paperboat-menu"
-	trayDarwinBundleID = "com.pinksaucepasta.paperboat-menu"
-)
+// trayDarwinLabel is the login item's launchd label and the app's bundle identifier.
+const trayDarwinLabel = "paperboat.menubar"
 
 func trayDarwinExecutable() string {
 	return filepath.Join(trayDarwinApp, "Contents", "MacOS", "Paperboat")
@@ -213,7 +211,7 @@ func trayInfoPlist(version string) []byte {
 		{"CFBundleDisplayName", "Paperboat"},
 		{"CFBundleExecutable", "Paperboat"},
 		{"CFBundleIconFile", "Paperboat"},
-		{"CFBundleIdentifier", trayDarwinBundleID},
+		{"CFBundleIdentifier", trayDarwinLabel},
 		{"CFBundleInfoDictionaryVersion", "6.0"},
 		{"CFBundleName", "Paperboat"},
 		{"CFBundlePackageType", "APPL"},

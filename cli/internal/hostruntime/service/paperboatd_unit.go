@@ -16,13 +16,11 @@ const (
 	// PaperboatdSystemdUnit is the Linux unit name.
 	PaperboatdSystemdUnit = "paperboatd.service"
 	// PaperboatdSystemdPath is the Linux unit file.
-	PaperboatdSystemdPath = "/etc/systemd/system/paperboatd.service"
+	PaperboatdSystemdPath = "/etc/systemd/system/" + PaperboatdSystemdUnit
 	// PaperboatdEnvironmentFile is the administrator's settings for the service on Linux (optional, root's 0600/0640).
 	PaperboatdEnvironmentFile = "/etc/default/paperboatd"
-	// PaperboatdLaunchdLabel is the macOS LaunchDaemon label (same value as DaemonLabel).
-	PaperboatdLaunchdLabel = "com.pinksaucepasta.paperboatd"
 	// PaperboatdLaunchdPath is the macOS LaunchDaemon property list.
-	PaperboatdLaunchdPath = "/Library/LaunchDaemons/com.pinksaucepasta.paperboatd.plist"
+	PaperboatdLaunchdPath = "/Library/LaunchDaemons/" + DaemonLabel + ".plist"
 )
 
 // PaperboatdSystemdUnitText is the whole systemd unit. Type=notify with Before=systemd-user-sessions.service: no
@@ -81,7 +79,7 @@ func PaperboatdLaunchdPlistText(logPath string) []byte {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>` + PaperboatdLaunchdLabel + `</string>
+	<string>` + DaemonLabel + `</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + xmlEscape(PaperboatdDarwinBinary) + `</string>

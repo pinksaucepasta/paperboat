@@ -65,7 +65,7 @@ does not trigger it.
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | `pb` command | `/usr/lib/paperboat/pb` (linked from `/usr/local/bin/pb`) | `/Library/Application Support/Paperboat/bin/pb` (linked from `/usr/local/bin/pb`) | `C:\Program Files\Paperboat` |
-| Background service | `paperboatd.service`, a systemd system service | `com.pinksaucepasta.paperboatd`, a LaunchDaemon | a Windows service running as LocalSystem |
+| Background service | `paperboatd.service`, a systemd system service | `paperboatd`, a LaunchDaemon | a Windows service running as LocalSystem |
 | State | `/var/lib/paperboat` | `/Library/Application Support/Paperboat` | `C:\ProgramData\Paperboat` |
 | Manual pages | `/usr/local/share/man` (`man pb`, `man pb-tunnel-create`) | same | — |
 
