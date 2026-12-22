@@ -42,7 +42,7 @@ func TestOnlyTheOwnerIsToldWhoMayBeAttachedOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,decode(repeat('cd',32),'hex'),$2,1,'Guesty',now()+interval '1 hour')`, guest, session)
 	for i, account := range []string{mate, outsider} { // both opened it in a browser; an unused ticket admits nobody
 		browser := prefix + fmt.Sprint(i)
-		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($1,$2,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),now()+interval '1 hour',$1,now()+interval '1 hour')`, browser, account)
+		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($1,$2,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),now()+interval '1 hour','session_'||md5($1),now()+interval '1 hour')`, browser, account)
 		exec(`INSERT INTO paperboat.browser_terminal_tickets(token_hash,user_id,browser_session_id,terminal_session_id,origin,role,policy_generation,browser_public_key_sha256,expires_at,consumed_at) VALUES(decode(md5($1)||md5($1),'hex'),$2,$1,$3,'https://app.example.test','viewer',1,repeat('A',43),now()+interval '1 minute',CASE WHEN $4 THEN now() END)`, browser, account, session, account != outsider)
 	}
 	service := New(store, nil, Policy{}, nil)

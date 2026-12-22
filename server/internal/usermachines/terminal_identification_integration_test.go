@@ -488,6 +488,9 @@ func TestPostgresTerminalDetailGrants(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=ANY($1::text[])`, []string{viewer, stranger})
 	})
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat-app','Phone','app','android',ARRAY['terminal'],'active',now(),now())`, app, f.account)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.cli_client_sessions WHERE id=$1`, app)
+	})
 	ask := func(who TerminalViewer, sessions ...string) []terminaldetails.Grant {
 		t.Helper()
 		grants, err := f.service.TerminalDetailGrants(f.ctx, who, sessions)
@@ -516,6 +519,7 @@ func TestPostgresTerminalDetailGrants(t *testing.T) {
 	if grants := ask(TerminalViewer{AccountID: stranger}, ids[0]); len(grants) != 0 {
 		t.Fatalf("a stranger was granted %+v", grants)
 	}
+	exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_verified_at=now() WHERE id=$1`, "ws_edge_"+f.suffix) // a browser link needs a verified edge
 	// Someone who holds only a browser link: a browser sees what the terminal shows, not who is there; pb has no way in.
 	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='specific_emails',allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, ids[0], viewer+"@example.test")
 	if grants := ask(TerminalViewer{AccountID: viewer}, ids[0], ids[1]); len(grants) != 1 || len(grants[0].SessionIDs) != 1 || grants[0].SessionIDs[0] != ids[0] || people(grants[0]) {
