@@ -64,6 +64,8 @@ func (s *Session) renewLoop(ctx context.Context) error {
 		timer := time.NewTimer(next)
 		select {
 		case <-timer.C:
+		case <-s.renewNow:
+			timer.Stop()
 		case <-ctx.Done():
 			timer.Stop()
 			return nil
@@ -138,6 +140,20 @@ func (s *Session) renewLoop(ctx context.Context) error {
 			attempt = 0
 			break
 		}
+	}
+}
+
+// renewSoon makes the renew loop fetch the server's current lease now. A preview still starting reads it anyway.
+func (s *Session) renewSoon() {
+	s.mu.Lock()
+	ready := s.readySet
+	s.mu.Unlock()
+	if !ready {
+		return
+	}
+	select {
+	case s.renewNow <- struct{}{}:
+	default:
 	}
 }
 

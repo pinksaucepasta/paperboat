@@ -66,7 +66,7 @@ class NormaliseAndClassify(unittest.TestCase):
             ('pb: cause: unknown service operation "browser-domain"', 'FAIL', '', 'product'),
             ('e2e.core.verdict.CheckFailed: pb daemon start exited 1: '
              f'Support reference: {REF_A}.', 'FAIL', 'pb daemon start', 'product'),
-            ('CheckFailed: after the clean stop (pb service stop), Offline must show within 10s: '
+            ('CheckFailed: after the clean stop (pb daemon stop), Offline must show within 10s: '
              'account: Offline only after 60.7s; cli_list: Offline only after 60.9s', 'FAIL', 'Offline', 'product'),
             ('CellTimeout: deadline reached (signal 14)', 'SETUP-FAIL',
              'setup: claim a fresh windows device for machine\nqueued for 1 Windows host(s)', 'infra'),

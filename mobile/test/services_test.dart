@@ -13,6 +13,8 @@ Machine publisher({bool canManage = true}) => Machine.fromJson({
   'online': true,
   'state': 'online',
   'canManage': canManage,
+  'address': '100.127.0.5',
+  'udpPorts': [53, 19132],
   'lanServices': [
     {
       'id': 's1',
@@ -58,6 +60,10 @@ void main() {
     await settle(tester);
     expect(find.text('100.127.128.5'), findsOneWidget);
     expect(find.text('100.127.128.6'), findsOneWidget);
+
+    await tester.tap(find.text('100.127.0.5:19132'));
+    await settle(tester);
+    expect(find.text('Copied address'), findsOneWidget);
 
     await tester.tap(find.text('printer'));
     await settle(tester);

@@ -10,7 +10,7 @@ import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { playerClock, recordingMessage, type Cast } from "@/lib/recordings"
 import { useRecordingReplay } from "@/lib/recordings-replay"
 import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
-import { paletteSequence, terminalThemeStyle } from "@/lib/terminal/themes"
+import { terminalThemeColors, terminalThemeStyle } from "@/lib/terminal/themes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -144,7 +144,7 @@ function Player({ cast }: { cast: Cast }) {
       const host = hostRef.current
       if (!host) return
       const build = ++buildRef.current
-      coresRef.current ??= await loadGhosttyCores("/terminal/ghostty-vt-0.5.1.wasm")
+      coresRef.current ??= await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
       if (build !== buildRef.current) return
       const { size, output, next } = screenAt(cast, target)
       termRef.current?.destroy()
@@ -153,7 +153,7 @@ function Player({ cast }: { cast: Cast }) {
       const term = new WTerm(host, { core, autoResize: false, cols: size.columns, rows: size.rows, cursorBlink: false })
       await term.init()
       if (build !== buildRef.current) return term.destroy()
-      term.write(paletteSequence(theme))
+      term.setThemeColors(terminalThemeColors(theme))
       term.write(output)
       termRef.current = term
       nextRef.current = next

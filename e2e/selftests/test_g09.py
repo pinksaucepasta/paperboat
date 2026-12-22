@@ -1,4 +1,4 @@
-"""G-09's two stops, driven through the row's own body with fake devices: `pb service stop` everywhere, then on
+"""G-09's two stops, driven through the row's own body with fake devices: `pb daemon stop` everywhere, then on
 Windows back Online and an OS stop, each judged on its own; and the Windows-only steps after the OS stop (the
 guard's persistent denial, `pb daemon start` undoing the SCM stop, a failing login-user child failing the repair),
 each with its sabotage switch shown to fail its own step."""
@@ -23,10 +23,10 @@ class Machine:
         self.user_logs_broken = False
 
     def daemon_stop(self):
-        self.events.append('pb service stop')
+        self.events.append('pb daemon stop')
 
     def daemon_start(self):
-        self.events.append('pb service start')
+        self.events.append('pb daemon start')
 
     clean_stop = base.Device.clean_stop
 
@@ -139,14 +139,14 @@ class Flow(unittest.TestCase):
     def test_linux_and_macos_stop_once_with_pb_service_stop(self):
         for platform in ('linux', 'macos'):
             events, t, problem = self.run_row(platform)
-            self.assertEqual(events, ['watch clean_stop', 'pb service stop', f'judge clean_stop: {self.SURFACES}',
+            self.assertEqual(events, ['watch clean_stop', 'pb daemon stop', f'judge clean_stop: {self.SURFACES}',
                                       'watch done', 'console online=False'])
             self.assertEqual((problem, t.failed_steps), (None, []))
 
     def test_windows_comes_back_online_between_pb_service_stop_and_the_os_stop(self):
         events, t, problem = self.run_row('windows')
-        self.assertEqual(events, ['watch clean_stop', 'pb service stop', f'judge clean_stop: {self.SURFACES}',
-                                  'watch done', 'console online=False', 'pb service start', 'Online again', 'host up',
+        self.assertEqual(events, ['watch clean_stop', 'pb daemon stop', f'judge clean_stop: {self.SURFACES}',
+                                  'watch done', 'console online=False', 'pb daemon start', 'Online again', 'host up',
                                   'watch os_stop', 'OS stop', f'judge os_stop: {self.SURFACES}', 'watch done',
                                   'guard listener started', 'guard probe', 'guard listener stopped',
                                   'pb daemon start', 'Online again', 'host up',
@@ -165,7 +165,7 @@ class Flow(unittest.TestCase):
     def test_skipping_pb_daemon_start_fails_the_recovery_step(self):
         events, t, problem = self.run_row('windows', broken='daemon-start-skipped')
         self.assertIsNotNone(problem)
-        self.assertNotIn('pb daemon start', events)
+        self.assertEqual(events.count('pb daemon start'), 1)  # the one after the clean stop
         self.assertNotIn('pb doctor --repair', events)
         self.assertTrue(t.steps[-1].startswith('back Online after pb daemon start'))
 

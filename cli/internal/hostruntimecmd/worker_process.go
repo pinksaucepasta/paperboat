@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
 // workerStartRequest is fixed native hostd startup data, never update policy.
@@ -35,6 +36,14 @@ type hostdHost interface {
 	WorkloadStatus() hostdproto.WorkloadStatus
 	UpdateGate() hostdproto.UpdateGateHandler
 	OpenSSHStreams(context.Context) (int, error)
+}
+
+// announceRuntimeAddress gives the worker, which inherits this environment, the address its host uses.
+func announceRuntimeAddress(host hostdHost) error {
+	if addresser, ok := host.(interface{ RuntimeAddress() string }); ok {
+		return os.Setenv(hostruntime.ListenAddressEnv, addresser.RuntimeAddress())
+	}
+	return nil
 }
 
 // hostdBridge is a host that serves the workloads bridge on hostd's workloads socket (hostruntime.ProcessOwner).

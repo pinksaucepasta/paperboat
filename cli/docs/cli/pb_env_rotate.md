@@ -8,7 +8,7 @@ Replace your encryption key; your variables stay
 
 Encrypts every variable again with a new key, for example after losing a computer that had them unlocked. Your password and recovery code stay the same.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

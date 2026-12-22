@@ -56,9 +56,12 @@ func TestRecipeBindWaitsForTheRecipeServiceToStart(t *testing.T) {
 	recipeStartPoll = time.Millisecond
 	d := testPaperboatd(t, &fakePlatform{root: true})
 	calls := 0
-	d.recipeBind = func(context.Context, string, string) error {
+	d.recipeBind = func(ctx context.Context, _, _ string) error {
 		if calls++; calls < 3 {
 			return recipeenv.ErrNotRunning
+		}
+		if _, limited := ctx.Deadline(); limited {
+			t.Fatal("the wait for the service limits the pairing itself: a slow one is cut off half way")
 		}
 		return nil
 	}

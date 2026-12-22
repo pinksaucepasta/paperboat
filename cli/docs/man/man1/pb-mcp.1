@@ -1,0 +1,103 @@
+.nh
+.TH "PB-MCP" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-mcp - Let AI agents use Paperboat on this computer
+
+
+.SH SYNOPSIS
+\fBpb mcp [flags]\fP
+
+
+.SH DESCRIPTION
+Serve Paperboat to an AI agent (Claude Code, Codex, Cursor, VS Code and others) as a local MCP server.
+The agent uses this computer's pb sign-in, so it can do what you can do with pb and nothing more. Set it up with
+pb mcp install; you do not need to run pb mcp yourself.
+
+.PP
+The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
+look at or change machines, tunnels, previews, services, access and teams. Calls that let more people in, or
+lose something for good, ask you first in the agent's own window. A client that cannot ask you gets those calls
+refused. Running commands, writing files and typing into terminals follow your agent's own approval settings.
+
+.PP
+In a terminal the agent sees the screen as you do and types only where you could. It never changes the
+terminal's size, and People in the console shows it as an AI agent. A terminal it opens stays open for you.
+Terminal contents go from the machine to this computer end-to-end encrypted. Values that look like secrets are
+hidden from the agent.
+
+.PP
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
+
+.PP
+--read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
+keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
+
+.PP
+--http serves the same tools on a local address instead of standard input and output, for agents that cannot
+start a program. It listens on this computer only and every request needs the token pb prints, or the one in
+PB_MCP_TOKEN (32 characters or more).
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for mcp
+
+.PP
+\fB--http\fP=""
+	serve on this local address (such as 127.0.0.1:7340) instead of standard input and output
+
+.PP
+\fB--read-only\fP[=false]
+	serve only tools that change nothing
+
+.PP
+\fB--tool-search\fP[=false]
+	list only a search tool; the agent looks the others up
+
+.PP
+\fB--tools\fP=[]
+	serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel_*)
+
+.PP
+\fB--toolsets\fP=[]
+	serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb mcp install claude-code
+  pb mcp --read-only
+  pb mcp --toolsets machines,exec,files
+  pb mcp --http 127.0.0.1:7340
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP, \fBpb-mcp-install(1)\fP, \fBpb-mcp-uninstall(1)\fP

@@ -60,8 +60,27 @@ func TestWarmExecToOwnMachineSkipsTheNetworkRefresh(t *testing.T) {
 	if _, consumed, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "exec")); err != nil || consumed || requests.Load() != 0 {
 		t.Fatalf("warm exec waited for the control plane: requests=%d consumed=%t err=%v", requests.Load(), consumed, err)
 	}
+	// A file send waited for the same refresh, on top of its own requests.
+	if _, consumed, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "file_transfer")); err != nil || consumed || requests.Load() != 0 {
+		t.Fatalf("warm file transfer waited for the control plane: requests=%d consumed=%t err=%v", requests.Load(), consumed, err)
+	}
 	// managed_ssh has no standing dial rule: a credentialed stream whose grant the document lacks still refreshes first.
 	if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "managed_ssh")); err == nil || requests.Load() != 1 {
 		t.Fatalf("a grant without a standing rule skipped the refresh: requests=%d err=%v", requests.Load(), err)
+	}
+	// Paperboat did not answer the refresh above: an exec without the event stream goes on offline and asks nothing.
+	peer.config.HearsChanges = func() bool { return false }
+	requests.Store(0)
+	for range 2 {
+		if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "exec")); err != nil || requests.Load() != 0 {
+			t.Fatalf("exec without the event stream during an outage: requests=%d err=%v", requests.Load(), err)
+		}
+	}
+	// An announced change is asked for even so: the server that announced it answers again.
+	client.ChangeAnnounced()
+	peer.config.HearsChanges = nil
+	requests.Store(0)
+	if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "exec")); err != nil || requests.Load() != 1 {
+		t.Fatalf("exec after an announced change: requests=%d err=%v, want one request first", requests.Load(), err)
 	}
 }

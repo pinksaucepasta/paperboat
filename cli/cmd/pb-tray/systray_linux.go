@@ -19,7 +19,7 @@ import (
 )
 
 // trayIconBytes is the StatusNotifierItem pixmap: 24 px, the size panels draw it at without scaling (2 px a step).
-func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PNG(icon, 24, ink) }
+func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PanelPNG(icon, 24, ink) }
 
 // panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do
 // not recolour pixmaps (NetBird client/ui/tray_theme_linux.go), so it is read from the desktop: GNOME Shell's top bar
@@ -158,7 +158,7 @@ func (d *notifier) post(n tray.Notification, click func(string)) error {
 	var id uint32
 	err := d.conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").
 		Call("org.freedesktop.Notifications.Notify", 0, "Paperboat", uint32(0), d.icon, n.Title, n.Body, actions,
-			map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant("paperboat-menu")}, int32(-1)).Store(&id)
+			map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant("paperboat.menubar")}, int32(-1)).Store(&id)
 	if err == nil && n.Action != "" {
 		d.mu.Lock()
 		d.actions[id] = n.Action

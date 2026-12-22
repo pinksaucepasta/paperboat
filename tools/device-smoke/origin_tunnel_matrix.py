@@ -252,7 +252,7 @@ class Lab:
         if self.args.kind == 'preview':
             target = origin[1] if origin[0] == '--from' else 'http://127.0.0.1:%s' % origin[1]
             return self.preview(target)
-        data = self.pb('tunnel', 'create', name, *origin, '--duration', '3h', '--wait', '--timeout', '90s', timeout=240)
+        data = self.pb('tunnel', 'create', name, *origin, '--ttl', '3h', '--wait', '--timeout', '90s', timeout=240)
         tunnel = data['tunnel']
         self.tunnels.append(name)
         host = tunnel['stable_endpoint'].split('://', 1)[1].rstrip('/')

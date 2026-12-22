@@ -109,3 +109,55 @@ func TestEndpointPullTakesDeltasBetweenFullSets(t *testing.T) {
 	waitRuntime(t, func() bool { return len(expected.Snapshot()) == 1002 })
 	t.Logf("%d full sets and %d deltas; a new route installed after %v", full, deltas, time.Since(started))
 }
+
+// After the first full set the runtime pull sends its cursor and applies what changed: a new carrier appears, a
+// removed one goes, the rest stay with the answer's deadline. A failed pull asks for the full set again.
+func TestRuntimePullAppliesChanges(t *testing.T) {
+	first := runtimeAdmission(t)
+	second := first
+	second.Binding.RouteID, second.Hostname = "runtime_route_2", "second.runtime.example.test"
+	var sinces []string
+	source := &runtimeSourceFake{}
+	source.runtimeUpdate = func(since string) control.EndpointUpdate {
+		sinces = append(sinces, since)
+		switch since {
+		case "":
+			return control.EndpointUpdate{Complete: true, Admissions: []runtimewire.Admission{first}, Cursor: "one"}
+		case "one":
+			return control.EndpointUpdate{Admissions: []runtimewire.Admission{second}, Cursor: "two", ExpiresAt: time.Now().Add(time.Hour)}
+		}
+		return control.EndpointUpdate{Removed: []string{first.Binding.RouteID}, Cursor: "three", ExpiresAt: time.Now().Add(2 * time.Hour)}
+	}
+	epoch := first.Binding.EdgeProcessEpoch
+	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: first.Binding.EdgeNodeID, ProcessEpoch: epoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: endpointRegistry(t, epoch), Endpoints: endpointRegistry(t, epoch), Timeout: time.Second}
+	routes := func() (out []string) {
+		for _, a := range w.runtimeSet {
+			out = append(out, a.Binding.RouteID)
+		}
+		return out
+	}
+	for i, want := range [][]string{{first.Binding.RouteID}, {first.Binding.RouteID, "runtime_route_2"}, {"runtime_route_2"}} {
+		if err := w.reconcile(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := routes(); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("after pull %d the edge holds %v, want %v", i+1, got, want)
+		}
+	}
+	if left := time.Until(w.runtimeSet[0].ExpiresAt); left < 100*time.Minute {
+		t.Fatalf("a kept carrier expires in %s, want the last answer's deadline", left)
+	}
+	source.err = context.DeadlineExceeded
+	_ = w.reconcile(t.Context(), nil)
+	source.err = nil
+	if err := w.reconcile(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(sinces) != "[ one two three ]" {
+		t.Fatalf("cursors sent = %q, want the full set first and again after the failed pull", sinces)
+	}
+}

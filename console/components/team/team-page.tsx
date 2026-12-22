@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { CheckoutConsent } from "@/components/billing/checkout-consent"
+import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { SectionHeading } from "@/components/section"
@@ -36,6 +36,8 @@ export function TeamPage() {
   const wanted = useSearchParams().get("team")
   const workspaces = useApiQuery(workspacesQuery).data
   useEffect(() => {
+    // Picking another workspace here takes it out of the address first: the pick wins.
+    if (new URLSearchParams(window.location.search).get("team") !== wanted) return
     if (wanted && wanted !== workspace?.id && workspaces?.some((item) => item.kind === "team" && item.id === wanted))
       setWorkspace(wanted)
   }, [wanted, workspace?.id, workspaces])
@@ -246,7 +248,7 @@ function CreateTeamForm() {
   const [id, setId] = useShellState("team/team-page.tsx:id", "")
   const [seats, setSeats] = useShellState("team/team-page.tsx:seats", 1)
   const [period, setPeriod] = useShellState<"month" | "year">("team/team-page.tsx:period", "month")
-  const [terms, setTerms] = useShellState<string | null>("team/team-page.tsx:terms", null)
+  const terms = usePurchaseTerms()
   const paid = billingLive.paidTeamCreate
   // One operation per distinct order: changing the team, seats or interval is a new order.
   const key = useMemo(() => idempotencyKey(), [id, seats, period, terms]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -264,7 +266,7 @@ function CreateTeamForm() {
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (valid && (!paid || terms !== null)) create.mutate()
+        if (valid && (!paid || terms)) create.mutate()
       }}
     >
       <Field className="gap-1.5">
@@ -284,55 +286,52 @@ function CreateTeamForm() {
       </Field>
       <Field className="gap-1.5" title={paid ? undefined : notLiveTitle}>
         <FieldLabel>Seats</FieldLabel>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Fewer seats"
-              disabled={!paid || seats <= 1}
-              onClick={() => setSeats(seats - 1)}
-            >
-              <MinusIcon />
-            </Button>
-            <span className="w-6 text-center tabular-nums">{seats}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="More seats"
-              disabled={!paid}
-              onClick={() => setSeats(seats + 1)}
-            >
-              <PlusIcon />
-            </Button>
-          </span>
-          <ToggleGroup
-            value={[period]}
-            onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
+        <span className="flex items-center gap-2">
+          <Button
+            type="button"
             variant="outline"
-            spacing={0}
-            disabled={!paid}
+            size="icon-sm"
+            aria-label="Fewer seats"
+            disabled={!paid || seats <= 1}
+            onClick={() => setSeats(seats - 1)}
           >
-            <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
-            <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+            <MinusIcon />
+          </Button>
+          <span className="w-6 text-center tabular-nums">{seats}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label="More seats"
+            disabled={!paid}
+            onClick={() => setSeats(seats + 1)}
+          >
+            <PlusIcon />
+          </Button>
+        </span>
+        <ToggleGroup
+          value={[period]}
+          onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
+          variant="segmented"
+          disabled={!paid}
+        >
+          <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
+          <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
+        </ToggleGroup>
         <span className="text-xs text-muted-foreground">
           {paid
             ? "You take one seat. Add more any time; new seats are charged for the rest of the period."
             : `${notLiveTitle}: teams are created free for now.`}
         </span>
       </Field>
-      {paid && <CheckoutConsent terms={terms} onChange={setTerms} />}
+      {paid && <PurchaseTerms>Renews until you cancel.</PurchaseTerms>}
       {create.isError && (
         <p className="text-sm text-destructive">
           <ErrorMessage error={create.error} />
         </p>
       )}
       <DialogFooter>
-        <Button type="submit" size="lg" disabled={!valid || (paid && terms === null) || create.isPending}>
+        <Button type="submit" size="lg" disabled={!valid || (paid && !terms) || create.isPending}>
           {create.isPending ? "Creating…" : paid ? "Continue to payment" : "Create team"}
         </Button>
       </DialogFooter>

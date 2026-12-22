@@ -54,7 +54,7 @@ const walk = async (name, key, pattern) => {
   const s = key === "tokens" ? { total: first ? Number(first[2]) : 0, loaded: (first ? Number(first[1]) : 0) + (seen[key]?.loaded ?? 0), next: false } : seen[key]
   console.log(JSON.stringify({ page: name, steps, serverTotal: s?.total, loaded: s?.loaded, ok: Boolean(s && s.total > 50 && s.loaded === s.total && !s.next && first && first[1] === "50") }))
 }
-await page.goto(origin + "/settings/api-tokens", { waitUntil: "networkidle", timeout: 60000 })
+await page.goto(origin + "/access?tab=tokens", { waitUntil: "networkidle", timeout: 60000 })
 await page.waitForTimeout(2500)
 await report("api tokens", "tokens", /(\d+) of (\d+) tokens/)
 await walk("api tokens load more", "tokens", /(\d+) of (\d+) tokens/)

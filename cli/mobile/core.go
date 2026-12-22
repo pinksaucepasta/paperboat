@@ -151,7 +151,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
 	}
 	if c.deviceName == "" {
-		c.deviceName = "Android device"
+		c.deviceName = "Android phone"
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
@@ -210,6 +210,7 @@ func (c *Core) methods() map[string]handler {
 		"reporting.set":         c.reportingSet,
 		"machines.list":         c.listMachines,
 		"machine.setDeviceType": c.setDeviceType,
+		"machine.rename":        c.renameMachine,
 		"service.wake":          c.wakeService,
 		"exit.list":             c.exitList, // exit.go
 		"exit.set":              c.exitSet,
@@ -219,15 +220,18 @@ func (c *Core) methods() map[string]handler {
 		"app.foreground":        c.appForeground, // account_events.go
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
+		"terminals.details":     c.terminalsDetails,
 		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
+		"usage.get":             c.usageGet, // usage.go
 		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,
 		"inbox.list":             c.inboxList,
@@ -240,6 +244,7 @@ func (c *Core) methods() map[string]handler {
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,
 		"teamInbox.transfers":    c.teamInboxTransfers,
+		"teamInbox.files":        c.teamInboxFiles,
 		"files.transferMode":     c.filesTransferMode,
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },
@@ -395,7 +400,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	switch area {
 	case "signIn", "signOut":
 		operation, code = "login", "command_failed"
-	case "machines":
+	case "machines", "phones":
 		operation, code = "machine", "command_failed"
 	case "terminal":
 		operation, code = "terminal", "terminal_session_failed"
@@ -486,6 +491,8 @@ func stepName(area string) string {
 		return "Loading your machines"
 	case "terminal":
 		return "Opening the terminal"
+	case "phones":
+		return "Loading your phones"
 	case "files":
 		return "Sending the files"
 	case "inbox":
@@ -504,6 +511,8 @@ func stepName(area string) string {
 		return "Listing tunnels"
 	case "console":
 		return "Finding the web console"
+	case "usage", "usage_billing", "usage_traffic":
+		return "Loading usage"
 	case "workspaces":
 		return "Loading your workspaces"
 	case "workspace":

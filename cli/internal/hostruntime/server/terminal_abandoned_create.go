@@ -44,6 +44,7 @@ func freshTerminalCreate(frame protocol.Frame, outcome operation.Outcome, replay
 func (s *Server) closeUndeliveredCreate(sessionID string, authorization Authorization) {
 	ctx, cancel := context.WithTimeout(s.ctx, s.config.MutationDeadline)
 	defer cancel()
+	authorization.ControlPlane = false // asked and answered on this machine: who is attached decides the close
 	request := func(action string) operation.Outcome {
 		payload, _ := json.Marshal(map[string]string{"action": action, "session_id": sessionID})
 		return s.config.Handler.Handle(ctx, authorization, "terminal.v1", payload)

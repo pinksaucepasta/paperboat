@@ -13,7 +13,8 @@ import (
 
 // CompositeRouteMatcher combines independent authoritative route owners. A
 // request is accepted only when exactly one owner can acquire it; overlap is
-// a fail-closed conflict rather than an order-dependent result.
+// a fail-closed conflict rather than an order-dependent result. The one overlap
+// that is no conflict is a preview made permanent (tunnelOverPreview).
 type CompositeRouteMatcher struct {
 	matchers []RouteMatcher
 }
@@ -26,6 +27,17 @@ func NewCompositeRouteMatcher(matchers ...RouteMatcher) *CompositeRouteMatcher {
 		}
 	}
 	return &CompositeRouteMatcher{matchers: filtered}
+}
+
+// tunnelOverPreview: a preview made permanent keeps serving its name until its tunnel serves it on every edge, so both
+// hold the name for a while. New requests go to the tunnel as soon as this edge serves it, and streams open on the
+// preview go on. Only a preview and a tunnel of the same account and machine count; second says the tunnel is b.
+func tunnelOverPreview(a, b route.RouteRule) (second, ok bool) {
+	if a.AccountID == "" || a.AccountID != b.AccountID || a.HostID == "" || a.HostID != b.HostID {
+		return false, false
+	}
+	aPreview, bPreview := a.ResourceKind == "preview", b.ResourceKind == "preview"
+	return aPreview, aPreview && b.Kind == route.TunnelHTTPSWSS || bPreview && a.Kind == route.TunnelHTTPSWSS
 }
 
 func (m *CompositeRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
@@ -41,6 +53,14 @@ func (m *CompositeRouteMatcher) Match(host, requestPath string) (route.RouteMatc
 				continue
 			}
 			return route.RouteMatch{}, err
+		}
+		if count == 1 {
+			if tunnel, ok := tunnelOverPreview(matched.Rule, candidate.Rule); ok {
+				if tunnel {
+					matched = candidate
+				}
+				continue
+			}
 		}
 		matched = candidate
 		count++
@@ -70,6 +90,16 @@ func (m *CompositeRouteMatcher) Acquire(ctx context.Context, host, requestPath s
 				_ = lease.Close()
 			}
 			return nil, route.RouteMatch{}, err
+		}
+		if len(leases) == 1 {
+			if tunnel, ok := tunnelOverPreview(matched.Rule, candidate.Rule); ok {
+				if tunnel {
+					leases[0], candidateLease = candidateLease, leases[0]
+					matched = candidate
+				}
+				_ = candidateLease.Close()
+				continue
+			}
 		}
 		leases = append(leases, candidateLease)
 		matched = candidate
@@ -223,16 +253,6 @@ func (m *PreviewCarrierRouteMatcher) HasAdmittedHTTPSHostname(host string) bool 
 	value, _, ok := m.lookup(host, "/")
 	return ok && value.AttachmentGeneration != 0 &&
 		(value.Kind == runtimewire.RouteKind || value.Kind == dataCarrierPreviewPrivateRouteKind)
-}
-
-// AuthorizeSignInHTTPS grants TLS ownership of a public preview the server marks sign-in only: a live public carrier
-// route must hold the name. Forwarding still needs each viewer's browser decision.
-func (m *PreviewCarrierRouteMatcher) AuthorizeSignInHTTPS(host string) error {
-	admission, _, ok := m.lookup(host, "/")
-	if !ok || admission.Kind != dataCarrierPreviewRouteKind || admission.AccessMode != "public" {
-		return connectorprotocol.ErrIngressDenied
-	}
-	return nil
 }
 
 // AuthorizePublicHTTPS refreshes only an exact live public preview admission.

@@ -6,15 +6,20 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -28,8 +33,14 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "Paperboat", "Inbox", "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if folders, _, err := agentskill.Sync(home, true); err != nil || len(folders) != 1 {
+		t.Fatalf("skill: %v, %v", folders, err)
+	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the skill for AI agents stayed: %v", err)
 	}
 	if data, _ := os.ReadFile(rc); string(data) != "export KEEP=1\n" {
 		t.Fatalf("hook line not removed or other lines touched: %q", data)
@@ -41,14 +52,21 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 
 // The ~/.ssh locks go with the login user's cleanup: a root `pb uninstall` never opens a home, so nothing else
 // removes them (it used to try as root on macOS, whose sudo keeps HOME, and failed on the owner check).
-func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
+func TestCleanUserHomeRemovesTheSSHLocksAndOurAuthorizedKeysLine(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
 	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	ca := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + strings.Repeat("A", 42) + "E"
+	if _, err := managedssh.ReconcileAuthorizedKeys(home, uint32(os.Getuid()), []string{ca}, "pb:machine_1", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".ssh", "authorized_keys")); err != nil || len(data) != 0 {
+		t.Fatalf("authorized_keys=%q error=%v, want Paperboat's line gone", data, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(home, ".ssh"))
 	if err != nil {
@@ -57,6 +75,49 @@ func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".lock") {
 			t.Fatalf("%s left in ~/.ssh", entry.Name())
+		}
+	}
+}
+
+// A ~/.ssh others may list or write to, with a config others may read, never got anything from Paperboat and must not
+// fail the uninstall (GitHub's macOS runner has it 0777); nor may one its owner cannot write to. One others may write to,
+// or its owner cannot, that holds our lock is refused.
+func TestCleanUserHomeWithAnOpenSSHDirectory(t *testing.T) {
+	for _, test := range []struct {
+		mode          os.FileMode
+		lock, refused bool
+	}{{mode: 0o755}, {mode: 0o755, lock: true}, {mode: 0o777}, {mode: 0o777, lock: true, refused: true},
+		{mode: 0o500}, {mode: 0o500, lock: true, refused: true}} {
+		if test.mode == 0o500 && os.Geteuid() == 0 {
+			continue // root writes there
+		}
+		home := shorttemp.Dir(t)
+		t.Setenv("HOME", home)
+		directory := filepath.Join(home, ".ssh")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, "config"), []byte("Host example\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		want := 1 // the user's config
+		if test.lock {
+			if err := os.WriteFile(filepath.Join(directory, ".paperboat-config.lock"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if test.refused {
+				want++
+			}
+		}
+		if err := os.Chmod(directory, test.mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(directory, 0o700) })
+		if err := CleanUserHome(); (err != nil) != test.refused {
+			t.Fatalf("%+v: %v", test, err)
+		}
+		if entries, err := os.ReadDir(directory); err != nil || len(entries) != want {
+			t.Fatalf("%+v: ~/.ssh holds %v after the cleanup, want %d (%v)", test, entries, want, err)
 		}
 	}
 }
@@ -177,6 +238,26 @@ func TestUninstallCleansTheHomeBeforeRemovingTheBinaryAndRemovesOnlyOurManuals(t
 	}
 }
 
+// A refused home cleanup stops nothing else, and the error carries what the user deletes by hand.
+func TestUninstallReportsARefusedHomeCleanupByHand(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	installed(t, h)
+	refused := errors.New("exit status 1")
+	h.cleanHome = func(context.Context, statedir.Install) error { return refused }
+	failure, ok := h.uninstall(t.Context()).(*HomeCleanupError)
+	if !ok || !errors.Is(failure, refused) {
+		t.Fatalf("uninstall = %#v, want only the home cleanup's failure", failure)
+	}
+	for _, want := range []string{"`paperboat-managed-ssh-v1:` from /home/alice/.ssh/authorized_keys", "from /home/alice/.ssh/config"} {
+		if !strings.Contains(failure.ByHand, want) {
+			t.Errorf("by hand: %q lacks %q", failure.ByHand, want)
+		}
+	}
+	if _, err := os.Lstat(h.binary); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the binary stayed: %v", err)
+	}
+}
+
 // The machine guard's local root in the account's browser stores (Linux NSS) goes with the home's other pb files; a
 // failure is reported, never hidden.
 func TestCleanUserHomeRemovesTheBrowserTrust(t *testing.T) {
@@ -214,5 +295,33 @@ func TestCleanUserHomeRemovesTheManagedSSHLocks(t *testing.T) {
 	}
 	if _, err := os.Lstat(lock); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the managed SSH lock is still there: %v", err)
+	}
+}
+
+// A container without root has no service binary and may have no account for its user id: the login user's uninstall
+// steps run with the pb that uninstalls, in the recorded home. "missing" and "gone" failed the whole uninstall.
+func TestLoginUserStepsWithoutRootUseThisPb(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("user mode is for a caller without root")
+	}
+	t.Setenv(usermode.Env, "1")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		ran = append(ran, name+" "+strings.Join(args, " "))
+		return exec.CommandContext(ctx, "true")
+	}
+	record := statedir.Install{LoginUser: "4711", UID: os.Geteuid(), GID: os.Getegid(), Home: t.TempDir()}
+	host := unixHost{binary: filepath.Join(t.TempDir(), "paperboatd")}.withLoginUserSteps()
+	if err := errors.Join(host.stopSessions(t.Context(), record), host.cleanHome(t.Context(), record)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{self + " daemon __sessions --stop", self + " daemon __userdir home-cleanup"}; !slices.Equal(ran, want) {
+		t.Fatalf("ran %q, want %q", ran, want)
 	}
 }

@@ -139,14 +139,20 @@ func (c *privateAccessGrantClient) issue(ctx context.Context, request privateAcc
 }
 
 type privateAccessRoute struct {
-	lease     Lease
-	admission CarrierAdmission
-	active    *connector.ActiveDataCarrier
-	identity  connector.DataCarrierIdentity
-	token     uint64
-	accessor  *accessorAdmission
-	otherEdge *accessorAdmission // accessor's route on the other edge of the pair, tried when accessor's edge fails
-	matchType string
+	currentLease func() Lease // this machine's own preview; nil for a discovered route
+	admission    CarrierAdmission
+	active       *connector.ActiveDataCarrier
+	identity     connector.DataCarrierIdentity
+	token        uint64
+	accessor     *accessorAdmission
+	otherEdge    *accessorAdmission // accessor's route on the other edge of the pair, tried when accessor's edge fails
+	matchType    string
+}
+
+// private reports whether the route takes the local private access proxy now: the owner of a running preview may
+// change who can open it.
+func (r privateAccessRoute) private() bool {
+	return r.currentLease == nil || r.currentLease().AccessMode == "private"
 }
 
 // PrivateAccessSource is the stable hostd-owned PAC and CONNECT source. It
@@ -186,13 +192,14 @@ func newPrivateAccessSource(grants *privateAccessGrantClient) (*PrivateAccessSou
 	}, nil
 }
 
-// registerEndpoint makes a private preview served as an endpoint route (PLAN 3a) reachable from
+// registerEndpoint makes a preview served as an endpoint route (PLAN 3a) reachable, while it is private, from
 // this machine's browser over the hub's runtime carrier. An endpoint route is named by the preview
 // id, has revision and lease generation 1, and is bound to the carrier's session and edge process.
-func (s *PrivateAccessSource) registerEndpoint(lease Lease, hub *DataCarrierPreviewHub) (func(), error) {
+func (s *PrivateAccessSource) registerEndpoint(currentLease func() Lease, hub *DataCarrierPreviewHub) (func(), error) {
+	lease := currentLease()
 	nodeID, epoch := hub.Edge()
 	identity := hub.Identity()
-	if s == nil || lease.AccessMode != "private" || nodeID == "" || epoch == "" || hub.active == nil {
+	if s == nil || nodeID == "" || epoch == "" || hub.active == nil {
 		return nil, ErrPrivateAccessInvalid
 	}
 	host, err := privateAccessEndpointHost(lease.Endpoint)
@@ -222,7 +229,7 @@ func (s *PrivateAccessSource) registerEndpoint(lease Lease, hub *DataCarrierPrev
 	}
 	s.next++
 	token := s.next
-	s.ownerRoutes[host] = privateAccessRoute{lease: lease, admission: admission, active: hub.active, identity: identity, token: token}
+	s.ownerRoutes[host] = privateAccessRoute{currentLease: currentLease, admission: admission, active: hub.active, identity: identity, token: token}
 	return func() { s.unregister(host, token) }, nil
 }
 
@@ -245,7 +252,9 @@ func (s *PrivateAccessSource) unregister(host string, token uint64) {
 func (s *PrivateAccessSource) mergedRoutesLocked() (map[string]privateAccessRoute, error) {
 	merged := make(map[string]privateAccessRoute, len(s.ownerRoutes)+len(s.discoveredRoutes))
 	for key, route := range s.ownerRoutes {
-		merged[key] = route
+		if route.private() {
+			merged[key] = route
+		}
 	}
 	for key, route := range s.discoveredRoutes {
 		if _, exists := merged[key]; exists {
@@ -298,7 +307,7 @@ func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatepreviewpro
 		s.mu.Lock()
 		if !s.closed {
 			for key := range next {
-				if _, conflict := s.ownerRoutes[key]; conflict {
+				if own, exists := s.ownerRoutes[key]; exists && own.private() {
 					s.mu.Unlock()
 					return nil, privatepreviewproxy.ErrAccessTemporarilyUnavailable
 				}

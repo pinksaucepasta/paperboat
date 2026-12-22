@@ -285,7 +285,15 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("non-operator reached %s %s: %d %s", c[0], c[1], r.Code, r.Body.String())
 		}
 	}
-	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	if r := request("POST", "/v1/operator/setup", string(withoutToken), false); r.Code != 400 {
+		t.Fatalf("operator setup with only the configured email: %d %s", r.Code, r.Body.String())
+	}
+	setupToken, err := operatorService.SetupToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "token": setupToken, "password": operatorPassword})
 	if r := request("POST", "/v1/operator/setup", string(credentials), false); r.Code != 200 {
 		t.Fatalf("operator setup: %d %s", r.Code, r.Body.String())
 	} else {
@@ -440,7 +448,8 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/login", string(badCredentials), false); r.Code != 401 {
 		t.Fatalf("bad password accepted: %d", r.Code)
 	}
-	if r := request("POST", "/v1/operator/login", string(credentials), false); r.Code != 200 {
+	login, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	if r := request("POST", "/v1/operator/login", string(login), false); r.Code != 200 {
 		t.Fatalf("operator login: %d %s", r.Code, r.Body.String())
 	} else {
 		var result struct {

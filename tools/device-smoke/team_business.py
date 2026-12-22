@@ -76,7 +76,7 @@ elif cmd == 'api':
         wr('.f19sig', data['signing_secret']); data['signing_secret'] = '<stored>'
     print(json.dumps({'status': status, 'data': data}))
 elif cmd == 'forward':
-    # A local TCP forwarder: ephemeral tunnels publish local ports only.
+    # A local TCP forwarder: previews publish local ports only.
     import socket, threading
     wr('.f19forward.pid', str(os.getpid()))
     host, port = sys.argv[3].rsplit(':', 1)
@@ -266,7 +266,7 @@ def identity(c, team):
 
 def machine_access(c, start):
     """F19-07 in the personal workspace: an exec from this machine to --peer is recorded as
-    machine.access_started; the peer, signed in with an API token that may only exec on itself,
+    machine.access_started; the peer, signed in with an API token that may only exec on itself and send files here,
     is refused exec on this machine and that is recorded as machine.access_denied with reason
     outside_token_scope and the token. Both are read back from the personal audit log. The peer's
     CLI session is replaced by the token and ends when it is revoked."""
@@ -286,8 +286,8 @@ def machine_access(c, start):
     tag = 'f19-%d' % time.time()
     rc, out, err = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-read', 'personal', '.f19ptok'])
     rc2, out2, err2 = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-scoped', 'personal', '.f19stok',
-                             json.dumps([{'dst': ['machine:' + c.a.peer_alias], 'allow': ['exec']}])])
-    if not c.step('create a reader token and a token that may only exec on the peer', rc == 0 and rc2 == 0, err + err2):
+                             json.dumps([{'dst': ['machine:' + c.a.peer_alias], 'allow': ['exec']}, {'dst': ['machine:' + c.a.alias], 'allow': ['files']}])])
+    if not c.step('create a reader token and a token that may only exec on the peer and send files here', rc == 0 and rc2 == 0, err + err2):
         return
     try:
         rc, secret, err = c.run(['cat', '.f19stok'])
@@ -442,7 +442,7 @@ def streams(c, team):
 def tunnel(c, target):
     if c.windows:
         target = str(c.forwards.enter_context(winhost.device().forward(int(target))))
-    d = c.pbj('tunnel', '--ephemeral', target, '--background')
+    d = c.pbj('preview', target, '--background')
     return d.get('endpoint', ''), d.get('id', '')
 
 
@@ -616,7 +616,7 @@ def run_business(c, a):
             c.api('DELETE', '/v1/teams/%s/audit-streams/%s' % (a.team, kind))
         for tid in tunnels:
             if tid:
-                c.pb('tunnel', 'stop', tid)
+                c.pb('preview', 'stop', tid)
         c.run(['bash', '-c', 'for f in .f19serve.pid .f19forward.pid; do [ -f $f ] && kill $(cat $f); done; rm -f f19recv.jsonl f19recv.fail .f19sig .f19hdr .f19*.pid'])
         c.pb('api-token', 'revoke', token, '--yes', '--workspace', a.team)
         c.run(['rm', '-f', '.f19tok', '.f19helper.py', '.f19api'])

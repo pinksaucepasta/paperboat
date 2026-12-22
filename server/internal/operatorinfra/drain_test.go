@@ -189,7 +189,7 @@ func TestManagedIngressIsVerifiedAutomatically(t *testing.T) {
 	}
 	probes := 0
 	fail := true
-	s.probeIngress = func(context.Context, string, string, string, []byte) (any, any, error) {
+	s.probeIngress = func(context.Context, string, []string, string, string, []byte) (any, any, error) {
 		probes++
 		assertNoOpenTx(t, store)
 		if fail {
@@ -323,4 +323,58 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+2 {
 		t.Fatalf("replayed disable: err=%v wakes %d, want no second notice", err, sum())
 	}
+}
+
+// Only the IPv6 path of an edge breaks: its address leaves the public names after three failed checks, the edge keeps
+// serving on IPv4, and the address returns after five good ones. A single failure changes nothing.
+func TestBrokenIPv6PathLeavesAndReturnsAlone(t *testing.T) {
+	s, store, _, node, _ := drainFixture(t)
+	ctx := context.Background()
+	const v4, v6 = "93.184.216.35", "2606:4700::41"
+	for _, query := range []string{
+		`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_ipv4='` + v4 + `',public_ingress_verified_at=now() WHERE id=$1`,
+		`UPDATE paperboat.selfhost_installations SET endpoint_addresses=ARRAY['` + v6 + `','` + v4 + `'] WHERE node_id=$1`,
+	} {
+		if _, err := store.SQL().ExecContext(ctx, query, node.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	broken := false
+	s.probeIngress = func(_ context.Context, _ string, addresses []string, probed, _ string, _ []byte) (any, any, error) {
+		assertNoOpenTx(t, store)
+		if probed == node.ID && (len(addresses) != 1 || addresses[0] != v6) {
+			t.Errorf("probed %v, want only the IPv6 address", addresses)
+		}
+		if broken {
+			return nil, nil, errors.New("no route to host")
+		}
+		return nil, v6, nil
+	}
+	check := func(times int, want string) {
+		t.Helper()
+		for range times {
+			if err := s.ReconcileIngressIPv6(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got4, got6 string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT host(public_ingress_ipv4),coalesce(host(public_ingress_ipv6),'') FROM paperboat.control_tunnel_nodes WHERE id=$1`, node.ID).Scan(&got4, &got6); err != nil {
+			t.Fatal(err)
+		}
+		if got4 != v4 || got6 != want || !serving(t, store, node.ID) {
+			t.Fatalf("after %d checks (broken=%v): %s and %q, want %q", times, broken, got4, got6, want)
+		}
+	}
+	check(4, "")
+	check(1, v6) // an edge verified before its IPv6 name existed gets its address
+	broken = true
+	check(2, v6)
+	broken = false
+	check(1, v6) // the count starts again
+	broken = true
+	check(2, v6)
+	check(1, "")
+	broken = false
+	check(4, "")
+	check(1, v6)
 }

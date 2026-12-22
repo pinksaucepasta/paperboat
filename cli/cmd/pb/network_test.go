@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,7 +21,13 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv("PB_TRAY_FEED_HELPER"); mode != "" { // the tray feed tests' re-exec child (tray_feed_test.go)
 		os.Exit(trayFeedHelperMain(mode))
 	}
+	// `pb mcp` runs every tool as a pb process of its own. A test points it at this test binary, which then acts as pb
+	// (or as the stand-in a test needs: one that ignores signals, one that reads its standard input).
+	if mode := os.Getenv("PB_TEST_ACT_AS"); mode != "" {
+		os.Exit(actAsForMCPTest(mode))
+	}
 	// Keep local test servers independent of the developer's system proxy settings.
+	agentSkillHome = func() (string, error) { return "", errors.New("no home in tests") }
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}

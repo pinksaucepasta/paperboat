@@ -3,18 +3,10 @@
 package main
 
 import (
-	"crypto"
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"flag"
-	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/sigstore/sigstore/pkg/signature"
-	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
 // e2e-root -out DIR mints the end-to-end suite's throwaway root (a fresh root key, discarded, and one online key for
@@ -28,41 +20,6 @@ func e2eRoot(args []string) error {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !filepath.IsAbs(*out) {
 		return errors.New("usage: paperboat-tuf e2e-root -out /absolute/new/dir")
 	}
-	_, rootKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	_, online, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	root := metadata.Root(time.Now().UTC().Add(30 * 24 * time.Hour))
-	root.Signed.ConsistentSnapshot = true
-	for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
-		private := online
-		if role == "root" {
-			private = rootKey
-		}
-		key, err := metadata.KeyFromPublicKey(private.Public())
-		if err != nil {
-			return err
-		}
-		if err := root.Signed.AddKey(key, role); err != nil {
-			return err
-		}
-	}
-	signer, err := signature.LoadSigner(rootKey, crypto.Hash(0))
-	if err != nil {
-		return err
-	}
-	if _, err := root.Sign(signer); err != nil {
-		return err
-	}
-	if err := os.Mkdir(*out, 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(*out, "root.json"), mustMetadataBytes(root), 0o600); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(*out, "online.key"), []byte(base64.RawStdEncoding.EncodeToString(online.Seed())), 0o600)
+	_, err := mintRoot(*out, 30*24*time.Hour)
+	return err
 }

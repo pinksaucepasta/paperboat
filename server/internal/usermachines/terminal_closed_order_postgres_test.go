@@ -28,27 +28,25 @@ func TestTerminalInventoryClosedSortedByClosedTimePostgres(t *testing.T) {
 	closeAt("b", now.Add(-1*time.Hour), now.Add(-1*time.Hour))
 	closeAt("c", nil, now.Add(-2*time.Hour))
 	closed := true
-	for _, live := range []bool{false, true} {
-		page, total, err := f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 20, Closed: &closed, MachineID: f.machine, WithoutLiveMetadata: !live})
-		if err != nil || total != 3 || len(page) != 3 {
-			t.Fatalf("live=%t closed page %+v total %d err %v", live, page, total, err)
-		}
-		for i, want := range []string{"b", "c", "a"} {
-			if page[i].ID != ids[want] {
-				t.Fatalf("live=%t position %d is %s, want %s (newest closed first)", live, i, page[i].Name, want)
-			}
-		}
-		if page[0].ClosedAt == nil || !page[0].ClosedAt.Equal(now.Add(-time.Hour)) || page[1].ClosedAt != nil {
-			t.Fatalf("live=%t closed_at b=%v c=%v", live, page[0].ClosedAt, page[1].ClosedAt)
+	page, total, err := f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 20, Closed: &closed, MachineID: f.machine})
+	if err != nil || total != 3 || len(page) != 3 {
+		t.Fatalf("closed page %+v total %d err %v", page, total, err)
+	}
+	for i, want := range []string{"b", "c", "a"} {
+		if page[i].ID != ids[want] {
+			t.Fatalf("position %d is %s, want %s (newest closed first)", i, page[i].Name, want)
 		}
 	}
+	if page[0].ClosedAt == nil || !page[0].ClosedAt.Equal(now.Add(-time.Hour)) || page[1].ClosedAt != nil {
+		t.Fatalf("closed_at b=%v c=%v", page[0].ClosedAt, page[1].ClosedAt)
+	}
 	// The second page continues the same order.
-	second, _, err := f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 1, Offset: 1, State: "closed", MachineID: f.machine, WithoutLiveMetadata: true})
+	second, _, err := f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 1, Offset: 1, State: "closed", MachineID: f.machine})
 	if err != nil || len(second) != 1 || second[0].ID != ids["c"] {
 		t.Fatalf("second page %+v err %v", second, err)
 	}
 	open := false
-	page, _, err := f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 20, Closed: &open, MachineID: f.machine, WithoutLiveMetadata: true})
+	page, _, err = f.service.TerminalSessionInventory(f.ctx, f.account, InventoryOptions{Limit: 20, Closed: &open, MachineID: f.machine})
 	if err != nil || len(page) == 0 {
 		t.Fatalf("open page %+v err %v", page, err)
 	}

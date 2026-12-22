@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -58,9 +57,20 @@ func machineListCommand() *cobra.Command {
 		if len(tags) > 1 {
 			read = maxListAll()
 		}
-		machines, total, err := client.ListUserMachinesPage(ctx.Context, filters, read)
+		jsonOutput, _ := command.Flags().GetBool("json")
+		machines, total, err := listMachinesPage(ctx.Context, client, filters, read)
+		lastKnown := false
 		if err != nil {
-			return friendlyCommandError(err)
+			// Rows for a person only: --json is the server's record, which the service does not hold in full.
+			if api.Unreachable(err) && ctx.Context.Err() == nil && len(filters) == 0 && !jsonOutput {
+				machines, _, lastKnown = knownMachines(ctx.Context)
+			}
+			if !lastKnown {
+				return friendlyCommandError(err)
+			}
+			total = len(machines)
+			machines = machines[:min(total, maxItems)]
+			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. Phones are not listed.")
 		}
 		if len(tags) > 1 {
 			if machines, err = machineTagFilter(command, machines); err != nil {
@@ -71,39 +81,33 @@ func machineListCommand() *cobra.Command {
 				machines = machines[:maxItems]
 			}
 		}
-		jsonOutput, _ := command.Flags().GetBool("json")
 		if jsonOutput {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"version": "1", "machines": machines, "total": total})
 		}
 		defer writeListFooter(command.ErrOrStderr(), len(machines), total, "machines")
-		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "NAME\tSTATE\tSYSTEM\tOWNER\tTAGS\tID\tYOU MAY")
-		for _, item := range machines {
-			state := machineListState(item)
-			ownership := item.Ownership
-			if item.OwnerTeamID != "" {
-				ownership = "team:" + item.OwnerTeamID
-			}
-			permissions := strings.Join(item.Permissions, ",")
-			if item.CanManage {
-				permissions = strings.Trim(permissions+",manage", ",")
-			}
-			if permissions == "" {
-				permissions = "none"
-			}
-			tags := strings.Join(item.Tags, ",")
-			if tags == "" {
-				tags = "-"
-			}
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", item.Alias, state, firstNonEmpty(platformLabel(item.Platform), "-"), ownership, tags, item.ID, permissions)
-		}
-		return writer.Flush()
+		wide, _ := command.Flags().GetBool("wide")
+		return writeMachineTable(command.OutOrStdout(), machines, wide, lastKnown)
 	}}
 	list.Flags().Bool("json", false, "print JSON")
+	list.Flags().Bool("wide", false, "add IDs and what you may do on each machine")
 	list.Flags().StringArray("tag", nil, "only machines with this tag (repeat for several)")
 	inventoryFilterFlags(list)
 	addListPaging(list)
 	return list
+}
+
+// knownOutageAsk is how long pb ls asks a server the running service already found unreachable.
+const knownOutageAsk = 3 * time.Second
+
+// listMachinesPage always asks the server: a machine that vanished without a goodbye moves no event, so the running
+// service can hold it as online for minutes, and it holds no phones.
+func listMachinesPage(ctx context.Context, client *api.Client, filters url.Values, read int) ([]api.UserMachine, int, error) {
+	if daemonReportsControlPlaneUnavailable(ctx) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, knownOutageAsk)
+		defer cancel()
+	}
+	return client.ListUserMachinesPage(ctx, filters, read)
 }
 
 func machineRenameCommand() *cobra.Command {
@@ -117,7 +121,7 @@ func machineRenameCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		machine, err := resolveUserMachine(ctx.Context, client, args[0])
+		machine, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -125,7 +129,12 @@ func machineRenameCommand() *cobra.Command {
 		if !jsonOutput {
 			fmt.Fprintf(command.ErrOrStderr(), "Machine: %s (%s)\n", machine.Alias, machine.ID)
 		}
-		updated, err := client.RenameUserMachine(ctx.Context, machine.ID, newName)
+		var updated api.UserMachine
+		if machine.Phone != nil {
+			updated, err = client.RenamePhone(ctx.Context, machine.ID, args[1])
+		} else {
+			updated, err = client.RenameUserMachine(ctx.Context, machine.ID, newName)
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -148,7 +157,7 @@ func machineRevokeCommand() *cobra.Command {
 			return err
 		}
 		jsonOutput, _ := cobraCommand.Flags().GetBool("json")
-		target, err := resolveUserMachine(ctx.Context, client, args[0])
+		target, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if errors.Is(err, resolver.ErrMachineNotFound) {
 			// A disconnected machine is no longer listed by default, yet revoking it again is done, not a
 			// failure (test-ha/hb, round 26 reported operation_failed/local_io).
@@ -163,7 +172,12 @@ func machineRevokeCommand() *cobra.Command {
 		if err := confirmMutation(cobraCommand, "machine-revoke:"+userMachineID, fmt.Sprintf("Revoke machine %s (%s)? Its enrollment and credentials will lose authority.", alias, userMachineID)); err != nil {
 			return err
 		}
-		if err := client.DisconnectUserMachine(ctx.Context, userMachineID); err != nil {
+		if target.Phone != nil {
+			err = client.DeleteUserMachine(ctx.Context, userMachineID) // signs the phone out and drops what waits for it
+		} else {
+			err = client.DisconnectUserMachine(ctx.Context, userMachineID)
+		}
+		if err != nil {
 			return friendlyCommandError(err)
 		}
 		return reportMachineRevoked(cobraCommand, jsonOutput, userMachineID, alias, "confirmed")
@@ -238,6 +252,6 @@ func reportMachineRevoked(command *cobra.Command, jsonOutput bool, id, alias, ou
 		fmt.Fprintf(command.OutOrStdout(), "Machine %s (%s) is already disconnected.\n", alias, id)
 		return nil
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this device was lost or compromised, rotate ENV keys.\n", alias, id)
+	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate ENV keys.\n", alias, id)
 	return nil
 }

@@ -6,7 +6,6 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
-  DeviceMobileIcon,
   EyeIcon,
   GearSixIcon,
   GlobeIcon,
@@ -33,6 +32,7 @@ import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
+import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
   loadedMachines,
@@ -47,9 +47,10 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { navigationGroups } from "@/lib/sections"
+import { apiTokensPage, navigationGroups, sections } from "@/lib/sections"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
+import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
 import { useSignOut } from "@/components/sign-out"
@@ -65,7 +66,6 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
-import { useSwitchWorkspace } from "@/components/workspace-switcher"
 
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
@@ -96,7 +96,6 @@ const useShortcut = () =>
 /** What each type of result is called, in the order the groups are listed. */
 const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
-  phone: { title: "Phones", icon: DeviceMobileIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
@@ -113,7 +112,11 @@ const copyable: SearchType[] = ["machine", "preview", "tunnel", "port_name"]
 const widest = 50
 
 const pages = [
-  ...navigationGroups.flatMap((group) => group.items),
+  // Previews is a tab of Tunnels, found by its own name too.
+  ...navigationGroups
+    .flatMap((group) => group.items)
+    .flatMap((page) => (page === sections.tunnels ? [page, sections.previews] : [page])),
+  apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]
 
@@ -163,12 +166,12 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 md:w-60 md:bg-surface md:px-2.5"
+        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 lg:w-60 lg:bg-surface lg:px-2.5"
         aria-label="Search"
       >
         <MagnifyingGlassIcon className="size-4" />
-        <span className="hidden flex-1 text-left md:inline">Search</span>
-        <Kbd className="hidden md:inline-flex">{shortcut}</Kbd>
+        <span className="hidden flex-1 text-left lg:inline">Search</span>
+        <Kbd className="hidden lg:inline-flex">{shortcut}</Kbd>
       </button>
       <CommandDialog
         open={state.open}
@@ -197,7 +200,7 @@ export function CommandPalette() {
             close()
             const href = searchHref("port_name", service)
             router.push(href)
-            if (window.location.pathname === "/network") openedUrl(href)
+            if (window.location.pathname === "/") openedUrl(href)
           }}
         />
       )}
@@ -231,7 +234,6 @@ function Palette({
   const ws = workspace?.id ?? ""
   const account = useApiQuery(meQuery).data?.id ?? ""
   const workspaces = useApiQuery(workspacesQuery).data ?? []
-  const switchWorkspace = useSwitchWorkspace()
 
   const found = useQuery({
     ...(mode === "copy" ? searchQuery(ws, q, copyable, 10) : searchQuery(ws, q)),
@@ -266,12 +268,19 @@ function Palette({
     onDialog(next)
   }
 
+  const help: Action[] = useHelp().map(({ href, page, ...entry }) => ({
+    ...entry,
+    run: () => {
+      onClose()
+      window.open(href, page ? "_blank" : "_self", "noopener")
+    },
+  }))
   const actions: Action[] = [
     { id: "terminal", title: "Open a terminal", words: "shell new ssh", icon: TerminalWindowIcon, mode: "terminal" },
     {
       id: "send",
       title: "Send files",
-      words: "upload transfer device",
+      words: "upload transfer phone",
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
@@ -279,8 +288,8 @@ function Palette({
     { id: "tunnel", title: "New tunnel", words: "create public url", icon: PlugsIcon, run: () => start("tunnel") },
     {
       id: "publish",
-      title: "Publish a service",
-      words: "port name host subnet lan network nas expose",
+      title: "New service",
+      words: "publish port name host subnet lan network nas expose",
       icon: ShareNetworkIcon,
       run: () => start("publish"),
     },
@@ -305,6 +314,7 @@ function Palette({
           } as const,
         ]
       : []),
+    ...help,
     {
       id: "sign-out",
       title: "Sign out",
@@ -320,7 +330,7 @@ function Palette({
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
   const team = workspace?.kind === "team"
-  const recents = readRecents(account, ws).filter((item) => !typed || has(`${item.name} ${item.detail ?? ""}`))
+  const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
   const shownPages = pages.filter((page) => !typed || has(page.title))
   const shownSettings = typed
@@ -558,7 +568,7 @@ function Palette({
         icon={SwapIcon}
         onSelect={() => {
           onClose()
-          switchWorkspace(id)
+          setWorkspace(id)
         }}
       >
         <Label name={name} />
@@ -599,7 +609,7 @@ function Label({ name, online }: { name: string; online?: boolean }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" title={name}>
       <span className="truncate-x trim-cap">{name}</span>
-      {online !== undefined && <StatusDot online={online} />}
+      {online !== undefined && <StatusDot online={online} letters={/^[a-z]/.test(name) ? "small" : undefined} />}
     </span>
   )
 }

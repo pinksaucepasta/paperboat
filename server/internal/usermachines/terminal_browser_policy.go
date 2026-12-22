@@ -12,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
@@ -82,9 +81,8 @@ type TerminalBrowserDecision struct {
 // account's current policy. Generation is the authoritative host PTY process
 // generation used when a future gateway issues browser_terminal_operation.
 type TerminalBrowserRuntimeSnapshot struct {
-	State      string                 `json:"state"`
-	Generation uint64                 `json:"generation"`
-	Snapshot   helperruntime.Snapshot `json:"snapshot"`
+	State      string
+	Generation uint64
 }
 
 func (s *Service) TerminalBrowserAccessPolicy(ctx context.Context, accountID, sessionID string) (TerminalBrowserAccessPolicy, error) {
@@ -94,7 +92,8 @@ SELECT p.terminal_session_id,p.audience,coalesce(p.team_id,''),p.allowed_emails,
        p.interactive_emails,p.generation,p.updated_at
 FROM terminal_browser_access_policies p
 JOIN user_machine_terminal_sessions s ON s.id=p.terminal_session_id
-WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL`, sessionID, accountID).
+WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL
+ AND machine_capability_allowed(s.owner_account,s.user_machine_id,'terminal')`, sessionID, accountID).
 		Scan(&policy.TerminalSessionID, &policy.Audience, &policy.TeamID, &policy.AllowedEmails,
 			&policy.InteractiveEmails, &policy.Generation, &policy.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
@@ -120,7 +119,8 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 	var saved TerminalBrowserAccessPolicy
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var ownerID string
-		if err := tx.QueryRow(ctx, `SELECT owner_account FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, sessionID).Scan(&ownerID); errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT owner_account FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL
+ AND machine_capability_allowed(owner_account,user_machine_id,'terminal') FOR UPDATE`, sessionID).Scan(&ownerID); errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			return ErrTerminalSessionNotFound
 		} else if err != nil {
 			return err
@@ -198,6 +198,9 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 	return saved, nil
 }
 
+// ResolveTerminalBrowserRole is the account's current role on the terminal. Like a native connect it asks whether the
+// terminal's owner may use `terminal` on the machine now: without that neither they nor anyone they shared it with
+// has a role. Open connections are checked with it every 2 s (browserterminal.ServeEdgeControl).
 func (s *Service) ResolveTerminalBrowserRole(ctx context.Context, accountID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	var actorEmail, audience, desiredState, runtimeState string
@@ -218,7 +221,7 @@ LEFT JOIN teams t ON t.team_id=p.team_id AND t.deleted_at IS NULL AND NOT t.susp
 LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.account_id=actor.id AND tm.active
 LEFT JOIN team_members owner_member ON owner_member.team_id=p.team_id AND owner_member.account_id=s.owner_account AND owner_member.active
 LEFT JOIN team_resource_bindings b ON b.team_id=p.team_id AND b.resource_kind='terminal_session' AND b.resource_id=s.id AND b.owner_account=s.owner_account AND b.active
-WHERE s.id=$1 AND s.deleted_at IS NULL`, sessionID, accountID).Scan(
+WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_account,m.id,'terminal')`, sessionID, accountID).Scan(
 		&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &desiredState, &runtimeState,
 		&actorEmail, &actorVerified, &audience, &decision.TeamID, &allowed, &interactive, &decision.PolicyGeneration,
 		&actorIsOwner, &member, &teamPaid, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
@@ -286,6 +289,67 @@ func (s *Service) completeTerminalBrowserRoute(ctx context.Context, decision Ter
 	return decision, nil
 }
 
+// terminalStartFresh is how long after a start the generation it returned stands in for a snapshot, and
+// terminalStartPoll how often an admission looks whether the start it waits for is done.
+const (
+	terminalStartFresh = 10 * time.Second
+	terminalStartPoll  = 100 * time.Millisecond
+)
+
+// TerminalGenerationForBrowser is the process generation a browser is admitted to. A terminal that is just being
+// started is waited for (within the caller's deadline), and the generation the host answered its start with is used
+// instead of asking the host again; the host enforces it at attach, so one that restarted meanwhile refuses it. Every
+// other terminal is asked for live. The account policy is rechecked after either.
+func (s *Service) TerminalGenerationForBrowser(ctx context.Context, want TerminalBrowserDecision) (uint64, error) {
+	var generation uint64
+	if s.controlRuntime != nil && want.HostWSSURL != "" {
+		var err error
+		if generation, err = s.startedTerminalGeneration(ctx, want.SessionID); err != nil {
+			return 0, err
+		}
+	}
+	if generation == 0 {
+		snapshot, err := s.SnapshotTerminalForBrowser(ctx, want)
+		return snapshot.Generation, err
+	}
+	latest, err := s.resolveTerminalBrowserDecision(ctx, want)
+	if err != nil {
+		return 0, err
+	}
+	if !sameTerminalBrowserDecision(want, latest) {
+		return 0, ErrTerminalSessionNotFound
+	}
+	return generation, nil
+}
+
+// startedTerminalGeneration waits while the first attempt to start a terminal runs and returns the generation the host
+// answered it with; 0 when the terminal was not started just now, or its start did not succeed at once.
+func (s *Service) startedTerminalGeneration(ctx context.Context, sessionID string) (uint64, error) {
+	for {
+		var starting bool
+		var generation int64
+		err := s.db.Pool().QueryRow(ctx, `SELECT o.state='pending' AND o.last_error IS NULL AND o.created_at > now()-make_interval(secs=>$2),
+ CASE WHEN o.state='applied' AND o.completed_at > now()-make_interval(secs=>$3) AND s.runtime_state NOT IN ('closed','exited','deleted','failed') THEN coalesce(s.runtime_generation,0) ELSE 0 END
+ FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id
+ WHERE o.terminal_session_id=$1 AND o.operation='create' ORDER BY o.created_at DESC LIMIT 1`,
+			sessionID, terminalStartTimeout.Seconds(), terminalStartFresh.Seconds()).Scan(&starting, &generation)
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if !starting {
+			return uint64(generation), nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(terminalStartPoll):
+		}
+	}
+}
+
 // SnapshotTerminalForBrowser rechecks the account policy before and after the
 // host request, then returns the host's current process generation. The token
 // used for this internal read is the control plane's owner-scoped snapshot
@@ -335,12 +399,12 @@ func (s *Service) SnapshotTerminalForBrowser(ctx context.Context, want TerminalB
 		return TerminalBrowserRuntimeSnapshot{}, ErrTerminalSessionNotFound
 	}
 	if snapshot.State == "closed" || snapshot.State == "exited" || snapshot.State == "deleted" {
-		return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation, Snapshot: snapshot}, ErrTerminalBrowserSessionClosed
+		return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation}, ErrTerminalBrowserSessionClosed
 	}
 	if snapshot.Generation == 0 {
 		return TerminalBrowserRuntimeSnapshot{}, fmt.Errorf("%w: host returned no process generation", ErrTerminalBrowserSessionClosed)
 	}
-	return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation, Snapshot: snapshot}, nil
+	return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation}, nil
 }
 
 func readTerminalBrowserPolicyTx(ctx context.Context, tx *db.Tx, sessionID string) (TerminalBrowserAccessPolicy, error) {

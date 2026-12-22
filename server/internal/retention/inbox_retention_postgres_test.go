@@ -66,14 +66,16 @@ func TestRetentionBoundsTeamInboxOnPostgres(t *testing.T) {
 	}
 	for i, c := range cases {
 		id := fmt.Sprintf("ri_%s_%s", c.name, x)
-		exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,manifest,status,decision_kind,policy_generation,expires_at,created_at,updated_at)
- VALUES($1,$1,$2,$3,$4,$5,$6,$1,repeat('a',64),'[{"name":"f","size":1}]',$7,'manual',1,now()+make_interval(days=>$8),now()-make_interval(days=>$9),now()-make_interval(days=>$9))`,
+		exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_manifest,file_count,total_bytes,status,decision_kind,policy_generation,expires_at,created_at,updated_at)
+ VALUES($1,$1,$2,$3,$4,$5,$6,$1,repeat('a',64),decode(repeat('ab',64),'hex'),1,1,$7,'manual',1,now()+make_interval(days=>$8),now()-make_interval(days=>$9),now()-make_interval(days=>$9))`,
 			id, team, sender, recipient, src, dst, c.status, c.expireIn, c.updatedAgo)
 		if i == 0 || c.name == "pending_live" {
 			// A failed outbox row never retried again: gone with its old request, kept with its live one.
 			exec(`INSERT INTO paperboat.team_inbox_receipt_outbox(request_id,recipient_account,status,attempts,next_attempt_at) VALUES($1,$2,'failed',5,now()+interval '100 years')`, id, recipient)
 		}
 	}
+	// A LAN scan is shown for 24 hours, so no longer kept: neither its neighbours nor a scan nobody answered.
+	exec(`INSERT INTO paperboat.machine_lan_discoveries(machine_id,requested_at,requested_by,state,finished_at,items) VALUES($1,now()-interval '25 hours',$3,'done',now()-interval '25 hours','[{"ip":"192.0.2.7"}]'),($2,now(),$3,'done',now(),'[{"ip":"192.0.2.8"}]')`, src, dst, sender)
 	if _, err := Run(ctx, store, config.Default().Retention); err != nil {
 		t.Fatal(err)
 	}
@@ -90,5 +92,9 @@ func TestRetentionBoundsTeamInboxOnPostgres(t *testing.T) {
 	var outbox int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.team_inbox_receipt_outbox WHERE request_id IN ($1,$2)`, "ri_completed_old_"+x, "ri_pending_live_"+x).Scan(&outbox); err != nil || outbox != 1 {
 		t.Fatalf("outbox rows left = %d (%v), want only the live request's", outbox, err)
+	}
+	var scans string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(string_agg(machine_id,','),'') FROM paperboat.machine_lan_discoveries WHERE machine_id IN ($1,$2)`, src, dst).Scan(&scans); err != nil || scans != dst {
+		t.Fatalf("scans kept: %q (%v), want the recent one", scans, err)
 	}
 }

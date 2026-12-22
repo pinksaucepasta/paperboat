@@ -85,7 +85,7 @@ var pageTemplates = template.Must(template.New("page").Funcs(template.FuncMap{
 {{else}}<p>Your machines, reachable by name from this device. Open one to see its running services.</p>
 {{if .Machines}}<ul class="card">{{range .Machines}}<li><details><summary class="row"><span class="lead"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="name">{{.Label}}<span class="sub">{{.Count}}</span></span></span>{{template "addrs" .Addrs}}</summary>
 <ul class="services"><li><a class="row" href="{{.URL}}"><span class="name">All ports<span class="sub">Machine page</span></span><span class="url" title="{{.Host}}">{{.Host}}</span></a></li>{{range .Ports}}<li class="row"><span class="name">{{.Label}}{{if .Names}}<span class="sub">{{.Names}}</span>{{end}}</span>{{template "addrs" .Addrs}}</li>{{else}}<li class="none">No open ports yet.</li>{{end}}</ul></details></li>{{end}}</ul>
-{{else}}<div class="empty">No machines are reachable from this device yet. {{if .ConsoleURL}}<a href="{{.ConsoleURL}}">Open the Paperboat console</a> to add one.{{else}}Add one from the Paperboat console.{{end}}</div>{{end}}
+{{else}}<div class="empty">No machines are reachable from here yet. {{if .ConsoleURL}}<a href="{{.ConsoleURL}}">Open the Paperboat console</a> to add one.{{else}}Add one from the Paperboat console.{{end}}</div>{{end}}
 {{end}}</main></body></html>
 {{define "addrs"}}<span class="addrs">{{range .}}<a class="url" href="{{.URL}}" title="{{.Text}}">{{.Text}}</a>{{end}}</span>{{end}}
 `))

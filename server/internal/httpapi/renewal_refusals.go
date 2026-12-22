@@ -97,7 +97,7 @@ func (t *renewalRefusals) serve(w http.ResponseWriter, r *http.Request, next htt
 		return false
 	}
 	sum := sha256.Sum256([]byte(helperID))
-	key := "renewal-failure:" + resolvedRequestNetwork(r) + ":" + hex.EncodeToString(sum[:12])
+	key := "renewal-failure:" + limitedAddress(r) + ":" + hex.EncodeToString(sum[:12])
 	ctx := context.WithValue(r.Context(), quietRefusalKey{}, !t.logged(key))
 	if allowed, wait := t.limiter.Check(key); !allowed {
 		t.refused(ctx, key, helperID)

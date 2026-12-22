@@ -247,12 +247,15 @@ console.log(JSON.stringify([paidRows(historyOf(text)), paidRows(historyOf("Paid 
 import { cardRows, planRows, formatBytes } from "./billing_console.mjs"
 const billing = { state: "free", usage_bytes: 5e9, allowance_bytes: 5e9, topup_bytes_purchased: 0, throttled: true, throttle_mbit: 0.512, relay_mbit: 10,
   limits: { machines: { used: 2, limit: 100 } } }
-const card = "Slowed\\nto 512 kbit/s until Dec 1\\n5.0 GB of 5.0 GB\\nResets Dec 1\\nRelay\\n1.5 MB\\nEdge\\n0 B\\n5.0 GB a month of traffic included. After that, speed is reduced to 512 kbit/s. Until then relayed connections run at up to 10 Mbit/s"
+const card = { text: "Slowed to 512 kbit/s until Dec 1\\nRelay\\n1.5 MB\\nEdge\\n0 B\\nResets Dec 1", throttled: "true", used: 5e9, included: 5e9,
+  tip: "5.0 GB a month, shared by previews. Past it, speed drops to 512 kbit/s until the next billing date. Until then relays run at up to 10 Mbit/s, edges at full speed." }
+const fresh = { ...billing, usage_bytes: 1e9, throttled: false }
 const plan = "Plan\\nPlan\\nFree\\nTraffic included\\n5.0 GB of 5.0 GB used\\nMachines\\n2 of 100"
 const bad = (rows) => rows.filter(([, ok]) => !ok).map(([step]) => step)
-console.log(JSON.stringify([formatBytes(1500000), bad(cardRows(card, "true", billing, { relay: 1500000, edge: 0 })), bad(planRows(plan, billing)),
-  bad(cardRows(card, "false", billing, { relay: 9e8, edge: 0 })).length]))''')
-        self.assertEqual(got, ['1.5 MB', [], [], 2])
+console.log(JSON.stringify([formatBytes(1500000), bad(cardRows(card, billing, { relay: 1500000, edge: 0 })), bad(planRows(plan, billing)),
+  bad(cardRows({ ...card, throttled: "false" }, billing, { relay: 9e8, edge: 0 })).length,
+  bad(cardRows({ ...card, text: "4.0 GB left of 5.0 GB\\nRelay\\n1.0 GB\\nEdge\\n0 B", throttled: "false", used: 1e9 }, fresh, { relay: 1e9, edge: 0 }))]))''')
+        self.assertEqual(got, ['1.5 MB', [], [], 2, []])
 
 
 if __name__ == '__main__':

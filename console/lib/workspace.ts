@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useSyncExternalStore } from "react"
+import { createContext, useContext, useEffect, useEffectEvent, useSyncExternalStore } from "react"
 
 /**
  * The selected workspace ("personal" or a team slug) lives in a cookie so it survives reloads
@@ -38,4 +38,40 @@ export const ServerWorkspace = createContext(personal)
 export function useWorkspaceId(): string {
   const server = useContext(ServerWorkspace)
   return useSyncExternalStore(subscribe, read, () => server)
+}
+
+/** Calls `onSwitch` when another workspace is selected, here or in another tab; not for the first one shown. */
+export function useWorkspaceSwitch(onSwitch: () => void) {
+  const switched = useEffectEvent(onSwitch)
+  useEffect(() => {
+    let shown = read()
+    return subscribe(() => {
+      const next = read()
+      if (next === shown) return
+      shown = next
+      switched()
+    })
+  }, [])
+}
+
+/** Pages about one thing of a workspace, and the list each goes back to. */
+const things: [RegExp, string][] = [
+  [/^\/machines\/./, "/"],
+  [/^\/previews\/./, "/previews"],
+  [/^\/tunnels\/./, "/tunnels"],
+  [/^\/recordings\/./, "/terminals?view=recordings"],
+  [/^\/recipes\/(?!new$)./, "/recipes"],
+  [/^\/environment\/vaults\/./, "/environment/vaults"],
+  [/^\/network\/regions\/./, "/network/regions"],
+]
+
+/**
+ * Where a page is once another workspace is selected: one thing's page goes to its list, and a list keeps only its tab.
+ * The picked machine, page number, search and open item in its address are the old workspace's.
+ */
+export function afterSwitch(url: URL): string {
+  const list = things.find(([thing]) => thing.test(url.pathname))?.[1]
+  if (list) return list
+  const kept = new URLSearchParams([...url.searchParams].filter(([key]) => key === "tab" || key === "view")).toString()
+  return url.pathname + (kept && `?${kept}`)
 }

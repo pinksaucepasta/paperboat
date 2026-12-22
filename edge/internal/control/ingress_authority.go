@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,7 +37,7 @@ type IngressAuthority struct {
 	throttled     map[string]connectorprotocol.IngressThrottle // hostnames whose workspace used its fair-use bandwidth, from the same fetch
 	blocked       map[string]bool                              // hostnames taken down by an operator (to whether the takedown is legal), from the same fetch
 	ipRules       map[string]addressRule                       // owner IP allow/deny lists per hostname, from the same fetch
-	signIn        map[string]bool                              // public previews whose owner saved a list of viewers (IngressIPRule.SignIn)
+	listed        map[string][]string                          // hostname -> public routes whose owner saved a list of people (IngressIPRule.ListedRoutes)
 	freeRequests  map[string]bool                              // hostnames a Free account owns (request rates apply), from the same fetch
 	navGated      map[string]bool                              // public Free hostnames whose browser page loads need sign-in, from the same fetch
 	offline       map[string]bool                              // preview hostnames whose owner machine is asleep, from the same fetch
@@ -432,15 +433,15 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	}
 	a.ipRules = make(map[string]addressRule, len(snapshot.IPRules))
 	a.freeRequests = make(map[string]bool)
-	a.signIn = make(map[string]bool)
+	a.listed = make(map[string][]string)
 	a.navGated = make(map[string]bool)
 	for _, r := range snapshot.IPRules {
 		a.ipRules[r.Hostname] = compileAddressRule(r)
 		if r.FreeRequests {
 			a.freeRequests[r.Hostname] = true
 		}
-		if r.SignIn {
-			a.signIn[r.Hostname] = true
+		if len(r.ListedRoutes) > 0 {
+			a.listed[r.Hostname] = r.ListedRoutes
 		}
 		if r.NavigationGated {
 			a.navGated[r.Hostname] = true
@@ -643,15 +644,16 @@ func (a *IngressAuthority) PreviewHostnames() []string {
 	return hosts
 }
 
-// PreviewSignIn reports whether the last server snapshot marks hostname as a public preview whose owner saved a
-// list of viewers: every visitor signs in, and only a browser decision forwards (the server sends no public one).
-func (a *IngressAuthority) PreviewSignIn(hostname string) bool {
+// RouteListed reports whether the last server snapshot marks this public route of hostname as one whose owner saved a
+// list of people; an empty routeID asks for any route of the hostname.
+func (a *IngressAuthority) RouteListed(hostname, routeID string) bool {
 	if a == nil {
 		return false
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.signIn[hostname]
+	routes := a.listed[hostname]
+	return routeID == "" && len(routes) > 0 || slices.Contains(routes, routeID)
 }
 
 // RequestLimited reports whether the last server snapshot lists hostname as owned by a Free account, whose requests

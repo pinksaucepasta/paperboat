@@ -105,23 +105,6 @@ func transferDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func TestFileTransferManifestDigestRejectsSubstitution(t *testing.T) {
-	files := []filetransfer.File{{Basename: "approved.txt", Size: 7, SHA256: strings.Repeat("a", 64)}}
-	approved := FileTransferManifestDigest(files)
-	files[0].Basename = "substituted.txt"
-	if approved == "" || approved == FileTransferManifestDigest(files) {
-		t.Fatal("filename substitution retained approval digest")
-	}
-	files[0].Basename, files[0].Size = "approved.txt", 8
-	if approved == FileTransferManifestDigest(files) {
-		t.Fatal("size substitution retained approval digest")
-	}
-	files[0].Size, files[0].SHA256 = 7, strings.Repeat("b", 64)
-	if approved == FileTransferManifestDigest(files) {
-		t.Fatal("content digest substitution retained approval digest")
-	}
-}
-
 func TestFileTransferAuthorizationStorageFailureIsUnavailableAndPrivate(t *testing.T) {
 	handler, _ := fileTransferTestHandler(t)
 	const privateText = "private credential store details"
@@ -368,6 +351,39 @@ func TestFileTransferHTTPPendingIsRecipientPinnedAndReceiptIsRelative(t *testing
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || bytes.Contains(response.Body.Bytes(), []byte(id)) {
 		t.Fatalf("redelivery=%d %s", response.Code, response.Body.String())
+	}
+}
+
+// Only a collection credential collects as the phone it names. An upload credential names the phone too, and gets nothing.
+func TestFileTransferHTTPOnlyACollectionCredentialCollectsForAPhone(t *testing.T) {
+	handler, _ := fileTransferTestHandler(t)
+	created, err := handler.config.Service.Create(t.Context(), filetransfer.CreateRequest{BatchID: "fb_phone", SourceMachineID: "machine_host", DestinationMachineID: "machine_phone", InitiatingUserID: "user_1", SessionID: "ses_1", DeliveryClientID: "machine_phone", Files: []filetransfer.File{{Basename: "x.bin", Size: 0, SHA256: transferDigest(nil)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handler.config.Service.Complete(t.Context(), created[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, direction, phone, session string
+		collects                        bool
+	}{
+		{"the phone's collection", "receive", "machine_phone", "ses_1", true},
+		{"an upload naming the phone", "", "machine_phone", "ses_1", false},
+		{"another phone's collection", "receive", "machine_other", "ses_1", false},
+		{"the phone's collection of another delivery", "receive", "machine_phone", "ses_2", false},
+	} {
+		handler.config.Authorizer = func(string) (Authorizer, error) {
+			return authorizerFunc(func(context.Context, protocol.Frame) (Authorization, error) {
+				return Authorization{JournalBinding: "env:1:cli:1", EnvironmentID: "env_1", MachineID: "machine_host", SourceMachineID: "machine_sender", UserID: "user_1", ClientID: "session_1", SessionID: test.session, DeliveryClientID: test.phone, TransferDirection: test.direction}, nil
+			}), nil
+		}
+		pending, content := httptest.NewRecorder(), httptest.NewRecorder()
+		handler.ServeHTTP(pending, transferRequest(http.MethodGet, "http://helper.test/v1/file-transfers/pending?session_id="+test.session+"&wait_seconds=0", nil))
+		handler.ServeHTTP(content, transferRequest(http.MethodGet, "http://helper.test/v1/file-transfers/"+created[0].ID+"/content", nil))
+		if listed := bytes.Contains(pending.Body.Bytes(), []byte(created[0].ID)); listed != test.collects || (content.Code == http.StatusOK) != test.collects {
+			t.Errorf("%s: listed %v, content %d; want collects=%v", test.name, listed, content.Code, test.collects)
+		}
 	}
 }
 

@@ -3,9 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
-	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 )
 
@@ -55,7 +54,7 @@ func githubNativeStatus(service *pbgithub.Service, cancel bool) http.HandlerFunc
 // githubNativeDecision serves the console's review, approve and cancel of a CLI's GitHub
 // connection request. The signed-in user must be the request's account and hold its token
 // (the console reads it from the link's fragment). Review changes nothing.
-func githubNativeDecision(service *pbgithub.Service, action string) http.HandlerFunc {
+func githubNativeDecision(authService *auth.Service, service *pbgithub.Service, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
@@ -76,8 +75,16 @@ func githubNativeDecision(service *pbgithub.Service, action string) http.Handler
 		case "review":
 			data, err = service.ReviewNativeLink(r.Context(), p.User.ID, id, body.Token)
 		case "approve":
-			var authorizationURL string
-			authorizationURL, err = service.ApproveNativeLink(r.Context(), p.User.ID, id, body.Token)
+			var state, authorizationURL string
+			if state, err = authService.NewOAuthState(); err != nil {
+				break
+			}
+			if authorizationURL, err = service.ApproveNativeLink(r.Context(), p.User.ID, id, body.Token, state); err != nil {
+				break
+			}
+			// Only this browser, still signed in, can finish the connection (githubOAuthCallback).
+			authService.SetOAuthStateCookie(w, state)
+			setGitHubReturnTo(w, "")
 			data = map[string]string{"authorization_url": authorizationURL}
 		default:
 			err = service.CancelNativeLink(r.Context(), p.User.ID, id, body.Token)
@@ -107,47 +114,4 @@ func writeNativeLinkFailure(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "github_connection_unavailable", "GitHub connection is temporarily unavailable.", err)
 	}
-}
-
-// githubCallbackDispatch completes a CLI's request (state pbnative_*) or a console-started
-// connection, and sends the browser to the console's result page; the API answers no HTML.
-func githubCallbackDispatch(service *pbgithub.Service, browser http.Handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		state := r.URL.Query().Get("state")
-		if !strings.HasPrefix(state, "pbnative_") {
-			browser.ServeHTTP(w, r)
-			return
-		}
-		noStore(w)
-		if err := service.CompleteNativeLink(r.Context(), state, r.URL.Query().Get("code")); err != nil {
-			code := githubCallbackErrorCode(err)
-			logHTTPRejection(r, http.StatusSeeOther, code, err)
-			http.Redirect(w, r, githubResultURL(service, "", url.Values{"result": {"error"}, "code": {code}}), http.StatusSeeOther)
-			return
-		}
-		login, _ := service.NativeLinkLogin(r.Context(), state)
-		http.Redirect(w, r, githubResultURL(service, "", url.Values{"result": {"connected"}, "login": {login}}), http.StatusSeeOther)
-	}
-}
-
-func githubCallbackErrorCode(err error) string {
-	switch {
-	case expectedHTTPErrorOnly(err, pbgithub.ErrMissingScopes):
-		return "github_scope_denied"
-	case expectedHTTPErrorOnly(err, pbgithub.ErrIdentityLinkedToAnotherUser):
-		return "github_identity_conflict"
-	case expectedHTTPErrorOnly(err, pbgithub.ErrNativeLink):
-		return "github_link_expired"
-	default:
-		return "github_oauth_failed"
-	}
-}
-
-// githubResultURL is the console's GitHub result page; returnTo is a console path chosen when
-// the connection started (validated as a same-origin relative path).
-func githubResultURL(service *pbgithub.Service, returnTo string, query url.Values) string {
-	if returnTo != "" {
-		query.Set("return_to", returnTo)
-	}
-	return service.ConsoleOrigin() + "/github/done?" + query.Encode()
 }

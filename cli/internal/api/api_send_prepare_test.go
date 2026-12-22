@@ -53,15 +53,14 @@ func TestPrepareSendApprovedCarriesRequestModeAndDescriptor(t *testing.T) {
 		if body["transfer_mode"] != "" || body["declared_bytes"] != float64(12) {
 			t.Errorf("prepare body mode/bytes=%v", body)
 		}
-		files, _ := body["files"].([]any)
-		if len(files) != 1 {
-			t.Errorf("prepare body files=%v", body["files"])
+		if body["file_count"] != float64(1) || body["total_bytes"] != float64(12) || body["files"] != nil || body["sealed_manifest"] != nil || body["sealed_keys"] != nil {
+			t.Errorf("own-machine prepare body=%v", body)
 		}
 	})
 	defer server.Close()
 	out, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).PrepareSend(context.Background(), SendPrepareRequest{
 		DestinationMachineID: "machine_dst", SourceMachineID: "machine_src", RequestID: "request_1", OperationID: "operation_1", BatchID: "batch_1",
-		Files: []TeamInboxFile{{Basename: "a.bin", Size: 12, SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}, ExpiresAt: time.Now().Add(10 * time.Minute), DeclaredBytes: 12,
+		FileCount: 1, TotalBytes: 12, ExpiresAt: time.Now().Add(10 * time.Minute), DeclaredBytes: 12,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +93,7 @@ func TestPrepareSendPendingHasNoDescriptor(t *testing.T) {
 	defer server.Close()
 	out, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).PrepareSend(context.Background(), SendPrepareRequest{
 		DestinationMachineID: "machine_dst", SourceMachineID: "machine_src", TransferMode: "unlimited", RequestID: "request_2", OperationID: "operation_2", BatchID: "batch_2",
-		Files: []TeamInboxFile{{Basename: "a.bin", Size: 1, SHA256: "sha"}}, ExpiresAt: time.Now().Add(10 * time.Minute),
+		FileCount: 1, TotalBytes: 1, ExpiresAt: time.Now().Add(10 * time.Minute),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +119,7 @@ func TestPrepareSendPreservesTypedRefusals(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, nil)
-	request := SendPrepareRequest{DestinationMachineID: "machine_dst", SourceMachineID: "machine_src", RequestID: "request_3", OperationID: "operation_3", BatchID: "batch_3", Files: []TeamInboxFile{{Basename: "a.bin", Size: 1, SHA256: "sha"}}, ExpiresAt: time.Now()}
+	request := SendPrepareRequest{DestinationMachineID: "machine_dst", SourceMachineID: "machine_src", RequestID: "request_3", OperationID: "operation_3", BatchID: "batch_3", FileCount: 1, TotalBytes: 1, ExpiresAt: time.Now()}
 	_, err := client.PrepareSend(context.Background(), request)
 	var refusal *APIError
 	if !errors.As(err, &refusal) || refusal.Code != "transfer_too_large" {
@@ -150,7 +149,7 @@ func TestPrepareSendValidatesWithoutCallingTheServer(t *testing.T) {
 // A stored send carries only the sealed manifest and its totals: no file list, so no name or hash reaches the server.
 func TestPrepareSendStoredSendsSealedManifestOnly(t *testing.T) {
 	server := prepareTestServer(t, http.StatusAccepted, map[string]any{
-		"request": map[string]any{"request_id": "request_4", "status": "pending", "stored": true, "files": []any{}, "sealed_manifest": "c2VhbGVk", "file_count": 2, "total_bytes": 30, "manifest_digest": "digest_4"},
+		"request": map[string]any{"request_id": "request_4", "status": "pending", "stored": true, "sealed_manifest": "c2VhbGVk", "file_count": 2, "total_bytes": 30, "manifest_digest": "digest_4"},
 	}, func(r *http.Request, body map[string]any) {
 		if _, ok := body["files"]; ok {
 			t.Errorf("stored prepare sent files: %v", body["files"])
@@ -178,11 +177,11 @@ func TestTeamInboxSendModeAsksForTheMachinePair(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		writeData(w, http.StatusOK, map[string]any{"stored": true})
+		writeData(w, http.StatusOK, map[string]any{"own": false, "host_keys": map[string]any{"machine_dst": "a2V5"}})
 	}))
 	defer server.Close()
-	stored, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).TeamInboxSendMode(context.Background(), "machine_src", "machine_dst")
-	if err != nil || !stored {
-		t.Fatalf("stored=%v err=%v", stored, err)
+	mode, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).TeamInboxSendMode(context.Background(), "machine_src", "machine_dst")
+	if err != nil || mode.Own || string(mode.HostKeys["machine_dst"]) != "key" {
+		t.Fatalf("mode=%+v err=%v", mode, err)
 	}
 }

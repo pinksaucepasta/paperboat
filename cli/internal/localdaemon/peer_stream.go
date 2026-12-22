@@ -18,7 +18,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // peerStreamOpenTimeout bounds non-terminal stream setup (exec, SSH, config compare), like Tailscale's 10 s DERP connect
@@ -120,7 +122,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 			return nil, ErrInvalidInventoryConfig
 		}
 		var terminalPayload localapi.PeerTerminalPayload
-		if len(request.Payload) > 0 && request.Consumer != "config_compare" && request.Consumer != "exec" && request.Consumer != "recording" {
+		if len(request.Payload) > 0 && request.Consumer != "config_compare" && request.Consumer != "exec" && request.Consumer != "recording" && request.Consumer != peerconsumer.TerminalDetails {
 			if err := json.Unmarshal(request.Payload, &terminalPayload); err != nil {
 				return nil, err
 			}
@@ -166,6 +168,12 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 					return nil, ErrInvalidInventoryConfig
 				}
 				return peerTunnel.DialRecording(lifetime, info, request.OperationID, value.RecordingID)
+			case peerconsumer.TerminalDetails:
+				var value terminaldetails.Request
+				if json.Unmarshal(request.Payload, &value) != nil || len(value.SessionIDs)+len(value.Lists) == 0 {
+					return nil, ErrInvalidInventoryConfig
+				}
+				return peerTunnel.DialTerminalDetails(lifetime, info, request.OperationID, value)
 			case "ssh":
 				return peerTunnel.DialSSH(lifetime, info, request.OperationID)
 			default:
@@ -192,7 +200,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 		if recorder := diagnostics.FromContext(ctx); recorder != nil {
 			_ = recorder.RecordWithSupportReference("stream_open", "peer_stream_opened", "info", supportref.FromContext(ctx), map[string]string{"component": "paperboat-daemon", "operation": "peer_stream", "outcome": "success"})
 		}
-		if request.Consumer == "ssh" || request.Consumer == "config_compare" || request.Consumer == "recording" {
+		if request.Consumer == "ssh" || request.Consumer == "config_compare" || request.Consumer == "recording" || request.Consumer == peerconsumer.TerminalDetails {
 			return &rawPeerConn{Conn: remote, cancel: func() { staged.Abort() }}, nil
 		}
 		client, server := net.Pipe()

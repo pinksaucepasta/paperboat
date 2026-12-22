@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for ci_gate: waits for every CircleCI job, fails on a failed job, a missing gate, no pipeline and a timeout."""
-import json, sys, unittest
+import json, re, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -115,6 +115,18 @@ class MainCi(unittest.TestCase):
             raise OSError("rate limited")
         with self.assertRaises(OSError):  # the release step fails closed on a failed read
             ci_gate.main(["--repo", "o/r", "--sha", "abc", "--main-ci-state"], fetch=broken)
+
+
+class PinnedPackages(unittest.TestCase):
+    def test_jobs_install_npm_packages_by_exact_version(self):
+        """An unpinned package runs whatever was published last, beside the job's secrets."""
+        root, unpinned = Path(__file__).resolve().parents[1], []
+        for path in [*root.glob(".github/workflows/*.yml"), *root.glob(".circleci/*.yml"), root / "tools/ci-job.sh"]:
+            for line in path.read_text().splitlines():
+                install = re.search(r"\bnpm (?:install|i) (.*)", line)
+                words = re.sub(r'--prefix \S+', "", install[1]).split() if install else []
+                unpinned += [f"{path.name}: {w}" for w in words if not w.startswith("-") and not re.search(r".@\d+\.\d+\.\d+$", w)]
+        self.assertEqual(unpinned, [])
 
 
 if __name__ == "__main__":

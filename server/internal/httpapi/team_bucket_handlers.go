@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -53,6 +54,8 @@ func teamBucket(s *teambucket.Service, action string) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 		case errors.As(err, &probe):
 			writeError(w, r, http.StatusUnprocessableEntity, "bucket_check_failed", "The bucket was not saved: "+probe.Error()+".")
+		case errors.Is(err, secrets.ErrAddressChanged):
+			writeError(w, r, http.StatusBadRequest, "secret_required", "Enter the password or secret again: the stored one is only used at the address it was saved for.")
 		case errors.Is(err, shared.ErrInvalid):
 			writeError(w, r, http.StatusBadRequest, "invalid_team_bucket", strings.TrimPrefix(err.Error(), shared.ErrInvalid.Error()+": ")+".")
 		case errors.Is(err, teambucket.ErrNotFound):

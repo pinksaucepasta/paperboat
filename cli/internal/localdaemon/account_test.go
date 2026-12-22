@@ -18,7 +18,7 @@ type accountMachineSource struct {
 	err     error
 }
 
-func (s *accountMachineSource) ReadAccount(context.Context) (*localapi.AccountStatus, error) {
+func (s *accountMachineSource) ReadAccount(context.Context, bool) (*localapi.AccountStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.account, s.err

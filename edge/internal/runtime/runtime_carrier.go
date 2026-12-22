@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -57,7 +58,9 @@ type RuntimeCarrierWorker struct {
 	// runtimeSet and endpointSet are the latest runtime and endpoint admissions; only the worker
 	// goroutine touches them. endpointPause stops fast pulls until the next full pull after one
 	// fails (for example on a server that does not serve them yet).
-	runtimeSet    []runtimewire.Admission
+	runtimeSet []runtimewire.Admission
+	// runtimeCursor is the server's cursor of the last runtime answer ("" asks for the full set).
+	runtimeCursor string
 	endpointSet   []runtimewire.Admission
 	endpointPause bool
 	// endpointCursor is the server's cursor of the last endpoint answer; endpointFullAt when the last
@@ -307,9 +310,9 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 	}
 	ctx, cancel := context.WithTimeout(parent, w.Timeout)
 	defer cancel()
-	values, err := w.Source.RuntimeCarrierAdmissions(ctx, w.Expected.NodeID(), w.Expected.ProcessEpoch())
+	update, err := w.Source.RuntimeCarrierAdmissions(ctx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), w.runtimeCursor)
 	if err != nil {
-		w.failedPull = true
+		w.failedPull, w.runtimeCursor = true, ""
 	} else if w.failedPull {
 		w.failedPull = false
 		w.graceUntil = time.Now().Add(reconnectGrace)
@@ -319,12 +322,9 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 	}
 	if err == nil {
 		// Endpoint routes come only from the endpoint pull (endpoint deltas); this one is runtime.
-		w.runtimeSet = w.runtimeSet[:0]
-		for _, value := range values {
-			if value.EndpointID == "" {
-				w.runtimeSet = append(w.runtimeSet, value)
-			}
-		}
+		update.Admissions = slices.DeleteFunc(update.Admissions, func(a runtimewire.Admission) bool { return a.EndpointID != "" })
+		w.runtimeSet, _ = mergeEndpointUpdate(w.runtimeSet, update)
+		w.runtimeCursor = update.Cursor
 		w.endpointPause = false
 		if err = w.install(); err != nil {
 			return err

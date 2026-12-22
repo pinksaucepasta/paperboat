@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // X-24: a session id Paperboat does not list used to fail with "Paperboat could not finish the command" and no step.
@@ -34,18 +35,21 @@ func TestUnknownTerminalSessionErrorNamesTheLookupAndTheRecovery(t *testing.T) {
 	}
 }
 
-// Resolving a session by name must not make the server probe every host: one round trip and one write per session.
+// Resolving a session by name must not ask the machine what its sessions show.
 func TestResolveTerminalSessionAsksForStoredRows(t *testing.T) {
-	var query string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query = r.URL.RawQuery
-		writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "umts_1", "name": "shell-1"}},
+		writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "umts_1", "name": "shell-1", "state": "running"}},
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 	}))
 	defer srv.Close()
-	client := api.New(srv.URL, config.Credential{}, srv.Client())
-	session, err := resolveTerminalSession(context.Background(), client, environmentTarget{id: "um_1"}, "shell-1")
-	if err != nil || session.ID != "umts_1" || !strings.Contains(query, "live=false") {
-		t.Fatalf("session=%q err=%v query=%q, want live=false", session.ID, err, query)
+	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.terminalDetails = func(context.Context, *api.Client, []string) map[string]terminaldetails.Session {
+			t.Error("the machine was asked")
+			return nil
+		}
+	})
+	session, err := resolveTerminalSession(ctx, api.New(srv.URL, config.Credential{}, srv.Client()), environmentTarget{id: "um_1"}, "shell-1")
+	if err != nil || session.ID != "umts_1" {
+		t.Fatalf("session=%q err=%v", session.ID, err)
 	}
 }

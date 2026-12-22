@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -125,20 +126,27 @@ func TestStatusShowsMachineTags(t *testing.T) {
 	}
 }
 
-func TestMachineListStateSaysAnOfflineMachineMayBeAsleep(t *testing.T) {
-	sleepy := api.UserMachine{State: "offline", Availability: api.AvailabilityPolicy{DesiredMode: "allow_sleep"}}
-	awake := api.UserMachine{State: "offline", Availability: api.AvailabilityPolicy{DesiredMode: "keep_awake"}}
-	for machine, want := range map[*api.UserMachine]string{&sleepy: "offline (allowed to sleep)", &awake: "offline"} {
-		if got := machineListState(*machine); got != want {
-			t.Fatalf("%s: got %q want %q", machine.Availability.DesiredMode, got, want)
+func TestMachineTableShowsOnlyColumnsThatSaySomething(t *testing.T) {
+	seen := time.Now().Add(-3 * time.Hour)
+	mine := api.UserMachine{ID: "machine_1", Alias: "apple", State: "online", Online: true, Platform: "darwin", Ownership: "personal", CanManage: true, Permissions: []string{"terminal", "managed_ssh"}}
+	asleep := api.UserMachine{ID: "machine_2", Alias: "db", State: "offline", LastSeenAt: &seen, Platform: "linux", Ownership: "personal", CanManage: true, Permissions: []string{"terminal"},
+		Availability: api.AvailabilityPolicy{DesiredMode: "allow_sleep"}}
+	shared := api.UserMachine{ID: "machine_3", Alias: "ci", State: "revoked", Platform: "linux", Ownership: "team", OwnerTeamID: "team_1", Permissions: []string{"terminal", "managed_ssh"}, Tags: []string{"tag:ci"}}
+	table := func(wide bool, machines ...api.UserMachine) string {
+		var out strings.Builder
+		if err := writeMachineTable(&out, machines, wide, false); err != nil {
+			t.Fatal(err)
 		}
+		return out.String()
 	}
-	sleepy.Online = true
-	if got := machineListState(sleepy); got != "online" {
-		t.Fatalf("online: %q", got)
+	if got, want := table(false, mine, asleep), "NAME   STATE    LAST SEEN  SYSTEM\napple  online   now        macOS\ndb     offline  3h ago     Linux\n"; got != want {
+		t.Fatalf("own machines:\n%s\nwant:\n%s", got, want)
 	}
-	sleepy.Online, sleepy.State = false, "revoked"
-	if got := machineListState(sleepy); got != "revoked" {
-		t.Fatalf("revoked keeps its state: %q", got)
+	if got := table(false, mine, shared); !strings.Contains(got, "OWNER") || !strings.Contains(got, "tag:ci") || !strings.Contains(got, "everything") ||
+		!strings.Contains(got, "terminal, managed ssh") || !strings.Contains(got, "revoked") || strings.Contains(got, "machine_") || strings.Contains(got, "team_1") {
+		t.Fatalf("with a shared machine:\n%s", got)
+	}
+	if got := table(true, mine); !strings.Contains(got, "machine_1") || !strings.Contains(got, "terminal, managed ssh, manage") || !strings.Contains(got, "TAGS") {
+		t.Fatalf("--wide:\n%s", got)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -197,11 +196,11 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			var causes []error
 			// One policy change for all of them, as for the removed routes below (350 ms per listener at 1000 machines).
 			if batch, ok := nameClient.(interface {
-				ReleaseMachines(context.Context, []netip.AddrPort) error
+				ReleaseMachines(context.Context, []string) error
 			}); ok && len(gone) > 1 {
-				var listeners []netip.AddrPort
+				var listeners []string
 				for _, route := range gone {
-					listeners = append(listeners, netip.AddrPortFrom(route.address, uint16(route.port)))
+					listeners = append(listeners, route.guardKey())
 				}
 				causes = append(causes, lifecycleCleanup(batch.ReleaseMachines(ctx, listeners)))
 			}
@@ -241,9 +240,6 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		hostname := strings.ToLower(alias) + "." + c.localDomain()
 		named := machineNames.Owner[strings.ToLower(alias)] == peer.GetPeerId()
 		ports := peer.GetExportedPorts()
-		if len(ports) == 0 {
-			continue
-		}
 		_, localCertificates := nameClient.(interface {
 			Certificate(context.Context, string) (machineguard.CertificateBundle, error)
 		})
@@ -257,7 +253,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			}
 			lower := strings.ToLower(alias)
 			for _, named := range listed.PortNames { // a name whose port the machine does not publish gets no route
-				if !slices.Contains(ports, int32(named.Port)) {
+				if !slices.Contains(ports, int32(named.Port)) && !slices.Contains(peer.GetUDPPorts(), int32(named.Port)) {
 					errorreport.CaptureGateway(ctx, errorreport.GatewayRoute, "not_found", nil)
 				}
 			}
@@ -308,12 +304,12 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 				}
 			}
 		}
-		for _, raw := range ports {
-			port := int(raw)
+		for i, raw := range slices.Concat(ports, peer.GetUDPPorts()) {
+			port, udp := int(raw), i >= len(ports)
 			if port < 1 || port > 65535 {
 				continue
 			}
-			key := peer.GetPeerId() + "\x00" + hostname + "\x00" + ip.String() + "\x00" + strconv.Itoa(port)
+			key := peer.GetPeerId() + "\x00" + hostname + "\x00" + machineguard.ListenerKey(ip.String(), port, udp)
 			if route, ok := c.routes[key]; ok {
 				wanted[key] = route
 				if named {
@@ -321,8 +317,8 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 				}
 				continue
 			}
-			listener, assigned, err := nameClient.AcquireMachine(ctx, c.cfg.AccountID, peer.GetPeerId(), hostname, ip, port)
-			if err != nil {
+			route := &guardedRoute{machineID: peer.GetPeerId(), port: port}
+			if err := c.acquireRoute(ctx, nameClient, route, peer.GetPeerId(), hostname, ip, udp); err != nil {
 				if errors.Is(err, machineguard.ErrPortInUse) || errors.Is(err, machineguard.ErrListenerRefused) {
 					// The guard's default deny remains in force without a lease. Another program's port or
 					// another OS user's name or address refuses this one listener only: keep independent
@@ -336,15 +332,11 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 				c.resetNameGenerationLocked(ctx)
 				return coordinatorOperationFailure("native_listener", err)
 			}
-			routeCtx, routeCancel := context.WithCancel(c.ctx)
-			route := &guardedRoute{listener: listener, address: assigned, machineID: peer.GetPeerId(), port: port, ctx: routeCtx, cancel: routeCancel}
 			wanted[key] = route
 			if named {
-				names[hostname] = assigned
+				names[hostname] = route.address
 			}
-			c.routes[key] = route
-			c.wg.Add(1)
-			go c.serveRoute(route)
+			c.startRoute(key, route)
 		}
 	}
 	serviceConflicts, err := c.acquireServicesLocked(ctx, nameClient, servicePeers, machineNames, wanted, names)
@@ -393,8 +385,8 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			// Another program (a web server on :443; :80 alone only sets browserHTTPBusy) owns a gateway port.
 			// Machine names and native ports keep working; only browser URLs
 			// are withdrawn, so a busy port must not degrade the whole daemon.
-			c.browserGatewayBusy, c.browserGatewayOwner = true, browserGatewayPortOwner()
-			diagnosticlog.TryWarn("browser gateway ports are in use by another program; browser URLs are unavailable until it stops", "owner", c.browserGatewayOwner)
+			c.browserGatewayBusy, c.browserGatewayOwner = true, gatewayRefusedBy(err)
+			diagnosticlog.TryWarn("browser gateway ports are not available; browser URLs are unavailable until they are", "owner", c.browserGatewayOwner)
 			aliases = map[string]string{}
 		case errors.Is(err, machineguard.ErrNamesRefused):
 			// This OS user's browser names do not fit the guard: native access and machine names keep working.
@@ -464,11 +456,11 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		// One policy change for all of them; each close below then finds its lease already gone. A change per
 		// listener took 350 ms each at 1000 machines, so a few machines leaving outlasted the reconcile.
 		if batch, ok := nameClient.(interface {
-			ReleaseMachines(context.Context, []netip.AddrPort) error
+			ReleaseMachines(context.Context, []string) error
 		}); ok && len(removedRoutes) > 1 {
-			var listeners []netip.AddrPort
+			var listeners []string
 			for _, route := range removedRoutes {
-				listeners = append(listeners, netip.AddrPortFrom(route.address, uint16(route.port)))
+				listeners = append(listeners, route.guardKey())
 			}
 			causes = append(causes, lifecycleCleanup(batch.ReleaseMachines(ctx, listeners)))
 		}
@@ -550,7 +542,10 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 			continue
 		}
 		for _, port := range peer.GetExportedPorts() { // a machine without an address has none
-			authorized[peer.GetPeerId()+"\x00"+strconv.Itoa(int(port))] = true
+			authorized[machineAuthorization(peer.GetPeerId(), int(port), false)] = true
+		}
+		for _, port := range peer.GetUDPPorts() {
+			authorized[machineAuthorization(peer.GetPeerId(), int(port), true)] = true
 		}
 		for _, service := range peer.GetServices() {
 			authorized["service\x00"+peer.GetPeerId()+"\x00"+service.ID] = true

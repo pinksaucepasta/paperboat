@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // The lists below page the way the console's Terminals, Previews and Tunnels pages do (console/lib/terminal/queries.ts,
@@ -92,17 +94,65 @@ func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
 		row := map[string]any{"id": s.ID, "name": s.Name, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
-			"folder": firstNonEmpty(s.CurrentDirectory, s.StartedIn), "createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
-		if s.Title != "" {
-			row["title"] = s.Title
-		}
-		if s.ForegroundProcess != "" {
-			row["running"] = s.ForegroundProcess
-		}
+			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
 		}
 		rows = append(rows, row)
+	}
+	return rows
+}
+
+// idList is the rows of one list an app asks more about.
+func idList(a arguments) ([]string, error) {
+	raw, _ := a["ids"].([]any)
+	ids := make([]string, 0, len(raw))
+	for _, value := range raw {
+		if id, ok := value.(string); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 || len(ids) != len(raw) || len(ids) > maxListLimit {
+		return nil, failure("invalid_request", "That list is not allowed. Update the app.", nil)
+	}
+	return ids, nil
+}
+
+// terminalsDetails is what the machines of listed terminals say about them, read from each over the app's encrypted
+// stream; Paperboat's servers only sign the question. The list shows its rows first and asks this for the rest.
+func (c *Core) terminalsDetails(a arguments) (any, error) {
+	ids, err := idList(a)
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, ctx, cancel, done, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	grants, err := client.TerminalDetailGrants(ctx, ids)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not ask your machines what their terminals show", err)
+	}
+	details := tunnel.ReadTerminalDetails(ctx, s.tunnel, grants)
+	if err := done(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": terminalDetailRows(details)}, nil
+}
+
+func terminalDetailRows(details map[string]terminaldetails.Session) map[string]any {
+	rows := map[string]any{}
+	for id, d := range details {
+		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess}
+		if d.Participants != nil {
+			row["attached"] = len(*d.Participants)
+		}
+		rows[id] = row
 	}
 	return rows
 }
@@ -164,7 +214,11 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
-		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": publicURL(t.StableEndpoint), "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
+		address := t.StableEndpoint // host:port when it serves only TCP or UDP ports, which no browser opens
+		if strings.Contains(address, "://") {
+			address = publicURL(address)
+		}
+		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": address, "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }

@@ -75,11 +75,11 @@ func TestWindowsDoctorReportsAStoppedLocalServiceWithTheRepair(t *testing.T) {
 		t.Fatalf("checks=%+v", checks)
 	}
 	check := checks["daemon"]
-	if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "not running") || check.Fix != "pb service start" {
+	if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "not running") || check.Fix != "pb daemon start" {
 		t.Fatalf("check=%+v", check)
 	}
 	code, stdout, stderr = doctorWithoutADaemon(t, t.Context(), "windows", "doctor")
-	if code != 1 || !strings.Contains(stdout, "✗ This computer  The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb service start") || strings.Contains(stdout+stderr, "could not finish") {
+	if code != 1 || !strings.Contains(stdout, "✗ This computer  The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb daemon start") || strings.Contains(stdout+stderr, "could not finish") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }

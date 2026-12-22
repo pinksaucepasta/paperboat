@@ -20,4 +20,6 @@ X "$A" "printf %s $CONTENT > $NAME && /usr/local/bin/pb send $NAME --to $PEER --
 # the check's full output goes to results/diagnostics as well as the console
 node "$ROOT/console/scripts/run-console-check.mjs" "$ROOT/console/scripts/check-files-machine.js" /files \
   "{\"__online\":\"$SELF_B\",\"__offline\":\"$OFFLINE\",\"__file\":\"$NAME\",\"__content\":\"$CONTENT\",\"__delete\":true}" 2>&1 | tee "$DIAG/final-files-$STAMP.log"
-exit "${PIPESTATUS[0]}"
+status=${PIPESTATUS[0]}
+left=$(X "$B" "find . -name $NAME") && [ -z "$left" ] || { echo "FAIL files: $PEER still holds the deleted file${left:+ at $left}"; exit 1; }
+exit "$status"

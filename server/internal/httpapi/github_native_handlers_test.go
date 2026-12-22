@@ -20,6 +20,7 @@ import (
 
 func TestGitHubOAuthCallbackSeparatesRejectionAndOperationalFailure(t *testing.T) {
 	const privateDetail = "PRIVATE_PROVIDER_DETAIL"
+	postgres, _ := newAuthIntegrationRouter(t) // the callback looks for a pb request with this state first
 	for _, tc := range []struct {
 		name        string
 		exchangeErr error
@@ -63,7 +64,7 @@ func TestGitHubOAuthCallbackSeparatesRejectionAndOperationalFailure(t *testing.T
 			if tc.tokenScopes != nil {
 				fake.Token = pbgithub.OAuthToken{AccessToken: "fake-token", Scopes: tc.tokenScopes}
 			}
-			githubService := pbgithub.NewService(nil, nil, fake, cfg)
+			githubService := pbgithub.NewService(postgres, nil, fake, cfg)
 			var logs strings.Builder
 			handler := supportMiddleware(reports, slog.New(slog.NewTextHandler(&logs, nil)), githubOAuthCallback(authService, githubService))
 			req := httptest.NewRequest(http.MethodPost, "/v1/github/oauth/callback", strings.NewReader(`{"code":"oauth-code","redirect_uri":"https://api.example.test/callback","state":"`+state+`"}`))
@@ -192,7 +193,7 @@ func TestGitHubBrowserCallbackSendsTheBrowserToTheConsole(t *testing.T) {
 	// No session on the API origin: the browser must still never see an API body.
 	req := httptest.NewRequest(http.MethodGet, "/v1/github/oauth/callback?code=c&state=s&error=access_denied&extra=x", nil)
 	rec := httptest.NewRecorder()
-	githubCallbackDispatch(githubService, githubOAuthBrowserCallback(githubService)).ServeHTTP(rec, req)
+	githubOAuthBrowserCallback(githubService).ServeHTTP(rec, req)
 	want := "https://console.example.test/github/callback?code=c&error=access_denied&state=s"
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 		t.Fatalf("callback = %d %q; want %q", rec.Code, rec.Header().Get("Location"), want)

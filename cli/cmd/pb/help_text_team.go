@@ -161,7 +161,7 @@ repeat the exact machine ID.
   pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123`},
 	"pb team machine remove": {
 		Long: `Revoke a team-owned machine's enrollment without handing it to a person. --confirm must
-repeat the exact machine ID. If the device was lost or compromised, rotate the team's ENV keys
+repeat the exact machine ID. If the machine was lost or compromised, rotate the team's ENV keys
 afterwards.
 ` + teamGenerationNote,
 		Example: `

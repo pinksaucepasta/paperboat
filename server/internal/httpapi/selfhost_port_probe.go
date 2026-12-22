@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 )
 
-// PortProbe lets pbh doctor learn whether this node's public TCP range and its own edge and relay ports
+// PortProbe lets pbh doctor learn whether this node's public range and its own edge and relay ports
 // are reachable from outside: the control plane connects to the credential's own node.
 func (h *SelfhostHandlers) PortProbe(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -41,13 +41,13 @@ func (h *SelfhostHandlers) PortProbe(w http.ResponseWriter, r *http.Request) {
 	// checked); nonce absent or a non-empty string.
 	if err != nil || !uniqueTopLevelKeys(body) || decoder.Decode(&in) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
 		in.Nonce != nil && (json.Unmarshal(in.Nonce, &nonce) != nil || nonce == "") {
-		writeError(w, r, 400, "invalid_request", "Send {\"transport\": \"tcp\"|\"udp\", \"port\": <port>, \"nonce\": <16-64 URL-safe characters, public TCP ports only>}.", nil)
+		writeError(w, r, 400, "invalid_request", "Send {\"transport\": \"tcp\"|\"udp\", \"port\": <port>, \"nonce\": <16-64 URL-safe characters, public tunnel ports only>}.", nil)
 		return
 	}
 	out, err := h.Service.ProbePort(r.Context(), credential, in.Transport, in.Port, nonce)
 	switch {
 	case errors.Is(err, selfhost.ErrPortProbeInvalid):
-		writeError(w, r, 400, "invalid_request", "Probe a public TCP tunnel port with a 16-64 URL-safe character nonce, a TCP edge or relay node port without one, or the relay's STUN port on UDP.", nil)
+		writeError(w, r, 400, "invalid_request", "Probe a public tunnel port with a 16-64 URL-safe character nonce, a TCP edge or relay node port without one, or the relay's STUN port on UDP.", nil)
 	case errors.Is(err, selfhost.ErrUnauthorized):
 		writeError(w, r, 401, "runtime_unauthorized", "This node's credential is no longer accepted; contact its operator.", nil)
 	case err != nil:

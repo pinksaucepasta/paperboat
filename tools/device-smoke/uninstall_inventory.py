@@ -189,7 +189,7 @@ def darwin_os_inventory(account, home, add):
     paths = ['/usr/local/bin/pb', '/Library/Application Support/Paperboat/bin/pb',
              '/Library/Application Support/Paperboat']
     patterns = ['/Library/LaunchDaemons/*paperboat*',
-                '/private/var/log/com.pinksaucepasta.paperboat*',
+                '/Library/LaunchAgents/*paperboat*',
                 '/var/run/paperboat*']
     users = ['Library/Application Support/Paperboat',
              'Library/Caches/paperboat']

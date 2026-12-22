@@ -61,6 +61,10 @@
       "format": "uri",
       "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
     },
+    "tunnel_address": {
+      "type": "string",
+      "pattern": "^(?:https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[1-9][0-9]{3,4})$"
+    },
     "timestamp": {
       "type": "string",
       "format": "date-time"
@@ -339,7 +343,7 @@
           "$ref": "#/definitions/endpoint_uuid"
         },
         "stable_endpoint": {
-          "$ref": "#/definitions/managed_tunnel_endpoint"
+          "$ref": "#/definitions/tunnel_address"
         },
         "created_by_host_id": {
           "$ref": "#/definitions/id"
@@ -584,7 +588,8 @@
             "https",
             "h2c",
             "unix",
-            "tcp"
+            "tcp",
+            "udp"
           ]
         },
         "address": {
@@ -627,7 +632,8 @@
                   "http",
                   "h2c",
                   "unix",
-                  "tcp"
+                  "tcp",
+                  "udp"
                 ]
               }
             }
@@ -683,6 +689,7 @@
           "enum": [
             "http",
             "tcp",
+            "udp",
             "tls",
             "tcp_private"
           ]
@@ -734,6 +741,18 @@
         },
         "public_tcp_listener_id": {
           "$ref": "#/definitions/id"
+        },
+        "public_udp_port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "proxy_protocol": {
+          "enum": [
+            "off",
+            "first",
+            "every"
+          ]
         },
         "public_tcp_port": {
           "type": "integer",
@@ -1354,8 +1373,15 @@
           "enum": [
             "http",
             "tcp",
+            "udp",
             "tls",
             "tcp_private"
+          ]
+        },
+        "proxy_protocol": {
+          "enum": [
+            "first",
+            "every"
           ]
         },
         "match_type": {
@@ -1387,7 +1413,8 @@
             "https",
             "h2c",
             "unix",
-            "tcp"
+            "tcp",
+            "udp"
           ]
         },
         "origin_address": {
@@ -1549,7 +1576,8 @@
                   "http",
                   "h2c",
                   "unix",
-                  "tcp"
+                  "tcp",
+                  "udp"
                 ]
               }
             }

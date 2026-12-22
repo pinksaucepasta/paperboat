@@ -551,6 +551,7 @@ type BrowserTerminalTicket struct {
 	InspectorCredentialID  sql.NullString
 	EdgeAttachmentID       sql.NullString
 	RecordingID            sql.NullString
+	MachineID              sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -1053,6 +1054,7 @@ type ControlTunnelNode struct {
 	PublicHttpsPort                  sql.NullInt32
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
+	CarriersReportedAt               time.Time
 }
 
 type ControlUsageCounter struct {
@@ -1947,6 +1949,7 @@ type MachineServiceSnapshot struct {
 	Services               []byte
 	ExpiresAt              time.Time
 	UpdatedAt              time.Time
+	UdpServices            []byte
 }
 
 type MachineSshHostKey struct {
@@ -2078,6 +2081,35 @@ type ManagedSshUserCa struct {
 	PrivateKeyCiphertext []byte
 	CreatedAt            time.Time
 	StateChangedAt       time.Time
+}
+
+type McpApproval struct {
+	ID            string
+	ConsentID     string
+	UserID        string
+	Tool          string
+	Arguments     []byte
+	ArgumentsHash string
+	State         string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	DecidedAt     sql.NullTime
+	UsedAt        sql.NullTime
+	Question      string
+}
+
+type McpAuthorization struct {
+	ConsentID       string
+	UserID          string
+	Subject         string
+	ClientID        string
+	ClientName      sql.NullString
+	WriteToolsets   []string
+	WriteUpdatedAt  sql.NullTime
+	CreatedAt       time.Time
+	LastUsedAt      time.Time
+	RevokedAt       sql.NullTime
+	WorkosRevokedAt sql.NullTime
 }
 
 type MintWithdrawnKey struct {
@@ -2357,6 +2389,31 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type Phone struct {
+	ID               string
+	UserID           string
+	InstallationHash string
+	SessionID        sql.NullString
+	Name             string
+	Os               string
+	Model            sql.NullString
+	OsVersion        sql.NullString
+	AppVersion       sql.NullString
+	CreatedAt        time.Time
+}
+
+type PhoneDelivery struct {
+	ID              string
+	UserID          string
+	PhoneID         string
+	SourceMachineID string
+	BatchID         string
+	FileCount       int32
+	TotalBytes      int64
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
 type PolicyEnvMigration struct {
 	TeamID    string
 	AccountID string
@@ -2410,6 +2467,16 @@ type PreviewDomain struct {
 	DeletedAt                     sql.NullTime
 	QuarantineUntil               sql.NullTime
 	WorkspaceDomainID             sql.NullString
+}
+
+type PreviewHandover struct {
+	PreviewID              string
+	TunnelID               string
+	PolicyGeneration       int64
+	TunnelPolicyGeneration int64
+	CreatedXid             int64
+	CreatedAt              time.Time
+	EndsAt                 sql.NullTime
 }
 
 type PreviewLease struct {
@@ -2535,6 +2602,8 @@ type Recipe struct {
 	RevokedAt          sql.NullTime
 	RevokedBy          sql.NullString
 	PublicKey          []byte
+	Sealed             []byte
+	ConfigRepository   string
 }
 
 type RecipeMachine struct {
@@ -3034,7 +3103,6 @@ type TeamInboxRequest struct {
 	DestinationMachineID   string
 	BatchID                string
 	ManifestDigest         string
-	Manifest               []byte
 	Status                 string
 	DecisionKind           string
 	PolicyGeneration       int64
@@ -3061,6 +3129,8 @@ type TeamInboxRequest struct {
 	SealedManifest         []byte
 	FileCount              sql.NullInt32
 	TotalBytes             sql.NullInt64
+	SealedKeys             []byte
+	WriterPublic           []byte
 }
 
 type TeamInboxSenderPolicy struct {
@@ -3480,6 +3550,11 @@ type TunnelPlatformCertificateTarget struct {
 	UpdatedAt                     time.Time
 }
 
+type TunnelPublicPort struct {
+	Port     int32
+	TunnelID string
+}
+
 type TunnelRoute struct {
 	ID                      string
 	TunnelID                string
@@ -3513,6 +3588,8 @@ type TunnelRoute struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
+	ProxyProtocol           string
+	SealedRules             []byte
 }
 
 type TunnelRouteOriginHealth struct {
@@ -3820,7 +3897,6 @@ type UserMachineTerminalSession struct {
 	Name                         string
 	IdempotencyKey               sql.NullString
 	IsDefault                    bool
-	LaunchCwd                    string
 	DesiredState                 string
 	RuntimeState                 string
 	LastActivityAt               sql.NullTime
@@ -3832,12 +3908,10 @@ type UserMachineTerminalSession struct {
 	UpdatedAt                    time.Time
 	TransferDestinationMachineID sql.NullString
 	OwnerAccount                 string
-	Title                        sql.NullString
 	ClosedAt                     sql.NullTime
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
-	RuntimeParticipants          []byte
 }
 
 type UserMachineTerminalSessionOperation struct {

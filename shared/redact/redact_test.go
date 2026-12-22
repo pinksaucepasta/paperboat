@@ -1,14 +1,15 @@
 package redact
 
 import (
-	"regexp"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 func TestApplyCountsMatchesAndKeepsCapturedPrefix(t *testing.T) {
 	rules := []Rule{
-		{Pattern: regexp.MustCompile(`(token=)\S+`), Replacement: `${1}[X]`},
-		{Pattern: regexp.MustCompile(`\d{3}`), Replacement: `[N]`},
+		{Pattern: lazyre.New(`(token=)\S+`), Replacement: `${1}[X]`},
+		{Pattern: lazyre.New(`\d{3}`), Replacement: `[N]`},
 	}
 	got, count := Apply("token=abc token=def 123 4567", rules)
 	if got != "token=[X] token=[X] [N] [N]7" || count != 4 {
@@ -17,8 +18,8 @@ func TestApplyCountsMatchesAndKeepsCapturedPrefix(t *testing.T) {
 }
 
 func TestApplyOrderMatters(t *testing.T) {
-	aToB := Rule{Pattern: regexp.MustCompile(`a`), Replacement: "b"}
-	bToC := Rule{Pattern: regexp.MustCompile(`b`), Replacement: "c"}
+	aToB := Rule{Pattern: lazyre.New(`a`), Replacement: "b"}
+	bToC := Rule{Pattern: lazyre.New(`b`), Replacement: "c"}
 	if got, count := Apply("a", []Rule{aToB, bToC}); got != "c" || count != 2 {
 		t.Fatalf("a->b then b->c = %q, %d", got, count)
 	}
@@ -31,7 +32,7 @@ func TestApplyNoRulesOrNoMatchIsUnchanged(t *testing.T) {
 	if got, count := Apply("plain", nil); got != "plain" || count != 0 {
 		t.Fatalf("Apply(nil) = %q, %d", got, count)
 	}
-	if got, count := Apply("plain", []Rule{{Pattern: regexp.MustCompile(`zzz`), Replacement: "x"}}); got != "plain" || count != 0 {
+	if got, count := Apply("plain", []Rule{{Pattern: lazyre.New(`zzz`), Replacement: "x"}}); got != "plain" || count != 0 {
 		t.Fatalf("Apply(no match) = %q, %d", got, count)
 	}
 }

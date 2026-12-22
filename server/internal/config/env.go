@@ -118,6 +118,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_HTTP_ADDRESS", &c.HTTP.Address)
 	setString("PAPERBOAT_DOMAIN", &c.Domain)
 	setDerived("PAPERBOAT_PUBLIC_BASE_URL", &c.HTTP.PublicBaseURL)
+	setString("PAPERBOAT_MCP_AUTHORIZATION_SERVER", &c.MCP.AuthorizationServer)
 	setDerived("PAPERBOAT_RUNTIME_BASE_DOMAIN", &c.RuntimeBaseDomain)
 	setDerived("PAPERBOAT_PREVIEW_BASE_DOMAIN", &c.Preview.BaseDomain) // production's existing names
 	setDerived("PAPERBOAT_TUNNEL_BASE_DOMAIN", &c.Tunnel.BaseDomain)

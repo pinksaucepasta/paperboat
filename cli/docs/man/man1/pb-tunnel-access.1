@@ -1,0 +1,75 @@
+.nh
+.TH "PB-TUNNEL-ACCESS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-tunnel-access - Show or change who can open this tunnel
+
+
+.SH SYNOPSIS
+\fBpb tunnel access <tunnel> [public|private|team] [flags]\fP
+
+
+.SH DESCRIPTION
+Without anything else, show who can open this tunnel. Name public (anyone with the link), private
+(only you and the people you add) or team (teammates you grant access) to change it. The address stays
+the same, and people a stricter choice shuts out are signed out at once.
+
+.PP
+--allow and --remove add and take off people by email address or *@domain; they sign in with that
+email. On a private tunnel they are the only ones who get in besides you. On a public one the list decides
+who can open it in a browser; APIs, webhooks and other programs keep passing without signing in. A tunnel with several HTTP
+routes has a list per route: name one with --route.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB--allow\fP=[]
+	also let these people in, after signing in: email addresses or *@domain (comma-separated or repeatable)
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for access
+
+.PP
+\fB--json\fP[=false]
+	print who can open it as JSON
+
+.PP
+\fB--remove\fP=[]
+	take these people off the list (comma-separated or repeatable)
+
+.PP
+\fB--route\fP=""
+	route ID or name whose people to change (needed when the tunnel has several HTTP routes)
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb tunnel access web
+  pb tunnel access web private --allow ana@example.com
+  pb tunnel access web --allow '*@example.com' --remove ana@example.com
+  pb tunnel access web public
+.EE
+
+
+.SH SEE ALSO
+\fBpb-tunnel(1)\fP

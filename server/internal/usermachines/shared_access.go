@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaddress"
 	"slices"
 
@@ -57,13 +58,16 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (NOT $3::boolean OR $4::text IS NULL OR b.team_id=$4)),
  coalesce(CASE WHEN $3::boolean AND $4::text IS NOT NULL THEN
    CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
-    NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)) END
+    NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)
+    OR capability='private_access' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,$4,n.id,NULL))) END
   ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
    CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
+     OR capability='private_access' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL) AND EXISTS(SELECT 1 FROM machine_port_names n JOIN team_resource_bindings b
+      ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,b.team_id,n.id,NULL))
         ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
  coalesce(l.address_slot, 0),
  CASE WHEN m.owner_team_id IS NULL AND m.user_id=$1 THEN paperboat.recording_team(m.id) END, EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
- m.exit_node_offered
+ m.exit_node_offered, m.exit_node_offered AND EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
@@ -79,8 +83,8 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 		var slot int
 		var recordingTeam sql.NullString
 		var machineApproved bool
-		var exitNode bool
-		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode); err != nil {
+		var exitNode, mayExit bool
+		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
 			return errors.Join(err, rows.Close())
 		}
 		machine := byID[id]
@@ -96,6 +100,9 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 		if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
 			return errors.Join(err, rows.Close())
 		}
+		if mayExit {
+			machine.Permissions = append(machine.Permissions, "exit_node")
+		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
@@ -103,7 +110,91 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 	if err := s.ensureViewerLeases(ctx, account, unleased, byID); err != nil {
 		return err
 	}
-	return s.describeTags(ctx, account, teamID, ids, byID)
+	if err := s.describeTags(ctx, account, teamID, ids, byID); err != nil {
+		return err
+	}
+	if err := s.hideDetails(ctx, account, teamID, byID); err != nil {
+		return err
+	}
+	return s.holdToScope(ctx, account, ids, byID)
+}
+
+// holdToScope leaves a scoped API token what its scope gives on each machine: not what its creator may do there, and
+// nothing of the people behind it. The token's own account id stays: pb finds its personal machines by it.
+func (s *Service) holdToScope(ctx context.Context, account string, ids []string, byID map[string]*UserMachine) error {
+	token := auth.ScopedToken(ctx)
+	if !token.Valid {
+		return nil
+	}
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,a.action FROM unnest($2::text[]) m(id)
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) a(action)
+ WHERE api_token_scope_sees($1,m.id,ARRAY[a.action])`, token, ids)
+	if err != nil {
+		return err
+	}
+	covered := map[string][]string{}
+	for rows.Next() {
+		var id, action string
+		if err := rows.Scan(&id, &action); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		covered[id] = append(covered[id], action)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, m := range byID {
+		m.Permissions = slices.DeleteFunc(m.Permissions, func(p string) bool { return !slices.Contains(covered[id], p) })
+		if m.OwnerAccount != account {
+			m.OwnerAccount = ""
+		}
+		m.CanManage, m.RecordingTeamID, m.Recipe = false, "", ""
+		if !slices.ContainsFunc(m.Permissions, func(p string) bool { return slices.Contains([]string{"terminal", "exec", "managed_ssh", "files"}, p) }) {
+			m.WorkspaceRoot = "" // a home folder, which carries a person's name
+		}
+	}
+	return nil
+}
+
+// hideDetails leaves a machine the viewer sees only through a rule for ports, services or the exit node with its name
+// and what they may use (MachineReach).
+func (s *Service) hideDetails(ctx context.Context, account string, teamID any, byID map[string]*UserMachine) error {
+	var ids []string
+	for id, m := range byID {
+		if !m.CanManage && (m.Ownership != "personal" || m.OwnerAccount != account) &&
+			!slices.ContainsFunc(m.Permissions, func(p string) bool { return p != "private_access" && p != "exit_node" }) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,
+ coalesce((SELECT string_agg(CASE WHEN upper(r)-1=lower(r) THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY lower(r)) FROM unnest(reach.ports) r),''),
+ coalesce((SELECT json_agg(n.name ORDER BY n.name) FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine'
+  AND ((n.kind='port' AND reach.ports @> n.port) OR EXISTS(SELECT 1 FROM unnest(reach.teams) team WHERE service_reach_allowed($1,team,n.id,NULL)))),'[]'::json)
+ FROM user_machines m CROSS JOIN LATERAL (SELECT array_agg(b.team_id) AS teams,coalesce(range_agg(p.ports),'{}'::int4multirange) AS ports
+  FROM team_resource_bindings b CROSS JOIN LATERAL (SELECT CASE WHEN team_machine_bound_for($1,b.team_id,m.id)
+   THEN workspace_policy_ports($1,b.team_id,m.id,'private_access') ELSE '{}'::int4multirange END AS ports) p
+  WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND ($3::text IS NULL OR b.team_id=$3)) reach
+ WHERE m.id=ANY($2::text[]) AND NOT machine_details_visible($1,m.id)`, account, ids, teamID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id string
+		var reach MachineReach
+		var services []byte
+		if err := rows.Scan(&id, &reach.Ports, &services); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		if err := json.Unmarshal(services, &reach.Services); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		reach.ExitNode = slices.Contains(byID[id].Permissions, "exit_node")
+		*byID[id] = byID[id].withoutDetails(reach)
+	}
+	return errors.Join(rows.Err(), rows.Close())
 }
 
 // ensureViewerLeases gives the viewer its own local-address lease for each network-approved machine it sees without one
@@ -197,7 +288,8 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 		if machine.State != "online" || !machine.Online {
 			return ErrMachineOffline
 		}
-		// Every capability of the session is the policy's to give, not only the first (a deny beats the owner too).
+		// Every capability of the session is the policy's to give, not only the first (a deny beats the owner too),
+		// and the API token's or recipe's to use.
 		for _, capability := range in.Capabilities[1:] {
 			var allowed bool
 			if err := tx.QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,$3)`, in.UserID, in.UserMachineID, capability).Scan(&allowed); err != nil {
@@ -205,6 +297,9 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 			}
 			if !allowed {
 				return ErrMachineCapabilityUnavailable
+			}
+			if err := machineaccess.HeldToCredential(ctx, tx.Queries(), in.UserMachineID, capability); err != nil {
+				return err
 			}
 		}
 		for _, capability := range in.Capabilities {
@@ -298,47 +393,23 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 	if err != nil || !inserted {
 		return err
 	}
-	// A host admits exec and terminal from its standing machine_access rule (peersessions offlineCapabilities), and an
-	// account's own machines are always in each other's peer network: a new personal exec or terminal session needs
-	// no host wake, and waking per exec would put a register and a config refresh on the host for each one. Team access
-	// can come from an account new to the host's signed peer network, and every other capability still needs a
-	// per-session scope: those wake both refreshes now instead of leaving the connection to wait for the periodic ones.
-	_, tokenSource := auth.SDKSessionFromContext(ctx)
-	if !wakePeers && !tokenSource && onlyStandingRuleCapabilities(input.Capabilities) {
+	// A personal session needs no host wake: the account's own machines are always in each other's peer network, most
+	// capabilities are admitted from the host's standing machine_access rule (peersessions offlineCapabilities), and a
+	// stream that names a grant the host does not hold yet makes it ask for that grant itself (tailnet
+	// RefreshForAdmission). Team access can come from an account new to the host's signed peer network, and an API token
+	// has no standing rule: those renew that network. Neither moves machine_access, which only made the host read its SSH
+	// keys, its withdrawn credentials and its whole machine list again: about eleven requests for every pb connect.
+	if _, tokenSource := auth.SDKSessionFromContext(ctx); !wakePeers && !tokenSource {
 		return nil
 	}
-	return s.publishAccessSession(ctx, []string{input.UserMachineID}, wakePeers)
+	return s.renewPeerNetwork(ctx, input.UserMachineID)
 }
 
-func onlyStandingRuleCapabilities(capabilities []string) bool {
-	for _, capability := range capabilities {
-		if capability != "exec" && capability != "terminal" {
-			return false
-		}
-	}
-	return true
-}
-
-// publishAccessSession wakes the hosts after the access transaction commits,
+// renewPeerNetwork wakes the machines' signed peer network after the access transaction commits,
 // keeping its authority locks out of the machine topic's write queue. A crash
 // between commit and publish leaves the host to its periodic refresh.
-func (s *Service) publishAccessSession(ctx context.Context, machineIDs []string, peers bool) error {
-	if _, err := s.db.Pool().Exec(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, machineIDs); err != nil || !peers {
-		return err
-	}
+func (s *Service) renewPeerNetwork(ctx context.Context, machineIDs ...string) error {
 	return machineevents.Publish(ctx, s.db.Pool(), machineIDs, machineevents.TopicPeerNetwork)
-}
-
-func workspaceTeamArgument(ctx context.Context) (bool, sql.NullString) {
-	scope, ok := workspace.FromContext(ctx)
-	if !ok {
-		return false, sql.NullString{}
-	}
-	teamID := sql.NullString{}
-	if scope.TeamID != "" {
-		teamID = sql.NullString{String: scope.TeamID, Valid: true}
-	}
-	return true, teamID
 }
 
 // transferSessionHost binds a transfer-destination lookup to the terminal
@@ -393,6 +464,29 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 	return boundContext, host, nil
 }
 
+// terminalSessionContext is ctx in the workspace the terminal session belongs to, whatever workspace the request
+// names. A credential held to one workspace stays there. Whether the user may still act in that workspace is the
+// caller's check: createAccessSession makes it in its own transaction.
+func (s *Service) terminalSessionContext(ctx context.Context, userID, sessionID string) (context.Context, error) {
+	var ownerTeam sql.NullString
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT owner_team_id FROM user_machine_terminal_sessions
+		WHERE id=$1 AND owner_account=$2 AND deleted_at IS NULL`, sessionID, userID).Scan(&ownerTeam)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTerminalSessionNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	scope := workspace.Scope{ID: "personal"}
+	if ownerTeam.Valid {
+		scope = workspace.Scope{ID: ownerTeam.String, TeamID: ownerTeam.String}
+	}
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin != scope {
+		return nil, ErrTerminalSessionNotFound
+	}
+	return workspace.WithContext(ctx, scope), nil
+}
+
 // lockTransferSession applies the selected scope (or the scope derived from
 // the persisted terminal session) while holding the team mutation lock.
 func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID string) (string, error) {
@@ -406,7 +500,7 @@ func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID strin
 	if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {
 		return "", ErrTerminalSessionNotFound
 	}
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	var machineID string
 	if err := tx.QueryRow(ctx, `SELECT user_machine_id FROM user_machine_terminal_sessions
 		WHERE id=$1 AND owner_account=$2 AND owner_team_id IS NOT DISTINCT FROM $3::text
@@ -425,54 +519,8 @@ func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID strin
 	return machineID, nil
 }
 
-// getMachineForCapability is the one machine authorization of terminal, exec, managed SSH and
-// files. A request made with an API token is also held to the token's scope (PLAN F18-06).
-func getMachineForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams) (dbsqlc.UserMachine, error) {
-	var row dbsqlc.UserMachine
-	var err error
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
-	if !workspaceSet {
-		row, err = q.GetUserMachineForCapability(ctx, in)
-	} else {
-		row, err = q.GetUserMachineForCapabilityInWorkspace(ctx, dbsqlc.GetUserMachineForCapabilityInWorkspaceParams{
-			ID: in.ID, UserID: in.UserID, Capability: in.Capability, WorkspaceSet: true, WorkspaceTeamID: teamID,
-		})
-	}
-	if err != nil {
-		return row, err
-	}
-	if err := heldToCredential(ctx, q, row.ID, in.Capability); err != nil {
-		return dbsqlc.UserMachine{}, err
-	}
-	return row, nil
-}
-
-// heldToCredential refuses a machine action the request's own credential does not cover: an API token's scope or a
-// recipe's reach. What the account may do is the caller's separate check.
-func heldToCredential(ctx context.Context, q *dbsqlc.Queries, machineID, capability string) error {
-	if token, ok := auth.APITokenFromContext(ctx); ok {
-		allowed, err := q.APITokenScopeAllows(ctx, dbsqlc.APITokenScopeAllowsParams{TokenID: token, MachineID: machineID, Capability: capability})
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return auth.ErrOutsideTokenScope
-		}
-	}
-	if recipeID, check := auth.RecipeReachCheck(ctx, machineID); check {
-		allowed, err := q.RecipeReachAllows(ctx, dbsqlc.RecipeReachAllowsParams{RecipeID: recipeID, MachineID: machineID, Capability: capability})
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return auth.ErrOutsideReach
-		}
-	}
-	return nil
-}
-
 func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionParams) (dbsqlc.UserMachineTerminalSession, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.GetUserMachineTerminalSession(ctx, in)
 	}
@@ -486,7 +534,7 @@ func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUse
 func listTerminalSessions(ctx context.Context, q *dbsqlc.Queries, ids []string, machineID, account string) ([]dbsqlc.UserMachineTerminalSession, error) {
 	var rows []dbsqlc.UserMachineTerminalSession
 	var err error
-	if workspaceSet, teamID := workspaceTeamArgument(ctx); workspaceSet {
+	if workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx); workspaceSet {
 		rows, err = q.ListUserMachineTerminalSessionsByIDsInWorkspace(ctx, dbsqlc.ListUserMachineTerminalSessionsByIDsInWorkspaceParams{
 			Ids: ids, UserMachineID: machineID, UserID: account, WorkspaceTeamID: teamID,
 		})
@@ -512,7 +560,7 @@ func listTerminalSessions(ctx context.Context, q *dbsqlc.Queries, ids []string, 
 }
 
 func getTerminalSessionByIdempotencyKey(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionByIdempotencyKeyParams) (dbsqlc.UserMachineTerminalSession, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.GetUserMachineTerminalSessionByIdempotencyKey(ctx, in)
 	}
@@ -522,7 +570,7 @@ func getTerminalSessionByIdempotencyKey(ctx context.Context, q *dbsqlc.Queries, 
 }
 
 func lockTerminalSessions(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.LockUserMachineTerminalSessionsParams) (string, error) {
-	workspaceSet, teamID := workspaceTeamArgument(ctx)
+	workspaceSet, teamID := machineaccess.WorkspaceTeam(ctx)
 	if !workspaceSet {
 		return q.LockUserMachineTerminalSessions(ctx, in)
 	}

@@ -31,6 +31,8 @@ func Parse(src []byte) (Document, Errors) {
 			if b, ok := boolean(&c, p, m.value); ok {
 				d.AllowPrivateAccess = &b
 			}
+		case "default_access":
+			d.DefaultAccess = parseDefaultAccess(&c, p, m.value)
 		case "groups":
 			d.Groups = stringListMap(&c, p, m.value)
 		case "tags":
@@ -42,7 +44,7 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, groups, tags, rules, tests, config_sync", m.name)
+			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, default_access, groups, tags, rules, tests, config_sync", m.name)
 		}
 	}
 	return d, c.errs.sorted()
@@ -133,6 +135,37 @@ func stringListMap(c *collector, path string, v hujson.Value) map[string][]strin
 		out[m.name] = stringList(c, pointer(path, m.name), m.value)
 	}
 	return out
+}
+
+func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAccess {
+	o, ok := object(c, path, v)
+	if !ok {
+		return nil
+	}
+	var out DefaultAccess
+	for _, m := range members(c, path, o) {
+		fp := pointer(path, m.name)
+		var field *string
+		switch m.name {
+		case "previews":
+			field = &out.Previews
+		case "tunnels":
+			field = &out.Tunnels
+		default:
+			c.add(fp, "unknown_field", "unknown field %q; allowed: previews, tunnels", m.name)
+			continue
+		}
+		mode, ok := str(c, fp, m.value)
+		if !ok {
+			continue
+		}
+		if mode != AccessPublic && mode != AccessPrivate && mode != AccessTeam {
+			c.add(fp, "unknown_access", "%q is not an access; use public, private or team", mode)
+			continue
+		}
+		*field = mode
+	}
+	return &out
 }
 
 func parseRules(c *collector, path string, v hujson.Value) []Rule {

@@ -1009,7 +1009,7 @@ func (g *GenerationRegistry) httpsRules(host string) []RouteRule {
 }
 
 func httpsHostnameMatch(rule RouteRule, host string) bool {
-	if !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
+	if !routeAccepting(rule) || rule.Kind == TunnelTCP || rule.Kind == TunnelUDP || rule.Kind == TunnelTLS || rule.Kind == TunnelPrivateTCP {
 		return false
 	}
 	if rule.MatchType == MatchCatchAll {

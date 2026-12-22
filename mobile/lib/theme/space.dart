@@ -39,3 +39,13 @@ extension StatusColors on ColorScheme {
       ? const Color(0xFFFFB95C)
       : const Color(0xFF8A5100);
 }
+
+/// The console's path colours (globals.css --path-*) and the warning of its used-up bar, in sRGB.
+extension UsageColors on ColorScheme {
+  bool get _dark => brightness == Brightness.dark;
+  Color get pathDirect => Color(_dark ? 0xFF2E64EA : 0xFF0B3FD8);
+  Color get pathRelay => Color(_dark ? 0xFF6496F4 : 0xFF437BF3);
+  Color get pathEdge => Color(_dark ? 0xFFA0C2FC : 0xFF80ADFF);
+  Color get pathOther => onSurfaceVariant.withValues(alpha: 0.5);
+  Color get usedUp => Color(_dark ? 0xFFF7AC4D : 0xFFE48E26);
+}

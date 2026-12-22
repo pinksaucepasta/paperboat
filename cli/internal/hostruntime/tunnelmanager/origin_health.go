@@ -15,7 +15,7 @@ import (
 )
 
 // OriginHealthRoute is the latest reachability of one route's local app: State is reachable or
-// unreachable; Code is set only for unreachable: refused, timeout, unreachable or tls.
+// unreachable; Code says why it is unreachable, or that a reachable UDP route is served over TCP.
 type OriginHealthRoute struct {
 	RouteID string
 	State   string
@@ -83,6 +83,9 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 					value, _ := lastError.Load(event.Key)
 					err, _ := value.(error)
 					route.State, route.Code = "unreachable", originHealthCode(event.Reason, err)
+					if errors.Is(err, ErrUDPOverTCP) {
+						route.State, route.Code = "reachable", sharedprotocol.OriginUDPOverTCP
+					}
 				}
 				sendCtx, done := context.WithTimeout(ctx, originHealthReportTimeout)
 				err := reporter.ReportOriginHealth(sendCtx, OriginHealthReport{TunnelID: tunnelID, Routes: []OriginHealthRoute{route}})

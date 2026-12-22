@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -11,6 +12,7 @@ const (
 	connectionModeTerminal  = "terminal"
 	connectionModeInspector = "inspector"
 	connectionModeRecording = "recording" // replays one recording: recording.v1 reads, no terminal attach
+	connectionModeMachine   = "machine"   // one machine's own requests (shared/machinechannel): its Inbox, no terminal attach
 
 	inspectorCapability = "inspector.v1"
 	callDeadlineMS      = 20000
@@ -26,11 +28,13 @@ func helloPayload(mode string) json.RawMessage {
 		return json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1","inspector.v1"]}`)
 	case connectionModeRecording:
 		return json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1","recording.v1"]}`)
+	case connectionModeMachine:
+		return json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1","` + machinechannel.Capability + `"]}`)
 	}
 	return json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1","file-transfer.v1"]}`)
 }
 
-// callRequestFrame builds one request (inspector.v1, recording.v1 or a
+// callRequestFrame builds one request (inspector.v1, recording.v1, machine.v1 or a
 // terminal.v1 recording control) within the request frame limit.
 func callRequestFrame(requestID, operationID, capability string, payload json.RawMessage) (protocol.Frame, []byte, bool) {
 	frame := protocol.Frame{Type: "request", RequestID: requestID, Version: protocol.ProtocolVersion, OperationID: operationID, Capability: capability, DeadlineMS: callDeadlineMS, Payload: payload}
@@ -45,9 +49,9 @@ func callRequestFrame(requestID, operationID, capability string, payload json.Ra
 func browserInspectorFailure(remoteCode string) (string, string) {
 	switch remoteCode {
 	case "capability_required", "capability_disabled":
-		return "capability_required", "Update Paperboat on this machine to inspect previews from the console."
+		return "capability_required", "Update Paperboat on this machine to inspect its requests from the console."
 	case "not_found_or_forbidden":
-		return remoteCode, "You do not have access to inspect this preview."
+		return remoteCode, "You do not have access to inspect these requests."
 	case "credential_expired":
 		return remoteCode, "Inspector access expired. Reconnecting."
 	case "invalid_request":

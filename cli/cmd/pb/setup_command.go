@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -29,10 +28,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/recoverykey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -298,7 +297,7 @@ func setupCommand() *cobra.Command {
 				return localArgumentError("--ssh-port must be between 1 and 65535")
 			}
 
-			account, err := user.Current()
+			account, err := usermode.CurrentAccount()
 			if err != nil || strings.TrimSpace(account.Username) == "" {
 				return commandPreparationFailure{step: prepareMachineUser, cause: err}
 			}
@@ -496,7 +495,6 @@ func setupCommand() *cobra.Command {
 	command.Flags().String("name", "", "machine name")
 	command.Flags().String("state-root", "", "runtime state directory")
 	command.Flags().Uint("ssh-port", 22, "existing loopback sshd port")
-	command.Flags().String("recovery-output", "", "new absolute file for the account recovery key")
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().Bool("enroll-only", false, "add this machine without installing the service (pb daemon __host)")
 	_ = command.Flags().MarkHidden("enroll-only")
@@ -591,46 +589,6 @@ func waitForAvailabilityObservation(ctx context.Context, client *api.Client, mac
 			}
 		}
 	}
-}
-
-func exportSetupRecoveryKey(command *cobra.Command) error {
-	output, err := command.Flags().GetString("recovery-output")
-	if err != nil || strings.TrimSpace(output) == "" {
-		return err
-	}
-	output = strings.TrimSpace(output)
-	if !filepath.IsAbs(output) {
-		return localArgumentError("--recovery-output must be an absolute path")
-	}
-	ctx := actionContext(command, nil)
-	_, store, profile, err := e2eeClient(ctx)
-	if err != nil {
-		return fmt.Errorf("machine setup completed, but recovery-key export failed: %w", err)
-	}
-	seed, err := store.ExportPeerAccountRootSeed(profile.Issuer, profile.Account.ID)
-	if err != nil {
-		return fmt.Errorf("machine setup completed, but recovery-key export failed: %w", err)
-	}
-	defer clear(seed)
-	encoded, err := recoverykey.Encode(seed)
-	if err != nil {
-		return err
-	}
-	file, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("machine setup completed, but create recovery-key file: %w", err)
-	}
-	if _, err = io.WriteString(file, encoded+"\n"); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("machine setup completed, but write recovery-key file: %w", err)
-	}
-	if err = file.Close(); err != nil {
-		return fmt.Errorf("machine setup completed, but close recovery-key file: %w", err)
-	}
-	if !jsonOutputRequested(command) {
-		fmt.Fprintf(command.OutOrStdout(), "Recovery key written to %s\n", output)
-	}
-	return nil
 }
 
 // keptWindowsSSHTarget is the SSH user and port a re-run of setup registers on Windows: the target the SERVER holds for
@@ -733,7 +691,7 @@ func setupComputerAdded(ctx *command.Context) bool {
 // setupDoneBySignIn reports a setup the sign-in already completed, and names the options it did not apply.
 func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
 	unapplied := []string{}
-	for _, name := range []string{"name", "ssh-port", "recovery-output"} {
+	for _, name := range []string{"name", "ssh-port"} {
 		if flag := command.Flags().Lookup(name); flag != nil && flag.Changed {
 			unapplied = append(unapplied, "--"+name)
 		}

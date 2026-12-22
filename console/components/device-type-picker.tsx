@@ -48,9 +48,9 @@ export function DeviceTypePicker({
         disabled={disabled}
         render={
           compact ? (
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Device type" />
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Icon" />
           ) : (
-            <Button id={id} type="button" variant="outline" className="w-full justify-start" aria-label="Device type" />
+            <Button id={id} type="button" variant="outline" className="w-full justify-start" aria-label="Icon" />
           )
         }
       >

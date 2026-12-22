@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
@@ -195,8 +196,6 @@ func (f *storedFixture) uploaded() Request {
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
 	live := f.input()
-	live.SealedManifest, live.FileCount, live.TotalBytes = nil, 0, 0
-	live.Files = []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("ab", 32)}}
 	f.s.SetBuckets(nil)
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)
@@ -253,6 +252,34 @@ func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	}
 	if _, err := f.s.StoredUploadURLs(f.ctx, f.sender, r.RequestID, wire.Range{Count: bucket.MaxSegmentsPerBatch + 1}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unbounded upload URL batch accepted: %v", err)
+	}
+}
+
+// Once its machine is removed, a send takes no signing key; the sender's own signed-in phone brings its own.
+func TestPostgresStoredRemovedMachineVouchesForNoKey(t *testing.T) {
+	f := newStoredFixture(t)
+	removed, err := f.create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := f.metadata()
+	foreign.WriterPublic = bytes.Repeat([]byte{9}, 32)
+	f.exec(`UPDATE paperboat.user_machines SET revoked_at=now() WHERE id=$1`, f.source)
+	for what, m := range map[string]wire.Metadata{"another key": foreign, "the machine's key": f.metadata()} {
+		if err := f.s.PutStored(f.ctx, f.sender, removed.RequestID, m); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("%s for a removed machine: %v, want ErrForbidden", what, err)
+		}
+	}
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, "app_"+f.sender, f.sender)
+	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, "machine_app_"+f.sender, f.sender, "app_"+f.sender)
+	fromPhone := f.input()
+	fromPhone.SourceMachineID = "machine_app_" + f.sender
+	phone, err := f.s.Create(f.ctx, fromPhone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PutStored(f.ctx, f.sender, phone.RequestID, foreign); err != nil {
+		t.Fatalf("a phone's own key: %v", err)
 	}
 }
 
@@ -404,6 +431,9 @@ func TestPostgresStoredBucketCannotBeRemovedBeforeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := teambucket.New(f.db, "test-bucket-custody-key")
+	if _, err := service.Put(f.ctx, f.recipient, f.team, bucket.Input{Endpoint: "https://elsewhere.example.test", Region: "test-region", Bucket: "test-bucket", AccessKeyID: "test-access"}); !errors.Is(err, secrets.ErrAddressChanged) {
+		t.Fatalf("the stored key was used at a new host: %v", err)
+	}
 	if err := service.Delete(f.ctx, f.recipient, f.team); !errors.Is(err, teambucket.ErrInUse) {
 		t.Fatalf("pending files lost bucket custody: %v", err)
 	}

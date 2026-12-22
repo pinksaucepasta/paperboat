@@ -200,14 +200,8 @@ func (s ProfileStore) CompleteRevocation(record PendingRevocation) (resultErr er
 			return err
 		}
 	}
-	if record.AccountID != "" {
-		if errors.Is(activeErr, ErrNoCredentials) || activeErr == nil && active.Account.ID != record.AccountID {
-			if err := s.DeletePeerAccountRoot(record.Issuer, record.AccountID); err != nil {
-				return err
-			}
-		} else if activeErr != nil {
-			return activeErr
-		}
+	if record.AccountID != "" && activeErr != nil && !errors.Is(activeErr, ErrNoCredentials) {
+		return activeErr
 	}
 	err = os.Remove(path)
 	if err != nil && !os.IsNotExist(err) {

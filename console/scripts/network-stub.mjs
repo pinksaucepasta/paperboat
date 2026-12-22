@@ -238,8 +238,8 @@ export async function startNetworkStub() {
       if (path === "workspaces")
         return ok(response, {
           items: [
-            { id: "personal", name: "Personal", kind: "personal", role: "owner" },
-            { id: "acme", name: "Acme", kind: "team", role: "owner" },
+            { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
@@ -279,7 +279,7 @@ export async function startNetworkStub() {
       }
       if (path === "domains")
         return ok(response, {
-          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [] })].map(
+          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [], used_by_others: 0 })].map(
             (d) => d,
           ),
           pagination: page(1),
@@ -306,7 +306,7 @@ export async function startNetworkStub() {
         return ok(response, { items, pagination: page(items.length), total: items.length, next_cursor: "" })
       }
       if (path === "machines/summary")
-        return ok(response, { total: 3, by_state: { online: 2, offline: 1, pending: 0 }, by_platform: { linux: 3, macos: 0, windows: 0 } })
+        return ok(response, { total: 3, by_state: { online: 2, offline: 1, pending: 0 }, by_platform: { linux: 3, macos: 0, windows: 0, android: 0 } })
       if (path === "usage") {
         const by_path = [{ mode: "relay", hosting: "managed", upload_bytes: 40e6, download_bytes: 60e6 }, { mode: "direct", hosting: "peer", upload_bytes: 5e6, download_bytes: 9e6 }]
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })

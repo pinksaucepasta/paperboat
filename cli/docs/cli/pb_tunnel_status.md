@@ -6,7 +6,7 @@ Show tunnel health
 
 Show current health for one durable tunnel, by ID or name. A route that is configured is not
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
-until interrupted. With --ephemeral it shows a temporary preview's status instead.
+until interrupted.
 
 JSON output is supported with --json.
 
@@ -35,7 +35,6 @@ pb tunnel status <tunnel> [flags]
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

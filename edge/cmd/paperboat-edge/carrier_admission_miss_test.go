@@ -31,7 +31,7 @@ type missSource struct {
 	pullDelay, observeDelay time.Duration
 }
 
-func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string) ([]runtimewire.Admission, error) {
+func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.EndpointUpdate, error) {
 	s.mu.Lock()
 	delay := s.pullDelay
 	s.mu.Unlock()
@@ -39,7 +39,7 @@ func (s *missSource) RuntimeCarrierAdmissions(context.Context, string, string) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pulls++
-	return append([]runtimewire.Admission(nil), s.admissions...), nil
+	return control.EndpointUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, nil
 }
 
 func (s *missSource) EndpointAdmissions(context.Context, string, string, string, time.Duration) (control.EndpointUpdate, error) {

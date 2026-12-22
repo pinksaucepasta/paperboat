@@ -20,19 +20,20 @@ import (
 // POST /v1/machines/{id}/file-transfer-descriptor (session_id,
 // declared_bytes). Unknown fields are refused like the neighbours.
 type sendPrepareRequest struct {
-	DestinationID   string           `json:"destination_machine_id"`
-	SourceMachineID string           `json:"source_machine_id"`
-	SessionID       string           `json:"session_id"`
-	RequestID       string           `json:"request_id"`
-	OperationID     string           `json:"operation_id"`
-	BatchID         string           `json:"batch_id"`
-	Files           []teaminbox.File `json:"files"`
-	SealedManifest  []byte           `json:"sealed_manifest"`
-	FileCount       int              `json:"file_count"`
-	TotalBytes      int64            `json:"total_bytes"`
-	ExpiresAt       time.Time        `json:"expires_at"`
-	TransferMode    string           `json:"transfer_mode"`
-	DeclaredBytes   int64            `json:"declared_bytes"`
+	DestinationID   string            `json:"destination_machine_id"`
+	SourceMachineID string            `json:"source_machine_id"`
+	SessionID       string            `json:"session_id"`
+	RequestID       string            `json:"request_id"`
+	OperationID     string            `json:"operation_id"`
+	BatchID         string            `json:"batch_id"`
+	SealedManifest  []byte            `json:"sealed_manifest"`
+	SealedKeys      map[string][]byte `json:"sealed_keys"`
+	WriterPublic    []byte            `json:"writer_public"`
+	FileCount       int               `json:"file_count"`
+	TotalBytes      int64             `json:"total_bytes"`
+	ExpiresAt       time.Time         `json:"expires_at"`
+	TransferMode    string            `json:"transfer_mode"`
+	DeclaredBytes   int64             `json:"declared_bytes"`
 }
 
 // sendPrepareResponse folds the inbox and descriptor answers. The
@@ -81,7 +82,7 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 		created, err := inbox.Create(r.Context(), teaminbox.RequestInput{
 			RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: p.User.ID,
 			SourceMachineID: in.SourceMachineID, DestinationMachineID: destinationID,
-			BatchID: in.BatchID, Files: in.Files, SealedManifest: in.SealedManifest,
+			BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic,
 			FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt,
 		})
 		if err != nil {

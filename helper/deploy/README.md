@@ -60,12 +60,12 @@ Default inbound ports:
 | --- | --- | --- |
 | Claim API (all installations) | 7277 | — |
 | Relay only | 443 | 443 (STUN), 7275 (QUIC) |
-| Tunnel only | 80, 443, 7272 | 443 (HTTP/3), 7273 |
-| Both | 80, 443, 7272, 7274 | 443 (HTTP/3), 7273, 7274 (STUN), 7275 |
+| Tunnel only | 80, 443, 7272, 10000-59999 | 443 (HTTP/3), 7273, 10000-59999 |
+| Both | 80, 443, 7272, 7274, 10000-59999 | 443 (HTTP/3), 7273, 7274 (STUN), 7275, 10000-59999 |
 
 `pbh install` opens the ports the installed components listen on in the host firewall itself (ufw,
 firewalld, iptables or nftables; TCP and UDP as the table shows, the claim port from `--claim-listen`
-included, and the public tunnel range 10000-59999 on a tunnel installation) and records the rules for `pbh uninstall`; the service re-adds iptables and nftables rules on
+included, and the public tunnel range 10000-59999, TCP and UDP, on a tunnel installation) and records the rules for `pbh uninstall`; the service re-adds iptables and nftables rules on
 every start. The claim port stays open: pbh keeps the claim listener running, and the same code is
 accepted again when the control plane retries a trust rotation. The cloud network rules (security group,
 security list) are yours to set; the install prints them. TCP 443
@@ -77,7 +77,7 @@ Flood protection on a tunnel installation: `pbh install` loads the nftables tabl
 `inet paperboat_edge_guard` (rules in the state directory, `edge-guard.nft`) and
 the service re-loads it on every start. It drops a source opening more than 100
 connections a second (burst 200) and resets a source holding more than 512, on
-TCP/UDP 443, 7272-7275 and the public TCP range; IPv6 sources count per /64. Only traffic
+TCP/UDP 443, 7272-7275 and the public TCP range (the edge itself limits public UDP); IPv6 sources count per /64. Only traffic
 arriving on an interface with a default route counts; loopback, container and VM
 bridges and VPN interfaces are never limited. A host without `nft` installs
 without it and `pbh doctor` names it. The edge process adds

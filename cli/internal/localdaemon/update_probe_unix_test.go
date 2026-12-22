@@ -102,7 +102,7 @@ func updateProbeTestDeclaration(t *testing.T, home, platform string) string {
 	t.Helper()
 	path := filepath.Join(home, ".config/systemd/user/paperboatd.service")
 	if platform == "darwin" {
-		path = filepath.Join(home, "Library/LaunchAgents/com.pinksaucepasta.paperboatd.plist")
+		path = filepath.Join(home, "Library/LaunchAgents/paperboatd.plist")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)

@@ -42,7 +42,7 @@ const (
 	windowsServiceDisplayName = "Paperboat"
 	windowsServiceDescription = "Connects this computer to Paperboat."
 	// windowsServiceSDDL: SYSTEM and Administrators full control; interactive users may query the service and start
-	// it (pb service start when it stopped), nothing else (no stop, no reconfigure, no delete).
+	// it (pb daemon start when it stopped), nothing else (no stop, no reconfigure, no delete).
 	// Other local accounts (BU) keep the default read rights (sc query, pb status from a scheduled task).
 	windowsServiceSDDL  = "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLORPRC;;;IU)(A;;CCLCSWLOCRRC;;;BU)"
 	windowsReadyTimeout = 2 * time.Minute

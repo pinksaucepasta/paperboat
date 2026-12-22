@@ -5,9 +5,10 @@ package telemetry
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 type Event struct {
@@ -25,7 +26,7 @@ type Event struct {
 	Count         int64     `json:"count,omitempty"`
 }
 
-var idPattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,200}$`)
+var idPattern = lazyre.New(`^[A-Za-z0-9_.:-]{1,200}$`)
 
 // Validate rejects fields that could carry secrets or user content. Event
 // values are identifiers and bounded numeric metadata only.

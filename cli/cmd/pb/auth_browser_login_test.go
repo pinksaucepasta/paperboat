@@ -801,6 +801,80 @@ func TestBrowserLoginAddsUnenrolledDevice(t *testing.T) {
 	}
 }
 
+// Pairing replaces the login's session with the machine's own and can still fail after that (pbvm2 2026-12-22: the
+// host service never came up). The next `pb login` finishes that pairing without a new approval; it used to replay
+// the approved session over the new one and end in a bare "could not finish the command".
+func TestBrowserLoginResumesAfterPairingReplacedTheSession(t *testing.T) {
+	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "personal"}}
+	srv := loginDeviceServer(t, f)
+	var store config.ProfileStore
+	pairings := 0
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+		d.pairLoginDevice = func(_ *command.Context, _ string, e *config.LoginEnrollment) error {
+			if pairings++; pairings > 1 {
+				if e.BootstrapToken != "one-shot-token" {
+					t.Errorf("resumed with token %q", e.BootstrapToken)
+				}
+				return nil
+			}
+			profile, err := store.Load(srv.URL)
+			if err != nil {
+				return err
+			}
+			approved := profile.CLIClientSessionID
+			profile.CLIClientSessionID, profile.AccessExpiresAt = "cls_machine", time.Now().Add(time.Hour).UTC()
+			if err := store.Switch(approved, profile, config.Credential{AccessToken: "machine-access", RefreshToken: "machine-refresh", TokenType: "Bearer", ExpiresAt: profile.AccessExpiresAt}); err != nil {
+				return err
+			}
+			return errors.New("the Paperboat host did not become ready")
+		}
+	})
+	path, opened := browserLoginFixture(t, srv.URL)
+	store = opened
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser"); err == nil || !strings.Contains(err.Error(), "could not be added") {
+		t.Fatalf("first login: %v\n%s", err, out)
+	}
+	f.authorize = nil
+	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
+	if err != nil || pairings != 2 || f.authorize != nil || !strings.Contains(out, "Added ") {
+		t.Fatalf("resumed login: %v, %d pairings, asked again %v\n%s", err, pairings, f.authorize != nil, out)
+	}
+	if profile, err := store.Load(srv.URL); err != nil || profile.CLIClientSessionID != "cls_machine" {
+		t.Fatalf("the resumed login replaced the machine's session: %+v, %v", profile, err)
+	}
+}
+
+// An enrollment that ran out while its pairing kept failing does not trap login: it asks for a new approval.
+func TestBrowserLoginStartsOverWhenTheEnrollmentExpired(t *testing.T) {
+	f := &loginDeviceFixture{enrollment: map[string]any{"bootstrap_token": "one-shot-token", "server_url": "https://api.example.test", "expires_at": time.Now().Add(10 * time.Minute), "workspace_id": "personal"}}
+	srv := loginDeviceServer(t, f)
+	pairings := 0
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+		d.pairLoginDevice = func(*command.Context, string, *config.LoginEnrollment) error {
+			if pairings++; pairings == 1 {
+				return errors.New("the Paperboat host did not become ready")
+			}
+			return nil
+		}
+	})
+	path, store := browserLoginFixture(t, srv.URL)
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser"); err == nil {
+		t.Fatalf("first login succeeded\n%s", out)
+	}
+	if err := store.WithBrowserLogin(srv.URL, func(state *config.BrowserLoginState, save func() error) error {
+		state.Enrollment.ExpiresAt = time.Now().Add(-time.Minute)
+		return save()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.authorize = nil
+	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser"); err != nil || f.authorize["enroll"] != true || pairings != 2 {
+		t.Fatalf("login after the enrollment expired: %v, authorize=%v, %d pairings\n%s", err, f.authorize, pairings, out)
+	}
+}
+
 // A machine that is already added only signs in again: it names itself and never pairs.
 func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 	f := &loginDeviceFixture{}

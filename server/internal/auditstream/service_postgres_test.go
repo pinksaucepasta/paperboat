@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -108,6 +109,12 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	if edited, err := s.Configure(ctx, owner, team, "https", hook); err != nil || edited.SigningSecret != "" {
 		t.Fatalf("edit without secrets = %+v err=%v", edited, err)
 	}
+	// The stored header goes only to the host it was entered for.
+	moved := hook
+	moved.URL = "https://elsewhere.example.test/hook"
+	if _, err = s.Configure(ctx, owner, team, "https", moved); !errors.Is(err, secrets.ErrAddressChanged) {
+		t.Fatalf("the stored header value followed the stream to a new host: %v", err)
+	}
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	w := audit.NewWriter(store)
 	for _, eventType := range []string{"team.rename", "team.role", "team.invite"} {
@@ -177,6 +184,9 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	mu.Unlock()
 	if _, err = s.Configure(ctx, owner, team, "s3", Input{URL: "https://s3.example.test", Region: "eu-central-1", Bucket: "audit", Prefix: "pb", AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err = s.Configure(ctx, owner, team, "s3", Input{URL: "https://elsewhere.example.test", Region: "eu-central-1", Bucket: "audit", Prefix: "pb", AccessKeyID: "AKIAEXAMPLE"}); !errors.Is(err, secrets.ErrAddressChanged) {
+		t.Fatalf("the stored key was used at a new host: %v", err)
 	}
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2,cursor_sequence=0 WHERE team_id=$1 AND kind='s3'`, team, srv.URL)
 	if err = s.Test(ctx, owner, team, "s3"); err != nil {

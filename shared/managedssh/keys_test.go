@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -61,10 +62,19 @@ func TestLoopbackSourceIsStablePerUserAndInsideTheTrustedRange(t *testing.T) {
 		}
 		seen[source] = true
 	}
+	pattern := strings.TrimSuffix(strings.TrimPrefix(CATrustFromBridge, `from="`), `"`)
+	for _, source := range pool {
+		if ok, err := path.Match(pattern, source.String()); err != nil || !ok {
+			t.Fatalf("the bridge-only line %s refuses the bridge's own source %s", CATrustFromBridge, source)
+		}
+	}
+	if ok, _ := path.Match(pattern, "127.0.0.1"); ok {
+		t.Fatal("the bridge-only line accepts 127.0.0.1, where tunnels connect from")
+	}
 	if len(seen) < 40 {
 		t.Fatalf("200 users use only %d of %d sources", len(seen), len(pool))
 	}
-	if !strings.Contains(CATrustFrom, "127.0.0.0/8") || !strings.HasPrefix(CertificateSourceAddress, "127.0.0.0/8,") {
-		t.Fatalf("trusted ranges %s %s", CATrustFrom, CertificateSourceAddress)
+	if !strings.Contains(CATrustFromLoopback, "127.0.0.0/8") || !strings.HasPrefix(CertificateSourceAddress, "127.0.0.0/8,") {
+		t.Fatalf("trusted ranges %s %s", CATrustFromLoopback, CertificateSourceAddress)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -246,14 +247,39 @@ func (i *inventory) pageHost(addr netip.Addr) string {
 
 // announces says whether the machine's live listing names port; known is false when there is no live listing for it.
 func (i *inventory) announces(machineID string, port int) (listed, known bool) {
+	return i.lists(machineID, port, func(s api.MachineServicesMachine) []api.MachineServicePort { return s.Services })
+}
+
+// announcesUDP is announces for a UDP port.
+func (i *inventory) announcesUDP(machineID string, port int) (listed, known bool) {
+	return i.lists(machineID, port, func(s api.MachineServicesMachine) []api.MachineServicePort { return s.UDPServices })
+}
+
+func (i *inventory) lists(machineID string, port int, ports func(api.MachineServicesMachine) []api.MachineServicePort) (listed, known bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	for _, s := range i.services {
 		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
-			return slices.ContainsFunc(s.Services, func(p api.MachineServicePort) bool { return p.Port == port }), true
+			return slices.ContainsFunc(ports(s), func(p api.MachineServicePort) bool { return p.Port == port }), true
 		}
 	}
 	return false, false
+}
+
+// udpPorts lists a machine's announced UDP ports, empty without a live listing.
+func (i *inventory) udpPorts(machineID string) []int {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	ports := []int{}
+	for _, s := range i.services {
+		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
+			for _, p := range s.UDPServices {
+				ports = append(ports, p.Port)
+			}
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports)
 }
 
 func (i *inventory) localDomain() string {
@@ -281,7 +307,12 @@ func (c *Core) listMachines(arguments) (any, error) {
 		if m.State == "deleted" {
 			continue
 		}
+		if m.Phone != nil {
+			out = append(out, phoneRow(m, s.profile.MachineID))
+			continue
+		}
 		row := machineRow(m, domain, routes)
+		row["udpPorts"] = c.inventory.udpPorts(m.ID)
 		if lan := hosts[m.ID]; len(lan) > 0 {
 			row["lanServices"] = lan
 		}
@@ -312,7 +343,52 @@ func (c *Core) setDeviceType(a arguments) (any, error) {
 	return nil, nil
 }
 
-// machineRow is one machine as the app shows it, with its published ports as the gateway names them.
+// renameMachine names a machine as the console does (console/components/machine-edit.tsx): the same request, with the
+// typed name made a valid one ("Zoë's Mac" is zoes-mac), or as typed for a phone, which has no address. The server decides who may, and refuses a reserved or taken name.
+func (c *Core) renameMachine(a arguments) (any, error) {
+	machineID, typed := a.str("machineId"), a.str("name")
+	if machineID == "" || typed == "" {
+		return nil, failure("invalid_request", "A machine needs a name.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	rename := client.RenameUserMachine
+	if phone, _ := a["phone"].(bool); phone {
+		rename = client.RenamePhone
+	}
+	m, err := rename(ctx, machineID, typed)
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "invalid_machine_name":
+			return nil, failure("invalid_request", "“"+typed+"” cannot be a machine name. Choose another with letters or digits.", err)
+		case "machine_name_conflict":
+			return nil, failure("refused", "A machine named "+machinename.Sanitize(typed)+" already exists. Choose another name.", err)
+		}
+	}
+	if err != nil {
+		return nil, apiFailure("Paperboat could not rename this machine", err)
+	}
+	return map[string]any{"name": m.Alias}, nil
+}
+
+// phoneRow is a phone of the account as the app shows it; own is this phone's machine id.
+func phoneRow(m api.UserMachine, own string) map[string]any {
+	row := map[string]any{
+		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform,
+		"deviceType": m.DeviceType, "canManage": m.CanManage, "version": m.Phone.AppVersion,
+		"phone": map[string]any{"own": m.ID == own, "model": m.Phone.Model, "osVersion": m.Phone.OSVersion},
+	}
+	if m.LastSeenAt != nil {
+		row["lastSeenAt"] = m.LastSeenAt.UTC().Format(time.RFC3339)
+	}
+	return row
+}
+
+// machineRow is one computer as the app shows it, with its published ports as the gateway names them.
 func machineRow(m api.UserMachine, domain string, routes map[string]splitdns.BrowserRoute) map[string]any {
 	row := map[string]any{
 		"id": m.ID, "alias": m.Alias, "online": m.Online, "state": m.State, "platform": m.Platform, "shared": m.Shared,
@@ -379,7 +455,7 @@ func machineServices(machineID, domain string, routes map[string]splitdns.Browse
 	return out
 }
 
-// refreshInventory reads the account's machines and the deployment's local-access domain (server discovery, never a
+// refreshInventory reads the account's machines, phones included and in the server's order, and the deployment's local-access domain (server discovery, never a
 // built-in domain) and updates the VPN's view of them.
 func (c *Core) refreshInventory(parent context.Context) ([]api.UserMachine, string, error) {
 	machines, domain, _, err := c.loadInventory(parent)
@@ -399,7 +475,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	machines, err := client.ListUserMachines(ctx)
+	machines, err := client.ListMachines(ctx, nil)
 	if err != nil {
 		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
 	}
@@ -417,7 +493,9 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 			domain = c.pinDomain(s, configuration.LocalAccessBaseDomain)
 		}
 	}
-	c.inventory.set(scope, machines, services, domain)
+	// A phone hosts nothing: it has no name, address or route here.
+	computers := slices.DeleteFunc(slices.Clone(machines), func(m api.UserMachine) bool { return m.Phone != nil })
+	c.inventory.set(scope, computers, services, domain)
 	c.exitChanged()
 	return machines, domain, servicesErr, nil
 }
@@ -482,7 +560,7 @@ func apiFailure(step string, err error) error {
 func serverFailure(step string, refused *api.APIError, err error) error {
 	switch {
 	case refused.Status == 401:
-		return failure("signed_out", "This device was signed out of Paperboat. Sign in again.", err)
+		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
 	case refused.Status == 403:
 		return failure("forbidden", step+": "+refusalText(refused), err)
 	case refused.Status == 404:

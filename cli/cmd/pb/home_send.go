@@ -46,7 +46,14 @@ func sendFromScreen(command *cobra.Command) error {
 			return friendlyCommandError(err)
 		}
 		if machine, err = resolveUserMachineIn(view.machines, name); err != nil {
-			return friendlyCommandError(err)
+			client, clientErr := backendClient(actionContext(command, nil))
+			if clientErr != nil {
+				return friendlyCommandError(err)
+			}
+			if machine, err = phoneIfNotFound(command.Context(), client, name, machine, err); err != nil {
+				return friendlyCommandError(err)
+			}
+			return api.PhoneRefusal(machine) // names the command that sends to it
 		}
 	}
 	return actionHomeSend(command, machine)

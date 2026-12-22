@@ -38,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 )
@@ -90,9 +91,10 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	}
 
 	// The login user's home, while the binary is still here to run the cleanup as that user.
+	var homeErr error
 	if recordErr == nil && h.cleanHome != nil {
 		if err := h.cleanHome(ctx, record); err != nil {
-			result = errors.Join(result, fmt.Errorf("cleaning the login user's home: %w", err))
+			homeErr = &HomeCleanupError{ByHand: managedssh.RemoveByHand(record.Home), Err: err}
 		}
 	}
 
@@ -102,10 +104,10 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		if unitExisted {
 			// Leave the machine as it was: the service runs again (and starts at boot unless the owner disabled it).
 			if err := h.startUnit(ctx, keepDisabled); err != nil {
-				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb service start`", refused, err)
+				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb daemon start`", refused, err)
 			}
 		}
-		return errors.Join(result, refused)
+		return errors.Join(result, refused, errors.Unwrap(homeErr)) // the record stays: the next uninstall cleans the home again
 	}
 
 	// 3. Remove.
@@ -146,7 +148,10 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		}
 	}
 	finishReplace(h.binary, h.unitPath, h.link)
-	return result
+	if result == nil {
+		return homeErr
+	}
+	return errors.Join(result, homeErr)
 }
 
 // binaryOnlyLayout is the installation of a Linux machine without systemd: pb install copied pb itself to the

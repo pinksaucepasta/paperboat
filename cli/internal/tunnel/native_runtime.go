@@ -475,7 +475,7 @@ func (t *PeerTerminalTunnel) PrepareNativeFileTransfer(ctx context.Context, info
 	// The transfer descriptor admits the exact remote machine. Native network
 	// bindings authenticate that peer, including a teammate's account; loading
 	// its private account-scoped certificate here would reject shared machines.
-	authority, err := clientauthority.ResolveLocal(ctx, clientauthority.Request{
+	authority, err := t.authorities.ResolveLocal(ctx, clientauthority.Request{
 		Store: t.config.Store, Client: client, Issuer: t.config.Issuer,
 		AccountID: profile.Account.ID, CLIClientSessionID: profile.CLIClientSessionID,
 		Now: t.config.Now().UTC(),
@@ -483,7 +483,7 @@ func (t *PeerTerminalTunnel) PrepareNativeFileTransfer(ctx context.Context, info
 	if err != nil {
 		return nil, err
 	}
-	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, authority, nil)
+	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, authority, hostRulesAdmission(info.Terminal, info.MachineID, peerconsumer.NetworkCapability(peerconsumer.FileTransfer)))
 	if !consumed {
 		authority.Clear()
 	}
@@ -509,6 +509,9 @@ func (t *PeerTerminalTunnel) acquireNativeRuntime(ctx context.Context, accountID
 	networkAPI := cliNativeNetworkAPI{issuer: t.config.Issuer, auth: t.config.Auth, http: t.config.HTTPClient, ask: &t.offlineAsk}
 	if current := t.nativeRuntime; current != nil && current.alive() && current.accountID == accountID && current.endpointID == endpointID && current.identityFingerprint == fingerprint && identity.LocalCertificate.Claims.ExpiresAt.After(serverclock.Now().UTC()) {
 		t.nativeMu.Unlock()
+		if current.authority != nil {
+			current.authority.CatchUp(ctx, networkAPI, t.config.HearsChanges == nil || t.config.HearsChanges())
+		}
 		diagnosticlog.TryInfo("native cache reuse", "stage", "admission_check", "predicate_present", admitted != nil)
 		if admitted != nil && admitted(current.authority) {
 			diagnosticlog.TryInfo("native cache reuse", "stage", "refresh_skipped")
@@ -674,6 +677,7 @@ func (t *PeerTerminalTunnel) RefreshNetwork() {
 	runtime := t.nativeRuntime
 	t.nativeMu.Unlock()
 	if runtime != nil && runtime.authority != nil {
+		runtime.authority.ChangeAnnounced()
 		runtime.authority.RequestRefresh()
 	}
 }

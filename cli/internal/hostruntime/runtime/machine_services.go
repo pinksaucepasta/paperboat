@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 	} else {
 		observed, discoveryErr = discover(ctx)
 		if ctx.Err() == nil {
+			if discoveryErr == nil {
+				observed = s.machineServicesAbsent.steady(s.machineServicesScan, observed, time.Now())
+			}
 			s.machineServicesScan, s.machineServicesScanErr, s.machineServicesScanAt = observed, discoveryErr, time.Now()
 		}
 	}
@@ -62,6 +66,9 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		ordered := append([]machineservices.Service(nil), observed...)
 		sort.SliceStable(ordered, func(i, j int) bool { return !ordered[i].OtherUser && ordered[j].OtherUser })
 		for _, service := range ordered {
+			if service.UDP {
+				continue
+			}
 			family := "ipv4"
 			if service.Loopback == "::1" {
 				family = "ipv6"
@@ -143,11 +150,38 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		ports = ports[:wire.MaxServices]
 	}
 	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
-	if s.machineServicesGeneration == 0 || !reflect.DeepEqual(ports, s.machineServicesPorts) {
+	udp := announcedUDP(observed, policy, discoveryErr != nil || ctx.Err() != nil)
+	if s.machineServicesGeneration == 0 || !reflect.DeepEqual(ports, s.machineServicesPorts) || !reflect.DeepEqual(udp, s.machineServicesUDPPorts) {
 		s.machineServicesGeneration++
-		s.machineServicesPorts = ports
+		s.machineServicesPorts, s.machineServicesUDPPorts = ports, udp
 	}
-	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...)}
+	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
+}
+
+// announcedUDP picks the UDP ports to announce by the TCP ports' rule. An explicit allow names a port, so it covers its
+// UDP service; nothing is probed, as a made-up packet could upset one. Truncation drops other users' ports first.
+func announcedUDP(observed []machineservices.Service, policy api.MachineServicesPolicy, none bool) []api.MachineServicePort {
+	ports := []api.MachineServicePort{}
+	if none {
+		return ports
+	}
+	seen := map[int]bool{}
+	for _, others := range []bool{false, true} {
+		for _, service := range observed {
+			port := api.MachineServicePort{Port: int(service.Port), AddressFamily: "ipv4"}
+			if service.Loopback == "::1" {
+				port.AddressFamily = "ipv6"
+			}
+			explicit := slices.ContainsFunc(policy.ExplicitPorts, func(p api.MachineServicePort) bool { return p.Port == port.Port })
+			allowed := explicit || policy.AutomaticDiscoveryEnabled && wire.AutomaticPort(port.Port)
+			if service.UDP && service.OtherUser == others && allowed && !seen[port.Port] && len(ports) < wire.MaxServices {
+				seen[port.Port] = true
+				ports = append(ports, port)
+			}
+		}
+	}
+	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
+	return ports
 }
 
 // machineServicesChanged re-reads the local listening ports and reports whether the announced set
@@ -290,4 +324,46 @@ func (s *runtimeObservationSender) observeMachineServiceFailure(ctx context.Cont
 		return
 	}
 	errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "runtime_observation", stage, "service_failed", err)
+}
+
+// flappingPortHold is how long a port that keeps going away and coming back stays announced while it is away.
+const flappingPortHold = time.Minute
+
+type portAbsence struct {
+	at   time.Time // when the port went away or, with back set, came back
+	back bool
+	held bool // it came back before, so this time it stays announced
+}
+
+type portAbsences map[machineservices.Service]portAbsence
+
+// steady is the listening ports to announce: observed, and a port of the last list (previous) that is away now but had
+// gone and come back within flappingPortHold. A program restarting in a loop flipped one port every few seconds, and each
+// flip was a report to the server and woke every machine of the account (2026-12-22: 1,700 wakes an hour per machine). A
+// port that goes away once is withdrawn at once.
+func (absent *portAbsences) steady(previous, observed []machineservices.Service, now time.Time) []machineservices.Service {
+	if *absent == nil {
+		*absent = portAbsences{}
+	}
+	listening := make(map[machineservices.Service]bool, len(observed))
+	for _, service := range observed {
+		listening[service] = true
+	}
+	for _, service := range previous {
+		if last, known := (*absent)[service]; !listening[service] && (!known || last.back) {
+			(*absent)[service] = portAbsence{at: now, held: known}
+		}
+	}
+	announced := observed
+	for service, last := range *absent {
+		switch {
+		case listening[service] && !last.back:
+			(*absent)[service] = portAbsence{at: now, back: true}
+		case now.Sub(last.at) >= flappingPortHold:
+			delete(*absent, service)
+		case last.held && !listening[service]:
+			announced = append(announced[:len(announced):len(announced)], service)
+		}
+	}
+	return announced
 }

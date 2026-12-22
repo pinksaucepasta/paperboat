@@ -13,7 +13,7 @@ import { useShellState } from "@/lib/use-shell-state"
 /** The server's rule (tunnelv1 validateTunnelName): 1–63 of letters, digits, ".", "_", "-", not starting with punctuation. */
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
 
-function nameProblem(name: string) {
+export function nameProblem(name: string) {
   if (!name) return "Enter a name."
   if (!namePattern.test(name))
     return "Letters, numbers, dots, dashes and underscores. Up to 63, starting with a letter or number."

@@ -12,10 +12,11 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -34,8 +35,8 @@ const (
 	MaxClockSkew       = 2 * time.Minute
 )
 
-var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+var identifierPattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var versionPattern = lazyre.New(`^[0-9]+\.[0-9]+$`)
 
 type Code string
 

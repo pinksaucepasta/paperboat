@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/qlog"
 	"github.com/quic-go/quic-go/qlogwriter"
@@ -33,10 +34,14 @@ const (
 	ClassInteractive Class = iota + 1
 	ClassPreview
 	ClassTransfer
+	// ClassDatagram carries private UDP. Its packets have an association, so a congestion window, of their own: a flood on
+	// one port never waits in front of a terminal.
+	ClassDatagram
 )
 
 type SessionConfig struct {
 	Class             Class
+	AcceptsDatagrams  bool
 	AcceptsHTTP3      bool
 	KeepAlivePeriod   time.Duration
 	MaxIdleTimeout    time.Duration
@@ -74,6 +79,8 @@ type Session struct {
 	Connection *quic.Conn
 	transport  *quic.Transport
 	pto        *ptoTrace
+	muxOnce    sync.Once
+	mux        *udpflow.Mux
 	closeOnce  sync.Once
 	closeErr   error
 }
@@ -208,6 +215,16 @@ func (l *Listener) Close() error {
 		l.closeErr = errors.Join(listenerErr, errors.Join(failures...), l.transport.Conn.Close(), l.transport.Close())
 	})
 	return l.closeErr
+}
+
+// Datagrams is what the connection's UDP channels share, or nil when the two ends did not agree on datagrams.
+func (s *Session) Datagrams() *udpflow.Mux {
+	s.muxOnce.Do(func() {
+		if support := s.Connection.ConnectionState().SupportsDatagrams; support.Local && support.Remote {
+			s.mux = udpflow.NewMux(s.Connection.Context(), s.Connection)
+		}
+	})
+	return s.mux
 }
 
 func (s *Session) Close() error {
@@ -369,6 +386,8 @@ func quicConfig(sessionConfig SessionConfig) *quic.Config {
 		maximumUniStreams = 16
 	case ClassTransfer:
 		maximumStreams = 16
+	case ClassDatagram:
+		maximumStreams = 256 // one per private UDP port in use
 	case ClassInteractive:
 		maximumStreams = maxInteractiveStreams
 	default:
@@ -391,7 +410,7 @@ func quicConfig(sessionConfig SessionConfig) *quic.Config {
 		MaxIncomingStreams:             maximumStreams,
 		MaxIncomingUniStreams:          maximumUniStreams,
 		Allow0RTT:                      false,
-		EnableDatagrams:                false,
+		EnableDatagrams:                sessionConfig.AcceptsDatagrams || sessionConfig.Class == ClassDatagram,
 		InitialStreamReceiveWindow:     streamWindow,
 		MaxStreamReceiveWindow:         maxStreamWindow,
 		InitialConnectionReceiveWindow: connectionWindow,
@@ -408,7 +427,7 @@ func handshakeTimeout(c SessionConfig) time.Duration {
 }
 
 func validClass(class Class) bool {
-	return class == ClassInteractive || class == ClassPreview || class == ClassTransfer
+	return class == ClassInteractive || class == ClassPreview || class == ClassTransfer || class == ClassDatagram
 }
 
 func validateClientTLS(config *tls.Config) error {

@@ -35,6 +35,7 @@ const (
 // homeView is what home knows about the account; homeRows draws it.
 type homeView struct {
 	loaded         bool
+	known          bool  // machines are the running service's, drawn until the first load ends
 	err            error // why machines or sessions could not be loaded
 	machines       []api.UserMachine
 	sessions       []machineSession // running, newest first
@@ -54,7 +55,8 @@ type homeData struct {
 	view     homeView
 	client   *api.Client
 	loadedAt time.Time
-	running  chan struct{} // closed when the load in progress ends
+	running  chan struct{}  // closed when the load in progress ends
+	rows     map[string]any // what each list screen showed last
 }
 
 type homeDataKey struct{}
@@ -65,6 +67,9 @@ func newHomeData(command *cobra.Command, filters url.Values, machinesOnly bool) 
 	background := *command
 	data := &homeData{command: &background, filters: filters, machinesOnly: machinesOnly}
 	data.start(command.Context())
+	if !machinesOnly { // the other menus draw their rows once, so they wait for the server's
+		data.showKnown(command.Context())
+	}
 	return data
 }
 
@@ -91,6 +96,31 @@ func (h *homeData) start(ctx context.Context) <-chan struct{} {
 		}()
 	}
 	return h.running
+}
+
+// homeKnownWait bounds the running service's answer, which takes milliseconds: Home opens without it.
+const homeKnownWait = 300 * time.Millisecond
+
+var errServiceOffline = errors.New("this computer's Paperboat service cannot reach Paperboat")
+
+// showKnown draws the machines the running service holds while the first load asks the server.
+func (h *homeData) showKnown(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, homeKnownWait)
+	defer cancel()
+	machines, reachable, ok := knownMachines(ctx)
+	if !ok {
+		return
+	}
+	currentMachine, _ := configuredMachineID()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.view.loaded {
+		return // the server was faster
+	}
+	h.view.known, h.view.machines, h.view.currentMachine = true, machines, currentMachine
+	if !reachable {
+		h.view.err = errServiceOffline
+	}
 }
 
 func (h *homeData) load(ctx context.Context) {
@@ -149,7 +179,7 @@ func (h *homeData) load(ctx context.Context) {
 
 // loadRunningSessions reads the caller's running sessions with one request, whatever the number of machines.
 func loadRunningSessions(ctx context.Context, client *api.Client) ([]machineSession, error) {
-	page, _, _, err := client.SharedTerminalSessionsOffsetPage(ctx, url.Values{"owner": {"mine"}, "state": {"running"}, "live": {"false"}}, 100, 0)
+	page, _, _, err := client.SharedTerminalSessionsOffsetPage(ctx, url.Values{"owner": {"mine"}, "state": {"running"}}, 100, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +211,7 @@ func (h *homeData) reset() {
 	h.expire()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.client, h.view = nil, homeView{}
+	h.client, h.view, h.rows = nil, homeView{}, nil
 }
 
 func (h *homeData) age() time.Duration {
@@ -193,6 +223,9 @@ func (h *homeData) age() time.Duration {
 // refresh brings the view up to date. It reports a failure only when older rows stay on screen;
 // without any, the rows themselves say what is wrong.
 func (h *homeData) refresh(ctx context.Context) error {
+	if view := h.snapshot(); !view.loaded && view.err != nil {
+		return view.err // the service already knows: say the rows are old now, not when the request gives up
+	}
 	limit := homeServerEvery
 	if h.statusFromDaemon(ctx) {
 		limit = homeServerEveryDaemon
@@ -204,10 +237,11 @@ func (h *homeData) refresh(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	if view := h.snapshot(); view.err != nil && len(view.machines) > 0 {
-		return view.err
+	view := h.snapshot()
+	if _, shown := homeProblemRow(view); shown {
+		return nil
 	}
-	return nil
+	return view.err
 }
 
 // wait returns the view once the first load is done.
@@ -317,8 +351,12 @@ func (v homeView) session(id string) (machineSession, bool) {
 func homeRows(ctx context.Context, view homeView) []selector.Item {
 	doc := preferences.FromContext(ctx)
 	var rows []selector.Item
-	if row, needed := homeProblemRow(view); needed {
+	row, needed := homeProblemRow(view)
+	if needed {
 		rows = append(rows, row)
+	}
+	if row.ID == "login" { // everything else needs an account
+		return append(rows, slices.DeleteFunc(personalizedHomeItems(doc), func(item selector.Item) bool { return item.ID != "doctor" && item.ID != "settings" })...)
 	}
 	for _, item := range personalizedHomeItems(doc) {
 		switch item.ID {
@@ -385,7 +423,7 @@ func homeSessionItems(ctx context.Context, view homeView) []selector.Item {
 
 func homeMachineItems(ctx context.Context, view homeView) []selector.Item {
 	const group = "Machines"
-	if !view.loaded {
+	if !view.loaded && !view.known {
 		return []selector.Item{{ID: "loading", Group: group, Title: "Loading machines…"}}
 	}
 	items := machineItems(ctx, view)
@@ -399,10 +437,19 @@ func homeMachineItems(ctx context.Context, view homeView) []selector.Item {
 		return nil // the problem row says why
 	}
 	if view.currentMachine == "" {
-		items = append(items, selector.Item{ID: "setup", Group: group, Title: "Set up this computer", Description: "Reach it from your other machines and share its ports", Action: true})
+		setup := setupItem
+		setup.Group = group
+		items = append(items, setup)
 	}
-	return append(items, selector.Item{ID: "add-machine", Group: group, Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true})
+	add := addMachineItem
+	add.Group = group
+	return append(items, add)
 }
+
+var (
+	setupItem      = selector.Item{ID: "setup", Title: "Set up this computer", Description: "Reach it from your other machines and share its ports", Action: true}
+	addMachineItem = selector.Item{ID: "add-machine", Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true}
+)
 
 // machineItems lists machines: pinned, online, by name; this computer last.
 func machineItems(ctx context.Context, view homeView) []selector.Item {
@@ -427,6 +474,8 @@ func platformLabel(platform string) string {
 		return "Linux"
 	case "windows":
 		return "Windows"
+	case "android":
+		return "Android"
 	}
 	return platform
 }

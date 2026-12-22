@@ -153,7 +153,7 @@ void main() {
     );
     await settle(tester);
     expect(
-      find.text('This account is no longer signed in on this device.'),
+      find.text('This account is no longer signed in on this phone.'),
       findsOneWidget,
     );
     expect(inSheet, findsOneWidget);
@@ -178,7 +178,7 @@ void main() {
     );
     await settle(tester);
     expect(
-      find.text('This account is no longer signed in on this device.'),
+      find.text('This account is no longer signed in on this phone.'),
       findsOneWidget,
     );
     expect(models.session.account?.email, 'ada@example.test');
@@ -206,7 +206,7 @@ void main() {
           .start(); // the sign-in screen reads the accounts when it opens
       await settle(tester);
       expect(
-        find.text('Or continue with an account on this device'),
+        find.text('Or continue with an account on this phone'),
         findsOneWidget,
       );
       await tester.tap(find.text('Ada'));
@@ -226,14 +226,14 @@ void main() {
         vpn: VpnState.off,
       )
       ..onSignOut = () async =>
-          'This device is signed out, but its server was unreachable.';
+          'This phone is signed out, but its server was unreachable.';
     final models = await pumpApp(tester, core);
     await models.signOut();
     await settle(tester);
     expect(models.session.phase, SessionPhase.signedIn);
     expect(models.session.account?.email, 'grace@example.test');
     expect(
-      find.text('This device is signed out, but its server was unreachable.'),
+      find.text('This phone is signed out, but its server was unreachable.'),
       findsOneWidget,
     );
   });
@@ -248,7 +248,7 @@ void main() {
     expect(models.session.phase, SessionPhase.signedOut);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
     expect(
-      find.text('Or continue with an account on this device'),
+      find.text('Or continue with an account on this phone'),
       findsNothing,
     );
   });

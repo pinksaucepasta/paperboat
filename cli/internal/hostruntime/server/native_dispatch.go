@@ -54,6 +54,7 @@ type NativeDispatchConfig struct {
 	ServeStream      func(context.Context, streamauth.Header, net.Conn) error
 	Current          NativePrivateTCPCurrent
 	DialPrivate      func(context.Context, nativeprivate.Binding) (net.Conn, error)
+	OpenPrivateUDP   NativePrivateUDPOpen
 	SSHTarget        func(context.Context) (managedssh.HostTarget, error)
 }
 type nativeDispatchEnvelope struct {
@@ -325,7 +326,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 					return
 				}
 				defer connection.Close()
-				if header.Consumer == "terminal" || header.Consumer == "exec" || header.Consumer == "private_tcp" || header.Consumer == "file_transfer" {
+				if header.Consumer == "terminal" || header.Consumer == "exec" || header.Consumer == "private_tcp" || header.Consumer == "private_udp" || header.Consumer == "file_transfer" {
 					stopLeaseWatch()
 					releaseAdmission()
 				}

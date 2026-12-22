@@ -17,7 +17,6 @@ import (
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
@@ -69,7 +68,16 @@ func NewProductionOwner(ctx context.Context, version string, environ func(string
 	if _, err = readPersistentAgentToken(tokenPath); err != nil {
 		return nil, err
 	}
-	listen := valueOrRuntime(environ("PAPERBOAT_RUNTIME_LISTEN_ADDRESS"), runtimeport.Primary)
+	listen := strings.TrimSpace(environ(ListenAddressEnv)) // set when this hostd takes over from a running one
+	if listen == "" {
+		seed, err := listenSeed()
+		if err != nil {
+			return nil, err
+		}
+		if listen, err = chooseListenAddress(cfg.StateRoot, seed); err != nil {
+			return nil, err
+		}
+	}
 	if !LoopbackAddress(listen) {
 		return nil, ErrHostInvalid
 	}
