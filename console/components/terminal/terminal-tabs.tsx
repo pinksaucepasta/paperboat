@@ -118,7 +118,8 @@ export function TerminalTabs({ id, start }: { id?: string; /** Opens with a new 
   useEffect(() => {
     if (!active) return
     const chip = document.getElementById(chipId(active))
-    chip?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    // The whole tab, with its close button.
+    chip?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
     if (focus?.on === "tab") chip?.focus()
     // On a touch screen focus would bring up the keyboard; there a tap on the terminal asks for it.
     else if (focus && !matchMedia("(pointer: coarse)").matches)
@@ -263,7 +264,7 @@ function TabChip({
       <ContextMenuTrigger
         role="presentation"
         className={cn(
-          "flex h-7 w-44 shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground",
+          "flex h-7 w-44 shrink-0 items-center sm:w-56 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground",
           selected && "bg-accent text-foreground",
         )}
         // The middle button closes a tab, as in a browser.

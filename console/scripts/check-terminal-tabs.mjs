@@ -100,6 +100,11 @@ async function run(name, options) {
     return (await tabs.count()) === 3 && starts.at(-1).machine === "m3"
   })
   await step("tabs on several machines say which one", async () => (await selected.innerText()).includes("build-runner"))
+  await step("the shown tab is whole, with its close button", async () => {
+    const strip = await page.getByRole("tablist").boundingBox()
+    const close = await page.getByRole("button", { name: /^Close .* tab$/ }).last().boundingBox()
+    return close.x + close.width <= strip.x + strip.width + 1 || `ends at ${close.x + close.width}, the strip at ${strip.x + strip.width}`
+  })
   await shot("tabs")
   if (options.hasTouch) {
     await step("a long press on + opens the same menu and starts nothing", async () => {
