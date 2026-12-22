@@ -106,7 +106,7 @@ func TestSendWithNoBytesEndsAtItsBound(t *testing.T) {
 func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
 	var cut atomic.Bool
 	override(t, &sendStart, 300*time.Millisecond)
-	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _ string, _ []filetransfer.Source) error {
+	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) error {
 		native.Committed("ft_1", 1<<20)
 		select {
 		case <-ctx.Done():

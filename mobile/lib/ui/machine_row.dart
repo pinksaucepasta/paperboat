@@ -9,7 +9,19 @@ import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction { terminal, browser, files, details, changeIcon, copyName }
+enum MachineAction {
+  terminal('Open terminal'),
+  browser('Open in browser'),
+  files('Send files'),
+  details('Details'),
+  rename('Rename'),
+  changeIcon('Change icon'),
+  copyName('Copy name');
+
+  const MachineAction(this.label);
+
+  final String label;
+}
 
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
@@ -53,6 +65,7 @@ class MachineRow extends StatefulWidget {
     required this.onTap,
     required this.onAction,
     this.openTerminals = 0,
+    this.actions,
   });
 
   final Machine machine;
@@ -62,6 +75,9 @@ class MachineRow extends StatefulWidget {
   /// Terminals open on this device for the machine.
   final int openTerminals;
 
+  /// What the menu holds, when that is not all a machine offers.
+  final List<MachineAction>? actions;
+
   @override
   State<MachineRow> createState() => _MachineRowState();
 }
@@ -70,10 +86,16 @@ class _MachineRowState extends State<MachineRow> {
   final _menu = GlobalKey<PopupMenuButtonState<MachineAction>>();
 
   /// The line under the name and its colour; null for a plain address.
-  (String, Color?)? _note(Machine m, ColorScheme cs) {
+  (String, Color?)? _note(
+    Machine m,
+    ColorScheme cs,
+    List<MachineAction> actions,
+  ) {
     if (!m.online || m.state == 'pending' || m.state == 'revoked') {
       return (machineStatus(m, DateTime.now()), null);
     }
+    // Nothing is wrong with a device that offers no terminal.
+    if (!actions.contains(MachineAction.terminal)) return null;
     final why = blockedWord(m.terminalWhy);
     return why == null ? null : (why, cs.warning);
   }
@@ -85,7 +107,20 @@ class _MachineRowState extends State<MachineRow> {
     final text = Theme.of(context).textTheme;
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final name = machine.dnsName ?? machine.address;
-    final note = _note(machine, cs);
+    final actions =
+        widget.actions ??
+        [
+          MachineAction.terminal,
+          MachineAction.browser,
+          MachineAction.files,
+          MachineAction.details,
+          if (machine.canManage) ...[
+            MachineAction.rename,
+            MachineAction.changeIcon,
+          ],
+          if (name != null) MachineAction.copyName,
+        ];
+    final note = _note(machine, cs, actions);
     return TapRow(
       onTap: widget.onTap,
       onLongPress: () => _menu.currentState?.showButtonMenu(),
@@ -105,32 +140,8 @@ class _MachineRowState extends State<MachineRow> {
             icon: const Icon(Icons.more_vert),
             onSelected: widget.onAction,
             itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: MachineAction.terminal,
-                child: Text('Open terminal'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.browser,
-                child: Text('Open in browser'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.files,
-                child: Text('Send files'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.details,
-                child: Text('Details'),
-              ),
-              if (machine.canManage)
-                const PopupMenuItem(
-                  value: MachineAction.changeIcon,
-                  child: Text('Change icon'),
-                ),
-              if (name != null)
-                const PopupMenuItem(
-                  value: MachineAction.copyName,
-                  child: Text('Copy name'),
-                ),
+              for (final action in actions)
+                PopupMenuItem(value: action, child: Text(action.label)),
             ],
           ),
         ],

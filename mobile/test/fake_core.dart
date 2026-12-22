@@ -49,6 +49,29 @@ final laptop = Machine(
   canReceiveFiles: true,
 );
 
+/// Every detail filled in with values as long as the server's own.
+final studio = Machine(
+  id: 'machine_01234567-89ab-4def-8123-456789abcdef',
+  alias: 'studio-workstation',
+  online: true,
+  platform: 'linux',
+  deviceType: 'desktop',
+  deviceTypeDetected: 'desktop',
+  canManage: true,
+  address: '100.127.0.8',
+  localAddress: '127.100.0.8',
+  dnsName: 'studio-workstation.machines.example.test',
+  canTerminal: true,
+  canReceiveFiles: true,
+  architecture: 'arm64',
+  version: '2026.12.21-4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c',
+  workspaceRoot: '/home/ada/projects/clients/northwind/website-redesign',
+  enrolledAt: DateTime.now().subtract(const Duration(days: 40)),
+  publicIdentityKey: 'mF2pQ7xK9vR4tL8wZ1nB6cD3gH5jS0aE+uYiOqPfTlM=',
+);
+
+const longCommit = '4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c';
+
 /// Online, but the access rules keep this device out of its terminal and files.
 const desk = Machine(
   id: 'm3',
@@ -202,6 +225,8 @@ class FakeCore implements Core {
   @override
   Future<String> renameDevice(String name) async {
     calls.add('device.rename $name');
+    final error = renameError;
+    if (error != null) throw error;
     return name.trim();
   }
 
@@ -318,6 +343,17 @@ class FakeCore implements Core {
     calls.add('machine.setDeviceType $machineId $deviceType');
     final error = deviceTypeError;
     if (error != null) throw error;
+  }
+
+  /// Makes a rename (of a machine, or of this device) fail.
+  Object? renameError;
+
+  @override
+  Future<String> renameMachine(String machineId, String name) async {
+    calls.add('machine.rename $machineId $name');
+    final error = renameError;
+    if (error != null) throw error;
+    return name;
   }
 
   @override
@@ -520,6 +556,22 @@ class FakeCore implements Core {
     return 't1';
   }
 
+  String fingerprint = 'AB:CD:EF';
+
+  /// The account's other phones.
+  var otherPhones = <Phone>[];
+
+  @override
+  Future<List<Phone>> phones() async => otherPhones;
+
+  @override
+  Future<String> filesSendToPhone(String phoneId, List<LocalFile> files) async {
+    calls.add('files.sendToPhone $phoneId');
+    final error = sendError;
+    if (error != null) throw error;
+    return 't1';
+  }
+
   @override
   Future<void> filesCancel(String transferId) async =>
       calls.add('files.cancel $transferId');
@@ -683,7 +735,7 @@ class FakeCore implements Core {
 
   @override
   Future<CaInfo> caInfo() async =>
-      CaInfo(fingerprint: 'AB:CD:EF', installed: caInstalled);
+      CaInfo(fingerprint: fingerprint, installed: caInstalled);
 
   @override
   Future<String> caSave() async {
