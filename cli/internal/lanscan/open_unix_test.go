@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // Root repeats the checks: only a plain host of this machine's own networks, never the machine itself, its loopback, link-local
@@ -48,7 +50,7 @@ func TestConnectedWaitsForTheSocketAndNamesWhyItFailed(t *testing.T) {
 			_ = conn.Close()
 		}
 	}()
-	file, err := openTCP(address)
+	file, err := openSocket(address, unix.SOCK_STREAM)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,7 @@ func TestConnectedWaitsForTheSocketAndNamesWhyItFailed(t *testing.T) {
 	}
 	_ = listener.Close()
 
-	file, err = openTCP(address)
+	file, err = openSocket(address, unix.SOCK_STREAM)
 	if err == nil {
 		_, err = Connected(context.Background(), file)
 	}
@@ -76,7 +78,7 @@ func TestConnectedWaitsForTheSocketAndNamesWhyItFailed(t *testing.T) {
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	pending, err := openTCP(address)
+	pending, err := openSocket(address, unix.SOCK_STREAM)
 	if err != nil {
 		return // refused at once: nothing is left to wait for
 	}

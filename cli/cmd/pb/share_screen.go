@@ -149,6 +149,7 @@ func (d *shareData) loadServices(ctx context.Context) {
 	if err != nil {
 		return // typing a port still works
 	}
+	services = slices.DeleteFunc(services, func(s machineservices.Service) bool { return s.UDP }) // a preview or tunnel made here is TCP
 	ports := make([]uint16, 0, len(services))
 	for _, service := range services {
 		ports = append(ports, service.Port)

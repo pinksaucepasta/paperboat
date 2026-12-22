@@ -333,7 +333,7 @@ type runtimeObservationSender struct {
 	machineServicesFaultMu                              sync.Mutex
 	machineServicesFaults                               [2]errorreport.Fault
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
-	machineServicesPorts                                []clientapi.MachineServicePort
+	machineServicesPorts, machineServicesUDPPorts       []clientapi.MachineServicePort
 	machineServicesGeneration                           uint64
 	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
 	machineServicesLimitOut                             io.Writer // tests; nil is stderr

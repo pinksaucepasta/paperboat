@@ -571,8 +571,9 @@ type coordinatorNameClient struct {
 	conflictPorts map[int]bool
 	blockAcquire  bool
 	addresses     map[int]string
-	gateway       map[int]string // gateway-address listeners by port
-	gatewayPorts  []int          // every gateway acquisition attempted, in order
+	packets       map[string]*memoryPackets // UDP listeners by address:port
+	gateway       map[int]string            // gateway-address listeners by port
+	gatewayPorts  []int                     // every gateway acquisition attempted, in order
 	failReplace   bool
 	refuseNames   int // ReplaceNames answers ErrNamesRefused this many times
 	// failGatewayPorts fails this many acquisitions of a per-port gateway listener (not :80/:443).

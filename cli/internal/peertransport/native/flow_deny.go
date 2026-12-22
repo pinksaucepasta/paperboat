@@ -51,14 +51,14 @@ func headerDenial(err error) string {
 	return DenyHeaderInvalid
 }
 
-// flowTarget is the private_tcp port, the private_http route id or the ssh login user, and only when it decoded as a
+// flowTarget is the private_tcp or private_udp port, the private_http route id or the ssh login user, and only when it decoded as a
 // valid binding for that consumer (Validate already checked the login user): a refused peer's free-form target never
 // reaches the log.
 func flowTarget(header streamauth.Header) string {
 	switch header.Consumer {
 	case peerconsumer.SSH:
 		return header.LoginUser
-	case peerconsumer.PrivateTCP, peerconsumer.PrivateHTTP:
+	case peerconsumer.PrivateTCP, peerconsumer.PrivateUDP, peerconsumer.PrivateHTTP:
 		binding, err := nativeprivate.Decode([]byte(header.Target), time.Time{}) // shape only: an expired binding still names its target
 		if err != nil {
 			return ""
@@ -66,7 +66,7 @@ func flowTarget(header streamauth.Header) string {
 		if header.Consumer == peerconsumer.PrivateHTTP && binding.Protocol == "http" {
 			return binding.RouteID
 		}
-		if header.Consumer == peerconsumer.PrivateTCP && binding.Protocol == "tcp" {
+		if header.Consumer == "private_"+binding.Protocol && binding.Protocol != "http" {
 			_, port, _ := net.SplitHostPort(binding.TargetAddress)
 			return port
 		}

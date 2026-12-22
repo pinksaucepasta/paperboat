@@ -41,8 +41,11 @@ type udpOrigin struct {
 	set   *UDPOrigins
 	route hoststate.TunnelConfigRoute
 	idle  time.Duration
+	dial  func(netip.AddrPort) (net.Conn, error)
+	limit int // clients of this route
 
 	mu       sync.Mutex
+	users    int // private: channels being served
 	address  netip.AddrPort
 	fallback netip.AddrPort // the other loopback address of "localhost"
 	clients  map[netip.AddrPort]*udpClient
@@ -59,7 +62,7 @@ type udpEdgeChannel struct {
 
 type udpClient struct {
 	address netip.AddrPort
-	conn    *net.UDPConn
+	conn    net.Conn
 	again   bool // it has sent more than one packet
 	last    time.Time
 	from    udpEdgeChannel // where its last packet came from
@@ -92,7 +95,7 @@ func (u *UDPOrigins) origin(route hoststate.TunnelConfigRoute) *udpOrigin {
 		u.mu.Unlock()
 		return old
 	}
-	origin := &udpOrigin{set: u, route: route, idle: time.Duration(route.IdleTimeoutMs) * time.Millisecond, clients: map[netip.AddrPort]*udpClient{}}
+	origin := &udpOrigin{set: u, route: route, idle: time.Duration(route.IdleTimeoutMs) * time.Millisecond, dial: dialUDP, limit: udpClients, clients: map[netip.AddrPort]*udpClient{}}
 	if u.origins == nil {
 		u.origins = map[string]*udpOrigin{}
 	}
@@ -102,6 +105,10 @@ func (u *UDPOrigins) origin(route hoststate.TunnelConfigRoute) *udpOrigin {
 		old.close()
 	}
 	return origin
+}
+
+func dialUDP(address netip.AddrPort) (net.Conn, error) {
+	return net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(address))
 }
 
 // ErrUDPRefused is what an origin check of a UDP route reports when nothing listens on its port.
@@ -140,18 +147,96 @@ func (u *UDPOrigins) Serve(ctx context.Context, stream *connector.DataCarrierStr
 	return u.serve(ctx, stream, mux, stream.EdgeTarget().EdgeID, udpflow.IDOf(open.RequestID), route)
 }
 
+const (
+	// privateUDPClients bounds the sockets of one viewer on one private port.
+	privateUDPClients = 512
+	// privateUDPGrace keeps them while the viewer opens its next channel: a new network, or a new credential.
+	privateUDPGrace = 30 * time.Second
+)
+
+// PrivateUDP is one viewer's use of one private UDP port of this machine or its network.
+type PrivateUDP struct {
+	Key     string         // the viewer's session and the target
+	Address netip.AddrPort // admitted and checked
+	Dial    func(netip.AddrPort) (net.Conn, error)
+	Count   func(bytes int, upload bool) // may be nil
+}
+
+// ServePrivate carries the packets of one viewer's channel until ctx or the stream ends. Private and public UDP share the
+// sockets' rules: one per client, so the service tells them apart and answers each.
+func (u *UDPOrigins) ServePrivate(ctx context.Context, stream io.ReadWriteCloser, mux *udpflow.Mux, id udpflow.ID, p PrivateUDP) error {
+	route := hoststate.TunnelConfigRoute{ID: p.Key, OriginAddress: p.Address.String(), IdleTimeoutMs: int32(udpflow.DefaultLimits().Idle.Milliseconds())}
+	origin := u.origin(route)
+	for !origin.use(p) { // its grace just ended
+		u.remove(p.Key, origin)
+		origin = u.origin(route)
+	}
+	defer func() {
+		origin.mu.Lock()
+		origin.users--
+		origin.mu.Unlock()
+		time.AfterFunc(privateUDPGrace, func() {
+			if origin.closeUnused() {
+				u.remove(p.Key, origin)
+			}
+		})
+	}()
+	return u.carry(ctx, stream, mux, "", id, origin, p.Count)
+}
+
+func (o *udpOrigin) use(p PrivateUDP) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return false
+	}
+	o.users++
+	o.dial, o.limit, o.address = p.Dial, privateUDPClients, p.Address
+	return true
+}
+
+func (o *udpOrigin) closeUnused() bool {
+	o.mu.Lock()
+	unused := o.users == 0
+	o.closed = o.closed || unused
+	o.mu.Unlock()
+	if unused {
+		o.close()
+	}
+	return unused
+}
+
+func (u *UDPOrigins) remove(key string, origin *udpOrigin) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.origins[key] == origin {
+		delete(u.origins, key)
+	}
+}
+
 func (u *UDPOrigins) serve(ctx context.Context, stream io.ReadWriteCloser, mux *udpflow.Mux, edge string, id udpflow.ID, route hoststate.TunnelConfigRoute) error {
 	origin := u.origin(route)
 	if err := origin.resolve(ctx); err != nil {
 		return err
+	}
+	return u.carry(ctx, stream, mux, edge, id, origin, nil)
+}
+
+func (u *UDPOrigins) carry(ctx context.Context, stream io.ReadWriteCloser, mux *udpflow.Mux, edge string, id udpflow.ID, origin *udpOrigin, count func(int, bool)) error {
+	var sent func(int)
+	if count != nil {
+		sent = func(bytes int) { count(bytes, false) }
 	}
 	from := udpEdgeChannel{edge: edge}
 	var ready sync.WaitGroup // the handler may run before Accept returns the channel it answers on
 	ready.Add(1)
 	channel, err := udpflow.Accept(stream, mux, id, func(client netip.AddrPort, payload []byte) {
 		ready.Wait()
+		if count != nil {
+			count(len(payload), true)
+		}
 		origin.deliver(from, client, payload)
-	}, nil)
+	}, sent)
 	from.channel = channel
 	ready.Done()
 	if err != nil {
@@ -250,12 +335,15 @@ func (o *udpOrigin) open(address netip.AddrPort) *udpClient {
 	if o.closed || !o.address.IsValid() {
 		return nil
 	}
+	if len(o.clients) >= o.limit {
+		o.evict()
+	}
 	if !o.set.take() {
 		if !o.evict() || !o.set.take() {
 			return nil
 		}
 	}
-	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(o.address))
+	conn, err := o.dial(o.address)
 	if err != nil {
 		o.set.give()
 		return nil
