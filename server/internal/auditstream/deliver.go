@@ -12,11 +12,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // httpDoer sends one request; PublicClient in production.
@@ -28,10 +31,10 @@ type httpDoer interface {
 // network (no SSRF into the platform).
 var ErrPrivateAddress = errors.New("the destination must be a public internet address")
 
-// PublicClient refuses, at connect time, any address that is not a public unicast address, so a
-// DNS answer cannot steer delivery into private networks. Redirects are not followed.
-func PublicClient(timeout time.Duration) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+// PublicDialer refuses, at connect time, any address that is not a public unicast address, so a
+// DNS answer cannot steer a connection into private networks.
+func PublicDialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
 		if err != nil {
 			return err
@@ -41,19 +44,18 @@ func PublicClient(timeout time.Duration) *http.Client {
 		}
 		return nil
 	}}
-	transport := &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, MaxIdleConnsPerHost: 2}
+}
+
+// PublicClient connects through PublicDialer and follows no redirect.
+func PublicClient(timeout time.Duration) *http.Client {
+	transport := &http.Transport{DialContext: PublicDialer(10 * time.Second).DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, MaxIdleConnsPerHost: 2}
 	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 func publicIP(ip net.IP) bool {
-	return ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() &&
-		!ip.Equal(net.IPv4(100, 100, 100, 200)) && !inCGNAT(ip)
-}
-
-// inCGNAT covers 100.64.0.0/10, used by Tailscale and carrier NAT.
-func inCGNAT(ip net.IP) bool {
-	v4 := ip.To4()
-	return v4 != nil && v4[0] == 100 && v4[1]&0xC0 == 64
+	address, ok := netip.AddrFromSlice(ip)
+	_, refused := lanaddr.PublicOnly(address)
+	return ok && !refused
 }
 
 // DeliveryError says why a destination refused a batch; Status is 0 for network failures.

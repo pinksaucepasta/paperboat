@@ -135,6 +135,7 @@ func TestLoadingWaitsForCanceledWorker(t *testing.T) {
 }
 
 func TestLoadingViewUsesSimplePaperboatMark(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
 	model := loadingModel{title: "Machines", detail: "Loading", width: 80, height: 24}
 	view := model.View().Content
 	if strings.Contains(view, "~~~") || !strings.Contains(view, "▄█▄") || !strings.Contains(view, "Loading") {
@@ -616,6 +617,7 @@ func TestLargeListFiltersAfterDebounceAndFlushesBeforeSelecting(t *testing.T) {
 }
 
 func TestLoadingSpinnerAdvancesThroughBubblesSpinner(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
 	model := loadingModel{spin: spinner.New(spinner.WithSpinner(spinner.Line)), title: "Machines", detail: "Loading", width: 40, height: 10}
 	var next tea.Model = model
 	seen := map[string]bool{}

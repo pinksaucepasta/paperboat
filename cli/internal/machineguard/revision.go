@@ -10,4 +10,4 @@ const Revision = 71
 
 // RevisionSourceSHA256 is the hash of this package's code (non-test .go files except this one) that
 // Revision describes. Update it together with Revision.
-const RevisionSourceSHA256 = "bdab73261cc38a48daa9835e5778c68f96d2c1b3dc6ad48cd948868d68c684e3"
+const RevisionSourceSHA256 = "db4d2393e16eed85a86ac1658291627a16f3b2109c5f604b2d1837763b27a783"

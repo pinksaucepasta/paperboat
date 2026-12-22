@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
 	"os/user"
@@ -36,15 +35,6 @@ func doctorSSHSourcesCheck(bindable func(netip.Addr) bool) doctorpkg.Check {
 		check.Recovery, check.Fix = "Run `pb daemon restart`; the machine guard inside the Paperboat service adds them.", "pb daemon restart"
 	}
 	return check
-}
-
-func loopbackBindable(source netip.Addr) bool {
-	listener, err := net.Listen("tcp", net.JoinHostPort(source.String(), "0"))
-	if err != nil {
-		return false
-	}
-	_ = listener.Close()
-	return true
 }
 
 // doctorSSHPortCheck reports a port set with `pb config set ssh-target-port` that no SSH server answers on. Every pb ssh

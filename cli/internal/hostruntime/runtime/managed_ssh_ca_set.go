@@ -20,6 +20,8 @@ import (
 type managedSSHCASet struct {
 	wire.CASetClaims
 	signed string
+	// bridgeOnly: the line trusting these CAs accepts only the bridge's own source addresses (managedssh.Host.BridgeOnly).
+	bridgeOnly bool
 }
 
 // managedSSHCASets verifies the server-signed CA set before the host child uses any of it (auth.VerifiedCASet with

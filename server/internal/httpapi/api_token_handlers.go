@@ -58,11 +58,10 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if len(token.Scope) > 0 && !scopedTokenRoute(r) {
-			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+			writeOutsideTokenScope(w, r)
 			return
 		}
-		ctx = workspace.WithContext(ctx, token.Workspace)
-		ctx = apitokens.WithPrincipal(ctx, token)
+		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
 		ctx = audit.WithAPIToken(ctx, token.TokenID)
 		ctx = auth.WithAPIToken(ctx, token.TokenID)
 		if len(token.Scope) > 0 {
@@ -101,9 +100,8 @@ func apiTokenView(t apitokens.Token) apiTokenJSON {
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
 }
 
-// apiTokenRequest resolves {ws} and the acting account. A token may only act in its own
-// workspace, and neither a token nor a session made from one may create tokens: a new token
-// could be wider than the scope or outlive the token.
+// apiTokenRequest resolves {ws} and the acting account. Neither a token nor a session made from one may
+// create tokens: a new token could be wider than the scope or outlive the token.
 func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (string, workspace.Scope, bool) {
 	noStore(w)
 	p, ok := principalFromContext(r.Context())
@@ -114,10 +112,6 @@ func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (strin
 	ws, err := workspace.Parse(r.PathValue("ws"))
 	if err != nil {
 		writeWorkspaceError(w, r, workspace.ErrInvalid)
-		return "", workspace.Scope{}, false
-	}
-	if p.APIToken != nil && p.APIToken.Workspace != ws {
-		writeWorkspaceError(w, r, workspace.ErrForbidden)
 		return "", workspace.Scope{}, false
 	}
 	if _, viaToken := auth.APITokenFromContext(r.Context()); (p.APIToken != nil || viaToken) && create {
@@ -241,7 +235,7 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 
 // scopedTokenRoute is what a scoped API token may call, directly or through a pb session made
 // from it: the reads in scopedTokenRead, the machine actions whose authorization checks the scope
-// (usermachines.heldToCredential), the connection plumbing pb needs for them, and revoking an API
+// (machineaccess.HeldToCredential), the connection plumbing pb needs for them, and revoking an API
 // token. Everything else is refused rather than widened.
 func scopedTokenRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -280,12 +274,12 @@ func scopedTokenRoute(r *http.Request) bool {
 }
 
 // scopedTokenRead lists what a scoped API token may read: things a scope can name, whose lists leave out what it does not
-// cover (auth.ScopedToken) and whose items answer as missing (hideOutOfScope), and what names nothing of the workspace. A
+// cover (auth.ScopedToken) and whose items answer as missing (holdToCredential), and what names nothing of the workspace. A
 // new read is refused until it is added here with its filter.
 func scopedTokenRead(path string) bool {
 	switch path {
 	case "/v1/me", "/v1/me/preferences", "/v1/workspaces", "/v1/client-configuration", "/v1/client/update-policy", "/v1/client-caps", "/v1/server-version",
-		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/e2ee/root", "/v1/e2ee/pending-endpoints", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
+		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
 		"/v1/team-inbox/send-mode": // it checks the machines in its query (teaminbox.routeTx), as POST /v1/sends/prepare does those in its body
 		return true
 	case "/v1/machines/overview", "/v1/machines/running-counts", "/v1/machines/update-summary":
@@ -308,63 +302,74 @@ func scopedTokenRead(path string) bool {
 	return false
 }
 
-// scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace: the token's
-// own). An endpoint is a machine, or the session itself.
-var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
-	"tunnel_id": "tunnel", "service_id": "service", "team_id": "workspace", "ws": "workspace"}
+// pathKind is what each id in a path names (workspace_sees_item, api_token_scope_sees_item; workspace: pathWorkspace).
+// An endpoint is a machine, or the session itself.
+var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
+	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
 var scopedPathHarmless = []string{"generation", "domain_id", "route_id", "file_id", "name"}
 
-type scopeReader interface {
-	ScopeSees(ctx context.Context, tokenID, kind, id string) (bool, error)
+type credentialReader interface {
+	CredentialSees(ctx context.Context, account, kind, id string) (bool, error)
 }
 
-// auditedMachineAction are the machine actions that record a refusal and answer it as a missing machine themselves
-// (usermachines.machineForCapability).
-var auditedMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true, "ssh-certificate": true,
-	"connection-descriptor": true, "terminal-sessions": true}
+// ownMachineAction are the POST actions on a machine that decide its workspace themselves: the first four record a
+// refusal and answer it as a missing machine (usermachines.machineForCapability), the last two finish the setup of the
+// computer the session runs on, before it has joined a team.
+var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true,
+	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": true, "control-credentials": true}
 
-// hideOutOfScope makes everything a scoped API token's scope does not cover answer as what does not exist, for every
-// method: the id in the path becomes one nothing has. own is a pb session and the machine it signed in on, which it always sees.
-// It runs inside the mux, where the path values are known. False: it answered the request.
-func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, own ...string) bool {
-	token := auth.ScopedToken(r.Context())
-	if !token.Valid {
+// holdToCredential holds a request made with an API token (directly, or through a pb session made from it) or by a
+// recipe session to its workspace and the token's scope, on every route and method: another workspace named in the
+// path or the selector is refused, and an id the credential does not cover becomes one nothing has, so it answers as
+// what does not exist. own is a pb session and the machine it signed in on, which it always sees. The authentication
+// wrappers call it inside the mux, where the path values are known. False: it answered the request.
+func holdToCredential(w http.ResponseWriter, r *http.Request, account string, reader credentialReader, own ...string) bool {
+	pin, pinned := workspace.Pinned(r.Context())
+	if !pinned {
 		return true
+	}
+	if namesOtherWorkspace(r, pin) {
+		writeOtherWorkspace(w, r, pin)
+		return false
+	}
+	sees := func(kind, id string) (bool, bool) {
+		sees, err := reader.CredentialSees(r.Context(), account, kind, id)
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+		}
+		return sees, err == nil
 	}
 	path := r.URL.Path
 	if strings.HasPrefix(path, "/v1/environment") {
-		sees, err := scope.ScopeSees(r.Context(), token.String, "env", "")
-		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
-			return false
+		if !auth.ScopedToken(r.Context()).Valid {
+			return true
 		}
-		if !sees {
-			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+		covered, ok := sees("env", "")
+		if ok && !covered {
+			writeOutsideTokenScope(w, r)
 		}
-		return sees
+		return covered && ok
 	}
-	workspace, _ := workspace.FromContext(r.Context())
-	for name, kind := range scopedPathKind {
+	hide := func(name, kind string) bool {
 		id := r.PathValue(name)
-		if id == "" || kind == "workspace" && id == workspace.ID || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
-			continue
+		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+			return true
 		}
-		sees, err := false, error(nil)
-		if kind != "workspace" {
-			sees, err = scope.ScopeSees(r.Context(), token.String, kind, id)
-		}
-		if err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
-			return false
-		}
-		if !sees {
+		covered, ok := sees(kind, id)
+		if ok && !covered {
 			r.SetPathValue(name, missingID(id))
 		}
+		return ok
 	}
-	return true
+	for name, kind := range pathKind {
+		if !hide(name, kind) {
+			return false
+		}
+	}
+	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's preview or tunnel
 }
 
 // missingID is an id of the same form that nothing has: random digits and letters after the prefix.

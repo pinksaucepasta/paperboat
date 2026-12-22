@@ -25,8 +25,9 @@ import (
 )
 
 // The host lines ReconcileAuthorizedKeys writes, checked by the machine's real sshd: a certificate logs in only when
-// its CA is trusted, it is valid now, it carries the machine's principal and it comes from loopback (the bridge: a
-// login from any other address is refused, so the bridge's revocation check cannot be bypassed); a KRL naming user A's
+// its CA is trusted, it is valid now, it carries the machine's principal and it comes from the bridge (a login from any
+// other address, 127.0.0.1 as a tunnel to sshd has it included, is refused, so the bridge's revocation check cannot be
+// bypassed); a KRL naming user A's
 // key ID (RevokedKeys) refuses A while B's certificate from the same CA keeps working; a rotation keeps both CAs'
 // certificates working.
 func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
@@ -84,10 +85,11 @@ func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
 	if sourceA == sourceB {
 		t.Fatal("users a and b share a loopback source")
 	}
+	bridgeOnly := SourceBindable(wire.LoopbackSource("user_a")) && SourceBindable(wire.LoopbackSource("user_b"))
 	probe := config + "PerSourcePenalties no\n"
 	supported := os.WriteFile(configPath, []byte(probe), 0o600) == nil && exec.Command(sshdPath, "-t", "-f", configPath).Run() == nil
-	penalties := supported && bindableLoopback(sourceA) && bindableLoopback(sourceB)
-	if !bindableLoopback(sourceA) || !bindableLoopback(sourceB) {
+	penalties := supported && bridgeOnly
+	if !bridgeOnly {
 		sourceA, sourceB = "", ""
 		if supported {
 			config = probe
@@ -126,7 +128,7 @@ func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
 		for index, ca := range cas {
 			lines[index] = caLine(ca)
 		}
-		if _, err := ReconcileAuthorizedKeys(home, uint32(os.Getuid()), lines, principal); err != nil {
+		if _, err := ReconcileAuthorizedKeys(home, uint32(os.Getuid()), lines, principal, bridgeOnly); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,6 +179,11 @@ func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
 			t.Errorf("%s certificate logged in", name)
 		}
 	}
+	if bridgeOnly {
+		if err := loginFrom(valid, "127.0.0.1", ""); err == nil {
+			t.Fatal("a managed certificate logged in from 127.0.0.1, as through a tunnel to sshd, bypassing the bridge")
+		}
+	}
 	if external != "" {
 		if err := loginFrom(valid, external, ""); err == nil {
 			t.Fatal("a managed certificate logged in from a non-loopback address, bypassing the bridge")
@@ -212,16 +219,6 @@ func TestRealSSHDHonoursTheManagedCALines(t *testing.T) {
 	if err := loginB(issue(caOne, keyB, []string{user, principal}, now)); err == nil {
 		t.Fatal("the retired CA's certificate logged in")
 	}
-}
-
-// bindableLoopback: this machine routes the loopback address (Linux routes all of 127/8; macOS only aliased ones).
-func bindableLoopback(address string) bool {
-	listener, err := net.Listen("tcp", net.JoinHostPort(address, "0"))
-	if err != nil {
-		return false
-	}
-	_ = listener.Close()
-	return true
 }
 
 // lockedBuffer is sshd's stderr, read by the test while sshd still writes it.

@@ -18,11 +18,7 @@ type Refusal interface {
 const refusalPrefix = "refused: "
 
 func refusalStatus(refusal Refusal) error {
-	code := codes.FailedPrecondition
-	if strings.HasSuffix(refusal.RefusalCode(), "not_found") {
-		code = codes.NotFound
-	}
-	return status.Error(code, refusalPrefix+refusal.RefusalCode())
+	return status.Error(codes.FailedPrecondition, refusalPrefix+refusal.RefusalCode())
 }
 
 // RefusalCode returns the code of a refusal received from the daemon.

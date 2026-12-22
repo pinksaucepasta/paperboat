@@ -25,7 +25,7 @@ func TestReconcileAuthorizedKeysUsesDedicatedPaperboatFile(t *testing.T) {
 	}
 	path := filepath.Join(root, "authorized_keys", "paperboat")
 	body, err := os.ReadFile(path)
-	if err != nil || string(body) != wire.CATrustOptions("pb:machine_1")+" "+key+"\n" {
+	if err != nil || string(body) != wire.CATrustOptions("pb:machine_1", true)+" "+key+"\n" {
 		t.Fatalf("dedicated authorized keys = %q err=%v", body, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".ssh")); !os.IsNotExist(err) {

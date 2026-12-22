@@ -118,6 +118,9 @@ func (s *Service) Put(ctx context.Context, account, team string, in shared.Input
 		if current == nil {
 			return shared.Config{}, shared.ErrInvalid
 		}
+		if !secrets.SameHost(current.Endpoint, in.Endpoint) {
+			return shared.Config{}, secrets.ErrAddressChanged
+		}
 		if secret, err = secrets.Decrypt(s.key, sealed); err != nil {
 			return shared.Config{}, err
 		}

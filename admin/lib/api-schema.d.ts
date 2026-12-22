@@ -2585,11 +2585,14 @@ export interface paths {
         };
         /**
          * Complete GitHub OAuth from browser redirect
-         * @description Browser OAuth uses its existing authenticated session and state cookie. Native-prefixed state instead requires the matching one-use native operation and browser binding; completion revalidates its account and active CLI client.
+         * @description Where GitHub returns the browser. It changes nothing: the connection is finished by POST /v1/github/oauth/callback, with the console session and state cookie of the browser that started or approved it.
          */
         get: operations["get_v1_github_oauth_callback"];
         put?: never;
-        /** Complete GitHub OAuth */
+        /**
+         * Complete GitHub OAuth
+         * @description Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub.
+         */
         post: operations["post_v1_github_oauth_callback"];
         delete?: never;
         options?: never;
@@ -3532,57 +3535,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/e2ee/root": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Retrieve the immutable public account E2EE root */
-        get: operations["get_v1_e2ee_root"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/e2ee/pending-endpoints": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List machine endpoint public keys awaiting a paired CLI signature */
-        get: operations["get_v1_e2ee_pending_endpoints"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/e2ee/endpoint-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Request a CLI endpoint certificate for paired-machine approval */
-        post: operations["post_v1_e2ee_endpoint_requests"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/e2ee/bootstrap": {
         parameters: {
             query?: never;
@@ -3733,11 +3685,9 @@ export interface paths {
         };
         /** Retrieve an active endpoint certificate */
         get: operations["get_v1_endpoint_certificate"];
-        /** Register an endpoint certificate */
-        put: operations["put_v1_endpoint_certificate"];
+        put?: never;
         post?: never;
-        /** Revoke an endpoint certificate */
-        delete: operations["delete_v1_endpoint_certificate"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6485,7 +6435,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set an operator password (first operator, or an invited operator with their setup token) */
+        /** Set an operator password (the first operator, or an invited one) with their setup token */
         post: operations["operator_setup"];
         delete?: never;
         options?: never;
@@ -8457,7 +8407,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a CLI's GitHub connection request
-         * @description One use; binds the OAuth state server-side.
+         * @description One use; sets this browser's OAuth state cookie, which the callback needs.
          */
         post: operations["post_github_native_link_approve"];
         delete?: never;
@@ -22418,7 +22368,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the console's /github/done?result=connected&login=… or ?result=error&code=github_scope_denied|github_identity_conflict|github_oauth_failed|github_link_expired, plus return_to when set. */
+            /** @description Redirect to the console's /github/callback with GitHub's code, state, error and setup_action. The console finishes with POST /v1/github/oauth/callback. */
             303: {
                 headers: {
                     [name: string]: unknown;
@@ -24236,90 +24186,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_e2ee_root: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Active public account root. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    get_v1_e2ee_pending_endpoints: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pending endpoint signing requests. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_e2ee_endpoint_requests: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    operation_id: string;
-                    endpoint_id: string;
-                    /** @constant */
-                    generation: 1;
-                    quic_public_key: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Pending CLI endpoint request. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_e2ee_bootstrap: {
         parameters: {
             query?: never;
@@ -24726,87 +24592,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-        };
-    };
-    put_v1_endpoint_certificate: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                endpoint_id: string;
-                generation: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @constant */
-                    version: 1;
-                    account_id: string;
-                    root_fingerprint: string;
-                    endpoint_id: string;
-                    /** @enum {string} */
-                    role: "cli" | "machine";
-                    generation: number;
-                    serial: number;
-                    /** Format: date-time */
-                    issued_at: string;
-                    /** Format: date-time */
-                    expires_at: string;
-                    certificate: string;
-                    certificate_fingerprint: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Certificate registered. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_endpoint_certificate: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": string;
-            };
-            path: {
-                endpoint_id: string;
-                generation: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Certificate revoked. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     get_v1_previews_preview_id_domains: {
@@ -32294,8 +32079,8 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The single-use setup token from an admin's invitation. Without it this is the first operator's setup. */
-                    token?: string;
+                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
+                    token: string;
                 };
             };
         };

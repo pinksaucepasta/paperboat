@@ -79,7 +79,7 @@ func TestIndependentMachineEnrollmentWithoutAccountRootPostgres(t *testing.T) {
 	}
 	cliCertificate.KeyID = keyIDForFingerprint(sha256.Sum256(cliPublic))
 	cliCertificate.RootFingerprint = sha256.Sum256(cliPublic)
-	if _, err := repository.BootstrapFresh(ctx, "operation_independent_cli_"+suffix, accountID, cliID, cliPublic, cliCertificate, now); err != nil {
+	if _, err := repository.Bootstrap(ctx, "operation_independent_cli_"+suffix, accountID, cliID, cliPublic, cliCertificate, now); err != nil {
 		t.Fatalf("new CLI needs no account root: %v", err)
 	}
 	cliRenewAt := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second)
@@ -90,10 +90,10 @@ func TestIndependentMachineEnrollmentWithoutAccountRootPostgres(t *testing.T) {
 	}
 	cliRenew.KeyID = keyIDForFingerprint(sha256.Sum256(cliPublic))
 	cliRenew.RootFingerprint = sha256.Sum256(cliPublic)
-	if _, err := repository.BootstrapFresh(ctx, "operation_independent_cli_renew_"+suffix, accountID, cliID, cliPublic, cliRenew, cliRenewAt); err != nil {
+	if _, err := repository.Bootstrap(ctx, "operation_independent_cli_renew_"+suffix, accountID, cliID, cliPublic, cliRenew, cliRenewAt); err != nil {
 		t.Fatalf("CLI certificate renewal needs no account root: %v", err)
 	}
-	if _, err := repository.BootstrapFresh(ctx, "operation_independent_cli_stale_"+suffix, accountID, cliID, cliPublic, cliCertificate, cliRenewAt); err == nil {
+	if _, err := repository.Bootstrap(ctx, "operation_independent_cli_stale_"+suffix, accountID, cliID, cliPublic, cliCertificate, cliRenewAt); err == nil {
 		t.Fatal("old CLI certificate was registered after renewal")
 	}
 	var rootCount, envKeyCount int
@@ -139,7 +139,7 @@ func TestIndependentMachineEnrollmentWithoutAccountRootPostgres(t *testing.T) {
 	if _, err := service.RegisterMachine(ctx, MachineRegistrationRequest{OperationID: "operation_stale_serial_" + suffix, UserID: accountID, MachineID: machineID, Generation: 3, Certificate: raw, Now: renewalNow}); err == nil {
 		t.Fatal("old machine certificate was registered after renewal")
 	}
-	if _, err := service.Revoke(ctx, "operation_revoke_independent_"+suffix, accountID, machineID, 3, 2, "endpoint_removed", renewalNow.Add(time.Second)); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.peer_endpoint_certificates SET revoked_at=$3,revocation_reason='endpoint_removed' WHERE user_id=$1 AND endpoint_id=$2 AND serial=2`, accountID, machineID, renewalNow.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Get(ctx, accountID, machineID, 3, renewalNow.Add(time.Second)); !errors.Is(err, ErrUnavailable) {

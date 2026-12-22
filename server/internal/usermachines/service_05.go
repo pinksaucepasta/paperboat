@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
@@ -170,7 +171,7 @@ func (s *Service) List(ctx context.Context, userID string, limit, offset int) ([
 	if offset < 0 {
 		offset = 0
 	}
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var rows []dbsqlc.UserMachine
 	var err error
 	if workspaceSet {
@@ -205,7 +206,7 @@ func (s *Service) List(ctx context.Context, userID string, limit, offset int) ([
 }
 
 func (s *Service) Get(ctx context.Context, userID, userMachineID string) (UserMachine, error) {
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var row dbsqlc.UserMachine
 	var err error
 	if workspaceSet {
@@ -341,7 +342,7 @@ func (s *Service) ListTerminalSessions(ctx context.Context, userID, userMachineI
 	if err != nil {
 		return nil, err
 	}
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var rows []dbsqlc.UserMachineTerminalSession
 	if workspaceSet {
 		rows, err = s.db.Queries().ListUserMachineTerminalSessionsInWorkspace(ctx, dbsqlc.ListUserMachineTerminalSessionsInWorkspaceParams{UserMachineID: userMachineID, UserID: userID, WorkspaceTeamID: workspaceTeamID})
@@ -594,7 +595,7 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+		workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 		if workspaceSet {
 			scope, _ := workspace.FromContext(ctx)
 			if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {
@@ -618,6 +619,9 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			return ErrTerminalSessionNotFound
 		}
 		row, err := getTerminalSession(ctx, tx.Queries(), dbsqlc.GetUserMachineTerminalSessionParams{ID: id, UserMachineID: userMachineID, UserID: userID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrTerminalSessionNotFound
+		}
 		if err != nil {
 			return err
 		}
@@ -654,7 +658,7 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
-		workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+		workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 		if scoped {
 			if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {
 				return err

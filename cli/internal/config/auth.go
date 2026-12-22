@@ -460,7 +460,7 @@ func (s ProfileStore) removeCredential(issuer string, lock credentialLock) (cred
 	} else if !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, err)
 	}
-	errs = append(errs, s.Secrets.Delete(p.AccessSecretRef), s.Secrets.Delete(p.RefreshSecretRef), s.DeletePeerEndpointIdentity(p.Issuer, p.CLIClientSessionID), s.DeletePeerAccountRoot(p.Issuer, p.Account.ID))
+	errs = append(errs, s.Secrets.Delete(p.AccessSecretRef), s.Secrets.Delete(p.RefreshSecretRef), s.DeletePeerEndpointIdentity(p.Issuer, p.CLIClientSessionID))
 	for _, ref := range p.ObsoleteSecretRefs {
 		errs = append(errs, s.Secrets.Delete(ref))
 	}

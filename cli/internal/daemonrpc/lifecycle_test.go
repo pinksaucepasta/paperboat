@@ -82,9 +82,6 @@ func TestSnapshotWithdrawalAndConcurrentSubscriberCancellation(t *testing.T) {
 	if last != 0 {
 		t.Fatal("slow subscriber missed final withdrawal", last)
 	}
-	if err := b.ApprovePeer(context.Background(), "machine_a", true); err == nil {
-		t.Fatal("unsigned approval reported success")
-	}
 }
 
 func TestServerStopBoundsLiveStream(t *testing.T) {

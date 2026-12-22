@@ -16,7 +16,7 @@ import (
 )
 
 func TestPublicIngressAddressBoundary(t *testing.T) {
-	for _, text := range []string{"127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.169.254", "192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1", "2001:db8::1"} {
+	for _, text := range []string{"127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.169.254", "192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1", "2001:db8::1", "64:ff9b::a00:1", "2002:a00:1::1"} {
 		if publicIngressIP(netip.MustParseAddr(text)) {
 			t.Fatalf("non-public probe address accepted: %s", text)
 		}

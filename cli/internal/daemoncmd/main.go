@@ -258,9 +258,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	authSource = authSource.WithContext(ctx)
 	source := &localdaemon.AuthenticatedMachineSource{ServerURL: cfg.ServerURL, Auth: authSource, SourceMachineID: machineID}
-	source.ReportPeerApprovalSignerUnavailable = localdaemon.RateLimitedPeerApprovalReporter(time.Now, time.Minute, func(issue localdaemon.PeerApprovalSignerUnavailableError) {
-		diagnosticlog.TryInfo("peer enrollment signer unavailable", "reason", "verifier_only", "pending_requests", issue.PendingRequests)
-	})
 	store, err := config.ProfileStoreFor(cfg)
 	if err != nil {
 		return coordinatorFailure("The daemon credential store could not be opened; run pb doctor before retrying.", err)
@@ -271,9 +268,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return coordinatorFailure("The daemon credential profile could not be loaded; run pb doctor before retrying.", profileErr)
 	}
 	if profileErr == nil {
-		source.AutoApprovePeerEnrollments = func(ctx context.Context, client *api.Client, machines []api.UserMachine) error {
-			return localdaemon.ApproveOwnedPeerEnrollments(ctx, store, profile, client, machines)
-		}
 		executable, executableErr := cliExecutable()
 		if executableErr != nil {
 			return executableErr
@@ -333,19 +327,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if profileErr == nil {
 		coordinatorConfig.AccountID = profile.Account.ID
 		coordinatorConfig.AccountLabel = accountLabel(profile.Account)
-		coordinatorConfig.ApprovePeer = func(ctx context.Context, machineID string, approved bool) error {
-			credential, credentialErr := authSource.WithContext(ctx).Credential()
-			if credentialErr != nil {
-				return credentialErr
-			}
-			client := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
-			if !approved {
-				// Revoking an enrollment is a server-side, account-wide action. It lives only
-				// in `pb machine revoke`, which asks for a confirmation code.
-				return ErrRevokeIsMachineRevoke
-			}
-			return localdaemon.ApproveOwnedMachineEnrollment(ctx, store, profile, client, machineID)
-		}
 	}
 	if profileErr == nil {
 		coordinatorConfig.ConsoleURL = cachedConsoleURL(func(ctx context.Context) (string, error) {
