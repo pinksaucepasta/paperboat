@@ -22,7 +22,7 @@ pb team machine decline <team> <machine-id> [flags]
 ### Options
 
 ```
-      --generation uint   expected current team generation (default: the current one)
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for decline
       --json              print canonical JSON
 ```

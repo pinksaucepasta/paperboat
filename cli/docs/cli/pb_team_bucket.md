@@ -30,7 +30,7 @@ pb team bucket [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb team bucket get](pb_team_bucket_get.md)	 - Show the team's bucket and its uses
 * [pb team bucket remove](pb_team_bucket_remove.md)	 - Disconnect the team's bucket
 * [pb team bucket set](pb_team_bucket_set.md)	 - Connect or change the team's bucket

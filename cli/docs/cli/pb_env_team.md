@@ -1,14 +1,14 @@
 ## pb env team
 
-Share a team's variables: give members the key, replace it, start over
+Manage encrypted ENV team scopes
 
 ### Synopsis
 
-Share a team's variables: give members the key, replace it, start over
+Manage encrypted ENV team scopes
 
-The owner turns team variables on once with create, then gives each member the key with grant. Set them with pb env set <name> --team.
+Create team ENV scopes, grant access, rotate keys, revoke members, or reset values. These operations affect encrypted team custody rather than ordinary team membership alone.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 With --json, this command group lists its available commands.
 
@@ -34,10 +34,10 @@ pb env team [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
-* [pb env team create](pb_env_team_create.md)	 - Turn on shared variables for a team (its owner, once)
-* [pb env team grant](pb_env_team_grant.md)	 - Give a member the team's key, so they can use its variables
-* [pb env team reset](pb_env_team_reset.md)	 - Delete every team variable and start again with a new key
-* [pb env team revoke](pb_env_team_revoke.md)	 - Replace the team's key and leave some members out
-* [pb env team rotate](pb_env_team_rotate.md)	 - Replace the team's key; its variables stay
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
+* [pb env team create](pb_env_team_create.md)	 - Create an encrypted ENV team scope
+* [pb env team grant](pb_env_team_grant.md)	 - Grant an account access to an encrypted ENV team scope
+* [pb env team reset](pb_env_team_reset.md)	 - Discard all values and replace an encrypted ENV team key
+* [pb env team revoke](pb_env_team_revoke.md)	 - Rotate an ENV team scope and revoke selected members
+* [pb env team rotate](pb_env_team_rotate.md)	 - Rotate an encrypted ENV team key while preserving its values
 

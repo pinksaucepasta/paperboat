@@ -1,0 +1,84 @@
+.nh
+.TH "PB-LS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-ls - List your machines (short for pb machine list)
+
+
+.SH SYNOPSIS
+\fBpb ls [flags]\fP
+
+
+.SH DESCRIPTION
+The same as pb machine list. List enrolled machines, one per line: name, state, operating system, owner (personal or
+team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+--owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
+more exist.
+
+.PP
+With --json the output is {"version", "machines", "total"}.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB--all\fP[=false]
+	show every item, up to 10000
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for ls
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+.PP
+\fB--limit\fP=50
+	show at most this many items (1-200)
+
+.PP
+\fB--owner\fP=""
+	filter owner: mine, shared, or an authorized account ID
+
+.PP
+\fB--q\fP=""
+	filter by resource name or ID
+
+.PP
+\fB--state\fP=""
+	filter by resource state
+
+.PP
+\fB--tag\fP=[]
+	only machines with this tag (repeat for several)
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb ls
+  pb ls --tag prod --tag ci
+  pb ls --state offline --json
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

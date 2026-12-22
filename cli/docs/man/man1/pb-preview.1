@@ -28,6 +28,10 @@ computer's background service and returns once it is ready; it runs until pb pre
 restarts. Use a tunnel (pb tunnel) for something permanent.
 
 .PP
+In a terminal, pb preview without a target opens the share screen: it lists the apps listening
+on this computer, and Enter makes a private link and copies it.
+
+.PP
 JSON output is supported with --json.
 
 
@@ -87,6 +91,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
+  pb preview
   pb preview 3000
   pb preview https://127.0.0.1:8443 --private --ttl 2h
   pb preview 3000 --host-header myapp.test

@@ -1,14 +1,14 @@
 ## pb env unlock
 
-Unlock your variables on this machine
+Unlock this account's ENV vault on this machine
 
 ### Synopsis
 
-Unlock your variables on this machine
+Unlock this account's ENV vault on this machine
 
-Asks for the password, or reads it with --password-stdin or --password-file. The keys stay in this computer's keychain; on Linux without one they stay in memory for 15 minutes, and a restart locks them. Team keys waiting for you are accepted.
+Unlock encrypted local custody with the password supplied interactively, by stdin, or from a private file. Authorized workspace layers refresh automatically after unlock. On headless Linux without a persistent secure store, keys remain in the user daemon memory for 15 minutes; pb update and reinstalls hand them to the new daemon, lock or a daemon restart clears them. Locked keys never publish a delivery. No ENV value is printed by unlocking.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 JSON output is supported with --json.
 
@@ -21,8 +21,8 @@ pb env unlock [flags]
 ```
   -h, --help                   help for unlock
       --json                   print canonical JSON
-      --password-file string   read the raw environment password from an absolute owner-only file
-      --password-stdin         read the raw environment password from non-interactive stdin
+      --password-file string   read the raw master password from an absolute owner-only file
+      --password-stdin         read the raw master password from non-interactive stdin
 ```
 
 ### Options inherited from parent commands
@@ -36,5 +36,5 @@ pb env unlock [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 

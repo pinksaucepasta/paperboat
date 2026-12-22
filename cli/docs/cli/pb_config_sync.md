@@ -42,7 +42,7 @@ pb config sync [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb config sync apply](pb_config_sync_apply.md)	 - Apply the reviewed file configuration to this machine
 * [pb config sync init](pb_config_sync_init.md)	 - Create an empty machine configuration without overwriting existing files
 * [pb config sync path](pb_config_sync_path.md)	 - Show the authoritative machine configuration path

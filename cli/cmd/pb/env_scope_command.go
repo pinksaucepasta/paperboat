@@ -65,7 +65,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			confirmation, _ := command.Flags().GetString("confirm")
 			expected := "CANCEL ENV ROTATE " + manager.AccountID
 			if confirmation != expected {
-				return invocationError(errors.New("rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`"))
+				return localArgumentError("rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`")
 			}
 			if err := manager.AbortPersonalRotation(command.Context()); err != nil {
 				return safeEnvironmentVariableCommandError(command.Context(), err)
@@ -137,7 +137,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			teamID := args[0]
 			confirmation, _ := command.Flags().GetString("confirm")
 			if !vaultCommandIdentifier(teamID) || confirmation != "RESET ENV TEAM "+teamID {
-				return invocationError(errors.New("team reset requires --confirm `RESET ENV TEAM <team>`"))
+				return localArgumentError("team reset requires --confirm `RESET ENV TEAM <team>`")
 			}
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 			if err != nil {
@@ -291,7 +291,7 @@ func vaultScopeTargetForCommand(command *cobra.Command, client *api.Client, acco
 	}
 	if team != "" {
 		if !vaultCommandIdentifier(team) {
-			return vaultScopeTarget{}, invocationError(errors.New("team must be a valid account identifier"))
+			return vaultScopeTarget{}, localArgumentError("team must be a valid account identifier")
 		}
 		if workspace != team {
 			return vaultScopeTarget{}, fmt.Errorf("team %q is not the active workspace; run `pb switch %s` or use `--workspace %s`", team, team, team)
@@ -352,7 +352,7 @@ func scopeReachesWindows(ctx context.Context, client *api.Client, target vaultSc
 
 func validateVaultScopeFlags(team, requestedMachine string) error {
 	if strings.TrimSpace(team) != "" && strings.TrimSpace(requestedMachine) != "" {
-		return invocationError(errors.New("--team cannot be combined with --machine"))
+		return localArgumentError("--team cannot be combined with --machine")
 	}
 	return nil
 }
@@ -445,7 +445,7 @@ func vaultTeamInitializationMembership(team api.Team, account string) (uint64, e
 
 func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -480,7 +480,7 @@ func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 
 func runVaultTeamGrant(command *cobra.Command, teamID, accountID string) error {
 	if !vaultCommandIdentifier(teamID) || !vaultCommandIdentifier(accountID) {
-		return invocationError(errors.New("team and account must be valid account identifiers"))
+		return localArgumentError("team and account must be valid account identifiers")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -494,11 +494,11 @@ func runVaultTeamGrant(command *cobra.Command, teamID, accountID string) error {
 
 func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	confirmation, _ := command.Flags().GetString("confirm")
 	if confirmation != "ROTATE ENV TEAM "+teamID {
-		return invocationError(errors.New("team rotation requires --confirm `ROTATE ENV TEAM <team>`"))
+		return localArgumentError("team rotation requires --confirm `ROTATE ENV TEAM <team>`")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -515,24 +515,24 @@ func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 
 func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, totalLoss bool, confirmation string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	if totalLoss {
 		if len(remove) != 0 || confirmation != "RESET ENV TEAM "+teamID {
-			return invocationError(errors.New("--total-loss requires --confirm `RESET ENV TEAM <team>` and no --remove flags"))
+			return localArgumentError("--total-loss requires --confirm `RESET ENV TEAM <team>` and no --remove flags")
 		}
 	} else {
 		if confirmation != "ROTATE ENV TEAM "+teamID {
-			return invocationError(errors.New("team revoke requires --confirm `ROTATE ENV TEAM <team>`"))
+			return localArgumentError("team revoke requires --confirm `ROTATE ENV TEAM <team>`")
 		}
 	}
 	seen := make(map[string]struct{}, len(remove))
 	for _, accountID := range remove {
 		if !vaultCommandIdentifier(accountID) {
-			return invocationError(errors.New("removed accounts must be valid account identifiers"))
+			return localArgumentError("removed accounts must be valid account identifiers")
 		}
 		if _, ok := seen[accountID]; ok {
-			return invocationError(errors.New("an account may be removed only once"))
+			return localArgumentError("an account may be removed only once")
 		}
 		seen[accountID] = struct{}{}
 	}

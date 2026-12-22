@@ -1,14 +1,14 @@
 ## pb env resume
 
-Finish a change that was interrupted
+Reconcile an interrupted vault publication
 
 ### Synopsis
 
-Finish a change that was interrupted
+Reconcile an interrupted vault publication
 
-Run this when a command says a change is still pending, for example after losing the connection. It sends exactly what was left and updates machines that are still waiting.
+Reconcile a vault publication interrupted after a partial remote transition. Run this before retrying another key operation when the vault reports pending state. Staged recipient delivery retries keep the exact operation and ciphertext, then authorized workspace layers refresh.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb env resume [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 

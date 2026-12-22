@@ -12,8 +12,8 @@ pb-team-machine-transfer-to-personal - Return a team-owned machine to the person
 .SH DESCRIPTION
 Return a team-owned machine to the personal account that enrolled it. --confirm must
 repeat the exact machine ID.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 .PP
 JSON output is supported with --json.
@@ -25,7 +25,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--generation\fP=0
-	expected current team generation
+	refuse the change unless this is the team's current generation (default: the current one)
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
@@ -55,7 +55,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123 --generation 9
+  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123
 .EE
 
 

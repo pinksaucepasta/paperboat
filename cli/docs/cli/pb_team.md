@@ -1,6 +1,6 @@
 ## pb team
 
-Manage teams and explicit resource permissions
+Manage teams, members and permissions
 
 ### Synopsis
 
@@ -17,7 +17,7 @@ pb team [flags]
 ```
   pb team list
   pb team get acme
-  pb team invite acme ana@example.test --generation 7
+  pb team invite acme ana@example.test
 ```
 
 ### Options
@@ -38,7 +38,7 @@ pb team [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb team accept](pb_team_accept.md)	 - Accept an invitation bound to this account
 * [pb team activity](pb_team_activity.md)	 - Search the team audit log (owners, admins, auditors)
 * [pb team attach](pb_team_attach.md)	 - Attach or detach an explicitly selected personal resource
@@ -47,7 +47,7 @@ pb team [flags]
 * [pb team create](pb_team_create.md)	 - Create a team by paying for its seats
 * [pb team decline](pb_team_decline.md)	 - Decline an invitation bound to this account
 * [pb team delete](pb_team_delete.md)	 - Delete a team
-* [pb team get](pb_team_get.md)	 - Show one team and its current generation
+* [pb team get](pb_team_get.md)	 - Show one team: members, machines and permissions
 * [pb team grant](pb_team_grant.md)	 - Set or revoke an explicit resource permission
 * [pb team invitation](pb_team_invitation.md)	 - Show an invitation you may receive or administer
 * [pb team invitations](pb_team_invitations.md)	 - Discover pending invitations received by you or administered for a team

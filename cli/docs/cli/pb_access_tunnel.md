@@ -44,5 +44,5 @@ pb access tunnel <tunnel-or-route> [flags]
 
 ### SEE ALSO
 
-* [pb access](pb_access.md)	 - Open authenticated private access
+* [pb access](pb_access.md)	 - Open a private link or machine port on this computer
 

@@ -27,17 +27,17 @@ install bundled manuals automatically. For source installs, use
 
 ```sh
 pb new                       # fresh terminal on this device in the current directory
-pb <environment>             # fresh terminal on an enrolled machine
-pb environments               # list enrolled machines
+pb <machine>             # fresh terminal on an enrolled machine
+pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
 pb machine add               # print Linux/macOS and Windows install commands
 pb auth status               # show the active account for the configured server
 pb auth logout               # revoke and remove this installation's session
-pb doctor                    # check auth + environment connectivity
+pb doctor                    # find out what is wrong and repair it
 pb Studio -- git status      # execute an exact argv vector on a machine
 pb exec Studio --cwd /src -- make test
 pb config path|show          # inspect the local config
-pb preview 3000              # publish a local port
+pb preview 3000              # publish a local port (pb 3000 does the same)
 pb preview unix:///tmp/app.sock # publish a local Unix socket
 pb preview 3000 --private    # limit the preview to this account
 ```
@@ -48,22 +48,27 @@ Machines use the durable terminal-session workflow:
 
 ## Interactive CLI
 
-Run `pb` to open the home screen. Machines, terminal sessions, previews and tunnels,
-ENV, team approvals, configuration, and diagnostics are available there. Explicit `--config` and `--server` settings
-carry through every nested action.
+Run `pb` to open home: your running sessions and machines, newest first, with everything else below them. Type
+to filter, Enter opens the selected row, Tab lists what else it can do, `?` shows every key and Esc goes back.
+From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a port number offers to share it.
+`--config` and `--server` carry through every screen.
 
-Type to filter lists, use arrow keys to move, Enter to select, and Escape to go back.
-Input validation stays beside the field. Long results have a scrollable view with
-Page Up/Page Down. Errors leave the menu available for recovery. Interactive selectors
-require terminal input; scripts should use explicit commands and `--json`.
+| Job | Keys |
+|---|---|
+| Open a terminal on the machine you used last | `pb`, Enter |
+| Return to a running session | `pb`, type its name, Enter |
+| Share port 3000 | `pb 3000`, or on home type `3000`, Enter |
+| Send a file | `pb send FILE`, or Ctrl+T |
+| See why something is broken | `pb doctor`, or Diagnostics on home |
 
-`pb preview` without a target opens guided setup: choose a local target, access policy,
-and foreground, bounded background, or durable ownership. Foreground previews in a
-terminal display a live console: `o` opens the URL, `b` hands ownership to the daemon,
-`t` creates a durable tunnel, and `s` or Ctrl+C stops the preview. Background handoff
-requires an updated daemon and preserves the URL. Durable creation waits for readiness
-before ending the preview and produces a new URL. Custom domains cannot be moved
-between those resources automatically. Redirected and JSON output do not start a TUI.
+Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
+
+`pb preview` or `pb tunnel` without a target opens the same Share a port screen: it lists the ports something
+listens on here and the links you already have. Enter makes a private link and copies it; Tab sets who can open it,
+how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
+copies it, `b` hands the preview to the daemon, `t` creates a durable tunnel, and `s` or Ctrl+C stops it. A handoff
+keeps the URL. A durable tunnel gets a new URL and is ready before the preview ends. Custom domains cannot be moved
+between those resources automatically. Redirected and JSON output do not start a screen.
 
 ## Make the CLI yours
 
@@ -206,8 +211,8 @@ pb preview 3000 --private
 
 Preview and tunnel list commands accept `--cursor` and `--limit`, with `--q`, `--state`, and `--owner`
 filters for preview and tunnel inventories. Human output prints an exact next-page
-invocation when more results exist; JSON preserves `next_cursor`. Interactive
-preview, tunnel, route, and domain inventories offer page navigation.
+invocation when more results exist; JSON preserves `next_cursor`. The Share a port screen
+lists your links; Ctrl+L there filters them on the server.
 
 Use `pb send list --on MACHINE --offset OFFSET --limit 50` for native transfer
 history. Optional `--q` and `--state` filters apply before pagination. History
@@ -419,12 +424,12 @@ Read the current team generation with `pb team get` before each mutation:
 
 ```sh
 pb team get research
-pb team machine share research MACHINE_ID --generation CURRENT_GENERATION
+pb team machine share research MACHINE_ID
 pb team machine grant research MACHINE_ID --member ACCOUNT_ID \
-  --capability terminal,exec,files --generation CURRENT_GENERATION
+  --capability terminal,exec,files
 pb team machine grant research MACHINE_ID --all-members \
-  --capability managed_ssh --generation CURRENT_GENERATION
-pb team machine unshare research MACHINE_ID --generation CURRENT_GENERATION
+  --capability managed_ssh
+pb team machine unshare research MACHINE_ID
 ```
 
 The seven exact capabilities are `terminal`, `exec`, `managed_ssh` (including SCP, SFTP and
@@ -441,7 +446,7 @@ A personal owner who is also a team owner/admin can explicitly transfer the enro
 
 ```sh
 pb team machine transfer-to-team research MACHINE_ID \
-  --generation CURRENT_GENERATION --confirm MACHINE_ID
+  --confirm MACHINE_ID
 ```
 
 The team then controls the enrollment, other personal team shares are withdrawn, and the
@@ -453,7 +458,7 @@ enrolled it:
 
 ```sh
 pb team machine transfer-to-personal research MACHINE_ID \
-  --generation CURRENT_GENERATION --confirm MACHINE_ID
+  --confirm MACHINE_ID
 ```
 
 The machine keeps its id, keys and history and is not re-enrolled; the team's grants, shares
@@ -510,7 +515,7 @@ the runtime receives revocation or their credential expires. Revocation refresh 
 a 15-second interval and a 10-second request timeout; shared credentials last
 at most five minutes, bounding access if the control plane cannot be reached.
 
-Configuration conflicts are listed by `pb config conflict list` and `pb config status`, and `pb config conflict show <environment> <path>` names one. Edit the file on the machine if needed, then keep one version with `pb config conflict resolve <environment> <path> --keep machine` or `--keep repository`. File contents never go to the server.
+Configuration conflicts are listed by `pb config conflict list` and `pb config status`, and `pb config conflict show <machine> <path>` names one. Edit the file on the machine if needed, then keep one version with `pb config conflict resolve <machine> <path> --keep machine` or `--keep repository`. File contents never go to the server.
 
 Set a variable for the active team (`--team`), for all your machines (the default) or for one of them (`--machine <machine>`). The closest value wins: one machine, then all your machines, then the team; `pb env list --machine <machine>` shows which value a machine uses. `pb env import .env` sets a whole file at once, or nothing if one of its variables is refused. Your machines get a change in new terminals and commands; running processes keep what they have. If a change is interrupted, `pb env resume` finishes it.
 

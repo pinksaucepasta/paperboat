@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/spf13/cobra"
 )
@@ -16,7 +14,7 @@ func manualInstallCommand() *cobra.Command {
 	command.RunE = func(c *cobra.Command, _ []string) error {
 		directory, _ := c.Flags().GetString("directory")
 		if directory == "" {
-			return invocationError(errors.New("--directory is required"))
+			return localArgumentError("--directory is required")
 		}
 		remove, _ := c.Flags().GetBool("remove")
 		var err error

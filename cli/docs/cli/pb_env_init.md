@@ -1,14 +1,14 @@
 ## pb env init
 
-Set up variables: choose the password that encrypts them
+Create a password-protected ENV vault
 
 ### Synopsis
 
-Set up variables: choose the password that encrypts them
+Create a password-protected ENV vault
 
-Choose a password; it encrypts your variables and never leaves this computer. Without a recovery code a forgotten password means the variables are lost, so pass --recovery-file to save one in a new file.
+Create password-protected local key custody for this account. Read the password from a private file or stdin; --recovery-file saves a newly generated recovery code to a new file. Already registered owned hosts receive an empty encrypted delivery without authorizing new names.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 JSON output is supported with --json.
 
@@ -21,8 +21,8 @@ pb env init [flags]
 ```
   -h, --help                   help for init
       --json                   print canonical JSON
-      --password-file string   read the raw environment password from an absolute owner-only file
-      --password-stdin         read the raw environment password from non-interactive stdin
+      --password-file string   read the raw master password from an absolute owner-only file
+      --password-stdin         read the raw master password from non-interactive stdin
       --recovery-file string   save a newly generated recovery code to a new absolute file path
 ```
 
@@ -37,5 +37,5 @@ pb env init [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 

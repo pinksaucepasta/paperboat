@@ -53,7 +53,7 @@ func readVaultPasswordSource(command *cobra.Command) ([]byte, bool, error) {
 	}
 	if path != "" {
 		if !filepath.IsAbs(path) {
-			return nil, true, invocationError(errors.New("--password-file requires an absolute path"))
+			return nil, true, localArgumentError("--password-file requires an absolute path")
 		}
 		value, err := readOwnerOnlyFile(path, vaultSecretMaximumBytes)
 		if err != nil {
@@ -158,7 +158,7 @@ func readVaultRecoveryInput(command *cobra.Command) ([]byte, error) {
 		return envDependenciesOf(command.Context()).passwordPrompt(command, "Recovery code")
 	}
 	if !filepath.IsAbs(path) {
-		return nil, invocationError(errors.New("--recovery-input-file requires an absolute path"))
+		return nil, localArgumentError("--recovery-input-file requires an absolute path")
 	}
 	value, err := readOwnerOnlyFile(path, vaultSecretMaximumBytes)
 	if err != nil {

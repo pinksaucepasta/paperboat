@@ -42,7 +42,7 @@ pb recordings [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb recordings export](pb_recordings_export.md)	 - Write a recording as an asciicast v2 file
 * [pb recordings key](pb_recordings_key.md)	 - Manage a team's recording key
 * [pb recordings list](pb_recordings_list.md)	 - List the recordings you may see

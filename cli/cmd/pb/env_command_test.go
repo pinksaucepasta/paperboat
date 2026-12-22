@@ -71,7 +71,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 
 func TestVaultScopeTargetRejectsMixedTeamMachineSelection(t *testing.T) {
 	target, err := vaultScopeTargetForCommand(newEnvironmentTestCommand(strings.NewReader(""), io.Discard), nil, "account_1", "team_1", "machine_1")
-	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "The command arguments are invalid. Run `pb COMMAND --help` and retry." || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
+	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "--team cannot be combined with --machine" || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
 		t.Fatalf("target=%+v err=%v", target, err)
 	}
 }
@@ -626,12 +626,19 @@ func TestEnvironmentVariableTeamInitializationRequiresCurrentOwner(t *testing.T)
 func TestEnvironmentVariableSharedReadOnlyActionsRemainUseful(t *testing.T) {
 	metadata := vaultScopeMetadata{Names: []string{"NAME"}, Revision: 3}
 	readOnly := environmentVariableScopeActions(metadata, false)
-	if len(readOnly) != 2 || readOnly[0].ID != "read-only" || readOnly[1].ID != "show:NAME" {
+	if len(readOnly) != 1 || readOnly[0].ID != "name:NAME" {
 		t.Fatalf("read-only actions: %+v", readOnly)
 	}
 	writable := environmentVariableScopeActions(metadata, true)
-	if writable[0].ID != "set" || writable[1].ID != "unset:NAME" {
+	if len(writable) != 2 || writable[0].ID != "name:NAME" || writable[1].ID != "set" {
 		t.Fatalf("writer actions: %+v", writable)
+	}
+	typed := typedVariableRows(metadata.Names)
+	if rows := typed("OTHER"); len(rows) != 1 || rows[0].ID != "new:OTHER" {
+		t.Fatalf("typing a new name offers %+v", rows)
+	}
+	if rows := append(typed("NAME"), typed("not a name")...); len(rows) != 0 {
+		t.Fatalf("a listed or impossible name offers %+v", rows)
 	}
 }
 

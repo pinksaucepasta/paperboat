@@ -22,7 +22,7 @@ func authLoginCommand() *cobra.Command {
 
 // authCobraCommand declares `pb auth`: sign-in state and the active workspace.
 func authCobraCommand() *cobra.Command {
-	auth := &cobra.Command{Use: "auth", Short: "Manage Paperboat sign-in", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	auth := &cobra.Command{Use: "auth", Short: "Sign in, sign out and switch accounts", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return command.Help()
 		}
@@ -30,7 +30,7 @@ func authCobraCommand() *cobra.Command {
 	}}
 	status := &cobra.Command{Use: "status", Short: "Show the active Paperboat account", Args: commandArgs(cobra.NoArgs), RunE: actionRun(authStatus)}
 	status.Flags().Bool("json", false, "print JSON")
-	logout := &cobra.Command{Use: "logout", Short: "Revoke and remove the active client session", Args: commandArgs(cobra.NoArgs), RunE: actionRun(authLogout)}
+	logout := &cobra.Command{Use: "logout", Short: "Sign out on this computer", Args: commandArgs(cobra.NoArgs), RunE: actionRun(authLogout)}
 	logout.Flags().Bool("json", false, "print JSON")
 	auth.AddCommand(authLoginCommand(), status, logout, workspaceSwitchCommand())
 	return auth

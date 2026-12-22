@@ -11,7 +11,7 @@ import (
 )
 
 // Ended previews keep their endpoints and assignments for 30 days, so they outnumber what is served by a thousand to one:
-// the edge pull's tunnel lookup and the lost-carrier update must read the partial indexes of live rows (587, 588), and the
+// the edge pull's tunnel lookup and the lost-carrier update must read the partial indexes of live rows (588, 589), and the
 // takedown list a banned owner's rows by owner.
 func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 	store := hotPathStore(t)

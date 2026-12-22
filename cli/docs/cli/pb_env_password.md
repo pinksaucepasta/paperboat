@@ -1,14 +1,14 @@
 ## pb env password
 
-Change the password that unlocks your variables
+Rewrap unlocked ENV keys with a new password
 
 ### Synopsis
 
-Change the password that unlocks your variables
+Rewrap unlocked ENV keys with a new password
 
-Your variables must be unlocked on this machine. The recovery code keeps working, and other machines ask for the new password the next time you unlock there.
+Rewrap unlocked vault keys under a new password without changing ENV values. Supply the new password through stdin or a private file rather than a shell argument.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 JSON output is supported with --json.
 
@@ -21,8 +21,8 @@ pb env password [flags]
 ```
   -h, --help                   help for password
       --json                   print canonical JSON
-      --password-file string   read the raw environment password from an absolute owner-only file
-      --password-stdin         read the raw environment password from non-interactive stdin
+      --password-file string   read the raw master password from an absolute owner-only file
+      --password-stdin         read the raw master password from non-interactive stdin
 ```
 
 ### Options inherited from parent commands
@@ -36,5 +36,5 @@ pb env password [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 

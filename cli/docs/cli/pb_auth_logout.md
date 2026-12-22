@@ -1,10 +1,10 @@
 ## pb auth logout
 
-Revoke and remove the active client session
+Sign out on this computer
 
 ### Synopsis
 
-Revoke and remove the active client session
+Sign out on this computer
 
 Revoke the current client session at the server and remove its local credential. If server cancellation cannot complete, the command reports the pending state so revocation can be retried.
 
@@ -34,5 +34,5 @@ pb auth logout [flags]
 
 ### SEE ALSO
 
-* [pb auth](pb_auth.md)	 - Manage Paperboat sign-in
+* [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
 

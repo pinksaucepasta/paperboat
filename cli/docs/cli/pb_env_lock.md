@@ -1,14 +1,14 @@
 ## pb env lock
 
-Lock your variables on this machine
+Clear unlocked vault keys while retaining encrypted custody
 
 ### Synopsis
 
-Lock your variables on this machine
+Clear unlocked vault keys while retaining encrypted custody
 
-Removes the unlocked keys from this machine's memory or keychain. Machines keep the values they already have; pb env unlock opens your variables again.
+Clear unlocked ENV keys from this machine while retaining encrypted custody. Unlock with the password before another key-dependent operation.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb env lock [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 
