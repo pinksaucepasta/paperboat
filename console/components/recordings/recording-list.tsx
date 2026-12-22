@@ -105,7 +105,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
         <table className="w-full table-fixed text-sm" data-recordings>
           <colgroup>
             <col />
-            {!scope && <col className="hidden w-[15%] md:table-column" />}
+            {!scope && <col className="hidden w-[20%] md:table-column xl:w-[15%]" />}
             <col className="hidden w-[18%] xl:table-column" />
             <col className="hidden w-36 sm:table-column" />
             <col className="hidden w-24 md:table-column" />

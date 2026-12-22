@@ -41,10 +41,15 @@ export function PageTabs<Id extends string>({
   // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
   const bar = useRef<HTMLElement>(null)
   useEffect(() => {
-    const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
-    if (!bar.current || !open) return
-    const row = bar.current.getBoundingClientRect()
-    if (open.left < row.left || open.right > row.right) bar.current.scrollLeft += open.right - row.right + row.width / 4
+    const show = () => {
+      const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
+      if (!bar.current || !open) return
+      const row = bar.current.getBoundingClientRect()
+      if (open.left < row.left || open.right > row.right) bar.current.scrollLeft += open.right - row.right + row.width / 4
+    }
+    show()
+    // The web font is wider than its stand-in: a tab that fitted can end up cut.
+    void document.fonts.ready.then(show)
   }, [value])
   const className = (id: Id) =>
     cn(
