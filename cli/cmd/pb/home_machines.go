@@ -339,6 +339,9 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
+	if machine.Reach != nil { // seen only to reach its ports, services or exit node: nothing here to manage
+		return actions
+	}
 	// One toggle row: selecting it switches to the other mode.
 	if machine.Availability.DesiredMode == "keep_awake" {
 		actions = append(actions, selector.Item{ID: "allow-sleep", Title: "Stay awake: on", Description: "Select to let it sleep normally"})
@@ -362,6 +365,9 @@ func machineStatusSummary(machine api.UserMachine) string {
 		return machineAvailabilityLabel(machine)
 	}
 	allowed := firstNonEmpty(strings.ReplaceAll(strings.Join(machine.Permissions, ", "), "_", " "), "nothing")
+	if machine.Reach != nil {
+		allowed = machine.Reach.String()
+	}
 	return machineAvailabilityLabel(machine) + " · you may use: " + allowed
 }
 

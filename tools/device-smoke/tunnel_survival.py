@@ -135,7 +135,7 @@ def main():
             assert status_code(endpoint) != 200, 'a paused tunnel still served traffic'
             run('tunnel', 'resume', identifier, '--wait')
             wait_status(endpoint, 200, 'after resume')
-            survive(endpoint, identifier, 'a daemon restart', lambda: run('service', 'restart'))
+            survive(endpoint, identifier, 'a daemon restart', lambda: run('daemon', 'restart'))
             with binary_copy() as copy:
                 survive(endpoint, identifier, 'an update', lambda: update_from(copy))
             survive(endpoint, identifier, 'a paperboatd restart', lambda: host_service('restart'))

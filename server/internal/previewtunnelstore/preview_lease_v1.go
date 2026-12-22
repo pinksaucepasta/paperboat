@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -300,7 +301,7 @@ func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeases
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	rows, err := s.db.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{
-		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	if err != nil {
 		return nil, translate(err)
@@ -324,7 +325,7 @@ func (s *Store) CountPreviewLeasesV1(ctx context.Context, accountID string) (int
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	total, err := s.db.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return int(total), translate(err)
 }

@@ -643,7 +643,7 @@ func TestRemovedPublicCommands(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"service", "status"}} {
+	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"daemon", "status"}} {
 		command, _, err := root.Find(path)
 		if err != nil || command == nil || command.Name() != path[len(path)-1] {
 			t.Fatalf("command %v unavailable: %v", path, err)

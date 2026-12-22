@@ -129,7 +129,7 @@ type mx struct {
 
 type mxSnap struct {
 	Version      string
-	Stopped      string // pb service status: stopped_by_owner ("n/a" when the status cannot be read)
+	Stopped      string // pb daemon status: stopped_by_owner ("n/a" when the status cannot be read)
 	DaemonEnable string
 	DaemonPID    string
 	Host         string // paperboatd's host child (pb daemon __host): its pid, "" when none runs
@@ -493,13 +493,13 @@ func (m *mx) installOnly() error {
 }
 
 func (m *mx) userService(action string) error {
-	if out, err := m.pbBound(2*time.Minute, m.name, "service", action, "--json"); err != nil { // pb service stop / start: the owner's stop
-		return fmt.Errorf("pb service %s: %w: %s", action, err, lastBytes(out, 300))
+	if out, err := m.pbBound(2*time.Minute, m.name, "daemon", action, "--json"); err != nil { // pb daemon stop / start: the owner's stop
+		return fmt.Errorf("pb daemon %s: %w: %s", action, err, lastBytes(out, 300))
 	}
 	return waitFor(30*time.Second, func() error {
 		stopped, err := m.stoppedByOwner(m.name)
 		if err != nil || stopped != (action == "stop") {
-			return fmt.Errorf("stopped_by_owner is %v (%v) after pb service %s", stopped, err, action)
+			return fmt.Errorf("stopped_by_owner is %v (%v) after pb daemon %s", stopped, err, action)
 		}
 		return nil
 	})
@@ -1027,7 +1027,7 @@ func (m *mx) reachable() error {
 	})
 }
 
-// startWorks: a stopped machine starts as `pb service start` does, and the server sees it.
+// startWorks: a stopped machine starts as `pb daemon start` does, and the server sees it.
 func (m *mx) startWorks() error {
 	if err := m.userService("start"); err != nil {
 		return err

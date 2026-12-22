@@ -10,11 +10,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // A phone is a machine of the account: it is in the machine list, has a machine id and is addressed by it. It hosts
 // nothing, so it has no user_machines row; what it can do is in its capabilities (it receives files).
+// A scoped API token never sees one, whatever machines its scope covers: every read and change here asks for none.
 
 // Phone is what only a phone has: what it says it runs on, and what waits for it on the account's machines.
 type Phone struct {
@@ -52,6 +54,9 @@ func (s *Service) PhoneSession(ctx context.Context, userID, machineID string) (s
 }
 
 func (s *Service) phoneField(ctx context.Context, query string, args ...any) (string, error) {
+	if auth.ScopedToken(ctx).Valid {
+		return "", ErrNotFound
+	}
 	var value string
 	err := s.db.SQL().QueryRowContext(ctx, query, args...).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -65,6 +70,9 @@ func (s *Service) phoneSeen() time.Time { return s.now().UTC().Add(-appOnlineWin
 
 // phones reads the user's signed-in phones among ids as machines; seen decides which are online (phoneSeen).
 func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen time.Time) ([]UserMachine, error) {
+	if auth.ScopedToken(ctx).Valid {
+		return nil, nil
+	}
 	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,coalesce(s.last_used_at>$3,false),s.last_used_at,s.approved_at,
  coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'') FROM`+signedInPhone+`
  LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines
@@ -156,6 +164,9 @@ func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name strin
 }
 
 func (s *Service) updatePhone(ctx context.Context, query string, args ...any) error {
+	if auth.ScopedToken(ctx).Valid {
+		return ErrNotFound
+	}
 	result, err := s.db.SQL().ExecContext(ctx, query, args...)
 	if err != nil {
 		return err

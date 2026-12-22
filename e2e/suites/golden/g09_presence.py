@@ -1,6 +1,6 @@
 """G-09: a machine is listed Online with its facts, and turns Offline at once when it is cleanly stopped.
 
-The clean stop is what a user does, `pb service stop`. On Windows the row then brings the machine back and stops it
+The clean stop is what a user does, `pb daemon stop`. On Windows the row then brings the machine back and stops it
 a second way, as the OS does (Stop-Service -Force on every Paperboat service), with the same bound. While it is
 stopped that way, the machine guard's persistent denial of the protected 127.100.0.0/16 range must still hold
 (machineguard FailClosed on Windows is the filters staying); `pb daemon start` then undoes the SCM stop through
@@ -31,9 +31,9 @@ DENIAL_CONNECT_SECONDS = 8
         asserts=['pb machine list shows the machine Online with its OS and pb version',
                  'console /machines shows it Online with OS and version; its overview says Last seen: Connected',
                  'pb status on another machine agrees',
-                 f'within {lifecycle.CLEAN_OFFLINE_BOUND} s of `pb service stop` returning, the account, pb machine list, pb '
+                 f'within {lifecycle.CLEAN_OFFLINE_BOUND} s of `pb daemon stop` returning, the account, pb machine list, pb '
                  'status and the already open console machine list say Offline',
-                 f'Windows: back Online after `pb service start`, the same within {lifecycle.CLEAN_OFFLINE_BOUND} s of an '
+                 f'Windows: back Online after `pb daemon start`, the same within {lifecycle.CLEAN_OFFLINE_BOUND} s of an '
                  'OS stop (Stop-Service -Force) returning',
                  'Windows: while the Paperboat services are stopped, a connection to a listener on the protected '
                  '127.100.0.0/16 range is still denied: the guard’s persistent filters survive the stop',
@@ -93,9 +93,9 @@ def run(t):
     with t.setup('an open machine list watching the machine'):
         watcher = ConsoleWatch(t, console, record['id'], name, version, shown, 'clean_stop')
 
-    with t.step(f'after the clean stop (pb service stop) every surface says Offline within '
+    with t.step(f'after the clean stop (pb daemon stop) every surface says Offline within '
                 f'{lifecycle.CLEAN_OFFLINE_BOUND} s', independent=True):
-        surfaces.offline_after(observed.clean_stop, watcher, 'clean_stop', 'the clean stop (pb service stop)')
+        surfaces.offline_after(observed.clean_stop, watcher, 'clean_stop', 'the clean stop (pb daemon stop)')
 
     with t.step("the console's list and overview of the offline machine", independent=True):
         console.run('console_machines', args={'id': record['id'], 'name': name, 'version': version, 'os': shown,
@@ -105,7 +105,7 @@ def run(t):
     if not observed.is_windows:
         return
 
-    with t.step('back Online after pb service start'):
+    with t.step('back Online after pb daemon start'):
         observed.daemon_start()
         lifecycle.wait_online(t, account, name)
         lifecycle.host_up(t, observed)

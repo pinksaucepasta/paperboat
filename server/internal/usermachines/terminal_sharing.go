@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"math"
@@ -133,7 +134,8 @@ const terminalInventoryQuery = `WITH browser_candidates AS (
  AND ($6='' OR CASE WHEN x.desired_state<>'open' OR x.runtime_state IN ('closed','exited','deleted') THEN 'closed' WHEN x.runtime_state='running' THEN 'running' ELSE 'unavailable' END=$6)
  AND ($7='' OR ($7='mine' AND x.owner_account=$1) OR ($7='shared' AND x.owner_account<>$1) OR x.owner_account=$7)
  AND ($8::boolean IS NULL OR (x.desired_state<>'open' OR x.runtime_state IN ('closed','exited','deleted'))=$8)
- AND ($9='' OR x.machine_id=$9)`
+ AND ($9='' OR x.machine_id=$9)
+ AND ($10::text IS NULL OR api_token_scope_sees($10,x.machine_id,ARRAY['terminal']))`
 
 // terminalSessionInventory lists the catalog, with live detail unless sessions narrows it (their callers describe).
 func (s *Service) terminalSessionInventory(ctx context.Context, account string, sessions []string, opts InventoryOptions) ([]SharedTerminalSession, int, error) {
@@ -154,7 +156,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 	if opts.Closed != nil {
 		closed = *opts.Closed
 	}
-	args := []any{account, sessions, workspaceSet, teamID, opts.Q, opts.State, opts.Owner, closed, opts.MachineID}
+	args := []any{account, sessions, workspaceSet, teamID, opts.Q, opts.State, opts.Owner, closed, opts.MachineID, auth.ScopedToken(ctx)}
 	// Runtime probes below must not hold a database snapshot open.
 	tx, err := s.db.Pool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -168,7 +170,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 	if (opts.Closed != nil && *opts.Closed) || opts.State == "closed" {
 		order = "coalesce(x.closed_at,x.updated_at) DESC,x.id"
 	}
-	rows, err := tx.Query(ctx, terminalInventoryQuery+" ORDER BY "+order+" LIMIT $10 OFFSET $11", append(args, opts.Limit, opts.Offset)...)
+	rows, err := tx.Query(ctx, terminalInventoryQuery+" ORDER BY "+order+" LIMIT $11 OFFSET $12", append(args, opts.Limit, opts.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

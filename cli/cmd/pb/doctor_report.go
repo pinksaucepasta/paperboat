@@ -109,7 +109,7 @@ func doctorVerdict(report doctorpkg.Report, colour bool) string {
 	for _, check := range report.Checks {
 		switch {
 		case check.Code == "daemon" && check.Summary == doctorOwnerStoppedSummary:
-			return doctorSymbol(doctorpkg.StatusFail, colour) + " Paperboat is offline (stopped by you) → run `pb service start`"
+			return doctorSymbol(doctorpkg.StatusFail, colour) + " Paperboat is offline (stopped by you) → run `pb daemon start`"
 		case doctorProblem(check):
 			problems++
 			failed = failed || check.Status == doctorpkg.StatusFail

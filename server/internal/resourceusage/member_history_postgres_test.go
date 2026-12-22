@@ -2,6 +2,7 @@ package resourceusage
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,13 @@ func assertTeamMemberHistory(t *testing.T, store *db.DB, service *Service, suffi
 			}
 		}
 		scope := workspace.Scope{ID: team, TeamID: team}
+		// A plain member gets their own traffic only: the rest names machines they may not reach.
+		if got, err := service.Get(ctx, member, scope, Query{Start: now, End: now.Add(time.Minute)}); err != nil || got.Totals.Bytes != cases[1].want {
+			t.Fatalf("a member's team usage: %+v %v", got.Totals, err)
+		}
+		if _, err := service.Get(ctx, member, scope, Query{Start: now, End: now.Add(time.Minute), ActorAccountID: owner}); !errors.Is(err, workspace.ErrForbidden) {
+			t.Fatalf("a member asked for another member's traffic: %v", err)
+		}
 		for _, c := range cases {
 			got, err := service.Get(ctx, owner, scope, Query{Start: now, End: now.Add(time.Minute), ActorAccountID: c.actor})
 			if !got.Coverage.Native {
@@ -80,7 +88,7 @@ func assertTeamMemberHistory(t *testing.T, store *db.DB, service *Service, suffi
 				t.Fatalf("member usage: totals=%+v resources=%d series=%d err=%v", got.Totals, len(got.Resources), len(got.Series), err)
 			}
 		}
-		got, err := service.Get(ctx, member, scope, Query{Start: now, End: now.Add(time.Minute)})
+		got, err := service.Get(ctx, owner, scope, Query{Start: now, End: now.Add(time.Minute)})
 		if err != nil || got.Totals.Bytes != (Bytes{Upload: 40, Download: 48}) {
 			t.Fatalf("team total=%+v err=%v", got.Totals, err)
 		}

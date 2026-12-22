@@ -597,10 +597,8 @@ func TestSendPrepareAuthFailuresMatchDescriptorRoutePostgres(t *testing.T) {
 }
 
 func TestSendPrepareRouteRegistration(t *testing.T) {
-	// The folded inbox route is refused for both, so prepare must not widen what they can create.
-	if scopedTokenRoute(httptest.NewRequest(http.MethodPost, "/v1/sends/prepare", nil)) {
-		t.Fatal("a scoped token can prepare a send, but it cannot create the inbox request it folds")
-	}
+	// Neither may create the inbox request that prepare folds. A scoped token may prepare: teaminbox.routeTx refuses it
+	// everything but its creator's own machines, which take no request (TestPostgresScopedTokenSendsOnlyWithinItsScope).
 	if recipeRoute(httptest.NewRequest(http.MethodPost, "/v1/sends/prepare", nil), "") {
 		t.Fatal("a recipe session can prepare a send, but it cannot create the inbox request it folds")
 	}

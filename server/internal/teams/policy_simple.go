@@ -134,6 +134,17 @@ type teamPolicy struct {
 	parsed   bool // false: no policy, or a stored file that no longer parses
 }
 
+// compiled is the policy ready for access questions; one that does not parse gives nobody anything.
+func (p teamPolicy) compiled() policy.Compiled {
+	if p.parsed {
+		if c, errs := policy.Compile(p.document, p.inv, policy.Limits{}); len(errs) == 0 {
+			return c
+		}
+	}
+	c, _ := policy.Compile(policy.Document{}, p.inv, policy.Limits{})
+	return c
+}
+
 func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, error) {
 	var p teamPolicy
 	var source string

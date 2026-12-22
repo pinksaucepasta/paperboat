@@ -248,7 +248,7 @@ const (
 )
 
 // localDaemonStopped reports whether err is a Windows command that could not reach the local service. A service
-// that is not installed keeps its own message (pb service install).
+// that is not installed keeps its own message (pb install).
 func localDaemonStopped(err error) bool {
 	return boundedErrorWalk(err, func(e error) bool {
 		connect, stopped := e.(localDaemonConnectError)

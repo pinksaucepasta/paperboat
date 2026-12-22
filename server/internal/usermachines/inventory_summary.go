@@ -30,8 +30,8 @@ func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, 
 	with, predicate, args := inventoryFilter(ctx, account, InventoryOptions{})
 	rows, err := s.db.SQL().QueryContext(ctx, with+`SELECT
  m.state,
- CASE WHEN m.platform='darwin' THEN 'macos' ELSE m.platform END,count(*)`+predicate+` GROUP BY 1,2
- UNION ALL SELECT CASE WHEN s.last_used_at>$10 THEN 'online' ELSE 'offline' END,p.os,count(*)`+phoneFilter("$10")+` GROUP BY 1,2`, append(args, s.phoneSeen())...)
+ CASE WHEN NOT machine_details_visible($1,m.id) THEN '' WHEN m.platform='darwin' THEN 'macos' ELSE m.platform END,count(*)`+predicate+` GROUP BY 1,2
+ UNION ALL SELECT CASE WHEN s.last_used_at>$11 THEN 'online' ELSE 'offline' END,p.os,count(*)`+phoneFilter("$11")+` GROUP BY 1,2`, append(args, s.phoneSeen())...)
 	if err != nil {
 		return MachineSummary{}, err
 	}
@@ -43,7 +43,9 @@ func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, 
 		}
 		out.ByState[state] += n
 		out.Total += n
-		out.ByPlatform[platform] += n
+		if platform != "" { // a machine whose details the account does not see (UserMachine.Reach)
+			out.ByPlatform[platform] += n
+		}
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return MachineSummary{}, err

@@ -31,6 +31,7 @@ type inventoryFlights struct {
 
 type inventoryKey struct {
 	account string
+	token   string // a scoped API token's id: its list is its own (auth.ScopedToken)
 	scoped  bool
 	scope   workspace.Scope
 	opts    string

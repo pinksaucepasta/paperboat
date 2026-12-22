@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -60,14 +61,14 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			machines = viewable
 		}
 		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))
- AND ($5 = '' OR kind = $5)
+ AND ($5 = '' OR kind = $5) AND ($7::text IS NULL OR paperboat.api_token_scope_sees($7, machine_id, ARRAY['recording_view']))
  AND ($6 = '' OR position(lower($6) in lower(machine_name||' '||session_id||' '||id))>0)`
-		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind, f.Q}
+		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind, f.Q, auth.ScopedToken(ctx)}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
- FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $7 OFFSET $8`, append(args, f.Limit, f.Offset)...)
+ FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $8 OFFSET $9`, append(args, f.Limit, f.Offset)...)
 		if err != nil {
 			return err
 		}

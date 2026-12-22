@@ -334,8 +334,10 @@ send's existing offline grace; every other error code is the inbox or
 descriptor route's own code (`transfer_too_large`, `team_inbox_*`,
 `invalid_transfer_intent`, `outside_token_scope`, `outside_recipe_reach`).
 Authentication, scopes and workspace selection are the descriptor route's:
-device bearer, `machines:connect`, no new scope. Scoped API tokens and recipe
-sessions are refused, as for the inbox route; the workspace selector is
+device bearer, `machines:connect`, no new scope. Recipe sessions are refused, as
+for the inbox route. A scoped API token sends only from the machine it signed in
+on to its creator's own machines its scope gives `files` on, so it never creates
+an inbox request; anything else is `outside_token_scope`. The workspace selector is
 validated but does not scope the inbox request.
 Incoming terminal/exec, managed SSH, file receiving, preview/tunnel serving, keep-awake and
 ENV injection default on; a deny rule in the machine's home access policy turns a service off
