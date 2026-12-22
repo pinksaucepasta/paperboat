@@ -232,3 +232,27 @@ func TestAServiceThatWasNotStartedReportsBeforeItReturns(t *testing.T) {
 		t.Fatalf("saved=%d requests=%q", plane.saved(t), plane.asked())
 	}
 }
+
+// Paperboat tells no machine that ENV changed (no machine-events topic moves for it), so a start asks before it uses
+// what the machine holds: a value set just before is used, and a withdrawn grant gives nothing, at the very next start.
+func TestEveryStartSeesTheLastChangeAndAWithdrawnGrant(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	for _, value := range []string{"one", "two", "three"} {
+		if value != "one" {
+			plane.set(value)
+		}
+		values, err := plane.service.EnvironmentForLaunch(plane.launch)
+		if err != nil || !slices.Equal(values, []string{"VALUE=" + value}) {
+			t.Fatalf("the start after setting %q got %q, %v", value, values, err)
+		}
+	}
+	plane.mu.Lock()
+	plane.withdrawn = true
+	plane.mu.Unlock()
+	for range 2 {
+		if values, err := plane.service.EnvironmentForLaunch(plane.launch); err == nil || len(values) != 0 {
+			t.Fatalf("a start after the grant was withdrawn got %d values, %v", len(values), err)
+		}
+	}
+}

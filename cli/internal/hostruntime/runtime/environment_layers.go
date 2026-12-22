@@ -207,6 +207,8 @@ type layerLookup struct {
 // same launch context (its layer context, or its refusal), and the request keeps running to refresh it. Prior art:
 // tailscale keeps running on its last network map while control is unreachable
 // (ipn/ipnlocal/netmapcache/netmapcache.go). Only a network failure falls back to the last answer.
+// Every other launch waits for the answer: no machine-events topic moves when an ENV value or key changes, so a
+// held answer cannot be known to be current, and any validity would let a start miss a value just set or a withdrawn grant.
 // shortcut: kept in memory only, so a restarted host process waits its unproven budget; persist it if that case matters.
 func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, binding envinject.LaunchContext) (api.VaultLayerContext, bool, error) {
 	// The lookup outlives the launch that starts it, so a launch already cancelled must not start one.
