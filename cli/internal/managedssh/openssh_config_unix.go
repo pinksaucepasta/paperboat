@@ -44,7 +44,7 @@ type OpenSSHConfig struct {
 	Targets            []OpenSSHAliasTarget
 }
 
-// OpenSSHConfigResult: Endings are the ones installed, without those the user's own configuration routes (usableEndings).
+// OpenSSHConfigResult is what an install did: Endings are the ones installed, without those the user's own configuration routes (usableEndings).
 type OpenSSHConfigResult struct {
 	Changed bool
 	Endings sshnames.Endings

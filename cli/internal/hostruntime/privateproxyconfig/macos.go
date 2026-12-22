@@ -80,7 +80,7 @@ func (a *MacOSAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessag
 	return json.Marshal(state)
 }
 
-// Other: the user's or company's proxy is on for every network service.
+// Other reports whether the user's or company's proxy is on for every network service.
 func (a *MacOSAdapter) Other(raw json.RawMessage) (bool, error) {
 	var state macState
 	if err := json.Unmarshal(raw, &state); err != nil {

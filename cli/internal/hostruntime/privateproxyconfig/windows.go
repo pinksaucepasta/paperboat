@@ -77,7 +77,7 @@ func (a *WindowsAdapter) Snapshot(ctx context.Context) (resultValue json.RawMess
 	return json.Marshal(windowsState{RegistryValue: v, Other: other})
 }
 
-// Other: a manual proxy or proxy policy, or a PAC that is not Paperboat's.
+// Other reports a manual proxy or proxy policy, or a PAC that is not Paperboat's.
 func (a *WindowsAdapter) Other(raw json.RawMessage) (bool, error) {
 	var s windowsState
 	if err := json.Unmarshal(raw, &s); err != nil {

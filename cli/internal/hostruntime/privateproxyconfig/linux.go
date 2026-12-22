@@ -132,7 +132,7 @@ func (a *LinuxAdapter) read(ctx context.Context, needDesktop bool) (json.RawMess
 	return json.Marshal(linuxState{Mode: strings.TrimSpace(string(mode)), URL: strings.TrimSpace(string(url))})
 }
 
-// Other: a manual proxy, or an automatic one that is not Paperboat's (with no URL it is WPAD).
+// Other reports a manual proxy, or an automatic one that is not Paperboat's (with no URL it is WPAD).
 func (a *LinuxAdapter) Other(raw json.RawMessage) (bool, error) {
 	var s linuxState
 	if err := json.Unmarshal(raw, &s); err != nil {

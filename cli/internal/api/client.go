@@ -132,10 +132,10 @@ func WithHostProof(ctx context.Context) context.Context {
 
 func hostProofRequested(ctx context.Context) bool { v, _ := ctx.Value(hostProofKey{}).(bool); return v }
 
-// SourceMachineID is the enrolled machine this client signs machine proofs for, or "".
 // ServerURL is the server this client talks to.
 func (c *Client) ServerURL() string { return c.baseURL }
 
+// SourceMachineID is the enrolled machine this client signs machine proofs for, or "".
 func (c *Client) SourceMachineID() string { return c.sourceMachineID }
 
 func (c *Client) SetSourceMachineID(machineID string) {
