@@ -961,6 +961,7 @@ catch_all
 cause
 causetext
 cbor
+center
 cert
 certificate
 certificate_action_failed
@@ -1144,6 +1145,7 @@ clienthello
 clients
 clientupdate
 cliout
+clip
 clipboard
 clock
 clock_sanity
@@ -1933,7 +1935,6 @@ domains_unavailable
 don't
 done
 dot
-dots
 down
 downgrade
 download
@@ -2618,6 +2619,7 @@ frozen_paths
 fsync
 full
 full_name
+fullscreen
 fully
 function
 future
@@ -5352,6 +5354,7 @@ principal_valid
 printed
 prior
 priority
+privacy
 privacy_url
 private
 private-key
@@ -7114,7 +7117,6 @@ static
 statistics
 statm
 status
-status-bar
 status_bar
 status_changed
 status_class
@@ -7428,6 +7430,7 @@ temporary
 temporary_state_removed
 terminal
 terminal-capable
+terminal-title
 terminal_access_policy_changed
 terminal_access_required
 terminal_browser_access_policies
@@ -7532,6 +7535,7 @@ them
 theme
 then
 there
+these
 they
 third_party
 third_party_checklist
@@ -8220,6 +8224,7 @@ welcome_invalid
 went
 were
 wfp
+what
 when
 where
 whether

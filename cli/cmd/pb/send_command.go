@@ -36,7 +36,7 @@ func sendCommand() *cobra.Command {
 				return nil
 			}
 			if len(args) == 0 {
-				return localArgumentError("pb send needs a file or folder. For example: `pb send report.pdf --to db`")
+				return localArgumentError("pb send needs a file or folder." + commandExample(command))
 			}
 			return nil
 		}),
