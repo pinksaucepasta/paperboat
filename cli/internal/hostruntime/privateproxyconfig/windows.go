@@ -3,6 +3,7 @@ package privateproxyconfig
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -89,11 +90,21 @@ func (a *WindowsAdapter) Install(ctx context.Context, _ json.RawMessage, pac str
 	if err := a.check(ctx); err != nil {
 		return err
 	}
-	// REG_SZ is encoded by the backend; Kind 1 mirrors the Windows registry API.
-	if err := a.registry.SetAutoConfigURL(ctx, RegistryValue{Exists: true, Kind: 1, Data: []byte(pac)}); err != nil {
-		return err
+	// The first change notice in a profile nobody has signed in to makes WinINET set its own settings up, which drops a
+	// value written just before: read it back, and set it a second time.
+	for range 2 {
+		// REG_SZ is encoded by the backend; Kind 1 mirrors the Windows registry API.
+		if err := a.registry.SetAutoConfigURL(ctx, RegistryValue{Exists: true, Kind: 1, Data: []byte(pac)}); err != nil {
+			return err
+		}
+		if err := a.registry.BroadcastInternetSettingsChanged(ctx); err != nil {
+			return err
+		}
+		if owned, err := a.Owns(ctx, nil, pac); err != nil || owned {
+			return err
+		}
 	}
-	return a.registry.BroadcastInternetSettingsChanged(ctx)
+	return errors.New("Windows did not keep the automatic proxy setting")
 }
 func (a *WindowsAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)

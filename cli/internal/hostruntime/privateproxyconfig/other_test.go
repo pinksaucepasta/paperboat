@@ -44,6 +44,30 @@ func TestWindowsLeavesAnotherProxyInPlace(t *testing.T) {
 	}
 }
 
+// droppingRegistry loses the first drops written values, as WinINET does in a profile nobody has signed in to.
+type droppingRegistry struct {
+	*fakeRegistry
+	drops int
+}
+
+func (r *droppingRegistry) BroadcastInternetSettingsChanged(ctx context.Context) error {
+	if r.drops > 0 {
+		r.drops--
+		r.value = RegistryValue{}
+	}
+	return r.fakeRegistry.BroadcastInternetSettingsChanged(ctx)
+}
+
+func TestWindowsInstallReadsTheSettingBack(t *testing.T) {
+	for drops, kept := range map[int]bool{0: true, 1: true, 2: false} {
+		registry := &droppingRegistry{&fakeRegistry{interactive: true}, drops}
+		manager, _ := New(filepath.Join(t.TempDir(), "j"), NewWindowsAdapter(registry))
+		if err := manager.Install(t.Context(), ownPAC); (err == nil) != kept || registry.value.Exists != kept {
+			t.Fatalf("%d drops: %v %+v", drops, err, registry.value)
+		}
+	}
+}
+
 type fakeGSettings struct {
 	mode, url string
 	writes    int
