@@ -127,9 +127,9 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 		return generation
 	}
 	before := inventory()
-	change("first update report", true, report("iw-op-1", "deferred"))
-	change("same update state rewritten", false, report("iw-op-2", "deferred"))
-	change("update started", true, report("iw-op-3", "activating"))
+	change("first update report", true, report("iw-update-op-1", "deferred"))
+	change("same update state rewritten", false, report("iw-update-op-2", "deferred"))
+	change("update started", true, report("iw-update-op-3", "activating"))
 	if after := inventory(); after != before {
 		t.Fatalf("update reports moved the inventory topic every daemon re-lists on: %d -> %d", before, after)
 	}
