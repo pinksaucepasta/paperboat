@@ -252,8 +252,9 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
-  it) reads as the creator; machine actions (terminal, exec, managed SSH, files) are checked
-  against the scope (`outside_token_scope`); other changes are refused, except the policy's
+  it) reads as the creator, except search, which is refused; machine actions (terminal, exec,
+  managed SSH, files, the Inbox included) are checked against the scope (`outside_token_scope`);
+  other changes are refused, except the policy's
   explain/validate, revoking API tokens and the connection plumbing pb needs (including the
   session's own E2EE endpoint certificate). No request made
   with an API token, directly or through its session, can create an API token (403 `forbidden`).

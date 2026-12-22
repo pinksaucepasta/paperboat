@@ -7813,7 +7813,7 @@ export interface paths {
         };
         /**
          * Search everything the reader can open in a workspace
-         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. Ask again with type and a larger limit for more of one type.
+         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
          */
         get: operations["get_v1_search"];
         put?: never;
@@ -35176,6 +35176,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     get_v1_workspace_policy: {

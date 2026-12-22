@@ -1685,6 +1685,7 @@ delimiter
 deliver
 delivered
 delivered_mbit_total
+deliveries
 delivery
 delivery_client_id
 delivery_generation
@@ -2136,6 +2137,7 @@ end_update
 ended
 ended_announcements
 ended_at
+ended_deliveries
 ended_publications
 ended_sessions
 ended_total
@@ -2827,6 +2829,7 @@ heartbeat_stale
 heartbeats
 held
 held_back
+held_deliveries
 held_since
 hello
 help
@@ -6665,7 +6668,9 @@ sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
 search
+search_burst
 search_path
+search_per_minute
 seat
 seat_required
 seat_state

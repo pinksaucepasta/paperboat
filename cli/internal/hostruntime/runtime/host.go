@@ -116,7 +116,9 @@ type HostDependencies struct {
 	NativeWorkerEpoch uint64
 	Capabilities      server.CapabilityGate
 	// RecordingControl builds the team recordings controller over the host's sessions.
-	StoredFiles      func(*filetransfer.Service) (Service, error)
+	StoredFiles func(*filetransfer.Service) (Service, error)
+	// FileTransfers is given the host's transfers once they exist.
+	FileTransfers    func(*filetransfer.Service)
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
 }
 
@@ -330,6 +332,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	})
 	if err != nil {
 		return nil, err
+	}
+	if dependencies.FileTransfers != nil {
+		dependencies.FileTransfers(transferService)
 	}
 	var storedControl Service
 	if dependencies.StoredFiles != nil {

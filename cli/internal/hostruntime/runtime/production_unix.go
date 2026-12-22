@@ -441,6 +441,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	dependencies.FileTransfers = revocationRefresh.held.Store
 	dependencies.StoredFiles = productionStoredFiles(controlURL, runtimeConfig.StateRoot, transport, managedSSHIdentity, machineRegistration, operationID, machineEvents)
 	dependencies.RecordingControl = productionRecordingControl(controlURL, runtimeConfig.StateRoot, transport, renewingTokens, operationID, machineEvents, offlineAudit)
 	if len(ownerDependencies) != 0 {

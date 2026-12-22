@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
-import { api, type Data } from "@/lib/api"
+import { api, ApiError, type Data } from "@/lib/api"
 
 export type SearchGroup = Data<"/v1/search">["groups"][number]
 export type SearchType = SearchGroup["type"]
@@ -23,6 +23,9 @@ export const searchQuery = (workspace: string, q: string, types: SearchType[] = 
     // The last answer stays (narrowed to the new text by the palette) until the next one is here.
     placeholderData: keepPreviousData,
     staleTime: 15_000,
+    // Too many searches: wait as long as the server says and ask again, still "Searching…" to the person.
+    retry: (failures, error) => failures < 3 && error instanceof ApiError && error.status === 429,
+    retryDelay: (_, error) => (error instanceof ApiError && error.retryAfterMs) || 1000,
   })
 
 const id = encodeURIComponent

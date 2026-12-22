@@ -162,6 +162,9 @@ export async function startNetworkStub() {
       assigned_ip: "127.100.1.9",
       exit_node_offered: state.exit,
       last_seen_at: iso(5_000),
+      runtime_versions: { paperboatd: "1.4.0" },
+      platform: "linux",
+      architecture: "arm64",
     })
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {

@@ -270,14 +270,19 @@ func missingOperand(command *cobra.Command, values []string) error {
 	if len(values) >= len(operands) {
 		return nil
 	}
+	return localArgumentError(fmt.Sprintf("%s needs %s.", command.CommandPath(), operands[len(values)]) + commandExample(command))
+}
+
+// commandExample is the first example with an argument from the command's help. Error texts take examples from there:
+// a word written in one, such as a machine name, would count as safe to keep in error reports (tools/error-words.py).
+func commandExample(command *cobra.Command) string {
 	path := command.CommandPath()
-	message := fmt.Sprintf("%s needs %s.", path, operands[len(values)])
 	for _, line := range strings.Split(command.Example, "\n") {
 		if line = strings.TrimSpace(line); strings.HasPrefix(line, path+" ") {
-			return localArgumentError(message + " For example: `" + line + "`")
+			return " For example: `" + line + "`"
 		}
 	}
-	return localArgumentError(message + fmt.Sprintf(" Run `%s --help` for its form.", path))
+	return fmt.Sprintf(" Run `%s --help` for its form.", path)
 }
 
 var (

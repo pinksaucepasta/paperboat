@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -198,12 +200,13 @@ func userMachineInboxDelete(machines inboxAuthority, inbox InboxAPI) http.Handle
 // inboxAppSender holds an Inbox file for one of the actor's apps (*usermachines.Service).
 type inboxAppSender interface {
 	inboxAuthority
-	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error)
-	RecordInboxAppDelivery(ctx context.Context, userID, appID, machineID, deliveryID string, size int64) error
+	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error)
+	RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error
+	FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error
 }
 
 // inboxSendToApp sends one Inbox file to an app of the account: the machine that has the file holds a copy for the app,
-// which collects it from there. A copy whose record fails is never listed, and the machine drops it when it expires.
+// which collects it from there. A send that fails gives its delivery back, and the machine drops a copy that has none.
 func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -221,15 +224,29 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 		request := inboxRequest(r, p.User.ID)
 		request.AppID = body.AppID
 		var err error
-		if request.DeliveryID, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
+		if request.DeliveryID, request.MaxBytes, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
 			return
+		}
+		giveBack := func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+			defer cancel()
+			if err := machines.FinishAppDelivery(ctx, p.User.ID, body.AppID, request.DeliveryID); err != nil && !errors.Is(err, usermachines.ErrNotFound) {
+				slog.WarnContext(ctx, "an unused app delivery stays until it expires", "delivery_id", request.DeliveryID, "error", err.Error())
+			}
 		}
 		size, err := inbox.Hold(r.Context(), request)
 		if err != nil {
+			giveBack()
+			if errors.Is(err, inboxdispatch.ErrFileTooLarge) {
+				writeErrorDetails(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("This file is over the %d bytes this sends. Send it from the machine with pb send --unlimited.", request.MaxBytes), map[string]any{"max_bytes": request.MaxBytes})
+				return
+			}
 			writeInboxDispatchError(w, r, err)
 			return
 		}
-		if writeAppDeliveryError(w, r, machines.RecordInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID, request.DeliveryID, size)) {
+		if err := machines.RecordInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.DeliveryID, size); err != nil {
+			giveBack()
+			writeAppDeliveryError(w, r, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: usermachines.BrowserAppDelivery{DeliveryID: request.DeliveryID, MachineID: request.MachineID}})

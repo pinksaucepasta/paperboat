@@ -17,6 +17,7 @@ import (
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -27,7 +28,8 @@ import (
 const (
 	searchDefaultLimit = 5
 	searchMaximumLimit = 50
-	searchParallel     = 4 // database connections one search may hold at a time
+	searchParallel     = 4 // lists one search asks at a time
+	searchConnections  = 8 // database connections all searches together may hold, of the pool every request shares
 	searchWait         = 5 * time.Second
 )
 
@@ -110,7 +112,7 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.Domains != nil, "domain", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.Domains.Search(ctx, s.account, s.q)
+		list, err := opts.Domains.Search(ctx, s.account, s.q, s.limit+1)
 		out := []searchItem{}
 		for _, d := range list {
 			out = append(out, searchItem{ID: d.ID, Name: d.Hostname})
@@ -200,11 +202,17 @@ func hostOf(endpoint string) string {
 // in is absent; one that failed or took too long is in failed, and the others still answer.
 func search(opts Options) http.HandlerFunc {
 	sources := searchSources(opts)
+	limiter := ratelimit.New(opts.Config.RateLimits.SearchPerMinute, opts.Config.RateLimits.SearchBurst, opts.Config.RateLimits.MaxClients)
+	connections := make(chan struct{}, searchConnections)
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		if ok, wait := limiter.Allow("search:" + p.User.ID); !ok {
+			writeRateLimited(w, r, wait)
 			return
 		}
 		values, wanted := r.URL.Query(), sources
@@ -239,6 +247,11 @@ func search(opts Options) http.HandlerFunc {
 					}
 					<-slots
 				}()
+				select {
+				case connections <- struct{}{}:
+					defer func() { <-connections }()
+				case <-ctx.Done():
+				}
 				if errs[i] = ctx.Err(); errs[i] == nil {
 					found[i], errs[i] = source.find(ctx, query)
 				}

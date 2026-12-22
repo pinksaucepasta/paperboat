@@ -73,6 +73,8 @@ type Request struct {
 	IdempotencyKey string
 	// AppID and DeliveryID, for Hold: the app the file is held for and the delivery it collects it under.
 	AppID, DeliveryID string
+	// MaxBytes, for Hold: the largest file the machine may copy.
+	MaxBytes int64
 	// TeamID is the selected team workspace, empty for Personal.
 	TeamID sql.NullString
 }
@@ -393,6 +395,7 @@ func (d *Dispatcher) sign(found route, class, scope string, request Request) (st
 	}
 	if class == "inbox_hold" {
 		input.SessionID, input.DeliveryClientID = request.DeliveryID, request.AppID
+		input.TransferMode, input.MaxBytes = mint.TransferModeAutomatic, request.MaxBytes
 	}
 	if class == "inbox_list" {
 		input.ResourceKind, input.ResourceID = mint.InboxListResourceKind, request.MachineID

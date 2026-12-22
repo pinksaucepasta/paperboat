@@ -107,7 +107,7 @@ func TestOpenStreamsTheFileWithABoundSingleUseCredential(t *testing.T) {
 func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
 	answer, body := http.StatusOK, `{"size":11}`
 	machine := &fakeMachine{handler: func(w http.ResponseWriter, r *http.Request, claims mint.CredentialClaims) {
-		if r.URL.Path != "/v1/inbox-files/0123456789abcdef" || claims.DeliveryClientID != "app_1" || claims.SessionID != "delivery_1" || claims.ResourceID != "0123456789abcdef" {
+		if r.URL.Path != "/v1/inbox-files/0123456789abcdef" || claims.DeliveryClientID != "app_1" || claims.SessionID != "delivery_1" || claims.MaxBytes != 2000 || claims.ResourceID != "0123456789abcdef" {
 			t.Errorf("path=%s claims=%+v", r.URL.Path, claims)
 		}
 		w.WriteHeader(answer)
@@ -115,7 +115,7 @@ func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
 	}}
 	dispatcher, _ := dispatcherFor(t, machine)
 	hold := request()
-	hold.AppID, hold.DeliveryID = "app_1", "delivery_1"
+	hold.AppID, hold.DeliveryID, hold.MaxBytes = "app_1", "delivery_1", 2000
 	if size, err := dispatcher.Hold(t.Context(), hold); err != nil || size != 11 {
 		t.Fatalf("size=%d err=%v", size, err)
 	}

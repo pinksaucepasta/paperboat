@@ -10,7 +10,8 @@ import (
 
 // CanManageInbox says whether the actor may read and delete a machine's Paperboat Inbox: its owner,
 // or an owner or admin of the team that owns it, in the selected workspace. File names are private,
-// so everyone else (and a machine that does not exist) is ErrNotFound. The Inbox itself is never
+// so everyone else (and a machine that does not exist) is ErrNotFound; an API token or recipe session
+// also needs files on that machine in its scope or reach. The Inbox itself is never
 // stored here: the machine answers live.
 func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID string) error {
 	_, teamID := workspaceTeamArgument(ctx)
@@ -21,7 +22,10 @@ func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID stri
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return heldToCredential(ctx, s.db.Queries(), userMachineID, "files")
 }
 
 // InboxStream mints the app's native stream to a machine whose Inbox it manages. It is an app collection credential

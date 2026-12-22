@@ -194,7 +194,7 @@ func TestHomeLoadsOnceAndRefreshesFromTheLocalService(t *testing.T) {
 		t.Fatalf("requests = %v", got)
 	}
 	for range 3 {
-		if err := home.refresh(t.Context()); err != nil {
+		if err := home.refresh(command.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -202,7 +202,7 @@ func TestHomeLoadsOnceAndRefreshesFromTheLocalService(t *testing.T) {
 		t.Fatalf("status from the local service: online=%v, requests=%v", home.snapshot().machines[0].Online, requests())
 	}
 	home.expire()
-	if err := home.refresh(t.Context()); err != nil || len(requests()) != 6 {
+	if err := home.refresh(command.Context()); err != nil || len(requests()) != 6 {
 		t.Fatalf("an expired view was not reloaded: %v, %v", err, requests())
 	}
 }

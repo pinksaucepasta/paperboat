@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
 // A send to an app is held on the sender's own machine for exactly that app; only that app lists and collects
@@ -221,6 +224,27 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&waiting); err != nil || waiting != maxAppDeliveries {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
+	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
+	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
+	}
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
+		t.Fatal(err)
+	}
+	f.service.fileTransferPolicy.RetentionSeconds = 604800
+	f.service.fileTransferPolicy.AutomaticMaxBatchBytes = 2000
+	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	if err != nil || maxBytes != 2000 {
+		t.Fatalf("an Inbox send up to %d bytes, %v; want the policy's Automatic bound", maxBytes, err)
+	}
+	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
+		t.Fatal(err)
+	}
+	var size int64
+	var lasts float64
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT total_bytes,extract(epoch FROM expires_at-now()) FROM paperboat.app_deliveries WHERE id=$1`, id).Scan(&size, &lasts); err != nil || size != 42 || lasts < 600000 {
+		t.Fatalf("the recorded send: %d bytes for %v s, %v", size, lasts, err)
+	}
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='app_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
 		t.Fatalf("app_deliveries has no user_id index for the users cascade: %v", err)
@@ -380,5 +404,94 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	over := TransferIntent{Mode: "automatic", DeclaredBytes: f.service.fileTransferPolicy.AutomaticMaxBatchBytes + 1}
 	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, app, sessions["own"], 1, over); !errors.As(err, &tooLarge) {
 		t.Fatalf("an automatic send over the bound: %v", err)
+	}
+}
+
+// Whoever loses files access to a machine no longer sees its name, or that anything waits on it, and their deliveries go.
+func TestAppDeliveriesEndWithAccessToTheirMachinePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	app := "app_leaver_" + f.suffix
+	addCLISession(t, f, app, mate, "app")
+	now := time.Now().UTC()
+	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_leaver", 2, 10, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 2 || len(got.WaitingOn) != 1 {
+		t.Fatalf("a member's app = %+v, %v", got, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.teamOne, mate); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 0 || got.WaitingBytes != 0 || len(got.WaitingOn) != 0 {
+		t.Errorf("after the access ended the app still shows %+v, %v", got, err)
+	}
+	if list, err := f.service.AppDeliveries(f.ctx, mate, app); err != nil || len(list) != 0 {
+		t.Errorf("after the access ended the app lists %+v, %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d deliveries are left, %v", left, err)
+	}
+}
+
+// A machine that names what it holds for apps hears which of it nobody can collect: an app that signed out, a person who
+// lost the machine, and a copy whose send was never recorded. What still waits, and what is not an app's, stays.
+func TestMachineHearsWhichHeldDeliveriesEndedPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	app, removed, leaver, desktop := "app_keep_"+f.suffix, "app_gone_"+f.suffix, "app_left_"+f.suffix, "desktop_held_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, removed, f.account, "app")
+	addCLISession(t, f, leaver, mate, "app")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	hold := func(account, app string) operationrevocation.HeldDelivery {
+		t.Helper()
+		id, err := f.service.holdAppDelivery(f.ctx, account, app, f.machine, "fb_"+app, 1, 1, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return operationrevocation.HeldDelivery{AppID: app, DeliveryID: id}
+	}
+	kept, gone, left := hold(f.account, app), hold(f.account, removed), hold(mate, leaver)
+	unrecorded := operationrevocation.HeldDelivery{AppID: app, DeliveryID: "delivery_unrecorded"}
+	held := []operationrevocation.HeldDelivery{kept, gone, left, unrecorded, {AppID: desktop, DeliveryID: "ses_terminal"}, {AppID: "app_unknown", DeliveryID: "delivery_unknown"}}
+	edge := controlplane.NewEdgeService(f.store, "")
+	ask := func(environment string) []string {
+		t.Helper()
+		ended, err := edge.UncollectableDeliveries(f.ctx, environment, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(ended)
+		return ended
+	}
+	if ended := ask("env_" + f.suffix); !slices.Equal(ended, []string{unrecorded.DeliveryID}) {
+		t.Fatalf("while everyone has access: %v", ended)
+	}
+	for query, args := range map[string][]any{
+		`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`: {removed},
+		`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`:     {f.teamOne, mate},
+	} {
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ended := ask("env_nobody"); len(ended) != 0 {
+		t.Fatalf("another machine heard %v", ended)
+	}
+	want := []string{gone.DeliveryID, left.DeliveryID, unrecorded.DeliveryID}
+	slices.Sort(want)
+	if ended := ask("env_" + f.suffix); !slices.Equal(ended, want) {
+		t.Fatalf("ended = %v, want %v", ended, want)
+	}
+	var rows int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE source_machine_id=$1`, f.machine).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d deliveries are left, %v; want the kept one", rows, err)
+	}
+	if _, err := edge.UncollectableDeliveries(f.ctx, "env_"+f.suffix, make([]operationrevocation.HeldDelivery, operationrevocation.MaxHeldDeliveries+1)); err == nil {
+		t.Fatal("an unbounded list was accepted")
 	}
 }
