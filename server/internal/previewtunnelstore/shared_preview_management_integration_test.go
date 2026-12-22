@@ -132,9 +132,9 @@ func checkPreviewAccessChange(t *testing.T, ctx context.Context, store *Store, d
 		}
 	}
 	exec(`INSERT INTO paperboat.browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,preview_owner_session_id,owner_account_id,access_mode,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,route_id,viewer_policy_generation)
-VALUES($1,sha256($1::bytea),$2,'pm.preview.example.test','preview',$3,1,'session',$2,'private','ts_'||$1,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour',$3,1)`, "grant_"+preview, owner, preview)
+VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','preview',$3,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour',$3,1)`, "grant_"+preview, owner, preview)
 	exec(`INSERT INTO paperboat.browser_machine_credentials(credential_id,token_hash,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,owner_account_id,access_mode,issued_at,expires_at)
-VALUES($1,sha256($1::bytea),$2,'pm.preview.example.test','preview',$3,$3,'use',1,$2,'private',now(),now()+interval '1 minute')`, "cred_"+preview, owner, preview)
+VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','preview',$3,$3,'use',1,$2,'private',now(),now()+interval '1 minute')`, "cred_"+preview, owner, preview)
 	set := func(asker, mode, event string) (PreviewLeaseRecord, error) {
 		return store.SetPreviewAccessV1(ctx, SetPreviewAccessV1Input{ManagementAccountID: asker, AccountID: owner, PreviewID: preview, AccessMode: mode,
 			AuditEventID: event + preview, ActorID: asker, ActorType: "user", CorrelationID: "cor_" + preview, RequestID: "req_" + preview, Now: now})

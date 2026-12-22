@@ -42,8 +42,8 @@ func TestOnlyThePersonsOwnOnlineMachineIsAskedForATunnelOnPostgres(t *testing.T)
 		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active')`, user, "workos_"+user, user+"@example.test")
 		defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, user)
 	}
-	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key,online)
- VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',$1,true)`, machine, owner, "env_"+machine)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online)
+ VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true)`, machine, owner, "env_"+machine)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 
