@@ -20,7 +20,9 @@ pb preview stop preview_abc123
 ```
 
 - `--background` returns when the link is ready. Without it the command runs until it is stopped.
-- `--ttl 2h` ends the link by itself.
+- `--ttl 2h` ends the link by itself; the most is 24h. The link shows the app as it is now, so a change needs no new one.
+- Start the app so that it runs on after your command ends, or the link shows "App not responding".
+- The person opens a private link in any browser, also on their phone, signed in to the same Paperboat account.
 - For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
 - `pb preview make-permanent preview_abc123 --name web` keeps the same link as a tunnel.
