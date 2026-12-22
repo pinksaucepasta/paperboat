@@ -7,7 +7,7 @@ export const parseMachineTab = (value: string | null | undefined): MachineTab =>
 type TabCount = { total: number | undefined; isError: boolean }
 
 /**
- * The tabs to show, in order. A user who never used recipes sees no Recipe machines tab, unless a search or filter is on,
+ * The tabs to show, in order. A user who never used recipes sees no From recipes tab, unless a search or filter is on,
  * the tab is the one selected, or its list failed to load.
  */
 export function shownTabs(selected: MachineTab, searching: boolean, recipes: TabCount): MachineTab[] {

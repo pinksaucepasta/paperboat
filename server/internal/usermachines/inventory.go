@@ -111,7 +111,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 			if phone {
 				phoneIDs = append(phoneIDs, id)
 			}
-			// The recipe each machine was paired from (the console's Recipe machines tab), read in the page's own query.
+			// The recipe each machine was paired from (the console's From recipes tab), read in the page's own query.
 			if recipe != "" {
 				recipes[id] = recipe
 			}

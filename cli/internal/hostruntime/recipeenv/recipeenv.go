@@ -705,7 +705,7 @@ func (s *Service) fetch(ctx context.Context, binding Binding) (machineRecipe, st
 func finalAnswer(status int, code string) string {
 	switch {
 	case status == http.StatusNotFound && code == "not_recipe_machine":
-		return "this machine is not a recipe machine"
+		return "this machine was not set up by a recipe"
 	case status == http.StatusNotFound && code == "recipe_revoked":
 		return "the recipe was revoked"
 	case status == http.StatusUnauthorized && code == "machine_not_active":

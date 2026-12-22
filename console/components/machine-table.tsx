@@ -69,7 +69,7 @@ export function MachineTable() {
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
-  const titles = { direct: "Machines", recipes: "Recipe machines" }
+  const titles = { direct: "Machines", recipes: "From recipes" }
   const totals = { direct: direct.data?.total, recipes: recipe.data?.total }
   const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
     id,
