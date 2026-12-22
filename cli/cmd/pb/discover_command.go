@@ -112,7 +112,11 @@ func publishHint(alias string, n api.Neighbor) string {
 	hint := "pb service publish " + alias + " " + n.IP + " --name " + defaultServiceName(serviceTarget{kind: wire.KindHost, target: n.IP}, n.Names)
 	var ports []string
 	for _, s := range n.MDNSServices {
-		ports = append(ports, strconv.Itoa(s.Port))
+		port := strconv.Itoa(s.Port)
+		if strings.HasSuffix(s.Type, "._udp") {
+			port += "/udp"
+		}
+		ports = append(ports, port)
 	}
 	if canonical, err := canonicalPorts(strings.Join(ports, ",")); len(ports) > 0 && err == nil {
 		hint += " --ports " + canonical

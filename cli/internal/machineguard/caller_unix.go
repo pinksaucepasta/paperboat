@@ -84,7 +84,7 @@ var callerRefusals struct {
 const maxLoggedRefusals = 64
 
 // refuseCaller counts a refused caller and says who it was and why, in words for a person.
-func refuseCaller(accepted net.Conn, uid uint32, cause error) {
+func refuseCaller(to net.Addr, uid uint32, cause error) {
 	reason := attributionRefusalReason(cause)
 	who := fmt.Sprintf("a program of user id %d", uid)
 	why := fmt.Sprintf("only programs of user id %d, whom Paperboat runs as, may use its private addresses", os.Geteuid())
@@ -95,7 +95,7 @@ func refuseCaller(accepted net.Conn, uid uint32, cause error) {
 	default:
 		who, why = "a program", "the kernel does not say which user it belongs to"
 	}
-	text := fmt.Sprintf("%s was kept from %s: %s", who, accepted.LocalAddr(), why)
+	text := fmt.Sprintf("%s was kept from %s: %s", who, to, why)
 	gatewayRefusals.Lock()
 	gatewayRefusals.counts[reason]++
 	gatewayRefusals.Unlock()

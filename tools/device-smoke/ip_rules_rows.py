@@ -170,7 +170,7 @@ def main():
     try:
         cleanup.append(machine.start_origin(ORIGIN_PORT, 'ip-rules-app'))
         if args.kind == 'tunnel':
-            created = good('tunnel', 'create', name, '--port', ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
+            created = good('tunnel', 'create', name, '--port', ORIGIN_PORT, '--ttl', '30m', '--wait', '--timeout', '90s', timeout=200)
             resource['id'], resource['url'] = created['tunnel']['id'], created['tunnel']['stable_endpoint']
 
             def delete():
@@ -298,9 +298,9 @@ def main():
             # a public TCP tunnel is a paid feature (a Free workspace is refused): it runs on the paid workspace; TLS stays on the default one
             ws = ['--workspace', PAID_WORKSPACE] if mode == 'tcp' else []
             if mode == 'tcp':
-                made = good(*ws, 'tunnel', 'create', suffix, '--from', 'tcp://127.0.0.1:' + ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
+                made = good(*ws, 'tunnel', 'create', suffix, '--from', 'tcp://127.0.0.1:' + ORIGIN_PORT, '--ttl', '30m', '--wait', '--timeout', '90s', timeout=200)
             else:
-                made = good('tunnel', 'create', suffix, '--port', ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
+                made = good('tunnel', 'create', suffix, '--port', ORIGIN_PORT, '--ttl', '30m', '--wait', '--timeout', '90s', timeout=200)
             tid = made['tunnel']['id']
 
             def remove():

@@ -125,24 +125,7 @@ func TestWindowsProtectedGuardAcceptance(t *testing.T) {
 	if err != nil || status.LoopbackCIDR != "127.100.0.0/16" || status.Version == "" {
 		t.Fatalf("guard status=%+v err=%v", status, err)
 	}
-	_ = os.Remove(windowsProbeResult)
-	if err = os.WriteFile(windowsProbeRequest, []byte("probe"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(windowsProbeRequest)
-	defer os.Remove(windowsProbeResult)
-	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		result, readErr := os.ReadFile(windowsProbeResult)
-		if readErr == nil {
-			if string(result) != "denied" {
-				t.Fatalf("LocalSystem cross-owner probe result %q", result)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("LocalSystem cross-owner probe did not finish")
-		}
-	}
+	windowsSystemProbe(t, "tcp")
 	accepted := make(chan error, 1)
 	go func() {
 		conn, e := listener.Accept()
@@ -185,7 +168,32 @@ func TestWindowsProtectedGuardAcceptance(t *testing.T) {
 	if err = <-accepted; err != nil {
 		t.Fatal(err)
 	}
+	checkUDPLease(t, client, "taskguard.local.example.test", ip, windowsAcceptancePort(), func(string) { windowsSystemProbe(t, "udp") })
 }
+
+// windowsSystemProbe has the guard's test process ask the protected address as LocalSystem, which must not reach it.
+func windowsSystemProbe(t *testing.T, protocol string) {
+	t.Helper()
+	_ = os.Remove(windowsProbeResult)
+	if err := os.WriteFile(windowsProbeRequest, []byte(protocol), 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(windowsProbeResult)
+	defer os.Remove(windowsProbeRequest)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		result, err := os.ReadFile(windowsProbeResult)
+		if err == nil && len(result) > 0 {
+			if string(result) != protocol+" denied" {
+				t.Fatalf("LocalSystem cross-owner probe result %q", result)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("LocalSystem cross-owner probe did not finish")
+		}
+	}
+}
+
 func TestWindowsProtectedGuardSystemDenied(t *testing.T) {
 	if os.Getenv("PAPERBOAT_WINDOWS_GUARD_SYSTEM_PROBE") != "1" {
 		t.Skip("requires LocalSystem probe")
@@ -240,14 +248,17 @@ func TestWindowsGuardServerProcess(t *testing.T) {
 				cancel()
 				return
 			}
-			if _, err := os.Stat(windowsProbeRequest); err == nil {
-				conn, dialErr := net.DialTimeout("tcp4", net.JoinHostPort(windowsAcceptanceIP, strconv.Itoa(windowsAcceptancePort())), 500*time.Millisecond)
-				if dialErr == nil {
+			if protocol, err := os.ReadFile(windowsProbeRequest); err == nil && len(protocol) > 0 {
+				address, answer := net.JoinHostPort(windowsAcceptanceIP, strconv.Itoa(windowsAcceptancePort())), " denied"
+				if string(protocol) == "udp" {
+					if _, err = askUDP(address, "foreign"); err == nil {
+						answer = " allowed"
+					}
+				} else if conn, err := net.DialTimeout("tcp4", address, 500*time.Millisecond); err == nil {
 					conn.Close()
-					_ = os.WriteFile(windowsProbeResult, []byte("allowed"), 0600)
-				} else {
-					_ = os.WriteFile(windowsProbeResult, []byte("denied"), 0600)
+					answer = " allowed"
 				}
+				_ = os.WriteFile(windowsProbeResult, append(protocol, answer...), 0600)
 			}
 			time.Sleep(20 * time.Millisecond)
 		}

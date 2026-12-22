@@ -26,9 +26,12 @@ enum MachineAction {
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
 class MachineName extends StatelessWidget {
-  const MachineName(this.machine, {super.key});
+  const MachineName(this.machine, {super.key, this.letters = DotLetters.small});
 
   final Machine machine;
+
+  /// [DotLetters.mixed] in a list that also names phones.
+  final DotLetters letters;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +50,7 @@ class MachineName extends StatelessWidget {
           message: machineStatus(machine, DateTime.now()),
           child: Semantics(
             label: machine.online ? 'Connected' : 'Offline',
-            child: StatusDot(on: machine.online),
+            child: StatusDot(on: machine.online, letters: letters),
           ),
         ),
       ],
@@ -65,7 +68,6 @@ class MachineRow extends StatefulWidget {
     required this.onTap,
     required this.onAction,
     this.openTerminals = 0,
-    this.actions,
   });
 
   final Machine machine;
@@ -75,9 +77,6 @@ class MachineRow extends StatefulWidget {
   /// Terminals open on this device for the machine.
   final int openTerminals;
 
-  /// What the menu holds, when that is not all a machine offers.
-  final List<MachineAction>? actions;
-
   @override
   State<MachineRow> createState() => _MachineRowState();
 }
@@ -86,16 +85,11 @@ class _MachineRowState extends State<MachineRow> {
   final _menu = GlobalKey<PopupMenuButtonState<MachineAction>>();
 
   /// The line under the name and its colour; null for a plain address.
-  (String, Color?)? _note(
-    Machine m,
-    ColorScheme cs,
-    List<MachineAction> actions,
-  ) {
+  (String, Color?)? _note(Machine m, ColorScheme cs) {
     if (!m.online || m.state == 'pending' || m.state == 'revoked') {
       return (machineStatus(m, DateTime.now()), null);
     }
-    // Nothing is wrong with a device that offers no terminal.
-    if (!actions.contains(MachineAction.terminal)) return null;
+    if (m.phone != null) return null; // it has no terminal to miss
     final why = blockedWord(m.terminalWhy);
     return why == null ? null : (why, cs.warning);
   }
@@ -107,20 +101,16 @@ class _MachineRowState extends State<MachineRow> {
     final text = Theme.of(context).textTheme;
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final name = machine.dnsName ?? machine.address;
-    final actions =
-        widget.actions ??
-        [
-          MachineAction.terminal,
-          MachineAction.browser,
-          MachineAction.files,
-          MachineAction.details,
-          if (machine.canManage) ...[
-            MachineAction.rename,
-            MachineAction.changeIcon,
-          ],
-          if (name != null) MachineAction.copyName,
-        ];
-    final note = _note(machine, cs, actions);
+    final phone = machine.phone;
+    final actions = [
+      if (phone == null) ...[MachineAction.terminal, MachineAction.browser],
+      if (phone == null || !phone.own) MachineAction.files,
+      MachineAction.details,
+      if (machine.canManage) MachineAction.rename,
+      if (machine.canManage && phone == null) MachineAction.changeIcon,
+      if (name != null) MachineAction.copyName,
+    ];
+    final note = _note(machine, cs);
     return TapRow(
       onTap: widget.onTap,
       onLongPress: () => _menu.currentState?.showButtonMenu(),
@@ -160,7 +150,8 @@ class _MachineRowState extends State<MachineRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MachineName(machine),
+                // The Machines list holds this phone too, with a name of its own.
+                MachineName(machine, letters: DotLetters.mixed),
                 if (note != null)
                   Text(note.$1, style: muted?.copyWith(color: note.$2))
                 else if (name != null)

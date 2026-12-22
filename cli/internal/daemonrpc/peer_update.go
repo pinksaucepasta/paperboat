@@ -14,12 +14,14 @@ type PeerUpdate struct {
 	Online        bool
 	Approved      bool
 	ExportedPorts []int32
+	// UDPPorts are the UDP ports it exports; the ones above are TCP.
+	UDPPorts []int32
 	// Services are the machine's published LAN hosts this computer serves locally: host services, then subnets' hosts.
 	Services []ServiceUpdate
 }
 
 // ServiceUpdate is one published LAN host: its name label (lanaddr.HostLabels for a subnet's host), the server's
-// preferred local address and its canonical known port set ("22,80,8000-8100"; empty: no ports yet).
+// preferred local address and its canonical known port set ("22,80,8000-8100,53/udp"; empty: no ports yet).
 type ServiceUpdate struct {
 	ID, Name, Address, Ports string
 	SubnetHost               bool
@@ -64,6 +66,13 @@ func (p *PeerUpdate) GetExportedPorts() []int32 {
 	return p.ExportedPorts
 }
 
+func (p *PeerUpdate) GetUDPPorts() []int32 {
+	if p == nil {
+		return nil
+	}
+	return p.UDPPorts
+}
+
 // Clone is an independent copy.
 func (p *PeerUpdate) Clone() *PeerUpdate {
 	if p == nil {
@@ -71,6 +80,7 @@ func (p *PeerUpdate) Clone() *PeerUpdate {
 	}
 	copied := *p
 	copied.ExportedPorts = slices.Clone(p.ExportedPorts)
+	copied.UDPPorts = slices.Clone(p.UDPPorts)
 	copied.Services = slices.Clone(p.Services)
 	return &copied
 }

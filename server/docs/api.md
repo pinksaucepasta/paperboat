@@ -59,9 +59,9 @@ capabilities enabled by default.
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require
 `machines:read`; native connection descriptors and readiness require `machines:connect`.
-`GET /v1/apps` (the account's signed-in phones and TVs, paged by `limit`, `q` and `cursor`)
-also answers a console session, and a raw `pbat_` API token reads it as its creator, as a
-CLI session does.
+`GET /v1/machines` lists the account's signed-in phones with its computers in the personal
+workspace; a phone carries `phone`, and a route that needs a terminal, command, port or
+tunnel answers 409 `machine_is_a_phone` for one.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.
@@ -431,7 +431,7 @@ unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the
 (409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
 that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
 the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
-`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100`); there is
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100,53/udp`); there is
 no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The

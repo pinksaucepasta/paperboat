@@ -133,7 +133,7 @@ void main() {
     await pumpApp(tester, core);
     await openSettings(tester);
     expect(find.text('Appearance'), findsOneWidget);
-    core.emit(const SessionEvent('This device was signed out. Sign in again.'));
+    core.emit(const SessionEvent('This phone was signed out. Sign in again.'));
     await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
   });
@@ -175,7 +175,7 @@ void main() {
     await reveal(tester, find.text('Sign out'));
     await tester.tap(find.text('Sign out'));
     await settle(tester);
-    expect(find.text('Sign out of Paperboat on this device?'), findsOneWidget);
+    expect(find.text('Sign out of Paperboat on this phone?'), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
     await settle(tester);
@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Sign in to Paperboat'), findsNothing);
   });
 
-  testWidgets('the VPN address lives under This device, not on the home', (
+  testWidgets('the VPN address lives under This phone, not on the home', (
     tester,
   ) async {
     final core = FakeCore();
@@ -226,12 +226,12 @@ void main() {
     expect(find.text('Copied VPN address'), findsOneWidget);
   });
 
-  testWidgets('This device can be renamed from Settings', (tester) async {
+  testWidgets('This phone can be renamed from Settings', (tester) async {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openSettings(tester);
     expect(find.text('Pixel 9'), findsOneWidget);
-    await tester.tap(find.text('This device'));
+    await tester.tap(find.text('This phone'));
     await settle(tester);
     await tester.enterText(find.byType(TextField), 'Kitchen phone');
     await tester.tap(find.widgetWithText(TextButton, 'Save'));

@@ -45,8 +45,10 @@ func configureShellCompletion(root *cobra.Command) {
 			}
 		}
 	}
-	if command, _, err := root.Find([]string{"preview", "stop"}); err == nil && command != nil {
-		command.ValidArgsFunction = previewStopCompletion
+	for _, child := range []string{"stop", "make-permanent"} {
+		if command, _, err := root.Find([]string{"preview", child}); err == nil && command != nil {
+			command.ValidArgsFunction = previewStopCompletion
+		}
 	}
 	if command, _, err := root.Find([]string{"send"}); err == nil && command != nil {
 		_ = command.RegisterFlagCompletionFunc("to", transferTargetCompletion)

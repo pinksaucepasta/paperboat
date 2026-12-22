@@ -35,8 +35,6 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
   switch (type) {
     case "machine":
       return `/machines/${id(item.id)}`
-    case "phone":
-      return `/apps/${id(item.id)}`
     case "terminal":
       return `/terminals/${id(item.id)}`
     case "preview":
@@ -53,7 +51,7 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
     case "recipe":
       return `/recipes/${id(item.name)}`
     case "api_token":
-      return `/settings/api-tokens?q=${id(item.name)}`
+      return `/access?tab=tokens&q=${id(item.name)}`
     case "member":
       return `/team?q=${id(item.name)}`
   }

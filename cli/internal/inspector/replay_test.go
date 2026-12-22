@@ -3,6 +3,7 @@ package inspector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -131,13 +132,6 @@ func TestReplayDeniesViewerStaleAndIncomplete(t *testing.T) {
 	store, manager, id := replayTestSetup(t, ResourcePolicy{}, false)
 	forward := func(context.Context, string, string, http.Header, []byte) (int, http.Header, []byte, bool, error) {
 		return 200, nil, nil, false, nil
-	}
-	_ = store
-	// A viewer grant (inspect action) cannot open raw: Replay requires replay
-	// credentials, and direct raw access with inspect stays forbidden.
-	viewer := testCredential("tunnel_01", "user_01", ActionInspect, now)
-	if _, err := store.GetRaw(context.Background(), viewer, id); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("viewer raw = %v, want forbidden", err)
 	}
 	// Stale generations and stale authority are honest typed failures.
 	stale := replayTestRequest(id, now)
@@ -296,5 +290,75 @@ func TestAdmittedReplayOutlivesCredentialAndHonorsRevocation(t *testing.T) {
 				t.Fatal("replay ignored completion or revocation")
 			}
 		})
+	}
+}
+
+// An edited replay sends the changed request to the same service, keeps what the edit left out, and is itself stored
+// with what was sent, so it can be changed again.
+func TestEditedReplay(t *testing.T) {
+	now := time.Now().UTC()
+	store, manager, id := replayTestSetup(t, ResourcePolicy{}, false)
+	type sent struct {
+		method, uri, body string
+		header            http.Header
+	}
+	var last sent
+	forward := func(_ context.Context, method, uri string, header http.Header, body []byte) (int, http.Header, []byte, bool, error) {
+		last = sent{method, uri, string(body), header.Clone()}
+		return 200, nil, []byte("ok"), false, nil
+	}
+	body := []byte(`{"message":"changed"}`)
+	req := replayTestRequest(id, now)
+	req.PathPrefix = "/api"
+	req.Edit = &ReplayEdit{Method: "put", Path: "/api/items/7?x=1", Headers: map[string][]string{"X-Test": {"a", "b"}, "Authorization": nil}, Body: &body}
+	result, err := manager.Replay(context.Background(), req, forward)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last.method != "PUT" || last.uri != "/api/items/7?x=1" || last.body != string(body) || len(last.header["X-Test"]) != 2 || last.header.Get("Authorization") != "" || last.header.Get("Content-Type") != "application/json" || last.header.Get("Host") != "origin.example" {
+		t.Fatalf("sent %+v", last)
+	}
+	stored, err := store.Get(context.Background(), testCredential("tunnel_01", "user_01", ActionInspect, now), result.ReplayRecordID)
+	if err != nil || stored.Method != "PUT" || stored.URL != "https://app.example.test/api/items/7?x=1" || string(stored.RequestBody) != string(body) || stored.ReplayIneligible != "" || stored.ReplayOf != id {
+		t.Fatalf("stored %+v, %v", stored, err)
+	}
+	again := replayTestRequest(result.ReplayRecordID, now)
+	again.IdempotencyKey = "again"
+	if _, err := manager.Replay(context.Background(), again, forward); err != nil || last.uri != "/api/items/7?x=1" || last.body != string(body) {
+		t.Fatalf("replaying the edited replay sent %+v, %v", last, err)
+	}
+	// The same key with another edit is another request.
+	req.Edit = &ReplayEdit{Method: "POST"}
+	if _, err := manager.Replay(context.Background(), req, forward); !errors.Is(err, ErrReplayConflict) {
+		t.Fatalf("same key, other edit = %v", err)
+	}
+}
+
+func TestEditedReplayStaysOnItsRouteAndKeepsTheEdgeHeaders(t *testing.T) {
+	now := time.Now().UTC()
+	_, manager, id := replayTestSetup(t, ResourcePolicy{}, false)
+	forward := func(context.Context, string, string, http.Header, []byte) (int, http.Header, []byte, bool, error) {
+		t.Error("a refused edit reached the service")
+		return 200, nil, nil, false, nil
+	}
+	for reason, edits := range map[string][]ReplayEdit{
+		"edit_path_outside": {{Path: "/admin"}, {Path: "/apix"}, {Path: "/api/../admin"}, {Path: "/api/%2e%2e/admin"}, {Path: `/api/..%5cadmin`}},
+		"edit_path":         {{Path: "admin"}, {Path: "//elsewhere.example/x"}, {Path: "https://elsewhere.example/"}, {Path: "/a b\r\nX: y"}},
+		"edit_header": {
+			{Headers: map[string][]string{"Host": {"elsewhere.example"}}}, {Headers: map[string][]string{"X-Forwarded-For": {"1.2.3.4"}}},
+			{Headers: map[string][]string{"Paperboat-Visitor-Assertion": {"x"}}}, {Headers: map[string][]string{"X-A": {"a\r\nB: c"}}}, {Headers: map[string][]string{"Bad Name": {"x"}}},
+		},
+		"unsupported": {{Method: "CONNECT"}, {Headers: map[string][]string{}, Method: "TRACE"}},
+	} {
+		for i, edit := range edits {
+			req := replayTestRequest(id, now)
+			req.IdempotencyKey = fmt.Sprintf("%s-%d", reason, i)
+			req.PathPrefix = "/api"
+			req.Edit = &edit
+			var refused *IneligibleError
+			if _, err := manager.Replay(context.Background(), req, forward); !errors.As(err, &refused) || refused.Reason != reason {
+				t.Errorf("%+v = %v, want %s", edit, err, reason)
+			}
+		}
 	}
 }

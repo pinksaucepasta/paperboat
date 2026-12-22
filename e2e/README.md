@@ -468,7 +468,7 @@ within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/e
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
 
 G-35 also checks the recipe machine list (L7): before the pairing `GET /v1/machines?source=recipe` is empty and the console's machine list shows no
-"Recipe machines" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
+"From recipes" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
 recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-machine-tab`, `data-count`)
 and not under the default "Machines" tab. `console_machines.mjs` takes `recipe: true` to look for a row under that tab.
 
@@ -731,7 +731,7 @@ must fail. Selftests: `test_g58.py` (refusals, logs before the restart, the exac
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
-machine tabs, `/settings/api-tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
+machine tabs, `/access/tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
 leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
 judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
 one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`

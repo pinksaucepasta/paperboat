@@ -39,7 +39,9 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
 
 - **Machine names, `127.100.x.y` addresses and https names** work without firewall rules: Paperboat checks every
   connection instead and serves only programs of the same user id inside this container. A program of another user id,
-  or of another container that shares its network (a sidecar), is refused; `pb doctor` names the last one.
+  or of another container that shares its network (a sidecar), is refused; `pb doctor` names the last one. UDP ports are checked the
+  same way, packet by packet: a program that sends one packet and exits at once may be refused, because nobody can tell
+  whose it was.
   Containers that also share the process list (`shareProcessNamespace`, `--pid=container:`) count as one container.
 - **Ports below 1024** (https names use 443) need the kernel's permission. Docker and Podman give it to every user. Where a
   Kubernetes runtime does not, set the sysctl `net.ipv4.ip_unprivileged_port_start=0`; `pb doctor` says so.

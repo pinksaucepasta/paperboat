@@ -3,12 +3,12 @@
 // type and how a table is applied.
 package redact
 
-import "regexp"
+import "github.com/pinksaucepasta/paperboat/shared/lazyre"
 
 // Rule replaces every match of Pattern with Replacement. Replacement uses regexp expansion syntax, so ${1} keeps a
 // captured prefix such as "token=".
 type Rule struct {
-	Pattern     *regexp.Regexp
+	Pattern     *lazyre.Regexp
 	Replacement string
 }
 

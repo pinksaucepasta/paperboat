@@ -10,9 +10,16 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:paperboat/app.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
+import 'package:paperboat/state/app_models.dart';
+import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/theme/app_theme.dart';
 
 import 'app_icon_preview.dart';
+import 'fake_core.dart';
+import 'harness.dart' show placeholderTerminal, reach, settle;
 import 'motion_strips.dart';
 import 'screens_flow.dart';
 import 'sizes_flow.dart';
@@ -88,8 +95,91 @@ Future<void> save(WidgetTester tester, GlobalKey key, String name) async {
   }
 }
 
+/// The Usage screen's states on a small phone (360x800 with Android's bars). At normal text the whole of it is on
+/// screen: nothing to scroll.
+Future<void> usageShots(WidgetTester tester, String mode) async {
+  const size = Size(360, 800);
+  tester.view.physicalSize = size * _ratio;
+  tester.view.devicePixelRatio = _ratio;
+  const bars = FakeViewPadding(top: 24 * _ratio, bottom: 24 * _ratio);
+  tester.view.padding = bars;
+  tester.view.viewPadding = bars;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearAllTestValues);
+  debugDisableShadows = false;
+  addTearDown(() => debugDisableShadows = true);
+  final states = <(String, FakeCore, double)>[
+    ('normal', FakeCore()..usageSummary = usageFixture(), 1),
+    ('used-up', FakeCore()..usageSummary = usageFixture(usedUp: true), 1),
+    (
+      'offline',
+      FakeCore()
+        ..keptUsageSummary = usageFixture()
+        ..usageError = failure(
+          'network',
+          'Paperboat could not load your usage. Check the connection and try again.',
+        ),
+      1,
+    ),
+    ('own-edges', FakeCore()..usageSummary = usageFixture(ownEdges: true), 1),
+    ('large-text', FakeCore()..usageSummary = usageFixture(), 2),
+  ];
+  for (final (name, core, scale) in states) {
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
+    final key = GlobalKey();
+    final models = AppModels(
+      core: core,
+      settings: await Settings.load(
+        MemorySettingsStore({
+          'themeMode': mode,
+          'dynamicColor': 'off',
+          'vpnExplained': 'yes',
+        }),
+      ),
+      serverUrl: 'https://server.example.test',
+      terminalView: placeholderTerminal,
+    );
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: PaperboatApp(key: UniqueKey(), models: models),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    final entry = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.text('Usage'),
+    );
+    await reach(tester, entry, within: find.byType(Drawer));
+    await tester.tap(entry);
+    await settle(tester);
+    if (name == 'offline') core.emit(const NetworkEvent(false));
+    await settle(tester);
+    await save(tester, key, 'usage-$name-$mode');
+    expect(tester.takeException(), isNull, reason: name);
+    if (name == 'normal' || name == 'used-up' || name == 'own-edges') {
+      final page = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byType(RefreshIndicator),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(page.position.maxScrollExtent, 0, reason: '$name scrolls');
+    }
+  }
+}
+
 void main() {
   setUpAll(loadFonts);
+
+  for (final mode in ['light', 'dark']) {
+    testWidgets('the usage screen renders in $mode', (tester) async {
+      await usageShots(tester, mode);
+    });
+  }
 
   for (final mode in ['light', 'dark']) {
     testWidgets('every screen renders in $mode', (tester) async {

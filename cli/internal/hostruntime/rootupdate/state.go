@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -125,7 +125,7 @@ func removeState(name string) error {
 	return err
 }
 
-var labelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var labelPattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // validLabel accepts a release version or a build label such as dev-ab12cd3 (the running or a supplied build's
 // version). Only a release version has an order (validVersion); a label is a safe name and nothing more.

@@ -334,7 +334,7 @@ func TestTypedTextBecomesTheFirstRow(t *testing.T) {
 }
 
 func TestChooserReturnsHeaderClickAction(t *testing.T) {
-	base := chooserModel{options: Options{Header: "Paperboat\nVersion\nmasked", HeaderActions: map[int]string{2: "reveal"}}, choices: NewModel([]Item{{ID: "one"}}, 8), width: 80, height: 24}
+	base := chooserModel{options: Options{Header: "Paperboat\nVersion\nmasked", HeaderAction: "reveal"}, choices: NewModel([]Item{{ID: "one"}}, 8), width: 80, height: 24}
 	updated, command := base.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: 20, Y: 2})
 	result := updated.(chooserModel)
 	if command == nil || !result.confirmed || result.action != "reveal" {

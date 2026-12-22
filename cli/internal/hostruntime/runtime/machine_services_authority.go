@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // validateMachineService revalidates the exact signed actor/session/target at the
@@ -139,7 +140,11 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 func (s *runtimeObservationSender) machineServiceAnnounced(binding nativeprivate.Binding) bool {
 	s.machineServicesMu.Lock()
 	defer s.machineServicesMu.Unlock()
-	return binding.AnnouncementGeneration <= int64(s.machineServicesGeneration) && machineServiceAnnounced(s.machineServicesPorts, binding.TargetAddress)
+	ports := s.machineServicesPorts
+	if binding.Protocol == wire.UDP {
+		ports = s.machineServicesUDPPorts
+	}
+	return binding.AnnouncementGeneration <= int64(s.machineServicesGeneration) && machineServiceAnnounced(ports, binding.TargetAddress)
 }
 
 func machineServiceAnnounced(ports []api.MachineServicePort, address string) bool {

@@ -131,11 +131,10 @@ class _PickerState extends State<_Picker> {
     ];
     // What is sent to a phone waits on one of the person's own machines until the phone collects it.
     final canHold = model.machines.any((m) => m.filesReady && !m.shared);
-    final what = widget.onPhone == null ? 'machines' : 'devices';
     final note = shown.isNotEmpty || shownPhones.isNotEmpty
         ? null
         : needle.isNotEmpty
-        ? 'No $what match “$_q”'
+        ? 'No machines match “$_q”'
         : model.state == LoadState.loading
         ? 'Loading machines…'
         : 'No machines yet. Add one first.';
@@ -145,7 +144,7 @@ class _PickerState extends State<_Picker> {
       children: [
         if (model.machines.length + phones.length > _searchAbove)
           SearchField(
-            hint: 'Search $what',
+            hint: 'Search machines',
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
         Expanded(
@@ -161,7 +160,7 @@ class _PickerState extends State<_Picker> {
                       Icon(Icons.smartphone, color: cs.onSurfaceVariant),
                       const SizedBox(width: Space.x3),
                       Expanded(
-                        child: Text('This device', style: text.titleMedium),
+                        child: Text('This phone', style: text.titleMedium),
                       ),
                       if (widget.selected == '') const Icon(Icons.check),
                     ],
@@ -221,7 +220,10 @@ class _PickerState extends State<_Picker> {
                       const SizedBox(width: Space.x2),
                       Semantics(
                         label: p.online ? 'Open' : 'Closed',
-                        child: StatusDot(on: p.online),
+                        child: StatusDot(
+                          on: p.online,
+                          letters: DotLetters.mixed,
+                        ),
                       ),
                     ],
                   ),
@@ -257,7 +259,15 @@ class _PickerState extends State<_Picker> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Opacity(opacity: ready ? 1 : 0.6, child: MachineName(m)),
+                Opacity(
+                  opacity: ready ? 1 : 0.6,
+                  child: MachineName(
+                    m,
+                    letters: widget.onPhone == null
+                        ? DotLetters.small
+                        : DotLetters.mixed,
+                  ),
+                ),
                 if (!ready)
                   Text(
                     blockedWord(why) ?? machineStatus(m, DateTime.now()),

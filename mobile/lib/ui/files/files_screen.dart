@@ -140,7 +140,7 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
                       'Inbox',
                       trailing: _Scope(
                         name: files.scope == null
-                            ? 'This device'
+                            ? 'This phone'
                             : machineName(files.scope!),
                       ),
                     ),
@@ -301,13 +301,13 @@ class _EmptyInbox extends StatelessWidget {
           Icon(Icons.inbox_outlined, size: 32, color: cs.onSurfaceVariant),
           const SizedBox(height: Space.x3),
           Text(
-            'This device’s Inbox is empty',
+            'This phone’s Inbox is empty',
             style: text.titleMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: Space.x1),
           Text(
-            'Files sent to this device from your machines and phones arrive here.',
+            'Files sent to this phone from your other machines arrive here.',
             style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
@@ -511,7 +511,7 @@ class _InboxRow extends StatelessWidget {
               PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
               PopupMenuItem(
                 value: _InboxAction.save,
-                child: Text('Save to device'),
+                child: Text('Save to phone'),
               ),
               PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
               PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),

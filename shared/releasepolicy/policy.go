@@ -12,10 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -35,9 +36,9 @@ const (
 var ErrInvalidPolicy = errors.New("invalid release deployment policy")
 
 var (
-	releaseVersionPattern = regexp.MustCompile(`^20[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.(0|[1-9][0-9]*)$`)
-	digestPattern         = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	identifierPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	releaseVersionPattern = lazyre.New(`^20[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.(0|[1-9][0-9]*)$`)
+	digestPattern         = lazyre.New(`^[a-f0-9]{64}$`)
+	identifierPattern     = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
 // IsIdentifier reports whether value is safe for a signed policy identity.

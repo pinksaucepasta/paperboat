@@ -53,6 +53,7 @@ pb tunnel route update <tunnel> <route> [flags]
       --preserve-host                        preserve the incoming Host header (default true)
       --priority int32                       new route priority
       --protocol string                      new route protocol (http or tcp_private)
+      --proxy-protocol string                udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every) (default "off")
       --redirect stringArray                 redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
@@ -64,13 +65,13 @@ pb tunnel route update <tunnel> <route> [flags]
       --tls-verification string              origin TLS verification: system, custom_ca, pinned (shows the origin certificate and pins it), or insecure
       --to string                            new origin URL
       --wait                                 wait for the operation to reach a terminal state
+      --yes                                  do not ask for confirmation
 ```
 
 ### Options inherited from parent commands
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

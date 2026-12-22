@@ -76,6 +76,13 @@ func (c *meteredConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// CountPacket meters one UDP packet of the stream's flow that travelled beside it, as a datagram.
+func CountPacket(conn net.Conn, n int, upload bool) {
+	if c := unwrapMetered(conn); c != nil {
+		c.meter(n, upload)
+	}
+}
+
 func (c *meteredConn) meter(n int, upload bool) {
 	if n <= 0 {
 		return

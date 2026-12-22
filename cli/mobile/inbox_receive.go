@@ -161,7 +161,7 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDeliver
 func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
-	appID := s.profile.CLIClientSessionID
+	appID := s.profile.MachineID
 	grantFor := func(ctx context.Context) (filetransfer.NativeGrant, error) {
 		client, err := c.client(s)
 		if err != nil {
@@ -178,7 +178,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		info := resolver.ConnectInfo{TargetKind: "machine", MachineID: d.MachineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID, Auth: resolver.AuthTarget{Method: "bearer", Token: desc.Auth.Token, ExpiresAt: desc.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: desc.Auth.AccessSessionID}}}
 		opener, err := s.tunnel.PrepareNativeFileTransfer(ctx, info, d.ID)
 		if err != nil {
-			return filetransfer.NativeGrant{}, unreachable(s, d.MachineID, d.MachineName, "This device tries again on its own.", err)
+			return filetransfer.NativeGrant{}, unreachable(s, d.MachineID, d.MachineName, "This phone tries again on its own.", err)
 		}
 		lease, ok := opener.(interface {
 			OpenTransferStream(context.Context) (net.Conn, error)
@@ -214,7 +214,7 @@ func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p 
 		return false
 	}
 	if runErr := in.Run(runCtx); runErr != nil && !counted.complete() && runCtx.Err() == nil {
-		c.receiveFailed(parent, connectFailure(s.tunnel.NativeTransport(), d.MachineID, "Receiving files from "+d.MachineName+" stopped", "This device tries again on its own.", runErr))
+		c.receiveFailed(parent, connectFailure(s.tunnel.NativeTransport(), d.MachineID, "Receiving files from "+d.MachineName+" stopped", "This phone tries again on its own.", runErr))
 	}
 	if counted.complete() && parent.Err() == nil {
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
@@ -318,7 +318,7 @@ func (c *collection) Pending(ctx context.Context, sessionID string, waitSeconds 
 func (c *collection) Content(ctx context.Context, m filetransfer.Manifest, offset int64) (*http.Response, error) {
 	if free, err := availableSpace(c.dir); err != nil || free < uint64(max(m.Size-offset, 0))+freeReserve {
 		// The receipt tells the sender (storage_unavailable); nothing is written.
-		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the device", StatusCode: http.StatusInsufficientStorage}
+		return nil, &filetransfer.Error{Code: "storage_unavailable", Message: "not enough free space on the phone", StatusCode: http.StatusInsufficientStorage}
 	}
 	response, err := c.Client.Content(ctx, m, offset)
 	if err == nil && response != nil && response.Body != nil {
@@ -344,9 +344,9 @@ func (c *collection) Receipt(ctx context.Context, id, code, path string) error {
 		c.event(m, "done", m.Size, "")
 		c.core.emit("inbox", map[string]any{})
 	case "storage_unavailable":
-		c.event(m, "failed", 0, "The device has no room for a file from this machine. Free some space, then ask for it again.")
+		c.event(m, "failed", 0, "This phone has no room for a file from this machine. Free some space, then ask for it again.")
 	default:
-		c.event(m, "failed", 0, "A file from this machine could not be saved on the device. Ask for it again.")
+		c.event(m, "failed", 0, "A file from this machine could not be saved on the phone. Ask for it again.")
 	}
 	if done {
 		c.finished()

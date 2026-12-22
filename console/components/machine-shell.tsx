@@ -1,10 +1,11 @@
 "use client"
 
-import { PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
+import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
 import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { isPhone } from "@/lib/phones"
 import { reachLabel } from "@/lib/machine-reach"
 import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
@@ -16,11 +17,16 @@ import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
 import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
+import { PhonePage } from "@/components/phone-page"
 import { PageTabs } from "@/components/page-tabs"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
+
+/** The stand-in id a machine's views get in the prerendered shell, which can't know the real one. */
+export const pendingMachine = "pending"
 
 const MachineContext = createContext<Machine | null>(null)
 // True under MachineSkeleton: the machine is a stand-in, so views draw their loading state.
@@ -74,17 +80,36 @@ export function MachineShell({ machineId, children }: { machineId: string; child
       <>
         {header}
         {gone || !isError ? (
-          <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
-            {gone && error.status === 410
-              ? "This machine was removed."
-              : "This machine doesn’t exist or isn’t shared with you."}
-            <Button variant="outline" size="sm" render={<Link href="/" />}>
-              All machines
-            </Button>
-          </div>
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <LaptopIcon />
+              </EmptyMedia>
+              <EmptyTitle>
+                {gone && error.status === 410
+                  ? "This machine was removed"
+                  : "This machine doesn’t exist or isn’t shared with you"}
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/" />}>
+                All machines
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : (
           <LoadError what="this machine" error={error} retry={() => refetch()} className="py-24" />
         )}
+      </>
+    )
+  }
+
+  // A phone hosts nothing, so whatever tab the address names it has one page.
+  if (isPhone(machine)) {
+    return (
+      <>
+        {header}
+        <PhonePage phone={machine} />
       </>
     )
   }
@@ -153,8 +178,8 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
     <PageTabs
       label="Machine"
-      value={tab}
-      tabs={machineTabs.map(({ slug, title }) => ({
+      value={machineTabs.find((entry) => entry.slug === tab)?.within ?? tab}
+      tabs={machineTabs.filter((entry) => !entry.within).map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),
@@ -173,7 +198,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   // The tab draws its own loading state: its lists only need the machine's id (and read the rest
   // defensively); Overview checks useMachineLoading.
   // Before the id is known (the prerendered shell) a stand-in id still draws the machine-scoped columns.
-  const loading = { id: machineId ?? "pending", alias: "", tags: [] } as unknown as Machine
+  const loading = { id: machineId ?? pendingMachine, alias: "", tags: [] } as unknown as Machine
   const personal = useWorkspaceId() === "personal"
   // A machine the list already has shows its name at once, so the list row's name moves into it.
   const routeId = useParams<{ machineId?: string }>().machineId

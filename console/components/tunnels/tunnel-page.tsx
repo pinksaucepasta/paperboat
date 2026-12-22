@@ -2,6 +2,7 @@
 
 import {
   CircleNotchIcon,
+  MagnifyingGlassIcon,
   PauseIcon,
   PlayIcon,
   ShieldWarningIcon,
@@ -12,7 +13,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { useApiQuery } from "@/lib/api"
 import { toast } from "sonner"
-import { addressChangeReason, hostOf, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import { addressChangeReason, hostOf, originLabel, routesQuery, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
@@ -30,13 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, Section, SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
-import {
-  LinkActions,
-  LinkAddress,
-  LinkHeader,
-  LinkPageSkeleton,
-  OnMachine,
-} from "@/components/tunnels/link-page"
+import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
 
 /**
  * A tunnel's page, laid out like a machine's Overview: who and where it serves, the hostnames
@@ -62,7 +57,7 @@ export function TunnelPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !tunnel ? (
-          <LinkPageSkeleton titled details={["Created", "Expires", "Tunnel ID"]} />
+          <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
@@ -74,6 +69,7 @@ export function TunnelPage({ id }: { id: string }) {
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
   const { toggle, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
 
   return (
     <>
@@ -99,6 +95,17 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
+        {tunnel.stable_endpoint.startsWith("https://") && (
+          <Button
+            variant="secondary"
+            size="lg"
+            render={<Link href={`/tunnels/${encodeURIComponent(tunnel.id)}/inspect`} />}
+            nativeButton={false}
+          >
+            <MagnifyingGlassIcon data-icon="inline-start" />
+            See requests
+          </Button>
+        )}
         <LinkActions href={tunnel.stable_endpoint} />
       </LinkHeader>
 
@@ -124,11 +131,19 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <Detail label="Forwards to" mono>
+            {routes.isPending ? (
+              <Skeleton className="h-4 w-32 max-w-full" />
+            ) : (
+              // One per service: hostnames of a tunnel can lead to several.
+              [...new Set(routes.data?.map((route) => originLabel(route.origin)))].join(", ")
+            )}
+          </Detail>
           <Detail label="Created">
             <Time iso={tunnel.created_at} />
           </Detail>
-          <Detail label="Expires">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
-          <Detail label="Tunnel ID" mono copy={tunnel.id}>
+          <Detail label="Ends">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
+          <Detail label="ID" mono copy={tunnel.id}>
             {tunnel.id}
           </Detail>
         </dl>
@@ -151,8 +166,10 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
  */
 function HealthNotice({ tunnel }: { tunnel: Tunnel }) {
   const problem = tunnel.desired_state === "active" && !tunnelState(tunnel).healthy
-  const health = useApiQuery({ ...tunnelHealthQuery(tunnel.id), enabled: problem })
-  if (!problem || !health.data || health.data.overall_code === "ready") return null
+  const health = useApiQuery(tunnelHealthQuery(tunnel.id)) // the same query as FloodNotice below
+  // A UDP tunnel works over TCP too, only slower: said although nothing is broken.
+  const slow = health.data?.dimensions?.edge?.code === "udp_over_tcp"
+  if (!health.data || (!slow && (!problem || health.data.overall_code === "ready"))) return null
   return (
     <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
       <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-destructive" />
@@ -173,7 +190,8 @@ function FloodNotice({ tunnel }: { tunnel: Tunnel }) {
       <ShieldWarningIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="font-medium">
-          {flood.refused} {flood.refused === 1 ? "request" : "requests"} refused since <Time iso={flood.since} />
+          {flood.refused} {flood.refused === 1 ? "request or packet" : "requests or packets"} refused since{" "}
+          <Time iso={flood.since} />
         </p>
         <p className="text-muted-foreground">{flood.summary}</p>
       </div>

@@ -46,7 +46,7 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 		case "unreachable":
 			report.State = "unreachable"
 		}
-		codeOK := route.Code == "" && report.State == "ready" ||
+		codeOK := report.State == "ready" && (route.Code == "" || route.Code == connectorprotocol.OriginUDPOverTCP) ||
 			report.State == "unreachable" && (route.Code == "refused" || route.Code == "timeout" || route.Code == "unreachable" || route.Code == "tls" || route.Code == "redirect_loop" || route.Code == "certificate_changed")
 		if report.State == "" || !codeOK || route.TunnelID == "" || route.RouteID == "" {
 			return nil, false

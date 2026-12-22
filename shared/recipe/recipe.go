@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/tailscale/hujson"
 )
@@ -59,21 +59,21 @@ type Config struct {
 
 type Preview struct {
 	Port       int    `json:"port" required:"true" minimum:"1" maximum:"65535" doc:"The local port to open a preview for." examples:"[3000, 8080]"`
-	TTL        string `json:"ttl" ref:"durationTTL" default:"\"1h\"" doc:"How long the preview stays open." examples:"[\"30m\", \"2h\"]"`
 	Private    bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can open the preview." examples:"[true]"`
 	Team       bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can open the preview." examples:"[true]"`
-	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
+	TTL        string `json:"ttl" ref:"durationTTL" default:"\"1h\"" doc:"How long the preview stays open." examples:"[\"30m\", \"2h\"]"`
 	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the preview on." examples:"[\"preview.example.test\"]"`
+	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
 }
 
 type Tunnel struct {
-	Name     string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
-	Port     int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
-	From     string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
-	Private  bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
-	Team     bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
-	Domain   string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
-	Duration string `json:"duration,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+	Name    string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
+	Port    int    `json:"port,omitempty" minimum:"1" maximum:"65535" doc:"The local port to open a tunnel to; a tunnel has port or from, not both." examples:"[8123]"`
+	From    string `json:"from,omitempty" minLength:"1" maxLength:"253" doc:"A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both." examples:"[\"http://localhost:8123\"]"`
+	Private bool   `json:"private,omitempty" doc:"Whether only members signed in to Paperboat can reach the tunnel." examples:"[true]"`
+	Team    bool   `json:"team,omitempty" doc:"Whether only members of the workspace's team can reach the tunnel." examples:"[true]"`
+	TTL     string `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+	Domain  string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
 }
 
 // Service is published from the pairing machine: target is a port, an IP address, a DNS name or a CIDR, as in
@@ -81,7 +81,7 @@ type Tunnel struct {
 type Service struct {
 	Target string `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
 	Name   string `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
-	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
+	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.
@@ -103,7 +103,7 @@ func (r Recipe) Vaults() []string {
 	return r.Env.Vaults
 }
 
-var nameExpression = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var nameExpression = lazyre.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // ValidName reports whether s is a recipe or vault name: lowercase letters, digits and '-', up to 63.
 func ValidName(s string) bool { return nameExpression.MatchString(s) }
@@ -124,7 +124,7 @@ func NameFromFile(path string) (string, error) {
 	return name, nil
 }
 
-var durationExpression = regexp.MustCompile(`^([1-9][0-9]{0,5})([mhd])$`)
+var durationExpression = lazyre.New(`^([1-9][0-9]{0,5})([mhd])$`)
 
 // ParseDuration reads "30m", "12h" or "7d".
 func ParseDuration(s string) (time.Duration, bool) {
@@ -189,7 +189,7 @@ func Parse(file string, src []byte) (Recipe, error) {
 	return validate(file, raw, loc)
 }
 
-var syntaxPosition = regexp.MustCompile(`^hujson: line (\d+), column (\d+): `)
+var syntaxPosition = lazyre.New(`^hujson: line (\d+), column (\d+): `)
 
 func syntaxError(file string, err error) error {
 	e := &Error{File: file, Message: strings.TrimPrefix(err.Error(), "hujson: ")}

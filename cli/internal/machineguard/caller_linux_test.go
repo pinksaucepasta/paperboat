@@ -116,11 +116,11 @@ func TestCheckedListenerHandsOverAndReleases(t *testing.T) {
 
 func TestRefusedCallerIsNamedForAPerson(t *testing.T) {
 	_, accepted := acceptedPair(t)
-	refuseCaller(accepted, 34, errAttributionNotFound)
+	refuseCaller(accepted.LocalAddr(), 34, errAttributionNotFound)
 	if text := lastRefusedCaller(); strings.Contains(text, "34") {
 		t.Fatalf("a client that hung up is reported as refused: %q", text)
 	}
-	refuseCaller(accepted, 33, errAttributionNoDaemon)
+	refuseCaller(accepted.LocalAddr(), 33, errAttributionNoDaemon)
 	if text := lastRefusedCaller(); !strings.Contains(text, "user id 33") || !strings.Contains(text, accepted.LocalAddr().String()) {
 		t.Fatalf("%q", text)
 	}

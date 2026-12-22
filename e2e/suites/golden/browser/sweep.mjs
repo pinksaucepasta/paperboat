@@ -18,8 +18,8 @@ const machineTabs = tab("", "terminals", "previews", "tunnels", "services", "fil
 // plus the settings and account pages of console/app.
 export const ROUTES = [
   "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
-  "/settings/api-tokens", "/team", "/billing", ...RESTORED,
-  "/settings/api-tokens/new", "/account", "/account/delete",
+  "/access?tab=tokens", "/settings/agents", "/team", "/billing", ...RESTORED,
+  "/access/tokens/new", "/account", "/account/delete",
   ...machineTabs,
 ]
 
@@ -30,7 +30,7 @@ export const REAUTH = ["/account/delete"]
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
-  "/apps/[appId]": "needs a phone signed in with the app",
+  "/settings/agents/approvals/[id]": "needs a call an agent asked approval for (console/scripts/check-agents.mjs)",
   "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
   "/previews/[id]": "needs a preview, which a first session does not have",
@@ -62,15 +62,12 @@ export const POLLS = [
   poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
   poll("team-invitations", 30, "lib/requests.ts", "all"),
   poll("teams/:id", 30, "lib/requests.ts", "all"),
-  poll("machines", 3, "lib/api.ts", [...pickers, "/settings/api-tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
   poll("machines", 30, "lib/api.ts", machineTabs), // names only: a machine's own page reads that machine
   poll("machines", 3, "lib/machine-list.ts", ["/"]),
   poll("machines", 30, "components/machine-table.tsx", ["/"]), // the count of the tab not shown
   poll("machines/summary", 15, "lib/api.ts", ["/"]),
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
-  poll("apps", 3, "lib/app-list.ts", []), // / once a phone is signed in
-  poll("apps", 30, "components/machine-table.tsx", ["/"]), // no phone yet
-  poll("apps/:id", 30, "lib/apps.ts", ["/apps/[appId]"]),
   poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
   poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
@@ -78,6 +75,7 @@ export const POLLS = [
   poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]"]),
   poll("tunnels/:id/status", 10, "lib/tunnels.ts", ["/tunnels/[id]"], 2),
   poll("tunnels/:id/domains", 15, "lib/tunnels.ts", ["/tunnels/[id]"]),
+  poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the create dialog, until it is connected
   poll("previews/:id", 10, "components/tunnels/preview-page.tsx", ["/previews/[id]"]),
   poll("previews/:id", 10, "components/tunnels/inspector-page.tsx", ["/previews/[id]/inspect"]),
   poll("previews/:id", 1, "components/tunnels/new-preview.tsx", []), // the create dialog, until routing

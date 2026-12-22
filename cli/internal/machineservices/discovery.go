@@ -1,4 +1,4 @@
-// Package machineservices discovers local TCP services eligible for private
+// Package machineservices discovers local TCP and UDP services eligible for private
 // machine-service announcement. Automatic discovery lists the loopback and
 // wildcard listeners of every OS user from the socket tables, without probing
 // ports or reporting process metadata. Explicit publications
@@ -12,6 +12,7 @@ import (
 	"sort"
 
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 const maximumSnapshotBytes = 4 << 20
@@ -27,6 +28,14 @@ type Service struct {
 	// OtherUser marks a listener another OS user (or the system) owns. It is listed like any other; the
 	// announcement only uses it to keep the daemon user's own ports when the list is truncated.
 	OtherUser bool
+	// UDP is a UDP port others may ask, not a TCP listener.
+	UDP bool
+}
+
+// udpService says whether an unconnected UDP socket on port is a service: UDP has no listening state, so the ports
+// programs ask others from are left out.
+func udpService(port uint16) bool {
+	return port != 0 && !wire.ClientUDPPort(int(port), ephemeralFrom())
 }
 
 func Snapshot(ctx context.Context) ([]Service, error) {
@@ -47,7 +56,7 @@ func normalize(in []Service) []Service {
 		if service.Port == 0 || service.Loopback != "127.0.0.1" && service.Loopback != "::1" {
 			continue
 		}
-		key := Service{Port: service.Port, Loopback: service.Loopback}
+		key := Service{Port: service.Port, Loopback: service.Loopback, UDP: service.UDP}
 		if index, ok := seen[key]; ok {
 			// SO_REUSEPORT or a second table: the daemon user's own listener wins.
 			out[index].OtherUser = out[index].OtherUser && service.OtherUser
@@ -57,6 +66,9 @@ func normalize(in []Service) []Service {
 		out = append(out, service)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].UDP != out[j].UDP {
+			return out[j].UDP
+		}
 		if out[i].Port != out[j].Port {
 			return out[i].Port < out[j].Port
 		}

@@ -61,7 +61,7 @@ FROM generate_series(0,249) g`, user); err != nil {
 	}
 	want := MachineSummary{Total: 230,
 		ByState:    map[string]int{"online": 150, "offline": 70, "pending": 10},
-		ByPlatform: map[string]int{"linux": 130, "macos": 70, "windows": 30}}
+		ByPlatform: map[string]int{"linux": 130, "macos": 70, "windows": 30, "android": 0}}
 	if fmt.Sprint(summary) != fmt.Sprint(want) {
 		t.Fatalf("summary %+v, want %+v", summary, want)
 	}

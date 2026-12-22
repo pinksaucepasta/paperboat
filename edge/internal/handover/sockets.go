@@ -54,6 +54,15 @@ func ListenPacket(network, address string) (net.PacketConn, error) {
 // after the previous process exited for an inheriting one.
 func UDPReady() <-chan struct{} { return current.udpReady() }
 
+// Released is closed once this process handed over to its replacement; from then on only what it still serves is its own.
+func Released() <-chan struct{} { return current.releasedSignal() }
+
+func (s *sockets) releasedSignal() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.released
+}
+
 func (s *sockets) udpReady() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()

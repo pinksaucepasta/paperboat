@@ -1,9 +1,11 @@
 "use client"
 
-import { MagnifyingGlassIcon, StopIcon } from "@phosphor-icons/react"
+import { MagnifyingGlassIcon, PushPinIcon, StopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useEffect } from "react"
 import { useApiQuery } from "@/lib/api"
-import { hostOf, isRouting, originLabel, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
+import { canMakePermanent, hostOf, isRouting, originLabel, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { BindingDns } from "@/components/domains/dns-records"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
@@ -11,6 +13,7 @@ import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { ended, PreviewStatus, StopPreview } from "@/components/tunnels/preview-list"
+import { MakePermanentDialog } from "@/components/tunnels/make-permanent"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { ViewerAccess } from "@/components/tunnels/viewer-access"
@@ -32,7 +35,13 @@ import {
 /** A preview's page: its link and state, what can be done with it, who can open it, and the facts. */
 export function PreviewPage({ id }: { id: string }) {
   const query = useApiQuery({ ...previewQuery(id), refetchInterval: previewPoll(10_000) })
-  const preview = query.data
+  // Made permanent: its page is the tunnel's now, and a bookmark of this one leads there.
+  const router = useRouter()
+  const tunnel = query.data?.tunnel_id
+  useEffect(() => {
+    if (tunnel) router.replace(`/tunnels/${encodeURIComponent(tunnel)}`)
+  }, [router, tunnel])
+  const preview = tunnel ? undefined : query.data
   useRemember(
     preview && {
       type: "preview",
@@ -43,7 +52,8 @@ export function PreviewPage({ id }: { id: string }) {
   )
   return (
     <>
-      <PageHeader>
+      <PageHeader lists={2}>
+        <CrumbLink href="/tunnels">Tunnels</CrumbLink>
         <CrumbLink href="/previews">Previews</CrumbLink>
         {preview ? <Crumb>{hostOf(preview.endpoint) || "Preview"}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
       </PageHeader>
@@ -56,7 +66,7 @@ export function PreviewPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !preview ? (
-          <LinkPageSkeleton details={["Forwards to", "Created", "Ends", "Preview ID"]} />
+          <LinkPageSkeleton details={["Forwards to", "Created", "Ends", "ID"]} />
         ) : (
           <Loaded preview={preview} />
         )}
@@ -80,6 +90,7 @@ function Loaded({ preview }: { preview: Preview }) {
   const host = hostOf(preview.endpoint)
   const isPublic = preview.access_mode === "public"
   const [stopping, setStopping] = useShellState("tunnels/preview-page.tsx:stopping", false)
+  const [keeping, setKeeping] = useShellState("tunnels/preview-page.tsx:keeping", false)
   const domains = preview.domains.length > 0 && (
     <Section title="Domains">
       {preview.domains.map((domain) => (
@@ -143,6 +154,12 @@ function Loaded({ preview }: { preview: Preview }) {
               <StopIcon data-icon="inline-start" />
               Stop
             </Button>
+            {canMakePermanent(preview) && (
+              <Button variant="secondary" size="lg" onClick={() => setKeeping(true)}>
+                <PushPinIcon data-icon="inline-start" />
+                Make permanent
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="lg"
@@ -154,6 +171,7 @@ function Loaded({ preview }: { preview: Preview }) {
             </Button>
             <LinkActions href={preview.endpoint} />
             <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
+            {keeping && <MakePermanentDialog preview={preview} onClose={() => setKeeping(false)} />}
           </>
         )}
       </LinkHeader>
@@ -194,7 +212,7 @@ function Loaded({ preview }: { preview: Preview }) {
               "When stopped"
             )}
           </Detail>
-          <Detail label="Preview ID" mono copy={preview.id}>
+          <Detail label="ID" mono copy={preview.id}>
             {preview.id}
           </Detail>
         </dl>

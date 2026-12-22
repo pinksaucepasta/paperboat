@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,6 +63,9 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		ordered := append([]machineservices.Service(nil), observed...)
 		sort.SliceStable(ordered, func(i, j int) bool { return !ordered[i].OtherUser && ordered[j].OtherUser })
 		for _, service := range ordered {
+			if service.UDP {
+				continue
+			}
 			family := "ipv4"
 			if service.Loopback == "::1" {
 				family = "ipv6"
@@ -143,11 +147,38 @@ func (s *runtimeObservationSender) machineServicesObservationWithin(ctx context.
 		ports = ports[:wire.MaxServices]
 	}
 	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
-	if s.machineServicesGeneration == 0 || !reflect.DeepEqual(ports, s.machineServicesPorts) {
+	udp := announcedUDP(observed, policy, discoveryErr != nil || ctx.Err() != nil)
+	if s.machineServicesGeneration == 0 || !reflect.DeepEqual(ports, s.machineServicesPorts) || !reflect.DeepEqual(udp, s.machineServicesUDPPorts) {
 		s.machineServicesGeneration++
-		s.machineServicesPorts = ports
+		s.machineServicesPorts, s.machineServicesUDPPorts = ports, udp
 	}
-	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...)}
+	return &api.MachineServicesSnapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: s.installationGeneration, BootID: s.lazyBootID, StartedAt: s.startedOnServerClock(), Generation: s.machineServicesGeneration, Services: append([]api.MachineServicePort{}, ports...), UDPServices: append([]api.MachineServicePort{}, udp...)}
+}
+
+// announcedUDP picks the UDP ports to announce by the TCP ports' rule. An explicit allow names a port, so it covers its
+// UDP service; nothing is probed, as a made-up packet could upset one. Truncation drops other users' ports first.
+func announcedUDP(observed []machineservices.Service, policy api.MachineServicesPolicy, none bool) []api.MachineServicePort {
+	ports := []api.MachineServicePort{}
+	if none {
+		return ports
+	}
+	seen := map[int]bool{}
+	for _, others := range []bool{false, true} {
+		for _, service := range observed {
+			port := api.MachineServicePort{Port: int(service.Port), AddressFamily: "ipv4"}
+			if service.Loopback == "::1" {
+				port.AddressFamily = "ipv6"
+			}
+			explicit := slices.ContainsFunc(policy.ExplicitPorts, func(p api.MachineServicePort) bool { return p.Port == port.Port })
+			allowed := explicit || policy.AutomaticDiscoveryEnabled && wire.AutomaticPort(port.Port)
+			if service.UDP && service.OtherUser == others && allowed && !seen[port.Port] && len(ports) < wire.MaxServices {
+				seen[port.Port] = true
+				ports = append(ports, port)
+			}
+		}
+	}
+	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
+	return ports
 }
 
 // machineServicesChanged re-reads the local listening ports and reports whether the announced set

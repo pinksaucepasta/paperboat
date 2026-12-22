@@ -32,7 +32,7 @@ await drive(async (h) => {
       const text = (await page.locator("body").innerText()) + (await page.locator("input").evaluateAll((inputs) => inputs.map((input) => input.value).join(" ")))
       return text.toLowerCase().includes(email.toLowerCase())
     }, 30000, "/account shows the signed-in address") },
-    { path: "/settings/api-tokens", data: () => see(page, main(page).getByRole("link", { name: "Create token" }), "the Create token action") },
+    { path: "/access?tab=tokens", data: () => see(page, main(page).getByRole("link", { name: "Create token" }), "the Create token action") },
   ]
 
   const problems = []

@@ -82,3 +82,28 @@ func TestDarwinFailClosedAnchorIsBlockOnly(t *testing.T) {
 		}
 	}
 }
+
+// A UDP port has the same rules in its own protocol; its state lasts as long as our flows, not PF's 60 s.
+func TestDarwinRulesForAUDPPort(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	high := conn.LocalAddr().(*net.UDPAddr).Port
+	rules, err := darwinRules(t.Context(), []*guardedLease{{ip: "127.100.1.4", port: 53, uid: "502", udp: true, listener: &udpSocket{UDPConn: conn}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		fmt.Sprintf("rdr on lo0 inet proto udp from any to 127.100.1.4 port 53 -> 127.100.1.4 port %d\n", high),
+		"pass out quick on lo0 inet proto udp from any to 127.100.1.4 port 53 user 502 no state\n",
+		fmt.Sprintf("pass in quick on lo0 inet proto udp from any to 127.100.1.4 port %d user 0 keep state (udp.multiple 300)\n", high),
+		fmt.Sprintf("pass out quick on lo0 inet proto udp from 127.100.1.4 port %d to any user 0 no state\n", high),
+		"pass in quick on lo0 inet proto udp from 127.100.1.4 port 53 to any user 502 no state\n",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Errorf("rules lack %q:\n%s", want, rules)
+		}
+	}
+}

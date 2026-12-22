@@ -62,7 +62,7 @@ func teamMachineActionCommand(action string) *cobra.Command {
 			return err
 		}
 		if action == "remove" && !j {
-			_, err := fmt.Fprintln(c.OutOrStdout(), "If this device was lost or compromised, rotate ENV keys.")
+			_, err := fmt.Fprintln(c.OutOrStdout(), "If this machine was lost or compromised, rotate ENV keys.")
 			return err
 		}
 		return nil

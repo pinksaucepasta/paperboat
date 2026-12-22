@@ -77,6 +77,16 @@ func TestOriginHealthReportsAStoppedAndRestartedApp(t *testing.T) {
 	if up.Routes[0].State != "reachable" || up.Routes[0].Code != "" {
 		t.Fatalf("recovery report %+v", up)
 	}
+
+	// A UDP route served over TCP is up; the report says why it is slower, and takes it back.
+	prober.set(ErrUDPOverTCP)
+	if slow := nextReport(t, reporter).Routes[0]; slow.State != "reachable" || slow.Code != sharedprotocol.OriginUDPOverTCP {
+		t.Fatalf("slow report %+v", slow)
+	}
+	prober.set(nil)
+	if fast := nextReport(t, reporter).Routes[0]; fast.State != "reachable" || fast.Code != "" {
+		t.Fatalf("report after UDP works again %+v", fast)
+	}
 }
 
 type originProbeError struct{ error }

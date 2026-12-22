@@ -56,12 +56,12 @@ func TestRoleForClient(t *testing.T) {
 		{clientIdentity{SID: "S-1-5-21-1-2-3-1002"}, RoleOther},
 	}
 	for _, c := range cases {
-		if got := roleForClient(c.identity); got != c.want {
+		if got, _ := roleForClient(c.identity); got != c.want {
 			t.Errorf("%+v: want %s, got %s", c.identity, c.want, got)
 		}
 	}
 	installSID = func() (string, error) { return "", errors.New("not installed") }
-	if got := roleForClient(clientIdentity{SID: "S-1-5-21-1-2-3-1001"}); got != RoleOther {
+	if got, _ := roleForClient(clientIdentity{SID: "S-1-5-21-1-2-3-1001"}); got != RoleOther {
 		t.Errorf("no record: want other, got %s", got)
 	}
 }

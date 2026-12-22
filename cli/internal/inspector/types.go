@@ -19,21 +19,28 @@ var (
 )
 
 // Fixed v1 budgets from the preview-tunnel-v1 contract. Byte units are binary.
+// DaemonMaxBytes bounds the stored records and InflightMaxBytes the buffers of
+// running requests, so the store holds at most 64 MiB.
 const (
-	DaemonMaxBytes         = 64 << 20
-	DaemonMaxRecords       = 2000
-	ResourceMaxBytes       = 8 << 20
-	ResourceMaxRecords     = 200
-	Retention              = 15 * time.Minute
+	DaemonMaxBytes     = 48 << 20
+	InflightMaxBytes   = 16 << 20
+	DaemonMaxRecords   = 2000
+	ResourceMaxBytes   = 8 << 20
+	ResourceMaxRecords = 500
+	// Retention is how long a record can be read and replayed, unless newer ones push it out first.
+	Retention = 24 * time.Hour
+	// CutAfter is when a request whose answer still runs (an event stream) is recorded with what has arrived.
+	CutAfter = 15 * time.Minute
+	// PendingRetention ends the capture (never the traffic) of a request that was not recorded by then.
+	PendingRetention       = CutAfter + time.Minute
 	MetadataMaxBytes       = 16 << 10
 	URLMaxBytes            = 2048
 	URLInputMaxBytes       = 64 << 10
 	MaxHeadersPerDirection = 64
 	BodyMaxBytes           = 64 << 10
 	RawMaxBytes            = 256 << 10
-	RawRetention           = 2 * time.Minute
-	WorkQueueDaemonMax     = 128
-	WorkQueueResourceMax   = 16
+	WorkQueueDaemonMax     = 256
+	WorkQueueResourceMax   = 64
 	RetrievalMaxRecords    = 100
 	RetrievalMaxBytes      = 1 << 20
 	MaxConcurrentReads     = 4

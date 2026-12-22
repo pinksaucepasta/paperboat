@@ -38,7 +38,7 @@ import (
 // does (~/ref/tailscale-android/libtailscale/net.go:186-216). Flows end in a userspace gVisor stack; every TCP flow is
 // carried to the same port on the machine by the laptop's per-connection path (NativePrivateTCPAccess.DialMachine,
 // cli/internal/hostruntime/preview/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
-// UDP to machines is not carried: private access is TCP-only (cli/internal/nativeprivate/binding.go:67).
+// UDP is carried per target instead (udp.go).
 
 const (
 	vpnMTU          = 1280
@@ -66,6 +66,7 @@ type vpnStack struct {
 	dnsSlots     chan struct{}
 	guard        *flowGuard
 	listing      *portListing
+	udp          udpLinks
 	ctx          context.Context
 	cancel       context.CancelFunc
 	gateway      *gateway
@@ -109,13 +110,13 @@ func (c *Core) StartVPN(fd int) error {
 	c.StopVPN()
 	v, err := c.newVPNStack(fd, s)
 	if err != nil {
-		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this device. Turn it off and on again.", err))
+		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
 	if c.session != s { // signed out while the VPN was starting
 		c.mu.Unlock()
 		v.close()
-		return encodeError(failure("signed_out", "This device signed out while the VPN was starting.", nil))
+		return encodeError(failure("signed_out", "This phone signed out while the VPN was starting.", nil))
 	}
 	c.vpn = v
 	c.mu.Unlock()
@@ -302,7 +303,7 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	v.dns = &resolverDNS{core: c, exitTakes: v.gateway.exitTakes, exitNames: v.exitNames}
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
-	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(r) })
+	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(c, r) })
 	st.SetTransportProtocolHandler(udp.ProtocolNumber, udpForwarder.HandlePacket)
 	return v, nil
 }
@@ -480,7 +481,10 @@ type portListing struct {
 }
 
 func (l *portListing) serves(ctx context.Context, machineID string, port int) bool {
-	listed := func() bool { listed, known := l.core.inventory.announces(machineID, port); return listed || !known }
+	return l.await(ctx, func() bool { listed, known := l.core.inventory.announces(machineID, port); return listed || !known })
+}
+
+func (l *portListing) await(ctx context.Context, listed func() bool) bool {
 	if listed() {
 		return true
 	}
@@ -625,11 +629,16 @@ func (a activityReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (v *vpnStack) acceptUDP(r *udp.ForwarderRequest) bool {
+func (v *vpnStack) acceptUDP(c *Core, r *udp.ForwarderRequest) bool {
 	id := r.ID()
-	if dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice()); id.LocalPort != 53 || vpnPrefix.Contains(dst) && dst != vpnGateway {
-		return false // only DNS is answered over UDP; with an exit node, also what an app asks a public server
+	dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice())
+	switch {
+	case dst == vpnGateway && id.LocalPort != 53:
+		return false
+	case id.LocalPort != 53 || vpnPrefix.Contains(dst) && dst != vpnGateway:
+		return v.acceptPackets(c, r, dst)
 	}
+	// DNS is answered here; with an exit node, also what an app asks a public server.
 	select {
 	case v.dnsSlots <- struct{}{}:
 	default:

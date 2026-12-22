@@ -11,6 +11,7 @@ import '../widgets/sheets.dart';
 
 /// Renames [machine] as the console does: the name is made a valid one as it is typed, and its address follows it.
 Future<void> showRenameMachine(BuildContext context, Machine machine) {
+  if (machine.phone != null) return showRenamePhone(context, machine);
   final models = AppScope.of(context);
   final domain = models.machines.localDomain;
   return showAppDialog<void>(
@@ -33,17 +34,23 @@ Future<void> showRenameMachine(BuildContext context, Machine machine) {
   );
 }
 
-/// Renames this device; the console's devices list shows the same name.
-Future<void> showRenameDevice(BuildContext context) {
+/// Renames a phone of the account, the one in hand without [phone]. Its name is no address, so it stays as typed.
+Future<void> showRenamePhone(BuildContext context, [Machine? phone]) {
   final models = AppScope.of(context);
   return showAppDialog<void>(
     context,
     builder: (_) => _RenameDialog(
-      title: 'Rename device',
-      current: models.session.deviceName,
+      title: 'Rename machine',
+      current: phone?.alias ?? models.session.deviceName,
       formatters: [LengthLimitingTextInputFormatter(120)],
-      save: (name) async =>
-          models.session.setDeviceName(await models.core.renameDevice(name)),
+      save: (name) async {
+        if (phone == null || phone.phone!.own) {
+          models.session.setDeviceName(await models.core.renameDevice(name));
+        } else {
+          await models.core.renameMachine(phone.id, name, phone: true);
+        }
+        unawaited(models.machines.load(silent: true));
+      },
     ),
   );
 }

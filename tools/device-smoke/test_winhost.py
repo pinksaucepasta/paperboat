@@ -1945,7 +1945,7 @@ class TeamFamily(unittest.TestCase):
         check.pbj = lambda *args: events.append(args) or {'endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
         with patch.object(winhost, 'device', lambda: SimpleNamespace(forward=forward)):
             self.assertEqual(('https://audit.example.test', 'tunnel_1'), team_business.tunnel(check, '8099'))
-            self.assertEqual([('open', 8099), ('tunnel', '--ephemeral', '18099', '--background')], events)
+            self.assertEqual([('open', 8099), ('preview', '18099', '--background')], events)
             check.close()
         self.assertEqual(('closed', 8099), events[-1])
 

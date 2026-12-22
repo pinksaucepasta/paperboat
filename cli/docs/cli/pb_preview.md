@@ -12,14 +12,14 @@ unix:///path).
 A preview is public unless your workspace's policy sets another default (default_access). On the
 Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
 webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
-preview, --allow adds people by email, and pb preview access changes it later. --ttl limits its lifetime to at most 24h; 0
-keeps it until stopped. --host-header sends a different Host to the origin, for servers that
-allow-list one (a bare name without a port). --domain attaches a verified custom domain
-and waits up to 15 minutes for its DNS and certificate.
+preview, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
+link stays up, at most 24h; without it the preview stays until you stop it. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel) for something permanent.
+restarts. pb preview make-permanent keeps the same link for good, as a tunnel.
 
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
 on this computer, and Enter makes a link and copies it.
@@ -43,16 +43,16 @@ pb preview <port|url|path> [flags]
 ### Options
 
 ```
-      --allow strings        let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-      --background           hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
-      --domain stringArray   attach a verified custom domain (repeatable)
-  -h, --help                 help for preview
-      --host-header string   send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
-      --json                 print the canonical preview resource as JSON
-      --private              only you can open it
       --public               let anyone with the link open it (on Free, browser visitors sign in)
+      --private              only you can open it
       --team                 teammates you grant access can open it
-      --ttl duration         preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
+      --allow strings        let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+      --ttl duration         how long the link stays up, such as 30m or 24h; without it, until you stop or delete it
+      --domain strings       serve it at this verified custom domain too (repeatable)
+      --host-header string   send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
+      --background           hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
+      --json                 print the canonical preview resource as JSON
+  -h, --help                 help for preview
 ```
 
 ### Options inherited from parent commands
@@ -72,7 +72,8 @@ pb preview <port|url|path> [flags]
 * [pb preview inspect](pb_preview_inspect.md)	 - Show daemon-local HTTP captures
 * [pb preview ip-rules](pb_preview_ip-rules.md)	 - Show or set which client addresses may open this preview
 * [pb preview list](pb_preview_list.md)	 - List temporary previews
-* [pb preview replay](pb_preview_replay.md)	 - Deliberately replay one retained HTTP request to the same origin
+* [pb preview make-permanent](pb_preview_make-permanent.md)	 - Make a preview permanent: same link, no time limit
+* [pb preview replay](pb_preview_replay.md)	 - Send one captured HTTP request again, as it was or edited
 * [pb preview status](pb_preview_status.md)	 - Show temporary preview status
 * [pb preview stop](pb_preview_stop.md)	 - Stop a temporary preview
 

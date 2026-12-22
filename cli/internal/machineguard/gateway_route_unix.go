@@ -153,7 +153,7 @@ func (s *sharedGateway) handoff(accepted net.Conn) {
 	if usermode.Enabled() {
 		uid, route, err := checkCaller(accepted, s.lookup, socketHeldHere, s.route)
 		if err != nil {
-			refuseCaller(accepted, uid, err)
+			refuseCaller(accepted.LocalAddr(), uid, err)
 			return
 		}
 		s.pass(route, accepted)
@@ -250,7 +250,10 @@ func leaseListenPort(l *guardedLease) int {
 	if l.listener == nil {
 		return l.port
 	}
-	if addr, ok := l.listener.Addr().(*net.TCPAddr); ok {
+	switch addr := l.listener.Addr().(type) {
+	case *net.TCPAddr:
+		return addr.Port
+	case *net.UDPAddr:
 		return addr.Port
 	}
 	return l.port

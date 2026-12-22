@@ -14,7 +14,6 @@ import {
 import Link from "next/link"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
 import { billingQuery, fairUse, formatCount, formatSpeed, type BillingWorkspace } from "@/lib/billing"
-import { appListQuery } from "@/lib/app-list"
 import { formatBytes } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
@@ -46,11 +45,6 @@ export function UsageLimits() {
   const billing = useApiQuery(billingQuery(workspace))
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
-  // Phones signed in with the app belong to the account; the table lists them too.
-  const phones = useApiQuery({
-    ...appListQuery(workspace?.id ?? "", ""),
-    enabled: Boolean(workspace) && workspace?.kind !== "team",
-  }).data?.total
 
   return (
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -61,7 +55,7 @@ export function UsageLimits() {
         ready={Boolean(workspace)}
         skeleton={<Machines />}
       >
-        {summary.data && <Machines summary={summary.data} phones={phones} />}
+        {summary.data && <Machines summary={summary.data} />}
       </Card>
       <Card
         label="Included traffic"
@@ -98,23 +92,23 @@ const systems: { key: string; name: string; icon: Icon }[] = [
   { key: "linux", name: "Linux", icon: LinuxLogoIcon },
   { key: "macos", name: "macOS", icon: AppleLogoIcon },
   { key: "windows", name: "Windows", icon: WindowsLogoIcon },
-  { key: "phone", name: "Phone", icon: DeviceMobileIcon },
+  { key: "android", name: "Phone", icon: DeviceMobileIcon },
 ]
 
 /**
- * Online and offline side by side, then what the devices run. Every count filters the table below; again clears it. Without
+ * Online and offline side by side, then what the machines run. Every count filters the table below; again clears it. Without
  * `summary`, the same card before its numbers arrive.
  */
-function Machines({ summary, phones = 0 }: { summary?: MachineSummary; phones?: number }) {
+function Machines({ summary }: { summary?: MachineSummary }) {
   const [query, setQuery] = useMachineQuery()
   const { filters } = parseQuery(query)
-  const counts: Record<string, number> = { ...summary?.by_platform, phone: phones }
+  const counts: Record<string, number> = { ...summary?.by_platform }
   const online = summary?.by_state.online ?? 0
   const filter = (key: FilterKey, value: string, count: number, name: string) => ({
     type: "button" as const,
     "aria-pressed": filters[key] === value,
     disabled: !count && filters[key] !== value,
-    title: filters[key] === value ? "Show all devices" : `Show ${name} devices`,
+    title: filters[key] === value ? "Show all machines" : `Show ${name} machines`,
     onClick: () => {
       setQuery(withFilter(query, key, filters[key] === value ? undefined : value))
       document.getElementById("machines-table")?.scrollIntoView({ behavior: "smooth", block: "nearest" })
@@ -130,7 +124,8 @@ function Machines({ summary, phones = 0 }: { summary?: MachineSummary; phones?: 
         <span className={cn("flex h-9 items-center", summary && !count && "text-muted-foreground")}>
           {summary ? <Figure>{formatCount(count)}</Figure> : <Placeholder className="h-6 w-8" />}
         </span>
-        <span className="flex items-center gap-1.5 text-sm">
+        {/* A whole height, so the dot and the word round to the same pixel. */}
+        <span className="flex h-2.5 items-center gap-1.5 text-sm">
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           <span className={cn("trim-cap underline-offset-4 group-enabled/count:group-hover/count:underline", filters.status === value && "underline")}>
             {filterKeys.status.options[value]}
@@ -147,7 +142,7 @@ function Machines({ summary, phones = 0 }: { summary?: MachineSummary; phones?: 
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:gap-x-4" data-machine-platforms>
         {systems
-          .filter(({ key }) => key !== "phone" || phones > 0)
+          .filter(({ key }) => key !== "android" || counts.android > 0)
           .map(({ key, name, icon: SystemIcon }) => (
             <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
               <span className="flex items-center gap-1">

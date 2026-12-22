@@ -511,7 +511,7 @@ def relay_failover(t, eu, us, addresses, keep):
 
 def publish(t, origin, port):
     """{kind: public host} of a tunnel and a preview of the origin's port."""
-    created = common.pb_json(t, origin, 'tunnel', 'create', t.unique('tun'), '--port', str(port), '--duration', '30m',
+    created = common.pb_json(t, origin, 'tunnel', 'create', t.unique('tun'), '--port', str(port), '--ttl', '30m',
                              '--wait', '--timeout', '90s', '--json', timeout=150)
     identity = created['tunnel']['id']
     t.cleanup(lambda: confirmed(t, origin, 'tunnel', 'delete', identity), f'tunnel {identity}')

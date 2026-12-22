@@ -163,7 +163,7 @@ def t_reserved(src, dst, third, mid):
 
 def tunnel_create(dst):
     for attempt in range(3):  # the tunnel is only a fixture of this check: a transient server error is retried
-        done = dst.pb('tunnel', 'create', 'x40-%s-%d' % (dst.name, int(time.time())), '--port', '9411', '--duration', '30m', '--json', timeout=120)
+        done = dst.pb('tunnel', 'create', 'x40-%s-%d' % (dst.name, int(time.time())), '--port', '9411', '--ttl', '30m', '--json', timeout=120)
         if done.rc == 0:
             break
         time.sleep(15)

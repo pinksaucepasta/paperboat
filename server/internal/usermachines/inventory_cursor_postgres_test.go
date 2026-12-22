@@ -119,7 +119,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 			t.Errorf("%s: %v (total %d), %v; want %v", c.name, got, total, err, c.want)
 		}
 	}
-	// The Recipe machines tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
+	// The From recipes tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
 	// direct lists the rest, empty lists all.
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m3", user+"_recipe")

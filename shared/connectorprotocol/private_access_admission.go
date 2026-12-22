@@ -3,13 +3,13 @@ package connectorprotocol
 import (
 	"crypto/ed25519"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // The private-access documents the server issues and its three consumers (machine CLI, edge, server itself)
@@ -23,8 +23,8 @@ const (
 )
 
 var (
-	accessorConfigHashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	accessorNamePattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	accessorConfigHashPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
+	accessorNamePattern       = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 // PrivateAccessAdmission is a short-lived, secret-free projection that authorizes one enrolled machine

@@ -593,6 +593,13 @@ func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id,
 		if err != nil {
 			return err
 		}
+		moved, err := movedToTunnel(ctx, tx, skind, sid, sroute, 0, kind, id)
+		if err != nil {
+			return err
+		}
+		if moved != nil {
+			skind, sid, sroute, gen = kind, id, moved.route, 1
+		}
 		if shost != host || skind != kind || sid != id || sroute != route || saction != action || !admitted && !expiry.After(now) {
 			return ErrNotAuthorized
 		}
@@ -638,6 +645,15 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		kind, id, route, selectorErr := storedSelectors(ctx, tx, skind, sid, storedGen, kind, id, route, now)
 		if selectorErr != nil {
 			return selectorErr
+		}
+		if storedPolicyGeneration != nil {
+			moved, err := movedToTunnel(ctx, tx, skind, sid, storedRoute, *storedPolicyGeneration, kind, id)
+			if err != nil {
+				return err
+			}
+			if moved != nil {
+				skind, sid, storedRoute, storedGen, storedPolicyGeneration = kind, id, moved.route, 1, &moved.policyGeneration
+			}
 		}
 		if storedPolicyGeneration == nil || host != storedHost || kind != skind || id != sid || route != storedRoute {
 			return refusedAuthorize(ctx, ErrNotAuthorized, "selector_mismatch", kind, id, route, skind, sid, storedRoute)

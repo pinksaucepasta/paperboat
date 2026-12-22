@@ -99,17 +99,19 @@ type Config struct {
 	ControlURL string
 }
 type request struct {
-	Operation string            `json:"operation"`
-	Hostname  string            `json:"hostname,omitempty"`
-	IP        string            `json:"ip,omitempty"`
-	Port      int               `json:"port,omitempty"`
-	Names     map[string]string `json:"names,omitempty"`
+	Operation string `json:"operation"`
+	Hostname  string `json:"hostname,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	Port      int    `json:"port,omitempty"`
+	// Protocol is "udp" for a UDP address, else empty: TCP.
+	Protocol string            `json:"protocol,omitempty"`
+	Names    map[string]string `json:"names,omitempty"`
 	// Account and Machine name the claim a machine listener belongs to (PLAN 3b multi-account hosts); the guard
 	// answers with the address it assigned. Machines is the complete set of an account for the "claims" operation.
 	Account  string   `json:"account,omitempty"`
 	Machine  string   `json:"machine,omitempty"`
 	Machines []string `json:"machines,omitempty"`
-	// Listeners are the "ip:port" listeners a "release_all" withdraws in one policy change.
+	// Listeners are the listeners (ListenerKey) a "release_all" withdraws in one policy change.
 	Listeners []string `json:"listeners,omitempty"`
 	// Handoff asks for a gateway route instead of a listener: the daemon receives one end of a socket pair carrying
 	// each gateway connection attributed to its OS user (FeatureGatewayRouting).

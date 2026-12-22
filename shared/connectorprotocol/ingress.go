@@ -186,6 +186,7 @@ type IngressBinding struct {
 	PublicationGeneration   uint64 `json:"publication_generation"`
 	ListenerID              string `json:"listener_id"`
 	PublicPort              uint16 `json:"public_port"`
+	IdleTimeoutMS           int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
 }
 
 func (b IngressBinding) Validate() error {
@@ -221,6 +222,9 @@ func (b IngressBinding) Validate() error {
 	if b.Hostname == "" || len(b.Hostname) > 253 || b.Hostname != strings.ToLower(b.Hostname) || strings.ContainsAny(b.Hostname, " /\\:@\r\n") {
 		return ErrIngressDenied
 	}
+	if (b.Protocol == "udp") != (b.OriginScheme == "udp") || (b.Protocol == "udp") != (b.IdleTimeoutMS != 0) || b.IdleTimeoutMS < 0 || b.IdleTimeoutMS > 3_600_000 {
+		return ErrIngressDenied
+	}
 	switch b.Protocol {
 	case "http":
 		if b.ListenerID != "" || b.PublicPort != 0 || !strings.HasPrefix(b.PathPrefix, "/") || strings.ContainsAny(b.PathPrefix, "?#\r\n") {
@@ -229,11 +233,11 @@ func (b IngressBinding) Validate() error {
 		if b.OriginScheme != "http" && b.OriginScheme != "https" && b.OriginScheme != "h2c" && b.OriginScheme != "unix" && b.OriginScheme != "file" {
 			return ErrIngressDenied
 		}
-	case "tcp", "tls":
+	case "tcp", "udp", "tls":
 		if b.Protocol == "tls" && (b.ListenerID != "listener_tls_443" || b.PublicPort != 443) {
 			return ErrIngressDenied
 		}
-		if b.Audience != "public" || ValidateIdentifier(b.ListenerID) != nil || b.PublicPort == 0 || b.PathPrefix != "" || b.OriginScheme != "tcp" {
+		if b.Audience != "public" || ValidateIdentifier(b.ListenerID) != nil || b.PublicPort == 0 || b.PathPrefix != "" || b.OriginScheme != "tcp" && b.OriginScheme != "udp" {
 			return ErrIngressDenied
 		}
 	default:

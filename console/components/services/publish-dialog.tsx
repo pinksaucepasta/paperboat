@@ -33,7 +33,8 @@ export type PublishDraft = {
   kind?: Wish
   target?: string
   hints?: string[]
-  ports?: number[]
+  /** As typed in the ports field: "22, 53/udp". */
+  ports?: string
 }
 
 /** One line beside three others on a phone too, where the hint below says "everything". */
@@ -108,7 +109,7 @@ export function PublishDialog({
   const [nameText, setNameText] = useShellState("services/publish-dialog.tsx:name", "")
   const [portText, setPortText] = useShellState("services/publish-dialog.tsx:port", "")
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
-  const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", draft?.ports?.join(", ") ?? "")
+  const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", draft?.ports?.replaceAll(",", ", ") ?? "")
   const machine = useMachine(fixed ? null : machineId).data ?? fixed
   const needsMachine = browse || kind !== "port" || scope !== "all_machines"
 
@@ -117,7 +118,7 @@ export function PublishDialog({
   const ports = canonicalPorts(portsText)
   const targetIssue = kind === "port" ? undefined : targetProblem(kind, target)
   const portIssue = portText && !validPort(port) ? portRule : undefined
-  const portsIssue = portsText.trim() && !ports ? "Use ports and ranges, like 22, 80, 8000-8100." : undefined
+  const portsIssue = portsText.trim() && !ports ? "Use ports and ranges, like 22, 8000-8100, 53/udp." : undefined
   // A host or subnet has a name of its own; a port needs one.
   const suggested = kind !== "port" && target && !targetIssue ? defaultName(kind, target, draft?.hints) : ""
   const typed = nameText.trim().toLowerCase()
@@ -278,7 +279,7 @@ export function PublishDialog({
                   </FieldLabel>
                   <Input
                     id="service-ports"
-                    placeholder="22, 80, 8000-8100"
+                    placeholder="22, 80, 53/udp"
                     value={portsText}
                     onChange={edit(setPortsText)}
                     aria-invalid={Boolean(portsIssue)}

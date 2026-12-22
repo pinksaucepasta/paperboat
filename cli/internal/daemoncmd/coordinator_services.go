@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -47,8 +47,8 @@ func servedLANHosts(services []api.LANService) []daemonrpc.ServiceUpdate {
 const maxServicePorts = 64
 
 // serviceRouteKey names one service listener; a changed name or port is a new listener.
-func serviceRouteKey(machineID, serviceID, hostname string, port int) string {
-	return "service\x00" + machineID + "\x00" + serviceID + "\x00" + hostname + "\x00" + strconv.Itoa(port)
+func serviceRouteKey(machineID, serviceID, hostname string, port int, udp bool) string {
+	return "service\x00" + machineID + "\x00" + serviceID + "\x00" + machineguard.ListenerKey(hostname, port, udp)
 }
 
 // acquireServicesLocked opens the listeners of every service of the routable peers into wanted and names, at most
@@ -67,14 +67,14 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		// Machines that share a name answer for neither: their services keep their addresses, without a name.
 		named := machineNames.Owner[strings.ToLower(peer.GetAlias())] == peer.GetPeerId()
 		for _, service := range peer.GetServices() {
-			set, parseErr := parsePorts(service.Ports)
+			set, udpSet, parseErr := parseServicePorts(service.Ports)
 			hostname := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
 			label := strings.ToLower(service.Name)
 			if parseErr != nil || service.ID == "" || !service.SubnetHost && (!splitdns.ValidBrowserLabel(label) || splitdns.NumericBrowserLabel(label)) {
 				diagnosticlog.TryWarn("a published service the server listed is invalid; it is left out", "error", parseErr)
 				continue
 			}
-			if _, exists := names[hostname]; exists || len(set) == 0 {
+			if _, exists := names[hostname]; exists || len(set)+len(udpSet) == 0 {
 				continue // a name clash leaves the service out alone; a service with no ports yet listens nowhere
 			}
 			if services >= machineguard.MaxRoutedServices {
@@ -94,18 +94,21 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 			if addrErr != nil || !machineloopback.ServiceHost(preferred) {
 				preferred = netip.AddrFrom4([4]byte{127, 100, 128, 0}) // none: the guard picks a free address
 			}
-			for _, port := range set.ports(maxServicePorts) {
+			tcpPorts := set.ports(maxServicePorts)
+			for i, port := range slices.Concat(tcpPorts, udpSet.ports(maxServicePorts-len(tcpPorts))) {
+				udp := i >= len(tcpPorts)
 				if listeners >= machineguard.MaxServiceListeners {
 					skipped++
 					break
 				}
 				listeners++
-				key := serviceRouteKey(peer.GetPeerId(), service.ID, hostname, port)
+				key := serviceRouteKey(peer.GetPeerId(), service.ID, hostname, port, udp)
 				if route, ok := c.routes[key]; ok {
 					serve(route, key)
 					continue
 				}
-				listener, assigned, err := nameClient.AcquireMachine(ctx, c.cfg.AccountID, machineguard.ServiceClaimPrefix+service.ID, hostname, preferred, port)
+				route := &guardedRoute{machineID: peer.GetPeerId(), port: port, serviceID: service.ID}
+				err := c.acquireRoute(ctx, nameClient, route, machineguard.ServiceClaimPrefix+service.ID, hostname, preferred, udp)
 				if errors.Is(err, machineguard.ErrPortInUse) || errors.Is(err, machineguard.ErrListenerRefused) {
 					conflicted++
 					continue
@@ -113,14 +116,9 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 				if err != nil {
 					return conflicted, err
 				}
-				preferred = assigned // every listener of the service shares its claimed address
-				routeCtx, routeCancel := context.WithCancel(c.ctx)
-				route := &guardedRoute{listener: listener, address: assigned, machineID: peer.GetPeerId(), port: port,
-					serviceID: service.ID, ctx: routeCtx, cancel: routeCancel}
+				preferred = route.address // every listener of the service shares its claimed address
 				serve(route, key)
-				c.routes[key] = route
-				c.wg.Add(1)
-				go c.serveRoute(route)
+				c.startRoute(key, route)
 			}
 		}
 	}
@@ -146,7 +144,7 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 			continue
 		}
 		for _, service := range peer.GetServices() {
-			_, parseErr := parsePorts(service.Ports)
+			_, _, parseErr := parseServicePorts(service.Ports)
 			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
 			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue

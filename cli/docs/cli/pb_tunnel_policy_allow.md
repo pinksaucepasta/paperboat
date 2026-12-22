@@ -39,7 +39,6 @@ pb tunnel policy allow <machine> <port|url> [flags]
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

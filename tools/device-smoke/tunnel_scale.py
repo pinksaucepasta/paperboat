@@ -47,7 +47,7 @@ def main():
         indexes = range(first, min(first + args.batch, args.count))
         with ThreadPoolExecutor(args.parallel) as pool:
             for i, (value, took, error) in zip(indexes, pool.map(
-                    lambda i: timed(run, 'tunnel', 'create', f'{prefix}-{i:04d}', '--port', str(args.port), '--duration', '180m'), indexes)):
+                    lambda i: timed(run, 'tunnel', 'create', f'{prefix}-{i:04d}', '--port', str(args.port), '--ttl', '180m'), indexes)):
                 if error:
                     errors[error] = errors.get(error, 0) + 1
                 else:

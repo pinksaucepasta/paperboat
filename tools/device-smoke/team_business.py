@@ -76,7 +76,7 @@ elif cmd == 'api':
         wr('.f19sig', data['signing_secret']); data['signing_secret'] = '<stored>'
     print(json.dumps({'status': status, 'data': data}))
 elif cmd == 'forward':
-    # A local TCP forwarder: ephemeral tunnels publish local ports only.
+    # A local TCP forwarder: previews publish local ports only.
     import socket, threading
     wr('.f19forward.pid', str(os.getpid()))
     host, port = sys.argv[3].rsplit(':', 1)
@@ -442,7 +442,7 @@ def streams(c, team):
 def tunnel(c, target):
     if c.windows:
         target = str(c.forwards.enter_context(winhost.device().forward(int(target))))
-    d = c.pbj('tunnel', '--ephemeral', target, '--background')
+    d = c.pbj('preview', target, '--background')
     return d.get('endpoint', ''), d.get('id', '')
 
 
@@ -616,7 +616,7 @@ def run_business(c, a):
             c.api('DELETE', '/v1/teams/%s/audit-streams/%s' % (a.team, kind))
         for tid in tunnels:
             if tid:
-                c.pb('tunnel', 'stop', tid)
+                c.pb('preview', 'stop', tid)
         c.run(['bash', '-c', 'for f in .f19serve.pid .f19forward.pid; do [ -f $f ] && kill $(cat $f); done; rm -f f19recv.jsonl f19recv.fail .f19sig .f19hdr .f19*.pid'])
         c.pb('api-token', 'revoke', token, '--yes', '--workspace', a.team)
         c.run(['rm', '-f', '.f19tok', '.f19helper.py', '.f19api'])

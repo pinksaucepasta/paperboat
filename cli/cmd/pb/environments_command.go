@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -41,6 +43,9 @@ func environmentsList(c *command.Context) error {
 	if err != nil {
 		return err
 	}
+	listed := len(machines)
+	machines = slices.DeleteFunc(machines, func(m api.UserMachine) bool { return m.Phone != nil })
+	total -= listed - len(machines)
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"machines": machines, "total": total})
 	}

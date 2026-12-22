@@ -580,7 +580,6 @@ void main() {
       'Logs',
       'Team',
       'Access',
-      'API tokens',
       'Billing',
       'Settings',
     ]);
@@ -660,7 +659,7 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('a machine with terminals open on this device says so', (
+  testWidgets('a machine with terminals open on this phone says so', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
@@ -701,7 +700,7 @@ void main() {
     await settle(tester);
     expect(
       find.text(
-        'Your access rules do not let this device open a terminal on desk',
+        'Your access rules do not let this phone open a terminal on desk',
       ),
       findsOneWidget,
     );
@@ -716,7 +715,7 @@ void main() {
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
   });
@@ -1469,7 +1468,7 @@ void main() {
     await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
     expect(core.calls, isNot(contains('files.pick')));

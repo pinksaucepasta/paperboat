@@ -187,7 +187,7 @@ func (m *DispatchManager) restoreAttempt(ctx context.Context, record BackgroundR
 	if !validActiveLeaseState(current.State) || !current.LeaseDeadline.After(now) {
 		return ErrLeaseExpired
 	}
-	if !record.Foreground && (current.UserDeadline == nil || !current.UserDeadline.After(now)) {
+	if !record.Foreground && current.TunnelID == "" && (current.UserDeadline == nil || !current.UserDeadline.After(now)) {
 		return ErrLeaseExpired
 	}
 	request := refreshedDispatch(stored, current)

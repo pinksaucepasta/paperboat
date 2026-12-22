@@ -81,7 +81,7 @@ func writeInboxDispatchError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, inboxdispatch.ErrFileTooLarge):
 		writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", "This file is too large to download here. Use pb on the machine or a transfer with pb send.")
 	case errors.Is(err, inboxdispatch.ErrNoRoom):
-		writeError(w, r, http.StatusConflict, "machine_storage_full", "The machine cannot hold more files for now. Open Paperboat on the device to receive what waits, or free some space on the machine.")
+		writeError(w, r, http.StatusConflict, "machine_storage_full", "The machine cannot hold more files for now. Open Paperboat on that machine to receive what waits, or free some space there.")
 	case errors.Is(err, inboxdispatch.ErrRouteUnavailable):
 		// previewdispatch's code for the same missing route.
 		writeError(w, r, http.StatusServiceUnavailable, "machine_unavailable", "The machine is connected, but Paperboat has no route to it right now. Try again in a minute.", err)

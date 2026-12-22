@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,30 +17,20 @@ import (
 // actionHomeDoctor answers "why is something broken": problems first, each with the command that fixes it on Enter,
 // then every check, then the full report.
 func actionHomeDoctor(command *cobra.Command) error {
-	for {
-		checks, err := homeLoad(command, "Diagnostics", "Checking this computer", func(ctx context.Context) (homeChecks, error) { return runHomeChecks(ctx, command), nil })
-		if err != nil {
-			return err
-		}
-		choice, err := chooseIn(command, selector.Options{Title: "Diagnostics", Subtitle: doctorSummary(checks.problems), Items: checks.items()})
-		if err != nil {
-			return err
-		}
-		if err = runHomeCheck(command, choice); err != nil {
-			if interactiveCanceled(err) {
-				continue
-			}
-			if err = showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
+	return listScreen[homeChecks]{
+		id: "doctor", title: "Diagnostics", detail: "Checking this computer and the Paperboat server",
+		load: func(ctx context.Context) (homeChecks, error) { return runHomeChecks(ctx, command), nil },
+		menu: func(checks homeChecks) selector.Options {
+			return selector.Options{Title: "Diagnostics", Subtitle: doctorSummary(checks.problems), Items: checks.items()}
+		},
+		act: func(_ homeChecks, selection selector.Result) error { return runHomeCheck(command, selection.Item) },
+	}.run(command)
 }
 
 func runHomeCheck(command *cobra.Command, choice selector.Item) error {
 	switch {
 	case choice.ID == "report":
-		return runHomeResult(command, []string{"doctor"})
+		return cmp.Or(runHomeResult(command, []string{"doctor"}), selector.ErrCanceled)
 	case choice.ID == "repair":
 		if err := confirmHomeAction(command, "Repair Paperboat on this computer?", "Restarts its background service and fixes its folders."); err != nil {
 			return err
@@ -57,7 +48,7 @@ func runHomeCheck(command *cobra.Command, choice selector.Item) error {
 			return runConfirmingHomeResult(command, args)
 		}
 	}
-	return showHomeText(command, choice.Title, homeDoctorDetail(choice))
+	return cmp.Or(showHomeText(command, choice.Title, homeDoctorDetail(choice)), selector.ErrCanceled) // it only told something
 }
 
 // recoveryCommand is the pb command a recovery text tells the user to run, when it needs nothing filled in.

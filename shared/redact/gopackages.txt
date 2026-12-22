@@ -180,6 +180,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/transfername
 github.com/pinksaucepasta/paperboat/cli/internal/tray
 github.com/pinksaucepasta/paperboat/cli/internal/traybin
 github.com/pinksaucepasta/paperboat/cli/internal/tunnel
+github.com/pinksaucepasta/paperboat/cli/internal/udplink
 github.com/pinksaucepasta/paperboat/cli/internal/userpaths
 github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation
 github.com/pinksaucepasta/paperboat/cli/internal/windows/pipeauth
@@ -296,6 +297,7 @@ github.com/pinksaucepasta/paperboat/server/internal/machineevents
 github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
+github.com/pinksaucepasta/paperboat/server/internal/mcpauth
 github.com/pinksaucepasta/paperboat/server/internal/metering
 github.com/pinksaucepasta/paperboat/server/internal/mint
 github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal
@@ -385,10 +387,12 @@ github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
+github.com/pinksaucepasta/paperboat/shared/lazyre
 github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
+github.com/pinksaucepasta/paperboat/shared/mcpcatalog
 github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow
@@ -435,6 +439,7 @@ github.com/pinksaucepasta/paperboat/shared/tlscertwire
 github.com/pinksaucepasta/paperboat/shared/tufroot
 github.com/pinksaucepasta/paperboat/shared/tunnelrouterules
 github.com/pinksaucepasta/paperboat/shared/tunnelv1
+github.com/pinksaucepasta/paperboat/shared/udpflow
 github.com/pinksaucepasta/paperboat/shared/updateobservation
 github.com/pinksaucepasta/paperboat/shared/vaultprotocol
 github.com/pinksaucepasta/paperboat/shared/viewerallow

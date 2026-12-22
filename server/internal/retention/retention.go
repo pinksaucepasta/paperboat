@@ -98,7 +98,7 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A send held for an app that never collected it (the app deletes the ones it lists or collects), or whose person
 	// may no longer use files on the machine that holds it.
-	{"app_deliveries", batchOf("app_deliveries", `expires_at < now()-make_interval(secs=>$2)
+	{"phone_deliveries", batchOf("phone_deliveries", `expires_at < now()-make_interval(secs=>$2)
  OR NOT paperboat.machine_capability_allowed(user_id,source_machine_id,'files')`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	{"client_refresh_redemptions", batchOf("client_refresh_redemptions", `expires_at < now()-make_interval(secs=>$2)`),
@@ -271,6 +271,9 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"device_grants", batchOf("device_grants", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+	// A phone nobody signed in on since its last sign-in was itself deleted. What waits for it has expired long before.
+	{"phones", batchOf("phones", `session_id IS NULL AND created_at < now()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// After the device grants that name it (their foreign key does not cascade).
 	{"cli_client_sessions", batchOf("cli_client_sessions", `revoked_at < now()-make_interval(secs=>$2)
  AND NOT EXISTS(SELECT 1 FROM paperboat.device_grants g WHERE g.cli_client_session_id=cli_client_sessions.id)

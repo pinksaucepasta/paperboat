@@ -33,9 +33,9 @@ import { Button } from "@/components/ui/button"
 const matches = (item: Neighbor, q: string) =>
   [item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
 
-/** `_ssh._tcp` on 22 as "ssh 22". */
+/** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
-  item.mdns_services.map((service) => `${service.type.slice(1).split(".")[0]} ${service.port}`).join(", ")
+  item.mdns_services.map((service) => `${service.type.slice(1).split(".")[0]} ${service.port}${/\._udp\.?$/.test(service.type) ? "/udp" : ""}`).join(", ")
 
 /** More rows than this get a search field. */
 const searchable = 10
@@ -74,7 +74,7 @@ export function Discovery({
         kind: "host",
         name: defaultName("host", item.ip, item.names),
         target: item.ip,
-        ...(item.mdns_services.length && { ports: neighborPorts(item).join(",") }),
+        ...(item.mdns_services.length && { ports: neighborPorts(item) }),
       }),
     onSuccess: async (service) => {
       await Promise.all([

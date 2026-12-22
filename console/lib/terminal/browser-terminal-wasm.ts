@@ -120,7 +120,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-output-lag`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-one-flight`, {
     type: "module",
     name: "paperboat-terminal",
   })

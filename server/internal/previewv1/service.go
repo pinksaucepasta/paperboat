@@ -199,6 +199,8 @@ type Preview struct {
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// TunnelID is the tunnel this preview was made permanent as; the preview is then in no list.
+	TunnelID string `json:"tunnel_id,omitempty"`
 }
 
 // PreviewDomainSummary is the bounded alias projection embedded in a preview
@@ -1242,6 +1244,7 @@ func previewView(row previewtunnelstore.PreviewLeaseRecord) Preview {
 		Persistent: false, Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
 		State: state, AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
 		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]PreviewDomainSummary, 0),
+		TunnelID: row.TunnelID,
 	}
 	if row.UserDeadline.Valid {
 		deadline := row.UserDeadline.Time.UTC()

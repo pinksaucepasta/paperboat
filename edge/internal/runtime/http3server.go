@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +29,9 @@ type HTTP3Server struct {
 	Reporter *reporting.Reporter
 	// Admit says whether this node answers the TLS server name itself. A handshake for a name it refuses fails at once
 	// (the client falls back to TCP, where a visitor for a name another node holds is forwarded to it); nil admits all.
-	Admit     func(host string) bool
+	Admit func(host string) bool
+	// Datagrams takes the connections of peer edges that carry UDP packets; nil on a node that does not forward.
+	Datagrams DatagramPeers
 	address   string
 	server    *http3.Server
 	mu        sync.Mutex
@@ -37,6 +41,12 @@ type HTTP3Server struct {
 	closed    bool
 	// stopped is closed by Shutdown; it ends a wait for UDPReady.
 	stopped chan struct{}
+}
+
+// DatagramPeers is the edge mesh's side of the datagram connections peers open on the HTTP/3 port (forward.Mesh).
+type DatagramPeers interface {
+	DatagramTLS() *tls.Config
+	AcceptDatagrams(*quic.Conn)
 }
 
 func NewHTTP3Server(address string, handler http.Handler, tlsConfig *tls.Config, maxHeaderBytes int) (*HTTP3Server, error) {
@@ -91,9 +101,14 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 			return
 		}
 		// ConfigureTLSConfig and an early listener are what http3.Server.Serve itself would set up.
-		listener, err := transport.ListenEarly(http3.ConfigureTLSConfig(s.admittedTLSConfig()), s.server.QUICConfig)
+		config, quicConfig := http3.ConfigureTLSConfig(s.admittedTLSConfig()), s.server.QUICConfig
+		if s.Datagrams != nil {
+			config, quicConfig = peerTLSConfig(config, s.Datagrams.DatagramTLS()), quicConfig.Clone()
+			quicConfig.EnableDatagrams = true
+		}
+		listener, err := transport.ListenEarly(config, quicConfig)
 		if err == nil {
-			err = s.server.ServeListener(listener)
+			err = s.server.ServeListener(peerListener{listener, s.Datagrams})
 		}
 		if errors.Is(err, net.ErrClosed) {
 			err = nil
@@ -102,6 +117,38 @@ func (s *HTTP3Server) Start(ctx context.Context) error {
 		close(s.done)
 	}()
 	return nil
+}
+
+// peerTLSConfig answers peer edges, who offer only their own protocol, before the visitors' name gate.
+func peerTLSConfig(visitors, peers *tls.Config) *tls.Config {
+	next := visitors.GetConfigForClient
+	config := visitors.Clone()
+	config.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if slices.Equal(hello.SupportedProtos, peers.NextProtos) {
+			return peers, nil
+		}
+		if next != nil {
+			return next(hello)
+		}
+		return nil, nil
+	}
+	return config
+}
+
+// peerListener keeps peer edges' connections from the HTTP/3 server.
+type peerListener struct {
+	http3.QUICListener
+	peers DatagramPeers
+}
+
+func (l peerListener) Accept(ctx context.Context) (*quic.Conn, error) {
+	for {
+		conn, err := l.QUICListener.Accept(ctx)
+		if err != nil || conn.ConnectionState().TLS.NegotiatedProtocol != nodemesh.EdgeDatagramALPN {
+			return conn, err
+		}
+		l.peers.AcceptDatagrams(conn)
+	}
 }
 
 // errHTTP3NameNotServed refuses the handshake of a name this node does not serve.

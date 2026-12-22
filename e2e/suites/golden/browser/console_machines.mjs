@@ -7,7 +7,7 @@ import { machineListUrl } from "./machinetabs.mjs"
 await drive(async (h) => {
   const page = await h.page()
   const { id, name, version, os, online, recipe = false, timeout_ms: timeout = 45000 } = h.args
-  h.step(`open the machine list (the console's home page${recipe ? ", Recipe machines tab" : ""})`)
+  h.step(`open the machine list (the console's home page${recipe ? ", From recipes tab" : ""})`)
   await page.goto(machineListUrl(h.origin, recipe))
   const row = page.locator("section#machines-table tr").filter({ has: page.locator(`a[href="/machines/${id}"]`) })
   await see(page, row, `the row of ${name} on the machine list`, 60000)
