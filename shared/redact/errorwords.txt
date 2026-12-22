@@ -270,6 +270,7 @@ already_exists
 already_member
 already_resolved
 already_signed_in
+alt
 alternate_screen
 always
 always_invoice
@@ -366,6 +367,7 @@ applying
 approval
 approval_denied
 approval_id
+approval_needs_sign_in
 approval_not_pending
 approval_pending
 approval_required
@@ -571,6 +573,7 @@ backing
 backlog
 backlog_full
 backoff
+backspace
 backup
 backwards
 bad
@@ -1197,6 +1200,7 @@ close_status
 closed
 closed_by_peer
 closed_locally
+closed_to_make_room
 closing
 cloud
 cloudflare
@@ -1604,6 +1608,7 @@ csrf
 csrf_failed
 csrf_token
 csv
+ctrl
 curl
 currency
 current
@@ -1806,6 +1811,7 @@ device_type_override
 devicedetect
 devices
 devicetype
+diagnose
 diagnostic
 diagnostic_bundle
 diagnostic_bundle_uploaded
@@ -2479,6 +2485,7 @@ fallback_region
 false
 family
 fanout
+far
 fatal
 fault
 favorite
@@ -2691,6 +2698,7 @@ frozen_paths
 fsync
 full
 full_name
+full_screen
 fullscreen
 fully
 function
@@ -3657,6 +3665,8 @@ limited
 limits
 line
 line_items
+lines
+lines_left_out
 link
 link-local
 link_id
@@ -4396,6 +4406,7 @@ new-name
 new-root
 new_flow_rate
 new_key_missing
+new_output
 new_owner
 new_set_id
 newer
@@ -4600,6 +4611,7 @@ off
 offer_exit_node
 offered_mbit_each
 offered_mbit_total
+offers
 official
 offline
 offline_after
@@ -4894,6 +4906,8 @@ packet_type
 packets
 page
 page_404
+page_down
+page_up
 pages
 pagination
 paid
@@ -5255,6 +5269,7 @@ persistent_flush_succeeded
 persistent_port
 persists
 person
+person_opens_it_with
 personal
 personal_allowance_bytes
 personal_auto_enabled
@@ -7023,6 +7038,8 @@ session_match
 session_max_seconds
 session_min_seconds
 session_not_found
+session_open
+session_read
 session_recordings
 session_rejected
 session_routes
@@ -7030,6 +7047,7 @@ session_running
 session_runtime
 session_seconds
 session_superseded
+session_type
 sessionname
 sessionowner
 sessions
@@ -7085,6 +7103,7 @@ shell-n
 shell-specific
 shellexecuteex
 shellexecuteexw
+shift
 short
 shortcut
 shortcuts
@@ -7122,6 +7141,7 @@ signed
 signed-in
 signed_in
 signed_in_at
+signed_in_with
 signed_out
 signed_up
 signer
@@ -7369,6 +7389,7 @@ step
 step_id
 steps
 still
+still_writing
 stop
 stop_active
 stop_recording
@@ -7528,6 +7549,7 @@ system_sshd_managed
 system_worker
 systemd
 systemenv
+tab
 table
 tag
 tag_rule
@@ -7770,6 +7792,7 @@ the
 their
 them
 theme
+themselves
 then
 there
 these
@@ -7849,6 +7872,7 @@ token_sha256
 token_shape
 token_type
 tokens
+told
 tolerance
 toml
 too
@@ -8070,6 +8094,7 @@ tx_owner
 txt
 type
 type_change
+typed
 typed_routes
 ubuntu
 udp
@@ -8611,6 +8636,7 @@ worker_workspace_domains
 workers
 workers_complete
 workflow
+working
 workload_bridge
 workload_counts_state
 workload_identity
