@@ -14,8 +14,8 @@ answer in the chat. If the person or the project wants a Markdown file, write th
    mktemp -d
    ```
 
-2. Start a web server for only that folder, in the background, so that it runs on after your command ends. Put in the
-   folder from step 1 and a free port:
+2. Start a web server for only that folder, detached as here and not as a task of your session, so that it runs on when
+   you finish. Put in the folder from step 1 and a free port:
 
    ```sh
    nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/tmp.a1b2c3 > /dev/null 2>&1 &

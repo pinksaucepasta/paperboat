@@ -31,8 +31,16 @@ on their phone), and when it ends.
 
 - Do it once, not at every change. A preview shows the app as it is now, so look in `pb preview list --json` first. If this
   computer already has one for that port, give the same link again.
-- Leave the app and the link running when you finish: the person has yet to open it, and it ends by itself. Stop them when
-  the person is done: `pb preview stop preview_abc123`.
+- Leave the app and the link running when you finish: the person has yet to open it, and the link ends by itself. A task of
+  your session often ends with the session, and then the link is dead. So start the app detached, on Windows with
+  `Start-Process`:
+
+  ```sh
+  nohup npm run dev > /tmp/app.log 2>&1 &
+  ```
+
+  If your session stops everything when it ends, tell them how to start the app again; the link then works again.
+- Stop both when the person is done: `pb preview stop preview_abc123`.
 - Leave it out for a short answer, for a server you run only for a test, when they asked for a Markdown file, when your own
   app already shows them the page, and when they said no before.
 - `pb send` waits until the file has arrived. Run it in the background; a phone gets it when Paperboat is open on it.
