@@ -52,6 +52,7 @@ func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (te
 	pending := slices.DeleteFunc(requests, func(request api.TeamInboxRequest) bool {
 		return request.RecipientAccount != *account || request.Status != "pending"
 	})
+	nameRequests(ctx, client, pending)
 	return teamInboxView{pending: pending, sender: inboxSenders(ctx, client, pending)}, nil
 }
 
@@ -95,21 +96,14 @@ func teamInboxItems(view teamInboxView) []selector.Item {
 
 // inboxFilesSummary names the files as far as they are known: "report.pdf and 2 more, 4.1 MB".
 func inboxFilesSummary(request api.TeamInboxRequest) string {
-	if summary, sealed := sealedFilesSummary(request); sealed {
-		return summary
-	}
 	if len(request.Files) == 0 {
-		return "No files"
-	}
-	var total int64
-	for _, file := range request.Files {
-		total += file.Size
+		return unnamedFilesSummary(request)
 	}
 	name := request.Files[0].Basename
 	if more := len(request.Files) - 1; more > 0 {
 		name += fmt.Sprintf(" and %d more", more)
 	}
-	return name + ", " + transferSize(total)
+	return name + ", " + transferSize(request.TotalBytes)
 }
 
 func answerInboxRequest(command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sender string) error {

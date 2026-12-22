@@ -320,6 +320,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/terminal-sessions/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize asking machines what listed terminals show
+         * @description Signs one-minute grants for the caller's own client to ask the machines of these sessions for the title, current folder, foreground program, size and the people attached, end-to-end encrypted: pb and the app over a native stream, a browser over its machine channel. The server never receives the answers. Sessions the caller cannot see, closed sessions and sessions on offline machines are left out. API tokens are refused.
+         */
+        post: operations["post_v1_terminal_session_details"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/terminal-sessions/{session_id}/sharing": {
         parameters: {
             query?: never;
@@ -330,8 +350,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get terminal sharing and live participants
-         * @description Current grantees can see runtime-derived participants. Owners also see all grants and exclusions.
+         * Get a terminal session and its sharing
+         * @description Current grantees see the session and their own grants. Its owner also sees every grant and exclusion, and the names of the people who may be attached.
          */
         get: operations["get_v1_terminal_session_sharing"];
         put?: never;
@@ -4152,8 +4172,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read whether a send to a machine is stored or live
-         * @description Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).
+         * Read what a sender needs to seal a send
+         * @description Same authorization as POST /v1/team-inbox/requests. own is true for the sender's own machine: that send names only its number of files and total size. For a teammate the sender seals the file list, and its key to each machine in host_keys (the receiving and the sending one).
          */
         get: operations["get_team_inbox_send_mode"];
         put?: never;
@@ -7679,7 +7699,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox": {
+    "/v1/machines/{machine_id}/browser-ticket": {
         parameters: {
             query?: never;
             header?: never;
@@ -7688,36 +7708,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        /**
-         * List a machine's Paperboat Inbox, live
-         * @description The machine answers live and the server stores nothing: names and sizes exist only in this response. Newest first, at most 200 files. Only the machine's owner, or an owner or admin of its team, may list it. An offline machine answers 409 machine_offline.
-         */
-        get: operations["get_v1_user_machines_machine_id_inbox"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/machines/{machine_id}/inbox/{file_id}/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
         /**
-         * Download one Paperboat Inbox file from the machine
-         * @description The machine answers live and the server stores no bytes: the file is streamed through with its exact size (Content-Length), as an attachment. Only the machine's owner, or an owner or admin of its team, may download. Files over 2 GiB are refused; a machine that stops sending ends the download after 30 seconds.
+         * Issue one-use ticket for the encrypted browser channel to a machine
+         * @description Authenticated, CSRF-protected. Opens the console's end-to-end encrypted channel to one machine, over which the browser lists, reads and deletes the machine's Paperboat Inbox: names and bytes never pass the server or an edge in the clear. Only the machine's owner, or an owner or admin of its team; access is checked again while the channel is open. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and machine. Errors: 404 user_machine_not_found, 409 machine_offline, 429 too_many_pending_tickets.
          */
-        get: operations["get_v1_user_machines_machine_id_inbox_file_id_content"];
-        put?: never;
-        post?: never;
+        post: operations["machine_browser_ticket_issue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7738,7 +7735,7 @@ export interface paths {
         put?: never;
         /**
          * Share one Paperboat Inbox file as a link
-         * @description Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself, the server never carries its bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).
+         * @description Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).
          */
         post: operations["post_v1_user_machines_machine_id_inbox_file_id_share"];
         delete?: never;
@@ -7770,29 +7767,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox/{file_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete one Paperboat Inbox file on the machine
-         * @description The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.
-         */
-        delete: operations["delete_v1_user_machines_machine_id_inbox_file_id"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/machines/{machine_id}/inbox/native": {
         parameters: {
             query?: never;
@@ -7806,7 +7780,7 @@ export interface paths {
         put?: never;
         /**
          * Reach a machine's Paperboat Inbox over the app's native stream
-         * @description For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
+         * @description For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
          */
         post: operations["create_machine_inbox_native_access"];
         delete?: never;
@@ -10158,6 +10132,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize asking machines for the file names of sends
+         * @description Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.
+         */
+        post: operations["post_v1_team_inbox_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10607,16 +10601,13 @@ export interface components {
         TerminalBrowserAccessPolicyResponse: {
             data: components["schemas"]["TerminalBrowserAccessPolicy"];
         };
+        /** @description What the server knows of a terminal. What it shows and who is attached only its machine says, to the viewer itself (POST /v1/terminal-sessions/details). */
         SharedTerminalSession: {
             id: string;
             name: string;
-            /** @description Automatic OSC 0/2 application title; empty when unavailable. Use foreground_process as display fallback. */
-            title: string;
             machine: string;
-            /** @description Launch directory; never relabeled as a current directory. */
-            started_in: string;
             /** @enum {unknown} */
-            state: "attached" | "detached" | "running" | "closed" | "unavailable" | "closing" | "failed";
+            state: "running" | "closed" | "unavailable" | "closing" | "failed";
             /** Format: date-time */
             last_active_at?: string | null;
             is_default?: boolean;
@@ -10661,29 +10652,6 @@ export interface components {
                     generation: number;
                 }[];
             };
-            participants: {
-                attachment_id: string;
-                account_id: string;
-                client_id: string;
-                /** @enum {unknown} */
-                role: "owner" | "viewer" | "interactive";
-                /** Format: date-time */
-                connected_at: string;
-                /**
-                 * @description member is a signed-in account; guest joined with the terminal code.
-                 * @enum {unknown}
-                 */
-                kind: "member" | "guest";
-                /** @description The account's name, or what a guest typed. Present only for the session owner and for the participant themselves. */
-                display_name?: string;
-                /** @description Present only when the viewer is the owner or the participant and may already know it: the participant's own, a shared team's, or an address the owner allowed for this terminal. */
-                email?: string;
-            }[];
-            participants_available: boolean;
-            /** @description Live directory observed by the terminal host; omitted when unavailable. */
-            current_directory?: string;
-            /** @description Observed foreground process name; omitted when unavailable. */
-            foreground_process?: string;
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             /**
@@ -10703,6 +10671,14 @@ export interface components {
              * @description When the session was closed; present only once it is closed.
              */
             closed_at?: string;
+            /** @description For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. */
+            people?: {
+                account_id: string;
+                /** @enum {unknown} */
+                kind: "member" | "guest";
+                display_name: string;
+                email?: string;
+            }[];
         };
         SharedTerminalSessionResponse: {
             data: components["schemas"]["SharedTerminalSession"];
@@ -10711,6 +10687,20 @@ export interface components {
             data: {
                 sessions: components["schemas"]["SharedTerminalSession"][];
                 pagination: components["schemas"]["InventoryOffsetPagination"];
+            };
+        };
+        TerminalDetailGrantsResponse: {
+            data: {
+                grants: {
+                    machine_id: string;
+                    session_ids: string[];
+                    credential: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    environment_id: string;
+                    machine_generation: number;
+                    access_session_id: string;
+                }[];
             };
         };
         SharedTerminalDescriptorRequest: {
@@ -10739,7 +10729,6 @@ export interface components {
                         access_session_id: string;
                     };
                     session_id: string;
-                    cwd: string;
                 };
             };
         };
@@ -11697,7 +11686,6 @@ export interface components {
                 protocol: "paperboat.terminal.v1";
                 auth: components["schemas"]["TerminalAuth"];
                 session_id: string;
-                cwd: string;
             };
             file_transfer?: components["schemas"]["FileTransfer"];
             status: string;
@@ -13575,6 +13563,12 @@ export interface components {
             allow: string[];
             deny: string[];
         };
+        IPRulesAnswer: {
+            allow: string[];
+            deny: string[];
+            /** @description What lists that name only IPv4 or only IPv6 addresses miss, as sentences for the owner. Links answer on both. */
+            notes: string[];
+        };
         OperatorActionInput: {
             /** Format: int64 */
             revision: number;
@@ -14606,11 +14600,6 @@ export interface components {
             /** Format: date-time */
             received_at: string;
         };
-        MachineInbox: {
-            /** @description Files in the Inbox; may exceed items. */
-            total: number;
-            items: components["schemas"]["InboxItem"][];
-        };
         /** @description A machine that asked to join the team and is waiting for an owner or admin, or was declined. */
         TeamMachineAdmission: {
             machine_id: string;
@@ -14855,6 +14844,8 @@ export interface components {
                 record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
+                /** @description ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records. */
+                addresses?: string[];
             }[];
             observed_records: string[];
             /**
@@ -15252,23 +15243,24 @@ export interface components {
             /** @description Idempotency key: a byte-identical retry returns the same request. */
             operation_id: string;
             batch_id: string;
-            files?: {
-                basename: string;
-                size: number;
-                sha256: string;
-            }[];
-            /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+            /** @description The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine. */
             sealed_manifest?: string;
-            /** @description Stored sends only: number of files in the sealed list. */
-            file_count?: number;
-            /** @description Stored sends only: sum of the plaintext file sizes. */
-            total_bytes?: number;
+            /** @description Number of files; at most 10 to a teammate. */
+            file_count: number;
+            /** @description Sum of the file sizes. */
+            total_bytes: number;
             /** Format: date-time */
             expires_at: string;
             /** @description automatic or unlimited; empty reads the sender's account preference. */
             transfer_mode?: string;
             /** @description Prepared batch total; must equal the accepted inbox request's total for team sends. */
             declared_bytes: number;
+            /** @description The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys). */
+            sealed_keys?: {
+                [key: string]: string;
+            };
+            /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
+            writer_public?: string;
         };
         SendPrepareResult: {
             request: components["schemas"]["TeamInboxRequest"];
@@ -15294,16 +15286,10 @@ export interface components {
             status: string;
             source_machine_name: string;
             destination_machine_name: string;
-            /** @description Plaintext file list of a live request; always empty for a stored request. */
-            files: {
-                basename: string;
-                size: number;
-                sha256: string;
-            }[];
-            /** @description Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery. */
+            /** @description The sender-sealed file list; the caller's machine opens it (POST /v1/team-inbox/files). Absent for an own machine. */
             sealed_manifest?: string;
-            /** @description Stored requests only: number of files. */
-            file_count?: number;
+            /** @description Number of files. */
+            file_count: number;
             decision_generation: number;
             /** Format: date-time */
             expires_at: string;
@@ -15320,20 +15306,13 @@ export interface components {
         TerminalSessionCreated: {
             id: string;
             name: string;
-            title: string;
             machine: string;
-            started_in: string;
             is_default: boolean;
             state: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            current_directory?: string;
-            foreground_process?: string;
-            attached_count?: number;
-            columns?: number;
-            rows?: number;
             /** Format: date-time */
             last_active_at?: string;
             /** Format: date-time */
@@ -16534,6 +16513,27 @@ export interface components {
                 error?: string;
             };
         };
+        FileListGrantsResponse: {
+            data: {
+                grants: {
+                    machine_id: string;
+                    credential: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    environment_id: string;
+                    machine_generation: number;
+                    access_session_id: string;
+                    /** @description The lists this grant opens, to send with it unchanged. */
+                    lists: {
+                        request_id: string;
+                        manifest_digest: string;
+                        sealed_manifest: string;
+                        sealed_key: string;
+                        writer_public: string;
+                    }[];
+                }[];
+            };
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -17489,8 +17489,6 @@ export interface operations {
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
                 closed?: boolean;
-                /** @description false returns the stored sessions without probing each host for live metadata (current directory, foreground process, participants). Authorization is unchanged. */
-                live?: boolean;
                 /** @description Only the sessions on this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Pagination totals count the filtered set. */
                 machine_id?: string;
             };
@@ -17512,6 +17510,40 @@ export interface operations {
             401: components["responses"]["Error"];
         };
     };
+    post_v1_terminal_session_details: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    session_ids: string[];
+                    /** @description The machine pb runs on; the app and the console omit it. */
+                    source_machine_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description One or more grants per machine. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalDetailGrantsResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     get_v1_terminal_session_sharing: {
         parameters: {
             query?: {
@@ -17526,7 +17558,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Sharing state and participant snapshot. */
+            /** @description Session and sharing state. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -20059,7 +20091,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20123,7 +20155,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20183,7 +20215,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20247,7 +20279,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -25835,6 +25867,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            own: boolean;
+                            /** @description X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
+                            host_keys: {
+                                [key: string]: string;
+                            };
+                            /** @description The recipient's team keeps the files in its bucket until they are accepted. */
                             stored: boolean;
                         };
                     };
@@ -25898,19 +25936,20 @@ export interface operations {
                     source_machine_id: string;
                     destination_machine_id: string;
                     batch_id: string;
-                    files?: {
-                        basename: string;
-                        size: number;
-                        sha256: string;
-                    }[];
-                    /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+                    /** @description The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine. */
                     sealed_manifest?: string;
-                    /** @description Stored sends only: number of files in the sealed list. */
-                    file_count?: number;
-                    /** @description Stored sends only: sum of the plaintext file sizes. */
-                    total_bytes?: number;
+                    /** @description Number of files; at most 10 to a teammate. */
+                    file_count: number;
+                    /** @description Sum of the file sizes. */
+                    total_bytes: number;
                     /** Format: date-time */
                     expires_at: string;
+                    /** @description The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys). */
+                    sealed_keys?: {
+                        [key: string]: string;
+                    };
+                    /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
+                    writer_public?: string;
                 };
             };
         };
@@ -35091,7 +35130,7 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
-    get_v1_user_machines_machine_id_inbox: {
+    machine_browser_ticket_issue: {
         parameters: {
             query?: {
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
@@ -35103,53 +35142,44 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI. */
+                    browser_public_key_sha256: string;
+                };
+            };
+        };
         responses: {
-            /** @description The Inbox right now. */
+            /** @description One-use ticket and opaque WSS stream URL for the machine channel. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["MachineInbox"];
-                    } & components["schemas"]["SuccessResponse"];
+                        data?: {
+                            stream_url: string;
+                            subprotocols: string[];
+                            /** Format: date-time */
+                            expires_at: string;
+                            /** @enum {string} */
+                            role: "machine";
+                            machine_id: string;
+                            owner_account_id: string;
+                            root_key_id: string;
+                            root_public_key: string;
+                            root_fingerprint: string;
+                            edge_node_id: string;
+                        };
+                    };
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_user_machines_machine_id_inbox_file_id_content: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The file. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/octet-stream": string;
-                };
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -35252,37 +35282,6 @@ export interface operations {
             409: components["responses"]["Error"];
             413: components["responses"]["Error"];
             429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_user_machines_machine_id_inbox_file_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -41328,6 +41327,38 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    post_v1_team_inbox_files: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description One or more grants per machine. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileListGrantsResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
 }

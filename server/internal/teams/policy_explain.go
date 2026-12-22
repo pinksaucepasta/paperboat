@@ -283,10 +283,10 @@ func apiTokenScopeTx(ctx context.Context, tx *db.Tx, sc policyScope, src, name s
 // creator the question's src when none is given.
 func recipeReachTx(ctx context.Context, tx *db.Tx, sc policyScope, r *PolicyExplainRequest, inv *policy.Inventory) (string, error) {
 	var id, creator, email string
-	var canonical []byte
-	err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, u.primary_email, r.canonical FROM recipes r JOIN users u ON u.id=r.account_id
+	var canonical, sealed []byte
+	err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, u.primary_email, r.canonical, r.sealed FROM recipes r JOIN users u ON u.id=r.account_id
 	 WHERE r.name=$1 AND r.revoked_at IS NULL AND coalesce(r.team_id,'')=$2 AND (r.account_id=$3 OR r.team_id IS NOT NULL AND $4)`,
-		r.Recipe, sc.w.TeamID, sc.actor.AccountID, sc.readsPolicy()).Scan(&id, &creator, &email, &canonical)
+		r.Recipe, sc.w.TeamID, sc.actor.AccountID, sc.readsPolicy()).Scan(&id, &creator, &email, &canonical, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", &PolicyInvalidError{Errors: policy.Errors{{Path: "/recipe", Code: "unknown_recipe", Message: "this workspace has no recipe named " + r.Recipe}}}
 	}
@@ -295,6 +295,9 @@ func recipeReachTx(ctx context.Context, tx *db.Tx, sc policyScope, r *PolicyExpl
 	}
 	var stored struct {
 		Reach []policy.ScopeEntry `json:"reach"`
+	}
+	if _, canonical, err = tx.UnsealRecipe(sealed, "", canonical); err != nil {
+		return "", err
 	}
 	if err = json.Unmarshal(canonical, &stored); err != nil {
 		return "", err

@@ -494,6 +494,22 @@ class FakeCore implements Core {
       q.isEmpty ||
       fields.any((f) => (f ?? '').toLowerCase().contains(q.toLowerCase()));
 
+  /// What the machines say about their terminals, by terminal.
+  Map<String, TerminalDetails> terminalDetails = {};
+  Completer<void>? detailsGate;
+
+  @override
+  Future<List<TerminalRow>> describeTerminals(
+    List<TerminalRow> rows, {
+    String? machineId,
+  }) async {
+    await detailsGate?.future;
+    return [
+      for (final t in rows)
+        if (terminalDetails[t.id] case final d?) t.describe(d) else t,
+    ];
+  }
+
   @override
   Future<Paged<TerminalRow>> terminalsList({
     String? machineId,
@@ -794,6 +810,14 @@ class FakeCore implements Core {
   Future<List<ServerTransfer>> teamTransfers() async {
     calls.add('teamInbox.transfers');
     return serverTransfers;
+  }
+
+  Map<String, FileNames> fileNames = {};
+
+  @override
+  Future<Map<String, FileNames>> teamFiles(List<String> ids) async {
+    calls.add('teamInbox.files ${ids.join(',')}');
+    return {for (final id in ids) id: ?fileNames[id]};
   }
 
   @override

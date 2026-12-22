@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -44,9 +45,10 @@ type Service struct {
 	audit *audit.Writer
 	key   string
 	// probeIngress is selfhost.ProbePinnedIngress; tests replace it.
-	probeIngress   func(ctx context.Context, host, node, credential string, pin []byte) (any, any, error)
+	probeIngress   func(ctx context.Context, host string, addresses []string, node, credential string, pin []byte) (any, any, error)
 	ingressMu      sync.Mutex
 	ingressRetries map[string]ingressRetry
+	ipv6Streaks    map[string]int // ReconcileIngressIPv6 only, one leader
 }
 
 func NewService(store *db.DB, encryptionKey string) *Service {
@@ -217,7 +219,7 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 		}
 		// A replay skips the probe; were its row gone, the empty probe's fenced write would match nothing (ErrConflict).
 		if !replay {
-			if probe, err = s.probeNodeIngress(ctx, in.NodeID, in.Revision); err != nil {
+			if probe, err = s.probeNodeIngress(ctx, in.NodeID, in.Revision, netip.Addr{}); err != nil {
 				return out, err
 			}
 		}

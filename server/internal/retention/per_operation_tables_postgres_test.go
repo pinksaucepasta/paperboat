@@ -117,8 +117,8 @@ SELECT $1||k||'.example.test',$1,1,'v',now(),1,'[]'::jsonb,rec,st,now()-interval
 FROM (VALUES('_old','[]'::jsonb,'verified',now()-interval '31 days'),('_recent','[]'::jsonb,'verified',now()),
  ('_held','[{"id":"x"}]'::jsonb,'verified',now()-interval '31 days')) v(k,rec,st,u)`, user)
 	// Terminal sessions: deleted 8 days ago, deleted 8 days ago with its host delete still pending, deleted now, live.
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,desired_state,runtime_state,owner_account,deleted_at)
-SELECT $1||k,$1||'_host','n'||replace(k,'_',''),'',CASE WHEN d IS NULL THEN 'open' ELSE 'deleted' END,'closed',$1,d
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,desired_state,runtime_state,owner_account,deleted_at)
+SELECT $1||k,$1||'_host','n'||replace(k,'_',''),CASE WHEN d IS NULL THEN 'open' ELSE 'deleted' END,'closed',$1,d
 FROM (VALUES('_s_old',now()-interval '8 days'),('_s_pending',now()-interval '8 days'),('_s_recent',now()),('_s_live',NULL::timestamptz)) v(k,d)`, user)
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations(id,user_machine_id,terminal_session_id,operation,state)
 VALUES($1||'_o_old',$1||'_host',$1||'_s_old','delete_history','applied'),($1||'_o_pending',$1||'_host',$1||'_s_pending','delete_history','pending')`, user)

@@ -1,0 +1,141 @@
+import { expect, test } from "bun:test"
+import { ApiError } from "@/lib/api"
+import { inboxDownload, type Sink } from "@/lib/inbox-download"
+import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-terminal-wasm"
+import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
+
+const MiB = 1 << 20
+
+/** A machine holding one file of `size` bytes whose byte i is i % 251, and the browser's store for it. */
+function fixture(size: number, fail: (offset: number) => Error | undefined | void = () => undefined) {
+  const state = { asks: [] as { offset: number; etag?: string }[], inFlight: 0, most: 0, waits: [] as number[], stored: [] as Uint8Array[], discarded: 0, etag: "v1" }
+  const sink: Sink = {
+    write: async (data) => void state.stored.push(data),
+    finish: async () => new Blob(state.stored as Uint8Array<ArrayBuffer>[]),
+    discard: async () => void ((state.stored = []), state.discarded++),
+  }
+  const steps = {
+    read: async (_: string, __: string, { offset = 0, length = 0, etag }: Omit<MachineRequest, "action">) => {
+      state.asks.push({ offset, etag })
+      state.most = Math.max(state.most, ++state.inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      state.inFlight--
+      const failure = fail(offset)
+      if (failure) throw failure
+      if (etag && etag !== state.etag) throw new ApiError(0, "inbox_file_changed", "The file changed on the machine.")
+      const data = Uint8Array.from({ length: Math.min(length, size - offset) }, (_, i) => (offset + i) % 251)
+      return { range: { name: "report.pdf", size, etag: state.etag, offset, length: data.length }, data }
+    },
+    sink: async () => sink,
+    wait: async (ms: number) => void state.waits.push(ms),
+  }
+  const progress: number[] = []
+  const download = inboxDownload({ machineId: "machine_1", workspace: "personal", file: { id: "0123456789abcdef", name: "report.pdf", size } }, (bytes) => progress.push(bytes), steps)
+  return { state, progress, download }
+}
+
+const intact = async (blob: Blob, size: number) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return bytes.length === size && bytes.every((byte, i) => byte === i % 251)
+}
+
+test("a file arrives whole and in order, a few ranges at a time, all of the content the first range named", async () => {
+  const size = 9 * MiB + 17
+  const { state, progress, download } = fixture(size)
+  const { blob, name } = await download.run()
+  expect(await intact(blob, size)).toBe(true)
+  expect(name).toBe("report.pdf")
+  expect(state.asks.map((ask) => ask.offset / MiB)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  expect(state.asks.map((ask) => ask.etag)).toEqual([undefined, ...Array(9).fill("v1")])
+  expect(state.most).toBe(4)
+  expect(progress.at(-1)).toBe(size)
+})
+
+test("an empty file is a file", async () => {
+  const { state, download } = fixture(0)
+  expect((await download.run()).blob.size).toBe(0)
+  expect(state.asks).toHaveLength(1)
+})
+
+test("a lost connection continues from what was stored, and progress starts the waits over", async () => {
+  const lost = new Set([3, 9])
+  const { state, download } = fixture(12 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  expect(await intact((await download.run()).blob, 12 * MiB)).toBe(true)
+  expect(state.waits).toEqual([1000, 1000])
+  expect(state.asks.filter((ask) => ask.offset === 0)).toHaveLength(1)
+  expect(state.discarded).toBe(0)
+})
+
+test("a machine that stays away fails after bounded waits, and trying again continues", async () => {
+  let away = true
+  const { state, download } = fixture(4 * MiB, (offset) => (away && offset >= 2 * MiB ? new ChannelClosed("The connection to the machine was lost.") : undefined))
+  await expect(download.run()).rejects.toThrow("The connection to the machine was lost.")
+  expect(state.waits).toEqual([1000, 2000, 5000, 10_000, 15_000])
+  away = false
+  expect(await intact((await download.run()).blob, 4 * MiB)).toBe(true)
+  expect(state.asks.filter((ask) => ask.offset === 0)).toHaveLength(1)
+})
+
+test("a file that changed on the machine is never stitched together", async () => {
+  const { state, download } = fixture(4 * MiB, (offset) => {
+    if (offset === 2 * MiB) state.etag = "v2"
+    return undefined
+  })
+  await expect(download.run()).rejects.toThrow("The file changed on the machine.")
+  expect(state.discarded).toBe(1)
+  expect(await intact((await download.run()).blob, 4 * MiB)).toBe(true)
+  expect(state.stored).toHaveLength(4)
+})
+
+test("canceling stops it and drops what was stored", async () => {
+  const { state, download } = fixture(50 * MiB, (offset) => void (offset === 5 * MiB && download.cancel()))
+  await expect(download.run()).rejects.toMatchObject({ name: "AbortError" })
+  expect(state.discarded).toBe(1)
+  expect(state.asks.length).toBeLessThan(12)
+})
+
+/** Channels over a fake worker: which connections were opened and left. */
+function channels(options: { closeAfter?: number } = {}) {
+  const log = { opened: [] as string[], left: [] as string[], closers: new Map<string, () => void>(), asked: 0 }
+  const browser = {
+    leave: (id: string) => log.left.push(id),
+    machineRequest: async (id: string) => {
+      if (++log.asked === options.closeAfter) return { error: "connection_closed", message: "gone" }
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      return { result: id }
+    },
+  } as unknown as BrowserTerminalAPI
+  const api = machineChannels({
+    load: async () => browser,
+    connect: async (_, machineId, __, closed) => {
+      const id = `${machineId}#${log.opened.filter((entry) => entry === machineId).length + 1}`
+      log.opened.push(machineId)
+      log.closers.set(id, closed)
+      return id
+    },
+  })
+  return { log, ask: (machineId: string) => api.request<string>(machineId, "personal", { action: "inbox-list" }) }
+}
+
+test("requests to one machine share one connection; one that ended is replaced", async () => {
+  const { log, ask } = channels()
+  expect(await Promise.all([ask("m1"), ask("m1"), ask("m1")])).toEqual(["m1#1", "m1#1", "m1#1"])
+  log.closers.get("m1#1")!()
+  expect(await ask("m1")).toBe("m1#2")
+  expect(log.opened).toEqual(["m1", "m1"])
+})
+
+test("a request whose connection is gone is asked again on a new one", async () => {
+  const { log, ask } = channels({ closeAfter: 1 })
+  expect(await ask("m1")).toBe("m1#2")
+  expect(log.left).toEqual(["m1#1"])
+})
+
+test("many machines are asked over a bounded number of connections", async () => {
+  const { log, ask } = channels()
+  const names = Array.from({ length: 40 }, (_, i) => `m${i}`)
+  expect(await Promise.all(names.map(ask))).toEqual(names.map((name) => `${name}#1`))
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(log.opened).toHaveLength(40)
+  expect(log.left.length).toBeGreaterThanOrEqual(34) // at most six are kept
+})

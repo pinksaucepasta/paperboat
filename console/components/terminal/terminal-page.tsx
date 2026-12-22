@@ -1,6 +1,15 @@
 "use client"
 
-import { ArrowsOutIcon, ListIcon, LockSimpleIcon, PowerIcon, RecordIcon, StopIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react"
+import {
+  ArrowsOutIcon,
+  ListIcon,
+  LockSimpleIcon,
+  PowerIcon,
+  RecordIcon,
+  StopIcon,
+  UploadSimpleIcon,
+  UsersIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -79,10 +88,10 @@ export function TerminalPage({
   /** After the terminal was closed for everyone; without it the page goes to the list. */
   onEnded?: () => void
 }) {
-  const [pushed, setPushed] = useState(false)
-  const query = useApiQuery({ ...terminalQuery(id, pushed), enabled: Boolean(id) })
+  const query = useApiQuery({ ...terminalQuery(id), enabled: Boolean(id) })
   const alias = useMachine(machine && !machine.name ? machine.id : null).data?.alias
-  const session = query.data ?? (machine && startingSession({ id: machine.id, name: machine.name || alias || "" }, shell))
+  const session =
+    query.data ?? (machine && startingSession({ id: machine.id, name: machine.name || alias || "" }, shell))
   if (!session && query.isPending) {
     return (
       <Frame>
@@ -124,7 +133,6 @@ export function TerminalPage({
       key={String(terminalCanAttach(session))}
       session={session}
       starting={!query.data}
-      onPushed={setPushed}
       active={active}
       onEnded={onEnded}
     />
@@ -158,7 +166,9 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
             <Fragment key={index}>
               {/* Beside a terminal's tools a phone has room for the first crumb only; the tab above names the terminal. */}
               <BreadcrumbSeparator className={cn(actions && index > 0 && "max-sm:hidden")} />
-              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>{crumb}</BreadcrumbItem>
+              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>
+                {crumb}
+              </BreadcrumbItem>
             </Fragment>
           ))}
         </BreadcrumbList>
@@ -212,10 +222,9 @@ function Action({
  * account, so nothing here may call account APIs (they would send a guest to sign-in).
  */
 export function TerminalRoom({
-  session: polled,
+  session,
   starting = false,
   guest = false,
-  onPushed,
   active = true,
   onEnded,
 }: {
@@ -223,8 +232,6 @@ export function TerminalRoom({
   /** `session` is this page's own guess until the server's arrives: nothing can be shared or closed yet. */
   starting?: boolean
   guest?: boolean
-  /** Told whether the host pushes participants, so /sharing can poll less. */
-  onPushed?: (pushed: boolean) => void
   /** False under a tab that is not shown. */
   active?: boolean
   onEnded?: () => void
@@ -232,24 +239,26 @@ export function TerminalRoom({
   const router = useRouter()
   const { theme } = useTerminalTheme()
   const hostRef = useRef<HTMLDivElement>(null)
-  const { data: target } = useMachine(guest ? null : polled.target.machine_id)
+  const { data: target } = useMachine(guest ? null : session.target.machine_id)
   const connection = useTerminalConnection({
-    session: polled,
+    session,
     theme,
     hostRef,
     accessMethod: guest ? "code" : "account",
     targetPlatform: target?.platform,
   })
-  const session = useLiveParticipants(polled, starting, connection.participants, onPushed)
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
   const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
   const isOwner = session.role === "owner"
-  const people = peopleIn(session)
+  const attached = connection.details?.participants
+  useNames(session, starting, attached)
+  const people = attached && peopleIn(attached, session)
   // People opens by default once someone else is involved; a terminal of your own starts clean. On a phone it would
   // cover the terminal, so there it waits to be opened.
   const phone = useIsMobile()
   const [peopleChosen, setPeopleOpen] = useState<boolean>()
-  const [othersAtStart] = useState(session.participants_available && (!isOwner || people.length > 1))
+  const [othersAtStart, setOthersAtStart] = useState<boolean>()
+  if (people && othersAtStart === undefined) setOthersAtStart(!guest && (!isOwner || people.length > 1))
   // A closed terminal has nobody in it and nothing to record, share or close.
   const over = connection.phase === "closed"
   const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone))
@@ -275,9 +284,10 @@ export function TerminalRoom({
                 onClick={() => {
                   // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
                   connection.focus()
-                  void (connection.recording
-                    ? connection.controlRecording("record-stop")
-                    : startRecording(connection.controlRecording, recordingWorkspace)
+                  void (
+                    connection.recording
+                      ? connection.controlRecording("record-stop")
+                      : startRecording(connection.controlRecording, recordingWorkspace)
                   )
                     .then((code) => {
                       if (code) toast.error(recordingSentences[code] ?? code)
@@ -332,14 +342,14 @@ export function TerminalRoom({
                   type="button"
                   onClick={() => setPeopleOpen(!peopleOpen)}
                   aria-pressed={peopleOpen}
-                  aria-label={`People (${people.length})`}
+                  aria-label={`People (${people?.length ?? 0})`}
                   className={cn(
-                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm sm:pr-2.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 sm:pr-2.5",
                     peopleOpen && "bg-accent",
-                    people.length === 0 && "px-2.5",
+                    !people?.length && "px-2.5",
                   )}
                 >
-                  {people.length > 0 ? (
+                  {people?.length ? (
                     <span className="flex -space-x-1 *:ring-2 *:ring-background">
                       {people.slice(0, 3).map((person) => (
                         <PersonAvatar
@@ -352,7 +362,9 @@ export function TerminalRoom({
                   ) : (
                     <UsersIcon className="size-4" />
                   )}
-                  <span className={cn("text-muted-foreground tabular-nums", people.length > 0 && "max-sm:hidden")}>{people.length}</span>
+                  <span className={cn("text-muted-foreground tabular-nums", people?.length && "max-sm:hidden")}>
+                    {people?.length ?? 0}
+                  </span>
                 </button>
               </>
             )}
@@ -407,9 +419,11 @@ export function TerminalRoom({
             onLeave={{ label: "All terminals", action: () => router.push("/terminals") }}
             className="flex-1"
           />
-          <StatusLine session={session} connection={connection} theme={theme} />
+          <StatusLine connection={connection} theme={theme} />
         </div>
-        {peopleOpen && <TerminalPeople session={session} meId={me?.id} onClose={() => setPeopleOpen(false)} />}
+        {peopleOpen && (
+          <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />
+        )}
       </div>
 
       {isOwner && (
@@ -420,7 +434,9 @@ export function TerminalRoom({
           onFiles={(files) => void connection.upload.start(files)}
         />
       )}
-      {isOwner && <TerminalShareDialog session={session} open={shareOpen} onOpenChange={setShareOpen} />}
+      {isOwner && (
+        <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
+      )}
       {closing && <CloseTerminal session={session} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )
@@ -430,16 +446,8 @@ export function TerminalRoom({
  * One quiet line under the terminal, in its colours: where the shell is and what's running,
  * and the encryption. State and role appear only when they matter: a problem, or watch-only.
  */
-function StatusLine({
-  session,
-  connection,
-  theme,
-}: {
-  session: TerminalSession
-  connection: TerminalConnection
-  theme: TerminalTheme
-}) {
-  const { phase, role, connectedEdge, title } = connection
+function StatusLine({ connection, theme }: { connection: TerminalConnection; theme: TerminalTheme }) {
+  const { phase, role, connectedEdge, title, details } = connection
   const live = phase === "attached"
   const problem =
     phase === "reconnecting"
@@ -453,12 +461,9 @@ function StatusLine({
             : phase === "limit"
               ? "Limit reached"
               : null
-  // The shell's window title usually names the directory too (vantage-b@laptop: ~/go), and it arrives at
-  // once; the directory the server reports lags by a poll, so it's only the fallback.
-  const place =
-    title ||
-    session.title ||
-    [session.current_directory || session.started_in, session.foreground_process].filter(Boolean).join(" · ")
+  // The shell's window title usually names the directory too (vantage-b@laptop: ~/go); the folder and program the
+  // machine reports are the fallback.
+  const place = title || details?.title || [details?.folder, details?.foreground_process].filter(Boolean).join(" · ")
   return (
     <div
       className="flex h-7 shrink-0 items-center gap-3 border-t px-3 font-mono text-[11px]"
@@ -484,7 +489,15 @@ function StatusLine({
   )
 }
 
-function CloseTerminal({ session, onClose, onEnded }: { session: TerminalSession; onClose: () => void; onEnded?: () => void }) {
+function CloseTerminal({
+  session,
+  onClose,
+  onEnded,
+}: {
+  session: TerminalSession
+  onClose: () => void
+  onEnded?: () => void
+}) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const close = useMutation({
@@ -528,33 +541,21 @@ function CloseTerminal({ session, onClose, onEnded }: { session: TerminalSession
   )
 }
 
-/**
- * The session with the host's pushed participants when there are any: the push says who is
- * attached, /sharing says what to call them. Someone the polled data doesn't know yet triggers one
- * refresh of /sharing.
- */
-function useLiveParticipants(
-  session: TerminalSession,
-  starting: boolean,
-  pushed: HostParticipant[] | null,
-  onPushed?: (pushed: boolean) => void,
-): TerminalSession {
+/** Someone in the owner's terminal the server has not named yet: one refresh of /sharing asks for the name. */
+function useNames(session: TerminalSession, starting: boolean, attached: HostParticipant[] | undefined) {
   const queryClient = useQueryClient()
   const asked = useRef(new Set<string>())
-  useEffect(() => onPushed?.(pushed !== null), [pushed, onPushed])
   useEffect(() => {
-    // The first /sharing is on its way and names them.
-    if (starting) return
-    const unknown = pushed?.filter((p) => !session.participants.some((s) => s.account_id === p.account_id))
-    const fresh = unknown?.filter((p) => !asked.current.has(p.account_id)) ?? []
-    if (!fresh.length) return
-    fresh.forEach((p) => asked.current.add(p.account_id))
+    // The first /sharing is on its way and names them; only the owner is told names.
+    if (starting || session.role !== "owner") return
+    const fresh = attached?.filter(
+      ({ account_id: id }) =>
+        id !== session.owner_account &&
+        !asked.current.has(id) &&
+        !session.people?.some((person) => person.account_id === id),
+    )
+    if (!fresh?.length) return
+    fresh.forEach((person) => asked.current.add(person.account_id))
     void queryClient.invalidateQueries({ queryKey: terminalKeys.session(session.id) })
-  }, [pushed, session, starting, queryClient])
-  if (!pushed) return session
-  const participants = pushed.map((p) => {
-    const known = session.participants.find((s) => s.account_id === p.account_id)
-    return { kind: "member" as const, ...known, ...p }
-  })
-  return { ...session, participants }
+  }, [attached, session, starting, queryClient])
 }

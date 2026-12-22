@@ -86,10 +86,15 @@ export function LinkActions({ href }: { href: string }) {
   )
 }
 
-/** "on homelab", linked to that machine's tab; nothing while the machine isn't known. */
+/** "on homelab", linked to that machine's tab; a placeholder until its name is known, so the line below stays put. */
 export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
-  const machine = useMachine(id).data
-  if (!machine) return null
+  const { data: machine, isPending } = useMachine(id)
+  if (!machine)
+    return isPending && id ? (
+      <span className="whitespace-nowrap">
+        on <Skeleton className="inline-block h-3 w-16 align-middle" />
+      </span>
+    ) : null
   return (
     <span>
       on{" "}
@@ -122,6 +127,8 @@ export function LinkPageSkeleton({ titled, details }: { titled?: boolean; detail
         link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
         state={<Skeleton className="my-0.5 h-4 w-56" />}
       >
+        <Skeleton className="h-9 w-20" />
+        <Skeleton className="h-9 w-32" />
         <Skeleton className="h-9 w-28" />
         <Skeleton className="h-9 w-20" />
       </LinkHeader>

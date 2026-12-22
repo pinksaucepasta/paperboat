@@ -26,6 +26,11 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 	if len(c.errs) > before {
 		return
 	}
+	for _, t := range targets {
+		if tunnel, ok := x.permanent[t]; ok {
+			targets = append(targets, tunnel)
+		}
+	}
 	b := map[bool]*builder{false: allow, true: deny}[denies]
 	for _, a := range accounts {
 		for _, t := range targets {

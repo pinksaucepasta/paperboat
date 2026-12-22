@@ -60,7 +60,6 @@ type Terminal struct {
 	Protocol  string `json:"protocol"`
 	Auth      Auth   `json:"auth"`
 	SessionID string `json:"session_id"`
-	CWD       string `json:"cwd"`
 }
 
 // FileTransferPolicy is the file-transfer bounds the server signs for a machine pair.

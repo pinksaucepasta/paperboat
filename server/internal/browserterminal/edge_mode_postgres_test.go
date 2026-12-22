@@ -89,7 +89,7 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 			node, epochs[node], "region-"+string(rune('a'+i)), "edge-"+string(rune('a'+i))+".example.test", "sha256:"+strings.Repeat(string(rune('1'+i)), 64), make([]byte, 32))
 	}
 	exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$2,$3,$3,'fixture','own server','tunnel','account',$4,$1,true)`, installation, customer, []byte(public), account)
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,'held','/workspace','open','running')`, session, machine, account)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,'held','open','running')`, session, machine, account)
 
 	// Managed-only: both edges are looked at, only the managed one is eligible; the terminal is held on it.
 	carriers := &runtimeattachment.Service{DB: database}

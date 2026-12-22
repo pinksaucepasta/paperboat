@@ -227,6 +227,38 @@ func TestUDPClientSocketsAreBoundedAndTalkingClientsStay(t *testing.T) {
 	}
 }
 
+// One viewer using many ports of a machine leaves sockets for the others, and gets its own back when they close.
+func TestPrivateUDPViewerCannotTakeEverySocket(t *testing.T) {
+	origins := &UDPOrigins{}
+	open := func(viewer, key string, clients int) (*udpOrigin, int) {
+		origin := origins.origin(hoststate.TunnelConfigRoute{ID: key})
+		origin.use(PrivateUDP{Viewer: viewer, Address: netip.MustParseAddrPort("127.0.0.1:9"), Dial: func(netip.AddrPort) (net.Conn, error) {
+			conn, other := net.Pipe()
+			t.Cleanup(func() { _ = other.Close() })
+			return conn, nil
+		}})
+		t.Cleanup(origin.close)
+		origin.mu.Lock()
+		defer origin.mu.Unlock()
+		for port := range clients {
+			origin.open(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port+1)))
+		}
+		return origin, len(origin.clients)
+	}
+	first, _ := open("one", "a", privateUDPClients)
+	open("one", "b", privateUDPClients)
+	if _, n := open("one", "c", 1); n != 0 {
+		t.Fatal("a viewer passed its limit on another port")
+	}
+	if _, n := open("two", "d", 10); n != 10 {
+		t.Fatalf("another viewer got %d of 10 sockets", n)
+	}
+	first.close()
+	if _, n := open("one", "c", 1); n != 1 {
+		t.Fatal("closed sockets still count against the viewer")
+	}
+}
+
 func TestUDPIdleClientsClose(t *testing.T) {
 	origins := &UDPOrigins{}
 	route := udpRoute(fmt.Sprintf("127.0.0.1:%d", udpService(t, "127.0.0.1:0")))

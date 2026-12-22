@@ -18,6 +18,8 @@ typedef StateText = (String, Tone);
 StateText terminalState(String state, Machine? machine) => switch (state) {
   'attached' => ('In use', Tone.good),
   'detached' => ('Idle', Tone.idle),
+  // Until its machine says whether someone is in it.
+  'running' => ('Running', Tone.idle),
   'unavailable' => (
     machine?.online == true ? 'Machine not answering' : 'Machine offline',
     Tone.warn,
@@ -97,6 +99,7 @@ class TerminalsList extends StatelessWidget {
         q: q,
         offset: int.tryParse(next ?? '') ?? 0,
       ),
+      fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
       toItem: (t) {
         final seen = t.lastActiveAt;
         final (state, tone) = terminalState(
@@ -107,7 +110,10 @@ class TerminalsList extends StatelessWidget {
           title: t.name,
           subtitle: [
             if (machine == null) t.machine,
-            if (t.folder.isNotEmpty) t.folder,
+            if (t.folder.isNotEmpty)
+              t.folder
+            else if (machine != null && t.state != 'closed')
+              ' ', // the line its machine is about to fill
           ].join(' · '),
           state: state,
           tone: tone,

@@ -37,7 +37,7 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			writeAPITokenInvalid(w, r)
 			return
 		}
-		client := "token:" + resolvedRequestNetwork(r)
+		client := "token:" + limitedAddress(r)
 		if ok, wait := failures.Check(client); !ok {
 			writeRateLimited(w, r, wait)
 			return

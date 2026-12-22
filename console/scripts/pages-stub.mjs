@@ -3,11 +3,12 @@
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
-// pages), "large" (1000 machines, terminals, files and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
+// pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
 // at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
+import { machineTicket } from "./machine-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -122,7 +123,15 @@ const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
-  phone: { model: "Google Pixel 9", os_version: "16", app_version: "0.9.0", signed_in_at: ago(9 * day), waiting_files: 0, waiting_bytes: 0, waiting_on: [] },
+  phone: {
+    model: "Google Pixel 9",
+    os_version: "16",
+    app_version: "0.9.0",
+    signed_in_at: ago(9 * day),
+    waiting_files: 0,
+    waiting_bytes: 0,
+    waiting_on: [],
+  },
 })
 const alias = (id) => machines.find((m) => m.id === id).alias
 
@@ -188,16 +197,14 @@ const regions = [
   ["singapore", "Singapore"],
 ]
 const latencies = [
-  ...regions
-    .slice(0, 2)
-    .map(([region, name], i) => ({
-      region,
-      name,
-      role: "edge",
-      self_hosted: false,
-      placement: i ? "backup" : "primary",
-      rtt_ms: 18 + i * 110,
-    })),
+  ...regions.slice(0, 2).map(([region, name], i) => ({
+    region,
+    name,
+    role: "edge",
+    self_hosted: false,
+    placement: i ? "backup" : "primary",
+    rtt_ms: 18 + i * 110,
+  })),
   ...regions.map(([region, name], i) => ({ region, name, role: "relay", self_hosted: false, rtt_ms: 21 + i * 60 })),
 ]
 const tunnel = (id, name, over = {}) =>
@@ -267,19 +274,13 @@ const terminal = (id, name, over = {}) => {
   return named("SharedTerminalSession", {
     id: `term_${id}`,
     name,
-    title: "",
     machine: machineId,
-    started_in: "/home/ana",
-    current_directory: "/home/ana/src/api",
-    foreground_process: "",
-    state: "detached",
+    state: "running",
     role: "owner",
     can_manage: true,
     owner_account: me.id,
     desired_state: "open",
     runtime_state: "running",
-    participants: [],
-    participants_available: false,
     target: {
       kind: "machine",
       id: machineId,
@@ -293,8 +294,8 @@ const terminal = (id, name, over = {}) => {
   })
 }
 const openTerminals = [
-  terminal("1", "api server", { state: "attached", title: "vim main.go", foreground_process: "vim" }),
-  terminal("2", "deploy logs", { machine_id: "m3", foreground_process: "tail" }),
+  terminal("1", "api server", {}),
+  terminal("2", "deploy logs", { machine_id: "m3" }),
   terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
   terminal("4", "backup job", {
     machine_id: "m4",
@@ -310,6 +311,13 @@ const openTerminals = [
     },
   }),
 ]
+/** What the machines say about them, for `stubMachines(context, { terminals: terminalDetails })`: the API does not know it. */
+const attached = (account_id, role) => ({ attachment_id: `at_${account_id}`, account_id, client_id: "c", role, connected_at: ago(minute) })
+export const terminalDetails = {
+  m1: { term_1: { title: "vim main.go", current_directory: "/home/ana/src/api", foreground_process: "vim", participants: [attached(me.id, "owner")] } },
+  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "tail", participants: [] } },
+  m2: { term_3: { title: "", current_directory: "/Users/ben", foreground_process: "zsh", participants: [attached("acc_1", "owner")] } },
+}
 const closedTerminals = ["exited", "user_closed", "host_closed", "host_gone"].map((closed_reason, i) =>
   terminal(`c${i}`, ["migrations", "htop", "npm run dev", "old shell"][i], {
     state: "closed",
@@ -351,7 +359,8 @@ const recordings = [
   recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
 ]
 
-const files = [
+/** Every machine's Inbox: the page reads it from the machine (scripts/machine-stub.mjs), not from this API. */
+export const files = [
   ["design-review.pdf", 4.2e6, 8 * minute],
   ["Screenshot 2026-12-20 at 14.02.11.png", 812_000, 2 * hour],
   ["database-dump.sql.gz", 1.9e9, 26 * hour],
@@ -734,13 +743,11 @@ const manyTunnels = spread(tunnels, 72, (row, i) => ({
 const manyTerminals = spread(openTerminals, 72, (row, i) => ({
   id: `${row.id}_${i}`,
   name: longName(row.name, i),
-  current_directory: `/home/ana/work/${long}/services/api`,
 }))
 const manyRecordings = spread(recordings, 72, (row, i) => ({
   id: `${row.id}_${i}`,
   machine_name: longName(row.machine_name, i),
 }))
-const manyFiles = spread(files, 60, (row, i) => ({ id: `${row.id}_${i}`, name: `${long}-${i}-${row.name}` }))
 
 // Rows for measuring: 1000 of everything a list can hold, with ordinary names.
 const thousand = (rows, change) => spread(rows, 1000, (row, i) => ({ id: `${row.id}_${i}`, ...change?.(row, i) }))
@@ -756,7 +763,6 @@ const large = {
   })),
   terminals: thousand(openTerminals, (row, i) => ({ name: `${row.name} ${i}` })),
   recordings: thousand(recordings),
-  files: thousand(files, (row, i) => ({ name: `${i}-${row.name}` })),
 }
 
 /** One page of rows by offset or by cursor, whichever the caller used. */
@@ -1192,11 +1198,7 @@ function answer(path, url, scenario, wrote) {
       }
     )
   }
-  if ((m = path.match(/^machines\/([^/]+)\/inbox$/)))
-    return {
-      items: empty ? [] : (big?.files ?? (many ? manyFiles : files)),
-      total: empty ? 0 : (big?.files ?? (many ? manyFiles : files)).length,
-    }
+  if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
@@ -1228,7 +1230,7 @@ function answer(path, url, scenario, wrote) {
     })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
-  if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [] }
+  if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1242,28 +1244,9 @@ function answer(path, url, scenario, wrote) {
     return (
       found && {
         ...found,
-        participants_available: true,
-        participants: [
-          {
-            attachment_id: "at1",
-            account_id: me.id,
-            client_id: "c1",
-            role: "owner",
-            connected_at: ago(hour),
-            kind: "member",
-            display_name: "Ana Kovač",
-            email: me.email,
-          },
-          {
-            attachment_id: "at2",
-            account_id: "acc_1",
-            client_id: "c2",
-            role: "viewer",
-            connected_at: ago(minute),
-            kind: "member",
-            display_name: "Ben Osei",
-            email: "ben@example.test",
-          },
+        people: [
+          { account_id: me.id, kind: "member", display_name: "Ana Kovač", email: me.email },
+          { account_id: "acc_1", kind: "member", display_name: "Ben Osei", email: "ben@example.test" },
         ],
       }
     )
@@ -1327,6 +1310,11 @@ function change(method, path, body) {
     state.previews = [created, ...state.previews]
     state.lastPreview = body
     return created
+  }
+  if (method === "POST" && path === "terminal-sessions/details") {
+    const asked = [...openTerminals, ...manyTerminals].filter((row) => body.session_ids.includes(row.id) && row.target.status === "online")
+    const grant = (machine_id) => ({ machine_id, session_ids: asked.filter((row) => row.target.machine_id === machine_id).map((row) => row.id), credential: `grant ${machine_id}`, expires_at: ahead(minute), environment_id: "env_1", machine_generation: 1, access_session_id: "access_1" })
+    return { grants: [...new Set(asked.map((row) => row.target.machine_id))].map(grant) }
   }
   if (method === "POST" && (m = path.match(/^previews\/([^/]+)\/make-permanent$/))) {
     const row = [...state.previews, sharedFile].find((each) => each.id === m[1])
@@ -1460,7 +1448,11 @@ function change(method, path, body) {
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))
     if (bad) return { refused: 400, code: "invalid_argument", message: `“${bad}” is not an IP address or range.` }
-    return (state.rules[path] = { allow: body.allow.map(cidr), deny: body.deny.map(cidr) })
+    return (state.rules[path] = {
+      allow: body.allow.map(cidr),
+      deny: body.deny.map(cidr),
+      notes: body.allow.length ? ["Visitors who arrive over IPv6 are refused."] : [],
+    })
   }
   if (method === "PUT" && path.endsWith("/recording-settings"))
     return { manual_start: (state.manualStart = body.manual_start) }

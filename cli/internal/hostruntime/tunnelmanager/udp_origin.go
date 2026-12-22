@@ -35,6 +35,7 @@ type UDPOrigins struct {
 	mu      sync.Mutex
 	origins map[string]*udpOrigin // by route
 	clients int
+	viewers map[string]int // private clients, by viewer
 }
 
 type udpOrigin struct {
@@ -46,6 +47,7 @@ type udpOrigin struct {
 
 	mu       sync.Mutex
 	users    int // private: channels being served
+	viewer   string
 	address  netip.AddrPort
 	fallback netip.AddrPort // the other loopback address of "localhost"
 	clients  map[netip.AddrPort]*udpClient
@@ -150,12 +152,15 @@ func (u *UDPOrigins) Serve(ctx context.Context, stream *connector.DataCarrierStr
 const (
 	// privateUDPClients bounds the sockets of one viewer on one private port.
 	privateUDPClients = 512
+	// viewerUDPClients bounds them over all of a viewer's ports, so that one viewer cannot use up the machine's.
+	viewerUDPClients = 1024
 	// privateUDPGrace keeps them while the viewer opens its next channel: a new network, or a new credential.
 	privateUDPGrace = 30 * time.Second
 )
 
 // PrivateUDP is one viewer's use of one private UDP port of this machine or its network.
 type PrivateUDP struct {
+	Viewer  string         // the user
 	Key     string         // the viewer's session and the target
 	Address netip.AddrPort // admitted and checked
 	Dial    func(netip.AddrPort) (net.Conn, error)
@@ -191,7 +196,7 @@ func (o *udpOrigin) use(p PrivateUDP) bool {
 		return false
 	}
 	o.users++
-	o.dial, o.limit, o.address = p.Dial, privateUDPClients, p.Address
+	o.viewer, o.dial, o.limit, o.address = p.Viewer, p.Dial, privateUDPClients, p.Address
 	return true
 }
 
@@ -338,14 +343,14 @@ func (o *udpOrigin) open(address netip.AddrPort) *udpClient {
 	if len(o.clients) >= o.limit {
 		o.evict()
 	}
-	if !o.set.take() {
-		if !o.evict() || !o.set.take() {
+	if !o.set.take(o.viewer) {
+		if !o.evict() || !o.set.take(o.viewer) {
 			return nil
 		}
 	}
 	conn, err := o.dial(o.address)
 	if err != nil {
-		o.set.give()
+		o.set.give(o.viewer)
 		return nil
 	}
 	client := &udpClient{address: address, conn: conn}
@@ -357,20 +362,33 @@ func (o *udpOrigin) open(address netip.AddrPort) *udpClient {
 	return client
 }
 
-func (u *UDPOrigins) take() bool {
+// take counts one more client; viewer is empty for public routes.
+func (u *UDPOrigins) take(viewer string) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.clients >= udpClients {
+	if u.clients >= udpClients || viewer != "" && u.viewers[viewer] >= viewerUDPClients {
 		return false
 	}
 	u.clients++
+	if viewer != "" {
+		if u.viewers == nil {
+			u.viewers = map[string]int{}
+		}
+		u.viewers[viewer]++
+	}
 	return true
 }
 
-func (u *UDPOrigins) give() {
+func (u *UDPOrigins) give(viewer string) {
 	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.clients--
-	u.mu.Unlock()
+	if viewer == "" {
+		return
+	}
+	if u.viewers[viewer]--; u.viewers[viewer] == 0 {
+		delete(u.viewers, viewer)
+	}
 }
 
 // evict drops the route's client that is missed least: one that sent a single packet if there is any, the longest silent
@@ -393,7 +411,7 @@ func (o *udpOrigin) drop(client *udpClient) {
 	if o.clients[client.address] == client {
 		delete(o.clients, client.address)
 		_ = client.conn.Close()
-		o.set.give()
+		o.set.give(o.viewer)
 	}
 }
 

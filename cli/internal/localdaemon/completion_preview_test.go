@@ -51,8 +51,7 @@ func TestCompletionInventoryReadsCanonicalPreviewPages(t *testing.T) {
 	}
 }
 
-// Session completions come from one catalog request for the caller's own sessions without live
-// host metadata, never from a request per machine.
+// Session completions come from one catalog request for the caller's own sessions, never from a request per machine.
 func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 	catalogRequests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,8 +61,8 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.PreviewLeasePage{}})
 		case "/v1/terminal-sessions":
 			catalogRequests++
-			if query := r.URL.Query(); query.Get("owner") != "mine" || query.Get("live") != "false" {
-				t.Errorf("catalog query %q, want owner=mine and live=false", r.URL.RawQuery)
+			if query := r.URL.Query(); query.Get("owner") != "mine" {
+				t.Errorf("catalog query %q, want owner=mine", r.URL.RawQuery)
 			}
 			session := func(id, name, machine string) map[string]any {
 				return map[string]any{"id": id, "name": name, "state": "running", "target": map[string]any{"kind": "machine", "id": machine, "machine_id": machine}}

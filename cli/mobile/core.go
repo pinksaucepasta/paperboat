@@ -220,6 +220,7 @@ func (c *Core) methods() map[string]handler {
 		"app.foreground":        c.appForeground, // account_events.go
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
+		"terminals.details":     c.terminalsDetails,
 		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
@@ -243,6 +244,7 @@ func (c *Core) methods() map[string]handler {
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,
 		"teamInbox.transfers":    c.teamInboxTransfers,
+		"teamInbox.files":        c.teamInboxFiles,
 		"files.transferMode":     c.filesTransferMode,
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },

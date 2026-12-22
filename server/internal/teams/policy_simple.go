@@ -196,7 +196,10 @@ func policyGrants(p teamPolicy, team string) []Grant {
 			out = append(out, Grant{AccountID: id, ResourceKind: "env", ResourceID: team, Permission: permission, Generation: version, Active: true})
 		} else if res, ok := resources[r.Target]; ok {
 			for _, a := range r.Allow {
-				out = append(out, Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true})
+				g := Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true}
+				if res.MadeFrom == "" || !slices.Contains(out, g) { // one rule may name the preview and one the tunnel
+					out = append(out, g)
+				}
 			}
 		}
 	}

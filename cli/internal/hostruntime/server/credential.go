@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 var ErrCredentialPolicy = errors.New("credential policy unavailable")
@@ -91,6 +94,14 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		return Authorization{}, ErrCredentialPolicy
 	}
 	browserRecording := replay && claims.BrowserAttachmentID != ""
+	browserMachine := claims.CredentialClass == machinechannel.CredentialClass
+	if (browserMachine || frame.Capability == machinechannel.Capability) && (frame.Capability != machinechannel.Capability || frame.Type == "ack" || frame.Type == "detach" || !validBrowserMachineClaims(claims)) {
+		return Authorization{}, ErrCredentialPolicy
+	}
+	details := claims.CredentialClass == terminaldetails.CredentialClass
+	if (details || frame.Capability == terminaldetails.Capability) && (frame.Capability != terminaldetails.Capability || frame.Type == "ack" || frame.Type == "detach" || !validTerminalDetailsClaims(claims)) {
+		return Authorization{}, ErrCredentialPolicy
+	}
 	var revoked *atomic.Bool
 	if a.Revocations != nil {
 		a.mu.Lock()
@@ -121,7 +132,7 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		accountID = claims.UserID
 	}
 	clientID := claims.CLIClientSessionID
-	if browserTerminal || browserInspector || browserRecording {
+	if browserTerminal || browserInspector || browserRecording || browserMachine {
 		clientID = claims.BrowserAttachmentID
 	}
 	if replay {
@@ -145,6 +156,8 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		BrowserTerminal:     browserTerminal,
 		BrowserInspector:    browserInspector,
 		BrowserRecording:    browserRecording,
+		BrowserMachine:      browserMachine,
+		BrowserInbox:        browserMachine && slices.Contains(claims.Scope, machinechannel.ScopeInbox),
 		BrowserAttachmentID: claims.BrowserAttachmentID,
 		BrowserCarrier:      a.browserCarrier,
 		PolicyGeneration:    uint64(claims.PolicyGeneration),
@@ -183,12 +196,13 @@ const (
 	BrowserChannelTerminal  = "terminal"
 	BrowserChannelInspector = "inspector"
 	BrowserChannelRecording = recording.TicketRole
+	BrowserChannelMachine   = machinechannel.Role
 )
 
 // BindBrowserCarrier records the runtime carrier the browser connection arrived on.
 func (a *CredentialAuthorizer) BindBrowserCarrier(carrier string) { a.browserCarrier = carrier }
 
-// BrowserTerminalPublicKeySHA256 verifies the browser terminal, inspector or recording replay
+// BrowserTerminalPublicKeySHA256 verifies the browser terminal, inspector, recording replay or machine
 // credential before TLS starts and returns its browser client certificate pin and its channel
 // kind. The credential is verified again when ServeAuthenticated authorizes application frames.
 func (a *CredentialAuthorizer) BrowserTerminalPublicKeySHA256(ctx context.Context) (string, string, error) {
@@ -208,6 +222,8 @@ func (a *CredentialAuthorizer) BrowserTerminalPublicKeySHA256(ctx context.Contex
 		return claims.BrowserPublicKeySHA256, BrowserChannelTerminal, nil
 	case claims.CredentialClass == "browser_inspector_operation" && validBrowserInspectorClaims(claims):
 		return claims.BrowserPublicKeySHA256, BrowserChannelInspector, nil
+	case validBrowserMachineClaims(claims):
+		return claims.BrowserPublicKeySHA256, BrowserChannelMachine, nil
 	case claims.CredentialClass == recording.CredentialClass && validRecordingReplayClaims(claims) && claims.BrowserAttachmentID != "":
 		return claims.BrowserPublicKeySHA256, BrowserChannelRecording, nil
 	default:
@@ -228,7 +244,23 @@ func validRecordingReplayClaims(c auth.Claims) bool {
 // validBrowserInspectorClaims accepts a machine-scoped inspector channel: it
 // names a browser and its key but no terminal session or generation.
 func validBrowserInspectorClaims(claims auth.Claims) bool {
-	return claims.CredentialClass == "browser_inspector_operation" && len(claims.Scope) == 1 && claims.Scope[0] == "inspector:use" && claims.EnvironmentID != "" && claims.UserID != "" && claims.AccountID == claims.UserID && claims.MachineID != "" && claims.BrowserAttachmentID != "" && claims.BrowserPublicKeySHA256 != "" && claims.SessionID == "" && claims.ExpectedGeneration == 0 && claims.PolicyGeneration == 0
+	return claims.CredentialClass == "browser_inspector_operation" && len(claims.Scope) == 1 && claims.Scope[0] == "inspector:use" && validBrowserChannelClaims(claims)
+}
+
+// validBrowserMachineClaims accepts the console's channel to this machine.
+func validBrowserMachineClaims(claims auth.Claims) bool {
+	return claims.CredentialClass == machinechannel.CredentialClass && (slices.Equal(claims.Scope, machinechannel.Scopes(false)) || slices.Equal(claims.Scope, machinechannel.Scopes(true))) && validBrowserChannelClaims(claims)
+}
+
+// validTerminalDetailsClaims accepts a grant that names a person, this machine and the terminals or file lists of one request.
+func validTerminalDetailsClaims(claims auth.Claims) bool {
+	return claims.CredentialClass == terminaldetails.CredentialClass && terminaldetails.ValidScopes(claims.Scope) &&
+		claims.EnvironmentID != "" && claims.MachineID != "" && claims.UserID != "" && claims.AccountID == claims.UserID && claims.RequestHash != "" && claims.AssignmentID != "" &&
+		claims.SessionID == "" && claims.ExpectedGeneration == 0 && claims.BrowserAttachmentID == ""
+}
+
+func validBrowserChannelClaims(claims auth.Claims) bool {
+	return claims.EnvironmentID != "" && claims.UserID != "" && claims.AccountID == claims.UserID && claims.MachineID != "" && claims.BrowserAttachmentID != "" && claims.BrowserPublicKeySHA256 != "" && claims.SessionID == "" && claims.ExpectedGeneration == 0 && claims.PolicyGeneration == 0
 }
 
 func validBrowserTerminalClaims(claims auth.Claims) bool {

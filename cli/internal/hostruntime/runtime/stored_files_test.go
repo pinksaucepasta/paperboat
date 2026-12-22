@@ -32,10 +32,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sendlist"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type storedPullTestKeys struct{ material environmentkey.Material }
@@ -259,5 +261,41 @@ func writeStoredControlTestData(t *testing.T, w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]any{"data": data, "future_envelope_field": true}); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestOpenFileListsLeavesOutAnotherMachinesList(t *testing.T) {
+	_, _, material := storedControlTestDelivery(t, []byte("x"))
+	private, err := ecdh.X25519().NewPrivateKey(material.Private[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, signing, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := sendlist.Signer{Public: public, Sign: func(message []byte) []byte { return ed25519.Sign(signing, message) }}
+	files := []api.TeamInboxFile{{Basename: "a.txt", Size: 1, SHA256: hex.EncodeToString(make([]byte, 32))}}
+	var lists []terminaldetails.SealedList
+	for id, host := range map[string]struct {
+		machine string
+		key     []byte
+	}{"request_mine": {"machine_recipient", private.PublicKey().Bytes()}, "request_other": {"machine_other", other.PublicKey().Bytes()}} {
+		request := api.SendPrepareRequest{RequestID: id}
+		key, digest, err := sendlist.Seal(t.Context(), &request, files, map[string][]byte{host.machine: host.key}, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(key)
+		lists = append(lists, terminaldetails.SealedList{RequestID: id, ManifestDigest: digest, SealedManifest: request.SealedManifest, SealedKey: request.SealedKeys[host.machine], WriterPublic: public})
+	}
+	control := &storedFileControl{keys: storedPullTestKeys{material: material}, machine: "machine_recipient"}
+	opened, err := control.openFileLists(t.Context(), lists)
+	if err != nil || len(opened) != 1 || opened[0].RequestID != "request_mine" || len(opened[0].Files) != 1 || opened[0].Files[0].Basename != "a.txt" {
+		t.Fatalf("opened = %+v, %v", opened, err)
 	}
 }

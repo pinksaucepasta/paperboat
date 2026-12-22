@@ -143,14 +143,11 @@ retained names across the owner’s machines. Names and opaque session IDs are s
 identifiers. 
 `POST /v1/machines/{machine_id}/connection-descriptor` accepts
 `source_machine_id` plus either `terminal_session_id` or
-`create_session: {name, idempotency_key, cwd?}`. Create-and-connect returns the
-created durable session and descriptor together. Optional `cwd` is a canonical
-absolute target-platform path of at most 1024 UTF-8 bytes; explicit CWD requires
-an owned source machine matching the target. Omission uses the enrolled workspace
-root. Replay returns the original session and directory, even if the retry supplies
-another directory. Invalid paths return `400 invalid_terminal_session_cwd` before
-creation. The host validates directory existence at launch and never substitutes
-another directory on failure. Authorized source and target may be the same enrolled
+`create_session: {name, idempotency_key, client_starts?}`. Create-and-connect returns the
+created durable session and descriptor together. The server never learns the folder: with
+`client_starts` the client starts the shell itself in the folder it chose, and the server's own
+start waits a minute. Without it the shell starts in the machine's workspace root. The host
+validates directory existence at launch and never substitutes another directory on failure. Authorized source and target may be the same enrolled
 machine; normal CLI authentication and exact resource authorization still apply.
 
 `GET /v1/machines/{machine_id}/connection-readiness` accepts the same optional
@@ -180,26 +177,14 @@ Owner terminal inventories count and select durable records in one database snap
 so concurrent creation or deletion cannot produce contradictory pagination. Live runtime
 metadata is fetched afterward and may be unavailable without hiding the selected record.
 
-Session list records contain `id`, editable `name`, automatic application `title`, terminal-host `machine`,
-stable launch directory `started_in`, `state`, nullable `attached_count`, terminal-I/O-only
+Session list records contain `id`, editable `name`, terminal-host `machine`, `state`,
 `last_active_at`, `created_at`, `updated_at`, and optional `expires_at`. Open sessions omit
 `expires_at`; once a non-default close is confirmed, it is 30 days after that close. Expired
-closed rows are hidden, their server metadata is scrubbed, and a host record-deletion
-operation is queued in bounded worker batches. The operation remains pending while the host
-is offline. State is
-`attached` or `detached` after a successful live observation, `running` when the host reported
-the process alive but no live look was taken, `closed` for an ended process, and `unavailable`
-when live metadata cannot be established; unavailable data is never guessed.
-
-`title` comes from the running application's OSC 0/2 output. Optional `foreground_process`
-provides a process-name fallback when the application has not supplied a title. Optional
-`current_directory` is a live host observation, never the launch directory relabeled.
-The dashboard shows the editable name first, activity second, and the live directory;
-when live directory observation is unavailable it explicitly says `Started in` instead.
-These fields are not persisted as user-authored metadata. Missing/offline observations
-return an empty title and omit the live directory/process. Display metadata strips control
-and bidirectional-control characters and bounds title/process to 128 characters and paths
-to 1024. The same fields and authorization rules apply to the shared-session catalog.
+closed rows are hidden and a host record-deletion operation is queued in bounded worker batches.
+The operation remains pending while the host is offline. State is `running` when the host reported
+the process alive, `closed` for an ended process, and `unavailable` when its machine does not
+report it. The title, the folders, the foreground program and who is attached are not here: see
+`POST /v1/terminal-sessions/details`.
 
 Recent replay output is persisted and byte-bounded by the paired CLI host while a terminal runs.
 The updated host clears that output when the process closes or exits, and on recovery of an
@@ -226,6 +211,13 @@ can revoke existing attachments; the browser gateway rechecks authorization ever
 current browser email, domain, or team policy. `browser_only: true` means the reported role
 applies only to the browser console; it grants no native join or machine access. Catalog
 entries use the same current verified-email decision as browser stream admission.
+
+Lists hold what the server knows: name, machine, state and sharing. What a terminal shows (title, current folder,
+foreground program, size) and who is attached only its machine says, and only to the viewer, end-to-end encrypted.
+`POST /v1/terminal-sessions/details` with `{ "session_ids": [...] }` signs one-minute grants for the caller's own
+client to ask; pb and the app ask over a native stream, the console over its machine channel. API tokens and cloud MCP
+clients get no grants. `POST /v1/team-inbox/files` with `{ "request_ids": [...] }` does the same for the file names of
+sends: a request holds only the sealed list, the number of files and their size.
 
 - `GET /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session.
 - `PUT /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session
@@ -285,7 +277,8 @@ descriptor. The `operation_id` idempotency key makes byte-identical retries
 return the same request. It needs the descriptor's `machines:connect` bearer
 scope and is refused for recipe sessions, like the inbox route it folds. A scoped
 API token may send from the machine it signed in on to its creator's own machines
-its scope gives `files` on, never to a teammate; error codes are the inbox and descriptor routes' own codes,
+its scope gives `files` on, never to a teammate. A send to a teammate carries its file list sealed (`sealed_manifest`,
+`sealed_keys`), one to an own machine only `file_count` and `total_bytes`; error codes are the inbox and descriptor routes' own codes,
 except that an offline destination answers `409 machine_offline` (the send's
 offline grace waits on it) and the SDK limit answers `429 sdk_limit_reached`.
 

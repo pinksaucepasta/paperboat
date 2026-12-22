@@ -1,6 +1,9 @@
 // Browser check of "Share" on a machine and of the Machines page's cards, against the stub (scripts/pages-stub.mjs, fresh: it keeps
 // shares in memory). Nothing real is read or changed.
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-share-and-cards.mjs
+import { stubMachines } from "./machine-stub.mjs"
+import { files } from "./pages-stub.mjs"
+
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
@@ -12,6 +15,7 @@ const pass = (step, ok, detail = "") => {
 const open = async (scenario, path, { width = 1440, touch = false, workspace = "personal" } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch })
   await context.addCookies([{ name: "pb-dev-session", value: scenario, url: origin }, { name: "pb-workspace", value: workspace, url: origin }])
+  await stubMachines(context, { inbox: { m1: files } })
   const page = await context.newPage()
   page.setDefaultTimeout(30_000)
   await page.goto(origin + path, { timeout: 60_000 })

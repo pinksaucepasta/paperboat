@@ -163,6 +163,9 @@ func terminalSharingCommand(action string) *cobra.Command {
 				return err
 			}
 		}
+		one := []api.SharedTerminalSession{state}
+		describeSharedSessions(c.Context(), client, one)
+		state = one[0]
 		if jsonOutput {
 			return terminalSharingOutputFailure(json.NewEncoder(c.OutOrStdout()).Encode(state))
 		}

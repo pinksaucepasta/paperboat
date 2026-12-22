@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/realclientip/realclientip-go"
 )
 
@@ -392,6 +393,9 @@ func resolvedRequestNetwork(r *http.Request) string {
 	network, _ := r.Context().Value(requestNetworkContextKey{}).(string)
 	return network
 }
+
+// limitedAddress is the request's address as rate limits count it: an IPv6 /64 is one visitor.
+func limitedAddress(r *http.Request) string { return addrlimit.Key(resolvedRequestNetwork(r)) }
 
 func ipInNetworks(ip net.IP, networks []net.IPNet) bool {
 	for _, network := range networks {

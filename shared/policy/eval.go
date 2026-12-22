@@ -20,15 +20,13 @@ type Decision struct {
 
 var allPorts = []PortRange{{From: 1, To: 65535}}
 
-// Enforced is the grant list the server stores and checks: Grants without private_access
-// when the team switch is off.
+// Enforced is the access to show: Grants without private_access when the team switch is off, and without a preview made
+// permanent, whose grants are its tunnel's too.
 func (c Compiled) Enforced() []Grant {
-	if c.AllowPrivateAccess {
-		return c.Grants
-	}
 	out := make([]Grant, 0, len(c.Grants))
 	for _, g := range c.Grants {
-		if g.Action != ActionPrivateAccess {
+		_, permanent := c.x.permanent[g.Target]
+		if !permanent && (c.AllowPrivateAccess || g.Action != ActionPrivateAccess) {
 			out = append(out, g)
 		}
 	}
@@ -157,10 +155,6 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 		return Decision{Reason: "denied_by_rule"}
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
-	if r := c.x.resourceIDs[t.Kind+":"+t.ID]; r.MadeFrom != "" {
-		from := Target{Kind: "preview", ID: r.MadeFrom}
-		allows, denies = append(allows, c.matching(c.Allows, account, from, action)...), append(denies, c.matching(c.Denies, account, from, action)...)
-	}
 	if action == ActionPrivateAccess {
 		denies = append(denies, c.sameTargetDenies(account, t, port)...)
 	}

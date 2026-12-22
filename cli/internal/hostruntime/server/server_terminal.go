@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
@@ -334,6 +335,8 @@ func (s *terminalConnectionState) bind(authorization Authorization, frame protoc
 		binding.kind = "config_compare"
 	} else if frame.Capability == recording.Capability {
 		binding.kind = "recording"
+	} else if frame.Capability == machinechannel.Capability {
+		binding.kind = "machine"
 	} else if frame.Capability == "exec.v1" {
 		var execRequest execRequest
 		if decodeStrict(frame.Payload, &execRequest) != nil || execRequest.OperationID == "" || execRequest.Action != "start" && execRequest.Action != "attach" {

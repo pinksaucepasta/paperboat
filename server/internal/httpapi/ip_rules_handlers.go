@@ -43,7 +43,10 @@ func ipRules(store *accessrules.Store, kind, param string, write bool) http.Hand
 			writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "ip_rules_unavailable", "IP rules are unavailable. Try again.", "unknown", true, "retry", err)
 		default:
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, SuccessResponse{Data: rules})
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
+				accessrules.Rules
+				Notes []string `json:"notes"`
+			}{rules, rules.Notes()}})
 		}
 	}
 }

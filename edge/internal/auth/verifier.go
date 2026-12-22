@@ -132,12 +132,8 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"file:transfer"}
 	case "tunnel_create":
 		wantScopes = []string{"tunnel:create"}
-	case "inbox_list":
-		wantScopes = []string{"inbox:list"}
-	case "inbox_read":
-		wantScopes = []string{"inbox:read"}
-	case "inbox_delete":
-		wantScopes = []string{"inbox:delete"}
+	case "inbox_size":
+		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
 		wantScopes = []string{"inbox:hold"}
 	case "preview_launch":

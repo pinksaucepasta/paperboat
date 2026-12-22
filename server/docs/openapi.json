@@ -1471,9 +1471,7 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
-          "started_in",
           "state",
           "target",
           "owner_account",
@@ -1481,8 +1479,6 @@
           "role",
           "browser_only",
           "sharing",
-          "participants",
-          "participants_available",
           "desired_state",
           "runtime_state"
         ],
@@ -1493,22 +1489,11 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Automatic OSC 0/2 application title; empty when unavailable. Use foreground_process as display fallback."
-          },
           "machine": {
             "type": "string"
           },
-          "started_in": {
-            "type": "string",
-            "description": "Launch directory; never relabeled as a current directory."
-          },
           "state": {
             "enum": [
-              "attached",
-              "detached",
               "running",
               "closed",
               "unavailable",
@@ -1659,72 +1644,6 @@
               }
             }
           },
-          "participants": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "attachment_id",
-                "account_id",
-                "client_id",
-                "role",
-                "connected_at",
-                "kind"
-              ],
-              "properties": {
-                "attachment_id": {
-                  "type": "string"
-                },
-                "account_id": {
-                  "type": "string"
-                },
-                "client_id": {
-                  "type": "string"
-                },
-                "role": {
-                  "enum": [
-                    "owner",
-                    "viewer",
-                    "interactive"
-                  ]
-                },
-                "connected_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "kind": {
-                  "enum": [
-                    "member",
-                    "guest"
-                  ],
-                  "description": "member is a signed-in account; guest joined with the terminal code."
-                },
-                "display_name": {
-                  "type": "string",
-                  "description": "The account's name, or what a guest typed. Present only for the session owner and for the participant themselves."
-                },
-                "email": {
-                  "type": "string",
-                  "description": "Present only when the viewer is the owner or the participant and may already know it: the participant's own, a shared team's, or an address the owner allowed for this terminal."
-                }
-              }
-            }
-          },
-          "participants_available": {
-            "type": "boolean"
-          },
-          "current_directory": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "Live directory observed by the terminal host; omitted when unavailable."
-          },
-          "foreground_process": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Observed foreground process name; omitted when unavailable."
-          },
           "owner_team_id": {
             "type": "string",
             "description": "Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account."
@@ -1757,8 +1676,40 @@
             "type": "string",
             "format": "date-time",
             "description": "When the session was closed; present only once it is closed."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 512,
+            "description": "For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "kind",
+                "display_name"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "member",
+                    "guest"
+                  ]
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "What the server knows of a terminal. What it shows and who is attached only its machine says, to the viewer itself (POST /v1/terminal-sessions/details)."
       },
       "SharedTerminalSessionResponse": {
         "type": "object",
@@ -1793,6 +1744,69 @@
               },
               "pagination": {
                 "$ref": "#/components/schemas/InventoryOffsetPagination"
+              }
+            }
+          }
+        }
+      },
+      "TerminalDetailGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "session_ids",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "session_ids": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           }
@@ -1861,8 +1875,7 @@
                 "required": [
                   "protocol",
                   "auth",
-                  "session_id",
-                  "cwd"
+                  "session_id"
                 ],
                 "properties": {
                   "protocol": {
@@ -1905,9 +1918,6 @@
                     }
                   },
                   "session_id": {
-                    "type": "string"
-                  },
-                  "cwd": {
                     "type": "string"
                   }
                 }
@@ -5812,8 +5822,7 @@
             "required": [
               "protocol",
               "auth",
-              "session_id",
-              "cwd"
+              "session_id"
             ],
             "properties": {
               "protocol": {
@@ -5823,10 +5832,6 @@
                 "$ref": "#/components/schemas/TerminalAuth"
               },
               "session_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "cwd": {
                 "type": "string",
                 "minLength": 1
               }
@@ -13098,6 +13103,41 @@
           }
         }
       },
+      "IPRulesAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allow",
+          "deny",
+          "notes"
+        ],
+        "properties": {
+          "allow": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "deny": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "description": "What lists that name only IPv4 or only IPv6 addresses miss, as sentences for the owner. Links answer on both."
+          }
+        }
+      },
       "OperatorActionInput": {
         "type": "object",
         "additionalProperties": false,
@@ -16765,28 +16805,6 @@
           }
         }
       },
-      "MachineInbox": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "total",
-          "items"
-        ],
-        "properties": {
-          "total": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Files in the Inbox; may exceed items."
-          },
-          "items": {
-            "type": "array",
-            "maxItems": 200,
-            "items": {
-              "$ref": "#/components/schemas/InboxItem"
-            }
-          }
-        }
-      },
       "TeamMachineAdmission": {
         "type": "object",
         "additionalProperties": false,
@@ -17690,6 +17708,13 @@
                     "type": "string"
                   },
                   "description": "What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>)."
+                },
+                "addresses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records."
                 }
               }
             }
@@ -19162,7 +19187,9 @@
           "operation_id",
           "batch_id",
           "expires_at",
-          "declared_bytes"
+          "declared_bytes",
+          "file_count",
+          "total_bytes"
         ],
         "properties": {
           "destination_machine_id": {
@@ -19186,50 +19213,21 @@
           "batch_id": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 10,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ],
-              "properties": {
-                "basename": {
-                  "type": "string",
-                  "maxLength": 255
-                },
-                "size": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "sha256": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
-                }
-              }
-            }
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "maxLength": 21884,
-            "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+            "maxLength": 21928,
+            "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 10,
-            "description": "Stored sends only: number of files in the sealed list."
+            "description": "Number of files; at most 10 to a teammate."
           },
           "total_bytes": {
             "type": "integer",
             "minimum": 0,
-            "description": "Stored sends only: sum of the plaintext file sizes."
+            "description": "Sum of the file sizes."
           },
           "expires_at": {
             "type": "string",
@@ -19243,6 +19241,20 @@
             "type": "integer",
             "minimum": 0,
             "description": "Prepared batch total; must equal the accepted inbox request's total for team sends."
+          },
+          "sealed_keys": {
+            "type": "object",
+            "maxProperties": 2,
+            "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+            "additionalProperties": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "writer_public": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
           }
         }
       },
@@ -19332,38 +19344,14 @@
           "destination_machine_name": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "basename": {
-                  "type": "string"
-                },
-                "size": {
-                  "type": "integer"
-                },
-                "sha256": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ]
-            },
-            "description": "Plaintext file list of a live request; always empty for a stored request."
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery."
+            "description": "The sender-sealed file list; the caller's machine opens it (POST /v1/team-inbox/files). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
-            "description": "Stored requests only: number of files."
+            "description": "Number of files."
           },
           "decision_generation": {
             "type": "integer"
@@ -19419,11 +19407,11 @@
           "status",
           "source_machine_name",
           "destination_machine_name",
-          "files",
           "decision_generation",
           "expires_at",
           "total_bytes",
-          "committed_bytes"
+          "committed_bytes",
+          "file_count"
         ]
       },
       "TerminalSessionCreated": {
@@ -19436,13 +19424,7 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string"
-          },
           "machine": {
-            "type": "string"
-          },
-          "started_in": {
             "type": "string"
           },
           "is_default": {
@@ -19459,21 +19441,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "current_directory": {
-            "type": "string"
-          },
-          "foreground_process": {
-            "type": "string"
-          },
-          "attached_count": {
-            "type": "integer"
-          },
-          "columns": {
-            "type": "integer"
-          },
-          "rows": {
-            "type": "integer"
-          },
           "last_active_at": {
             "type": "string",
             "format": "date-time"
@@ -19486,9 +19453,7 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
-          "started_in",
           "is_default",
           "state",
           "created_at",
@@ -23588,6 +23553,97 @@
             ]
           }
         }
+      },
+      "FileListGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "lists",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    },
+                    "lists": {
+                      "type": "array",
+                      "description": "The lists this grant opens, to send with it unchanged.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "request_id",
+                          "manifest_digest",
+                          "sealed_manifest",
+                          "sealed_key",
+                          "writer_public"
+                        ],
+                        "properties": {
+                          "request_id": {
+                            "type": "string"
+                          },
+                          "manifest_digest": {
+                            "type": "string"
+                          },
+                          "sealed_manifest": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "sealed_key": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "writer_public": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -25632,16 +25688,6 @@
             }
           },
           {
-            "name": "live",
-            "in": "query",
-            "required": false,
-            "description": "false returns the stored sessions without probing each host for live metadata (current directory, foreground process, participants). Authorization is unchanged.",
-            "schema": {
-              "type": "boolean",
-              "default": true
-            }
-          },
-          {
             "name": "machine_id",
             "in": "query",
             "required": false,
@@ -25650,6 +25696,86 @@
               "maxLength": 128
             },
             "description": "Only the sessions on this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Pagination totals count the filtered set."
+          }
+        ]
+      }
+    },
+    "/v1/terminal-sessions/details": {
+      "post": {
+        "summary": "Authorize asking machines what listed terminals show",
+        "description": "Signs one-minute grants for the caller's own client to ask the machines of these sessions for the title, current folder, foreground program, size and the people attached, end-to-end encrypted: pb and the app over a native stream, a browser over its machine channel. The server never receives the answers. Sessions the caller cannot see, closed sessions and sessions on offline machines are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "session_ids"
+                ],
+                "properties": {
+                  "session_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source_machine_id": {
+                    "type": "string",
+                    "description": "The machine pb runs on; the app and the console omit it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalDetailGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_terminal_session_details",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
       }
@@ -25666,8 +25792,8 @@
         }
       ],
       "get": {
-        "summary": "Get terminal sharing and live participants",
-        "description": "Current grantees can see runtime-derived participants. Owners also see all grants and exclusions.",
+        "summary": "Get a terminal session and its sharing",
+        "description": "Current grantees see the session and their own grants. Its owner also sees every grant and exclusion, and the names of the people who may be attached.",
         "security": [
           {
             "bearerAccess": []
@@ -25681,7 +25807,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Sharing state and participant snapshot.",
+            "description": "Session and sharing state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30319,7 +30445,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -30404,7 +30530,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -30501,7 +30627,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -30586,7 +30712,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -41659,8 +41785,8 @@
     "/v1/team-inbox/send-mode": {
       "get": {
         "operationId": "get_team_inbox_send_mode",
-        "summary": "Read whether a send to a machine is stored or live",
-        "description": "Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).",
+        "summary": "Read what a sender needs to seal a send",
+        "description": "Same authorization as POST /v1/team-inbox/requests. own is true for the sender's own machine: that send names only its number of files and total size. For a teammate the sender seals the file list, and its key to each machine in host_keys (the receiving and the sending one).",
         "responses": {
           "200": {
             "description": "Send mode.",
@@ -41676,11 +41802,25 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "stored"
+                        "own",
+                        "stored",
+                        "host_keys"
                       ],
                       "properties": {
-                        "stored": {
+                        "own": {
                           "type": "boolean"
+                        },
+                        "host_keys": {
+                          "type": "object",
+                          "description": "X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size.",
+                          "additionalProperties": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        },
+                        "stored": {
+                          "type": "boolean",
+                          "description": "The recipient's team keeps the files in its bucket until they are accepted."
                         }
                       }
                     }
@@ -41858,7 +41998,9 @@
                   "source_machine_id",
                   "destination_machine_id",
                   "batch_id",
-                  "expires_at"
+                  "expires_at",
+                  "file_count",
+                  "total_bytes"
                 ],
                 "properties": {
                   "request_id": {
@@ -41876,54 +42018,39 @@
                   "batch_id": {
                     "type": "string"
                   },
-                  "files": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 10,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "basename",
-                        "size",
-                        "sha256"
-                      ],
-                      "properties": {
-                        "basename": {
-                          "type": "string",
-                          "maxLength": 255
-                        },
-                        "size": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
-                        "sha256": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$"
-                        }
-                      }
-                    }
-                  },
                   "sealed_manifest": {
                     "type": "string",
                     "contentEncoding": "base64",
-                    "maxLength": 21884,
-                    "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+                    "maxLength": 21928,
+                    "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
                   },
                   "file_count": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 10,
-                    "description": "Stored sends only: number of files in the sealed list."
+                    "description": "Number of files; at most 10 to a teammate."
                   },
                   "total_bytes": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Stored sends only: sum of the plaintext file sizes."
+                    "description": "Sum of the file sizes."
                   },
                   "expires_at": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "sealed_keys": {
+                    "type": "object",
+                    "maxProperties": 2,
+                    "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+                    "additionalProperties": {
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    }
+                  },
+                  "writer_public": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
                   }
                 }
               }
@@ -59629,7 +59756,7 @@
         "description": "Current team owner/admin required; admin-role invitations require owner, including operation replay. Refreshes expiry using mail.invitation_lifetime_seconds (default 30 days). Reuses the invitation and existing seat reservation; expired revival requires an available purchased seat. Body operation_id is retry-safe. Per-invitation cooldown is 60 seconds. No provider call occurs in the request transaction."
       }
     },
-    "/v1/machines/{machine_id}/inbox": {
+    "/v1/machines/{machine_id}/browser-ticket": {
       "parameters": [
         {
           "name": "machine_id",
@@ -59640,53 +59767,124 @@
           }
         }
       ],
-      "get": {
-        "summary": "List a machine's Paperboat Inbox, live",
+      "post": {
+        "summary": "Issue one-use ticket for the encrypted browser channel to a machine",
+        "description": "Authenticated, CSRF-protected. Opens the console's end-to-end encrypted channel to one machine, over which the browser lists, reads and deletes the machine's Paperboat Inbox: names and bytes never pass the server or an edge in the clear. Only the machine's owner, or an owner or admin of its team; access is checked again while the channel is open. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and machine. Errors: 404 user_machine_not_found, 409 machine_offline, 429 too_many_pending_tickets.",
         "security": [
           {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
+            "cookieSession": [],
+            "csrfHeader": []
           }
         ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "browser_public_key_sha256"
+                ],
+                "properties": {
+                  "browser_public_key_sha256": {
+                    "type": "string",
+                    "description": "Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI.",
+                    "minLength": 43,
+                    "maxLength": 43
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "The Inbox right now.",
+            "description": "One-use ticket and opaque WSS stream URL for the machine channel.",
             "content": {
               "application/json": {
                 "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    }
-                  ],
+                  "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/MachineInbox"
+                      "type": "object",
+                      "required": [
+                        "stream_url",
+                        "subprotocols",
+                        "expires_at",
+                        "role",
+                        "machine_id",
+                        "owner_account_id",
+                        "root_key_id",
+                        "root_public_key",
+                        "root_fingerprint",
+                        "edge_node_id"
+                      ],
+                      "properties": {
+                        "stream_url": {
+                          "type": "string"
+                        },
+                        "subprotocols": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "machine"
+                          ]
+                        },
+                        "machine_id": {
+                          "type": "string"
+                        },
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "root_key_id": {
+                          "type": "string"
+                        },
+                        "root_public_key": {
+                          "type": "string"
+                        },
+                        "root_fingerprint": {
+                          "type": "string"
+                        },
+                        "edge_node_id": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
+          "503": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
             "$ref": "#/components/responses/Error"
           },
-          "503": {
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "get_v1_user_machines_machine_id_inbox",
+        "operationId": "machine_browser_ticket_issue",
         "parameters": [
           {
             "name": "workspace",
@@ -59698,85 +59896,7 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ],
-        "description": "The machine answers live and the server stores nothing: names and sizes exist only in this response. Newest first, at most 200 files. Only the machine's owner, or an owner or admin of its team, may list it. An offline machine answers 409 machine_offline."
-      }
-    },
-    "/v1/machines/{machine_id}/inbox/{file_id}/content": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "get": {
-        "summary": "Download one Paperboat Inbox file from the machine",
-        "description": "The machine answers live and the server stores no bytes: the file is streamed through with its exact size (Content-Length), as an attachment. Only the machine's owner, or an owner or admin of its team, may download. Files over 2 GiB are refused; a machine that stops sending ends the download after 30 seconds.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "operationId": "get_v1_user_machines_machine_id_inbox_file_id_content",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The file.",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
+        ]
       }
     },
     "/v1/machines/{machine_id}/inbox/{file_id}/share": {
@@ -59801,7 +59921,7 @@
       ],
       "post": {
         "summary": "Share one Paperboat Inbox file as a link",
-        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself, the server never carries its bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
+        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
         "security": [
           {
             "cookieSession": [],
@@ -60039,85 +60159,6 @@
         }
       }
     },
-    "/v1/machines/{machine_id}/inbox/{file_id}": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "delete": {
-        "summary": "Delete one Paperboat Inbox file on the machine",
-        "description": "The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "operationId": "delete_v1_user_machines_machine_id_inbox_file_id",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/machines/{machine_id}/inbox/native": {
       "parameters": [
         {
@@ -60132,7 +60173,7 @@
       "post": {
         "operationId": "create_machine_inbox_native_access",
         "summary": "Reach a machine's Paperboat Inbox over the app's native stream",
-        "description": "For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
+        "description": "For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
         "security": [
           {
             "bearerAccess": []
@@ -71413,6 +71454,82 @@
             }
           }
         }
+      }
+    },
+    "/v1/team-inbox/files": {
+      "post": {
+        "summary": "Authorize asking machines for the file names of sends",
+        "description": "Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "request_ids"
+                ],
+                "properties": {
+                  "request_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_team_inbox_files",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
       }
     }
   }

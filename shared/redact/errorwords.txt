@@ -290,6 +290,7 @@ analytics_unavailable
 ancestor
 ancestors
 anchor
+anchors
 and
 and/or
 android
@@ -745,6 +746,7 @@ browser_login_extra_origins
 browser_login_origin
 browser_lookup
 browser_machine_credentials
+browser_machine_operation
 browser_only
 browser_port_listener
 browser_proxy
@@ -1161,6 +1163,7 @@ client_report
 client_secret
 client_session
 client_session_touch_interval
+client_starts
 client_terminal_read
 client_terminal_write_end
 client_terminal_write_start
@@ -2947,6 +2950,7 @@ host_identity
 host_key_conflict
 host_key_generation
 host_key_set
+host_keys
 host_keys_observe
 host_keys_promote
 host_keys_shared
@@ -2990,7 +2994,6 @@ hostservice
 hoststate
 hour
 hours
-how
 html_url
 http
 http/1.0
@@ -3112,6 +3115,7 @@ inbound
 inbox
 inbox_delete
 inbox_file
+inbox_file_changed
 inbox_file_not_found
 inbox_hold
 inbox_items
@@ -3120,9 +3124,11 @@ inbox_list
 inbox_path
 inbox_paths
 inbox_preserved
+inbox_range_end
 inbox_read
 inbox_request
 inbox_requests
+inbox_size
 inbox_state
 inbox_unavailable
 inboxdispatch
@@ -3399,7 +3405,6 @@ invalid_terminal_action
 invalid_terminal_code_access
 invalid_terminal_dimensions
 invalid_terminal_payload
-invalid_terminal_session_cwd
 invalid_terminal_session_name
 invalid_terminal_workspace
 invalid_time
@@ -3851,6 +3856,7 @@ machine_events
 machine_events_answer
 machine_events_forbidden
 machine_exit
+machine_failed
 machine_generation
 machine_get
 machine_grant
@@ -3882,6 +3888,7 @@ machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
+machine_lan_discoveries
 machine_lan_service
 machine_lifetime
 machine_limit
@@ -3962,6 +3969,7 @@ machine_version_skew
 machineaccess
 machineaddress
 machinealias
+machinechannel
 machinecontrol
 machineevents
 machineguard
@@ -4008,6 +4016,9 @@ managed_endpoint
 managed_exact
 managed_file
 managed_hostname_reserved
+managed_ingress_ipv6_check_failed
+managed_ingress_ipv6_published
+managed_ingress_ipv6_withdrawn
 managed_ingress_verify_failed
 managed_keys
 managed_open
@@ -4039,6 +4050,7 @@ manifest_digest
 manifest_health
 manifest_id
 manifest_invalid
+manifest_key
 manifest_max_bytes
 manifest_max_lines
 manifest_max_pattern_bytes
@@ -5087,7 +5099,6 @@ parsing
 part
 participant
 participants_available
-participants_invalid
 parts
 party
 pass
@@ -6327,6 +6338,7 @@ request_hash
 request_headers
 request_headers_too_large
 request_id
+request_ids
 request_incomplete
 request_limit
 request_match
@@ -6794,6 +6806,7 @@ sealed_keys
 sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
+sealed_rules
 search
 search_burst
 search_path
@@ -6881,6 +6894,7 @@ sender_account
 sender_generation
 sender_writer_public
 sending
+sendlist
 sends
 sendto
 sent
@@ -7656,6 +7670,7 @@ terminal_code_access_changed
 terminal_code_rate_limited
 terminal_code_unavailable
 terminal_create_failed
+terminal_details
 terminal_edge_node_ids
 terminal_guest_capacity
 terminal_handed_over
@@ -7712,6 +7727,7 @@ terminal_state
 terminal_stream_end
 terminal_stream_id_failed
 terminal_unavailable
+terminaldetails
 terminalend
 terminalprotocol
 terminals
