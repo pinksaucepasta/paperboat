@@ -45,7 +45,8 @@ export function PageTabs<Id extends string>({
       const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
       if (!bar.current || !open) return
       const row = bar.current.getBoundingClientRect()
-      if (open.left < row.left || open.right > row.right) bar.current.scrollLeft += open.right - row.right + row.width / 4
+      if (open.left < row.left || open.right > row.right)
+        bar.current.scrollLeft += open.right - row.right + row.width / 4
     }
     show()
     // The web font is wider than its stand-in: a tab that fitted can end up cut.
