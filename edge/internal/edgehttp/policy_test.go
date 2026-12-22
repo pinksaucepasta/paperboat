@@ -515,14 +515,12 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 		class, method, path string
 		want                bool
 	}{
-		{"inbox_list", http.MethodGet, "/v1/inbox-files", true},
-		{"inbox_list", http.MethodDelete, "/v1/inbox-files", false},
-		{"inbox_list", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
-		{"inbox_read", http.MethodGet, "/v1/inbox-files/0123456789abcdef", true},
-		{"inbox_read", http.MethodDelete, "/v1/inbox-files/0123456789abcdef", false},
-		{"inbox_read", http.MethodGet, "/v1/inbox-files", false},
-		{"inbox_delete", http.MethodDelete, "/v1/inbox-files/0123456789abcdef", true},
-		{"inbox_delete", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
+		{"inbox_list", http.MethodGet, "/v1/inbox-files", false},
+		{"inbox_read", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
+		{"inbox_delete", http.MethodDelete, "/v1/inbox-files/0123456789abcdef", false},
+		{"inbox_size", http.MethodHead, "/v1/inbox-files/0123456789abcdef", true},
+		{"inbox_size", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
+		{"inbox_size", http.MethodPost, "/v1/inbox-files/0123456789abcdef", false},
 		{"inbox_hold", http.MethodPost, "/v1/inbox-files/0123456789abcdef", true},
 		{"inbox_hold", http.MethodGet, "/v1/inbox-files/0123456789abcdef", false},
 		{"inbox_read", http.MethodPost, "/v1/inbox-files/0123456789abcdef", false},
@@ -541,13 +539,13 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 			t.Errorf("%s %s %s: allowed=%v want %v", tc.class, tc.method, tc.path, got, tc.want)
 		}
 	}
-	for _, path := range []string{"/v1/inbox-files", "/v1/inbox-files/0123456789abcdef"} {
-		if !helperAccessPath(path) {
-			t.Errorf("%s is not edge reachable", path)
-		}
+	if !helperAccessPath("/v1/inbox-files/0123456789abcdef") {
+		t.Error("one Inbox file is not edge reachable")
 	}
-	if helperAccessPath("/v1/inbox-filesx") || helperAccessPath("/v1/inbox") {
-		t.Error("a lookalike path became edge reachable")
+	for _, path := range []string{"/v1/inbox-files", "/v1/inbox-filesx", "/v1/inbox"} {
+		if helperAccessPath(path) {
+			t.Errorf("%s became edge reachable", path)
+		}
 	}
 }
 

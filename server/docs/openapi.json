@@ -16479,28 +16479,6 @@
           }
         }
       },
-      "MachineInbox": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "total",
-          "items"
-        ],
-        "properties": {
-          "total": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Files in the Inbox; may exceed items."
-          },
-          "items": {
-            "type": "array",
-            "maxItems": 200,
-            "items": {
-              "$ref": "#/components/schemas/InboxItem"
-            }
-          }
-        }
-      },
       "TeamMachineAdmission": {
         "type": "object",
         "additionalProperties": false,
@@ -59013,7 +58991,7 @@
         "description": "Current team owner/admin required; admin-role invitations require owner, including operation replay. Refreshes expiry using mail.invitation_lifetime_seconds (default 30 days). Reuses the invitation and existing seat reservation; expired revival requires an available purchased seat. Body operation_id is retry-safe. Per-invitation cooldown is 60 seconds. No provider call occurs in the request transaction."
       }
     },
-    "/v1/machines/{machine_id}/inbox": {
+    "/v1/machines/{machine_id}/browser-ticket": {
       "parameters": [
         {
           "name": "machine_id",
@@ -59024,53 +59002,124 @@
           }
         }
       ],
-      "get": {
-        "summary": "List a machine's Paperboat Inbox, live",
+      "post": {
+        "summary": "Issue one-use ticket for the encrypted browser channel to a machine",
+        "description": "Authenticated, CSRF-protected. Opens the console's end-to-end encrypted channel to one machine, over which the browser lists, reads and deletes the machine's Paperboat Inbox: names and bytes never pass the server or an edge in the clear. Only the machine's owner, or an owner or admin of its team; access is checked again while the channel is open. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and machine. Errors: 404 user_machine_not_found, 409 machine_offline, 429 too_many_pending_tickets.",
         "security": [
           {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
+            "cookieSession": [],
+            "csrfHeader": []
           }
         ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "browser_public_key_sha256"
+                ],
+                "properties": {
+                  "browser_public_key_sha256": {
+                    "type": "string",
+                    "description": "Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI.",
+                    "minLength": 43,
+                    "maxLength": 43
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "The Inbox right now.",
+            "description": "One-use ticket and opaque WSS stream URL for the machine channel.",
             "content": {
               "application/json": {
                 "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    }
-                  ],
+                  "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/MachineInbox"
+                      "type": "object",
+                      "required": [
+                        "stream_url",
+                        "subprotocols",
+                        "expires_at",
+                        "role",
+                        "machine_id",
+                        "owner_account_id",
+                        "root_key_id",
+                        "root_public_key",
+                        "root_fingerprint",
+                        "edge_node_id"
+                      ],
+                      "properties": {
+                        "stream_url": {
+                          "type": "string"
+                        },
+                        "subprotocols": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "machine"
+                          ]
+                        },
+                        "machine_id": {
+                          "type": "string"
+                        },
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "root_key_id": {
+                          "type": "string"
+                        },
+                        "root_public_key": {
+                          "type": "string"
+                        },
+                        "root_fingerprint": {
+                          "type": "string"
+                        },
+                        "edge_node_id": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
+          "503": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
             "$ref": "#/components/responses/Error"
           },
-          "503": {
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "get_v1_user_machines_machine_id_inbox",
+        "operationId": "machine_browser_ticket_issue",
         "parameters": [
           {
             "name": "workspace",
@@ -59082,85 +59131,7 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ],
-        "description": "The machine answers live and the server stores nothing: names and sizes exist only in this response. Newest first, at most 200 files. Only the machine's owner, or an owner or admin of its team, may list it. An offline machine answers 409 machine_offline."
-      }
-    },
-    "/v1/machines/{machine_id}/inbox/{file_id}/content": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "get": {
-        "summary": "Download one Paperboat Inbox file from the machine",
-        "description": "The machine answers live and the server stores no bytes: the file is streamed through with its exact size (Content-Length), as an attachment. Only the machine's owner, or an owner or admin of its team, may download. Files over 2 GiB are refused; a machine that stops sending ends the download after 30 seconds.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "operationId": "get_v1_user_machines_machine_id_inbox_file_id_content",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The file.",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
+        ]
       }
     },
     "/v1/machines/{machine_id}/inbox/{file_id}/share": {
@@ -59185,7 +59156,7 @@
       ],
       "post": {
         "summary": "Share one Paperboat Inbox file as a link",
-        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself, the server never carries its bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
+        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
         "security": [
           {
             "cookieSession": [],
@@ -59423,85 +59394,6 @@
         }
       }
     },
-    "/v1/machines/{machine_id}/inbox/{file_id}": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "delete": {
-        "summary": "Delete one Paperboat Inbox file on the machine",
-        "description": "The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "operationId": "delete_v1_user_machines_machine_id_inbox_file_id",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/machines/{machine_id}/inbox/native": {
       "parameters": [
         {
@@ -59516,7 +59408,7 @@
       "post": {
         "operationId": "create_machine_inbox_native_access",
         "summary": "Reach a machine's Paperboat Inbox over the app's native stream",
-        "description": "For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
+        "description": "For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
         "security": [
           {
             "bearerAccess": []

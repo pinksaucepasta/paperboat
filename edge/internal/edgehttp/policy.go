@@ -1142,17 +1142,15 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 
 func helperAccessPath(path string) bool {
 	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
-		path == "/v1/inbox-files" || strings.HasPrefix(path, "/v1/inbox-files/")
+		strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
-// credentialAllowsHelperPath keeps each credential class on its own capability path; the Inbox paths
-// also depend on the method (list and read are GETs, delete is a DELETE, holding a file for an app is a POST).
+// credentialAllowsHelperPath keeps each credential class on its own capability path. Of a machine's Inbox the control
+// plane may only have a file held for an app (POST) and ask for one file's size (HEAD): no name and no content passes.
 func credentialAllowsHelperPath(class, method, path string) bool {
 	switch {
-	case path == "/v1/inbox-files":
-		return class == "inbox_list" && method == http.MethodGet
 	case strings.HasPrefix(path, "/v1/inbox-files/"):
-		return class == "inbox_read" && method == http.MethodGet || class == "inbox_delete" && method == http.MethodDelete || class == "inbox_hold" && method == http.MethodPost
+		return class == "inbox_size" && method == http.MethodHead || class == "inbox_hold" && method == http.MethodPost
 	case path == "/v1/runtime":
 		return class == "terminal_operation"
 	case path == "/v1/browser-terminal":

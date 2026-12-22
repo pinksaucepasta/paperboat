@@ -34,7 +34,7 @@ func shareBody(hours int) string {
 }
 
 func TestInboxShareCreatesAFilePreviewOnThatMachine(t *testing.T) {
-	inbox := &fakeInboxAPI{listing: inboxdispatch.Listing{Total: 1, Items: []inboxdispatch.Item{{ID: validInboxFile, Name: "report.pdf", Size: 10}}}}
+	inbox := &fakeInboxAPI{size: 10}
 	previews := &fakePreviewLeaseAPI{create: previewv1.CreateResult{
 		Preview: previewv1.Preview{ID: "preview_1", Kind: "preview_lease"}, ETag: `"e"`,
 		Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
@@ -56,8 +56,8 @@ func TestInboxShareCreatesAFilePreviewOnThatMachine(t *testing.T) {
 		got.AccessMode != "public" || got.ExpiresAt == nil || got.IdempotencyKey != "key-1" || got.Domains == nil || !strings.HasPrefix(got.OwnerSessionID, "console_") {
 		t.Fatalf("create request %+v", got)
 	}
-	if len(inbox.listed) != 1 || inbox.listed[0].FileID != "" || inbox.listed[0].MachineID != "machine_1" {
-		t.Fatalf("listing request %+v", inbox.listed)
+	if len(inbox.sized) != 1 || inbox.sized[0].FileID != validInboxFile || inbox.sized[0].MachineID != "machine_1" {
+		t.Fatalf("size request %+v", inbox.sized)
 	}
 	// The same key replays the same create: the owner session does not change between retries.
 	first := got.OwnerSessionID
@@ -68,7 +68,6 @@ func TestInboxShareCreatesAFilePreviewOnThatMachine(t *testing.T) {
 }
 
 func TestInboxShareRefusals(t *testing.T) {
-	listing := inboxdispatch.Listing{Total: 1, Items: []inboxdispatch.Item{{ID: validInboxFile, Name: "big.iso", Size: 2 << 20}}}
 	cases := []struct {
 		name      string
 		authority fakeInboxAuthority
@@ -79,16 +78,16 @@ func TestInboxShareRefusals(t *testing.T) {
 		status    int
 		code      string
 	}{
-		{"stranger", fakeInboxAuthority{err: usermachines.ErrNotFound}, &fakeInboxAPI{listing: listing}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "user_machine_not_found"},
-		{"malformed id", fakeInboxAuthority{}, &fakeInboxAPI{listing: listing}, nil, "../../etc/passwd", shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
-		{"not in inbox", fakeInboxAuthority{}, &fakeInboxAPI{}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
-		{"too large", fakeInboxAuthority{}, &fakeInboxAPI{listing: listing}, nil, validInboxFile, shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
-		{"offline", fakeInboxAuthority{}, &fakeInboxAPI{listErr: inboxdispatch.ErrMachineOffline}, nil, validInboxFile, shareBody(1), "k", http.StatusConflict, "machine_offline"},
-		{"no key", fakeInboxAuthority{}, &fakeInboxAPI{listing: listing}, nil, validInboxFile, shareBody(1), "", http.StatusBadRequest, "idempotency_key_required"},
-		{"no expiry", fakeInboxAuthority{}, &fakeInboxAPI{listing: listing}, nil, validInboxFile, `{"access_mode":"public"}`, "k", http.StatusBadRequest, "validation_failed"},
-		{"plan limit", fakeInboxAuthority{}, &fakeInboxAPI{listing: inboxdispatch.Listing{Items: []inboxdispatch.Item{{ID: validInboxFile, Size: 1}}}},
+		{"stranger", fakeInboxAuthority{err: usermachines.ErrNotFound}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "user_machine_not_found"},
+		{"malformed id", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, "../../etc/passwd", shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
+		{"not in inbox", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrFileNotFound}, nil, validInboxFile, shareBody(1), "k", http.StatusNotFound, "inbox_file_not_found"},
+		{"too large", fakeInboxAuthority{}, &fakeInboxAPI{size: 2 << 20}, nil, validInboxFile, shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
+		{"offline", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrMachineOffline}, nil, validInboxFile, shareBody(1), "k", http.StatusConflict, "machine_offline"},
+		{"no key", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "", http.StatusBadRequest, "idempotency_key_required"},
+		{"no expiry", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, `{"access_mode":"public"}`, "k", http.StatusBadRequest, "validation_failed"},
+		{"plan limit", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
 			&planlimits.LimitError{Kind: planlimits.Publications, Plan: planlimits.Free, Limit: 1, Used: 1}, validInboxFile, shareBody(1), "k", http.StatusConflict, ""},
-		{"owner denied", fakeInboxAuthority{}, &fakeInboxAPI{listing: inboxdispatch.Listing{Items: []inboxdispatch.Item{{ID: validInboxFile, Size: 1}}}},
+		{"owner denied", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
 			previewv1.ErrOwnerDenied, validInboxFile, shareBody(1), "k", http.StatusForbidden, "forbidden"},
 	}
 	for _, tc := range cases {

@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -81,10 +82,10 @@ type staticPolicyResolver struct {
 
 func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) {
 	base := auth.Policy{Issuer: r.issuer, Audience: "paperboat-machine", EnvironmentID: r.environmentID, MachineID: r.machineID}
-	if r.browserTerminalOnly && frame.Type != "ack" && frame.Type != "detach" && frame.Capability != "terminal.v1" && frame.Capability != "file-transfer.v1" && frame.Capability != "inspector.v1" && frame.Capability != recording.Capability && frame.Capability != server.BrowserAdmissionCapability {
+	if r.browserTerminalOnly && frame.Type != "ack" && frame.Type != "detach" && frame.Capability != "terminal.v1" && frame.Capability != "file-transfer.v1" && frame.Capability != "inspector.v1" && frame.Capability != recording.Capability && frame.Capability != machinechannel.Capability && frame.Capability != server.BrowserAdmissionCapability {
 		return auth.Policy{}, ErrStaticAuthInvalid
 	}
-	if !r.browserTerminalOnly && (frame.Capability == "inspector.v1" || frame.Capability == server.BrowserAdmissionCapability) {
+	if !r.browserTerminalOnly && (frame.Capability == "inspector.v1" || frame.Capability == machinechannel.Capability || frame.Capability == server.BrowserAdmissionCapability) {
 		return auth.Policy{}, ErrStaticAuthInvalid
 	}
 	if frame.Type == "ack" || frame.Type == "detach" {
@@ -94,14 +95,17 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 	}
 	switch frame.Capability {
 	case server.BrowserAdmissionCapability:
-		// Pre-TLS admission accepts either browser class; every later frame
+		// Pre-TLS admission accepts every browser class; every later frame
 		// is checked against its own capability's exact class and scope.
 		base.CredentialClass = "browser_terminal_operation"
-		base.AllowedCredentialClasses = []string{"browser_inspector_operation", recording.CredentialClass}
-		base.AnyScopes = [][]string{{"terminal:operate"}, {"terminal:view"}, {"terminal:control"}, {"inspector:use"}, {recording.Scope}}
+		base.AllowedCredentialClasses = []string{"browser_inspector_operation", recording.CredentialClass, machinechannel.CredentialClass}
+		base.AnyScopes = [][]string{{"terminal:operate"}, {"terminal:view"}, {"terminal:control"}, {"inspector:use"}, {recording.Scope}, machinechannel.Scopes(false), machinechannel.Scopes(true)}
 	case "inspector.v1":
 		base.CredentialClass = "browser_inspector_operation"
 		base.Scopes = []string{"inspector:use"}
+	case machinechannel.Capability:
+		base.CredentialClass = machinechannel.CredentialClass
+		base.AnyScopes = [][]string{machinechannel.Scopes(false), machinechannel.Scopes(true)}
 	case recording.Capability:
 		// A replay ticket: the server checked the replay rule and wrote the audit event before
 		// minting it for exactly one recording, for minutes.
@@ -135,6 +139,11 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 	case "inbox.read.v1":
 		base.CredentialClass = "inbox_read"
 		base.Scopes = []string{"inbox:read"}
+		base.OperationID = frame.OperationID
+		base.SingleUse = true
+	case "inbox.size.v1":
+		base.CredentialClass = "inbox_size"
+		base.Scopes = []string{"inbox:size"}
 		base.OperationID = frame.OperationID
 		base.SingleUse = true
 	case "inbox.list.v1":

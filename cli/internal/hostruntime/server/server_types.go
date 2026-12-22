@@ -81,6 +81,8 @@ type Authorization struct {
 	BrowserTerminal     bool
 	BrowserInspector    bool
 	BrowserRecording    bool // a browser E2E connection replaying one recording (ResourceID)
+	BrowserMachine      bool // the console's machine channel; BrowserInbox: it may manage the Inbox
+	BrowserInbox        bool
 	BrowserAttachmentID string
 	// BrowserCarrier is the runtime carrier a browser connection arrived on: its shared output goes out there.
 	BrowserCarrier   string

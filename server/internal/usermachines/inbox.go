@@ -28,6 +28,28 @@ func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID stri
 	return heldToCredential(ctx, s.db.Queries(), userMachineID, "files")
 }
 
+// MachineChannel is what the console's encrypted channel to a machine may carry for one person.
+type MachineChannel struct {
+	OwnerAccountID string // the machine's account, whose transport root the browser pins
+	WorkspaceID    string // the owning team, or the owner's account
+	Inbox          bool
+}
+
+// ResolveMachineChannel says whether userID may open the console's encrypted channel to a machine, and what for:
+// managing its Inbox. Anyone else gets ErrNotFound, as for a machine that does not exist.
+func (s *Service) ResolveMachineChannel(ctx context.Context, userID, machineID string) (MachineChannel, error) {
+	if err := s.CanManageInbox(ctx, userID, machineID); err != nil {
+		return MachineChannel{}, err
+	}
+	channel := MachineChannel{Inbox: true}
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT user_id,coalesce(owner_team_id,user_id) FROM user_machines WHERE id=$1 AND deleted_at IS NULL`, machineID).
+		Scan(&channel.OwnerAccountID, &channel.WorkspaceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MachineChannel{}, ErrNotFound
+	}
+	return channel, err
+}
+
 // InboxStream mints the app's native stream to a machine whose Inbox it manages. It is an app collection credential
 // (direction "receive") for a session no files are held for, so the stream reaches the host but no transfer on it; each
 // Inbox operation on the stream carries its own single-use Inbox credential (inboxdispatch.Credentials).

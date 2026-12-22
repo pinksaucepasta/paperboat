@@ -1,0 +1,173 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+)
+
+func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorization, machinechannel.Request) (json.RawMessage, []byte, string)) {
+	t.Helper()
+	root := t.TempDir()
+	d := &Dispatcher{config: DispatcherConfig{InboxPath: func() (string, error) { return root, nil }}}
+	return d, root, func(authorization Authorization, request machinechannel.Request) (json.RawMessage, []byte, string) {
+		t.Helper()
+		payload, _ := json.Marshal(request)
+		outcome := d.machineChannel(authorization, payload)
+		if outcome.ErrorCode != "" {
+			return nil, nil, outcome.ErrorCode
+		}
+		stream, has, err := d.openMachineStream(authorization, payload, outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !has {
+			return outcome.Result, nil, ""
+		}
+		defer stream.Close()
+		var got []byte
+		for {
+			frame, err := stream.Next(context.Background())
+			var end *StreamEnd
+			if errors.As(err, &end) {
+				return outcome.Result, got, ""
+			}
+			if err != nil || frame.StartSequence != uint64(request.Offset)+uint64(len(got)) || len(frame.Data) > 64<<10 {
+				t.Fatalf("frame at %d: start=%d %v", len(got), frame.StartSequence, err)
+			}
+			got = append(got, frame.Data...)
+		}
+	}
+}
+
+var machineInbox = Authorization{BrowserMachine: true, BrowserInbox: true}
+
+func TestMachineChannelListsReadsAndDeletesTheInbox(t *testing.T) {
+	_, root, call := machineChannelFixture(t)
+	content := bytes.Repeat([]byte("0123456789"), 15<<10) // over two 64 KiB frames
+	if err := os.WriteFile(filepath.Join(root, "report final.pdf"), content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answer, _, code := call(machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxList})
+	var listing inboxListing
+	if code != "" || json.Unmarshal(answer, &listing) != nil || listing.Total != 1 || listing.Items[0].Name != "report final.pdf" || listing.Items[0].Size != int64(len(content)) {
+		t.Fatalf("list %s %q", answer, code)
+	}
+	read := machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: listing.Items[0].ID, Length: 100 << 10}
+	answer, first, code := call(machineInbox, read)
+	var declared machinechannel.InboxRange
+	if code != "" || json.Unmarshal(answer, &declared) != nil || declared.Name != "report final.pdf" || declared.Size != int64(len(content)) || declared.Etag == "" || declared.Length != 100<<10 {
+		t.Fatalf("read %s %q", answer, code)
+	}
+	// A resumed read continues the same content from its offset, and the last range ends at the file's end.
+	read.Offset, read.Etag = int64(len(first)), declared.Etag
+	answer, rest, code := call(machineInbox, read)
+	if code != "" || json.Unmarshal(answer, &declared) != nil || declared.Length != int64(len(rest)) || !bytes.Equal(append(first, rest...), content) {
+		t.Fatalf("resumed read %s %q: %d+%d bytes", answer, code, len(first), len(rest))
+	}
+	read.Offset = int64(len(content))
+	if _, none, code := call(machineInbox, read); code != "" || len(none) != 0 {
+		t.Fatalf("read at the end: %d bytes %q", len(none), code)
+	}
+	// A file that changed is not continued.
+	if err := os.WriteFile(filepath.Join(root, "report final.pdf"), []byte("another file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read.Offset = 4
+	if _, _, code := call(machineInbox, read); code != machinechannel.ErrorInboxFileChanged {
+		t.Fatalf("changed file: %q", code)
+	}
+	remove := machinechannel.Request{Action: machinechannel.ActionInboxDelete, FileID: read.FileID}
+	if _, _, code := call(machineInbox, remove); code != "" || storedAs(root, "report final.pdf") {
+		t.Fatalf("delete: %q", code)
+	}
+	if _, _, code := call(machineInbox, remove); code != machinechannel.ErrorInboxFileNotFound {
+		t.Fatalf("second delete: %q", code)
+	}
+}
+
+func TestMachineChannelRefusals(t *testing.T) {
+	d, root, call := machineChannelFixture(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := inbox.FileID("a.txt")
+	list := machinechannel.Request{Action: machinechannel.ActionInboxList}
+	for name, tc := range map[string]struct {
+		authorization Authorization
+		request       machinechannel.Request
+		code          string
+	}{
+		"another channel":  {Authorization{BrowserTerminal: true}, list, "not_found_or_forbidden"},
+		"no inbox scope":   {Authorization{BrowserMachine: true}, list, "not_found_or_forbidden"},
+		"no scope, delete": {Authorization{BrowserMachine: true}, machinechannel.Request{Action: machinechannel.ActionInboxDelete, FileID: id}, "not_found_or_forbidden"},
+		"unknown action":   {machineInbox, machinechannel.Request{Action: "shell"}, "invalid_request"},
+		"a path for an id": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: "../etc/passwd", Length: 1}, "invalid_request"},
+		"over a range":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Length: machinechannel.MaxInboxRange + 1}, "invalid_request"},
+		"past the end":     {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: 6, Length: 1}, "invalid_request"},
+		"negative offset":  {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: id, Offset: -1, Length: 1}, "invalid_request"},
+		"a file not there": {machineInbox, machinechannel.Request{Action: machinechannel.ActionInboxRead, FileID: inbox.FileID("b.txt"), Length: 1}, machinechannel.ErrorInboxFileNotFound},
+	} {
+		if _, _, code := call(tc.authorization, tc.request); code != tc.code {
+			t.Errorf("%s: %q, want %q", name, code, tc.code)
+		}
+	}
+	d.config.Capabilities = capabilitiesOff{}
+	if _, _, code := call(machineInbox, list); code != "capability_disabled" {
+		t.Errorf("file receive turned off: %q", code)
+	}
+}
+
+// The channel's credential opens the channel's own requests only, on the browser endpoint only, with the scopes the
+// server signed.
+func TestMachineChannelCredentialIsExact(t *testing.T) {
+	good := auth.Claims{CredentialClass: machinechannel.CredentialClass, Scope: machinechannel.Scopes(true), EnvironmentID: "env_1", MachineID: "machine_1", UserID: "usr_1", AccountID: "usr_1", BrowserAttachmentID: "att_1", BrowserPublicKeySHA256: "digest", Subject: "usr_1", JTI: "jti"}
+	authorize := func(claims auth.Claims, frame protocol.Frame) (Authorization, error) {
+		authorizer := &CredentialAuthorizer{Verifier: claimsVerifier{claims}, Resolver: anyPolicy{}, Token: "token"}
+		return authorizer.Authorize(context.Background(), frame)
+	}
+	request := protocol.Frame{Type: "request", Capability: machinechannel.Capability}
+	if a, err := authorize(good, request); err != nil || !a.BrowserMachine || !a.BrowserInbox || a.ClientID != "att_1" || a.BrowserTerminal || a.BrowserInspector {
+		t.Fatalf("authorization %+v %v", a, err)
+	}
+	noInbox := good
+	noInbox.Scope = machinechannel.Scopes(false)
+	if a, err := authorize(noInbox, request); err != nil || a.BrowserInbox {
+		t.Fatalf("without the Inbox scope: %+v %v", a, err)
+	}
+	for name, mutate := range map[string]func(*auth.Claims, *protocol.Frame){
+		"terminal frame":   func(_ *auth.Claims, f *protocol.Frame) { f.Capability = "terminal.v1" },
+		"file upload":      func(_ *auth.Claims, f *protocol.Frame) { f.Capability = "file-transfer.v1" },
+		"inspector frame":  func(_ *auth.Claims, f *protocol.Frame) { f.Capability = "inspector.v1" },
+		"another class":    func(c *auth.Claims, _ *protocol.Frame) { c.CredentialClass = "browser_inspector_operation" },
+		"unknown scope":    func(c *auth.Claims, _ *protocol.Frame) { c.Scope = []string{machinechannel.ScopeInbox} },
+		"no browser":       func(c *auth.Claims, _ *protocol.Frame) { c.BrowserAttachmentID = "" },
+		"names a terminal": func(c *auth.Claims, _ *protocol.Frame) { c.SessionID = "ses_1" },
+		"for someone else": func(c *auth.Claims, _ *protocol.Frame) { c.AccountID = "usr_2" },
+	} {
+		claims, frame := good, request
+		mutate(&claims, &frame)
+		if a, err := authorize(claims, frame); err == nil {
+			t.Errorf("%s: admitted %+v", name, a)
+		}
+	}
+}
+
+type claimsVerifier struct{ claims auth.Claims }
+
+func (v claimsVerifier) Verify(context.Context, string, auth.Policy) (auth.Claims, error) {
+	return v.claims, nil
+}
+
+type anyPolicy struct{}
+
+func (anyPolicy) Policy(protocol.Frame) (auth.Policy, error) { return auth.Policy{}, nil }

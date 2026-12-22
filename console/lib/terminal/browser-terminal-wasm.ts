@@ -37,6 +37,16 @@ export type BrowserTerminalEvent = {
   request_id?: string
 }
 
+/** A request on a machine channel and the answer to an Inbox read (shared/machinechannel on the Go side). */
+export type MachineRequest = {
+  action: "inbox-list" | "inbox-read" | "inbox-delete"
+  file_id?: string
+  offset?: number
+  length?: number
+  etag?: string
+}
+export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }
+
 export type BrowserTerminalAPI = {
   createIdentity(): Promise<{ id: string; public_key_sha256: string } | { error: string; message: string }>
   inspectRoot(
@@ -74,6 +84,13 @@ export type BrowserTerminalAPI = {
     id: string,
     recordingID: string,
   ): Promise<{ result?: { recording_id: string; segments: number; bytes: number; final: boolean }; error?: string; message?: string }>
+  /** Machine channels only (`mode: "machine"`): one request to the machine itself (shared/machinechannel). */
+  machineRequest(id: string, payload: MachineRequest): Promise<{ result?: unknown; error?: string; message?: string }>
+  /** Machine channels only: one range of an Inbox file, at most 1 MiB. */
+  machineRead(
+    id: string,
+    payload: MachineRequest,
+  ): Promise<{ result?: InboxRange; data?: Uint8Array<ArrayBuffer>; error?: string; message?: string }>
   /** This window gained focus: the machine sizes the shell to the typing window that was last active. */
   activity(id: string): Promise<void | { error: string; message: string }>
   /** Asks the machine for a heartbeat reply, delivered as a `probe` event carrying the returned request id. */
@@ -120,7 +137,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-output-lag`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-machine-channel`, {
     type: "module",
     name: "paperboat-terminal",
   })
@@ -292,6 +309,10 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     },
     recordingControl: (id, action) => call("recordingControl", recordingArgs.control(id, action)),
     recordingRead: (id, recordingID) => call("recordingRead", recordingArgs.read(id, recordingID)),
+    machineRequest: (id, payload) => call("machineRequest", [id, payload]),
+    // The worker ends a range itself when the machine goes quiet; a slow link may take minutes, and this timeout would
+    // stop the worker under every terminal of the page.
+    machineRead: (id, payload) => call("machineRead", [id, payload], 0, undefined, 10 * 60_000),
     leave: (id) => {
       const callbackID = connections.get(id)
       connections.delete(id)

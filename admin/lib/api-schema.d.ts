@@ -6906,7 +6906,7 @@ export interface paths {
         };
         /**
          * List Personal and currently available team workspaces
-         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.
+         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.
          */
         get: operations["get_v1_workspaces"];
         put?: never;
@@ -6926,7 +6926,7 @@ export interface paths {
         };
         /**
          * Read workspace resource bandwidth history
-         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
+         * @description Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
          */
         get: operations["get_v1_usage"];
         put?: never;
@@ -7606,7 +7606,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox": {
+    "/v1/machines/{machine_id}/browser-ticket": {
         parameters: {
             query?: never;
             header?: never;
@@ -7615,36 +7615,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        /**
-         * List a machine's Paperboat Inbox, live
-         * @description The machine answers live and the server stores nothing: names and sizes exist only in this response. Newest first, at most 200 files. Only the machine's owner, or an owner or admin of its team, may list it. An offline machine answers 409 machine_offline.
-         */
-        get: operations["get_v1_user_machines_machine_id_inbox"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/machines/{machine_id}/inbox/{file_id}/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
         /**
-         * Download one Paperboat Inbox file from the machine
-         * @description The machine answers live and the server stores no bytes: the file is streamed through with its exact size (Content-Length), as an attachment. Only the machine's owner, or an owner or admin of its team, may download. Files over 2 GiB are refused; a machine that stops sending ends the download after 30 seconds.
+         * Issue one-use ticket for the encrypted browser channel to a machine
+         * @description Authenticated, CSRF-protected. Opens the console's end-to-end encrypted channel to one machine, over which the browser lists, reads and deletes the machine's Paperboat Inbox: names and bytes never pass the server or an edge in the clear. Only the machine's owner, or an owner or admin of its team; access is checked again while the channel is open. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and machine. Errors: 404 user_machine_not_found, 409 machine_offline, 429 too_many_pending_tickets.
          */
-        get: operations["get_v1_user_machines_machine_id_inbox_file_id_content"];
-        put?: never;
-        post?: never;
+        post: operations["machine_browser_ticket_issue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7665,7 +7642,7 @@ export interface paths {
         put?: never;
         /**
          * Share one Paperboat Inbox file as a link
-         * @description Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself, the server never carries its bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).
+         * @description Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).
          */
         post: operations["post_v1_user_machines_machine_id_inbox_file_id_share"];
         delete?: never;
@@ -7697,29 +7674,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/machines/{machine_id}/inbox/{file_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete one Paperboat Inbox file on the machine
-         * @description The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.
-         */
-        delete: operations["delete_v1_user_machines_machine_id_inbox_file_id"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/machines/{machine_id}/inbox/native": {
         parameters: {
             query?: never;
@@ -7733,7 +7687,7 @@ export interface paths {
         put?: never;
         /**
          * Reach a machine's Paperboat Inbox over the app's native stream
-         * @description For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
+         * @description For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.
          */
         post: operations["create_machine_inbox_native_access"];
         delete?: never;
@@ -7857,7 +7811,7 @@ export interface paths {
         };
         /**
          * Read the workspace policy
-         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version.
+         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members.
          */
         get: operations["get_v1_workspace_policy"];
         /**
@@ -7883,7 +7837,7 @@ export interface paths {
         put?: never;
         /**
          * Validate a policy file (dry run)
-         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version.
+         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy.
          */
         post: operations["post_v1_workspace_policy_validate"];
         delete?: never;
@@ -7903,7 +7857,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -8544,7 +8498,7 @@ export interface paths {
         };
         /**
          * List machines shared into the team
-         * @description Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
+         * @description Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
          */
         get: operations["team_machines_list"];
         put?: never;
@@ -14328,6 +14282,13 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
+            /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
+            reach?: {
+                /** @description The ports the caller may reach, such as 22,8000-8100; empty for none. */
+                ports: string;
+                exit_node: boolean;
+                services: string[];
+            };
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14450,11 +14411,6 @@ export interface components {
             size: number;
             /** Format: date-time */
             received_at: string;
-        };
-        MachineInbox: {
-            /** @description Files in the Inbox; may exceed items. */
-            total: number;
-            items: components["schemas"]["InboxItem"][];
         };
         /** @description A machine that asked to join the team and is waiting for an owner or admin, or was declined. */
         TeamMachineAdmission: {
@@ -14736,6 +14692,8 @@ export interface components {
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
+            /** @description Uses by tunnels and previews the caller cannot see */
+            used_by_others: number;
             /** Format: date-time */
             created_at: string;
         };
@@ -34811,7 +34769,7 @@ export interface operations {
             500: components["responses"]["Error"];
         };
     };
-    get_v1_user_machines_machine_id_inbox: {
+    machine_browser_ticket_issue: {
         parameters: {
             query?: {
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
@@ -34823,53 +34781,44 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI. */
+                    browser_public_key_sha256: string;
+                };
+            };
+        };
         responses: {
-            /** @description The Inbox right now. */
+            /** @description One-use ticket and opaque WSS stream URL for the machine channel. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: components["schemas"]["MachineInbox"];
-                    } & components["schemas"]["SuccessResponse"];
+                        data?: {
+                            stream_url: string;
+                            subprotocols: string[];
+                            /** Format: date-time */
+                            expires_at: string;
+                            /** @enum {string} */
+                            role: "machine";
+                            machine_id: string;
+                            owner_account_id: string;
+                            root_key_id: string;
+                            root_public_key: string;
+                            root_fingerprint: string;
+                            edge_node_id: string;
+                        };
+                    };
                 };
             };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_v1_user_machines_machine_id_inbox_file_id_content: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The file. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/octet-stream": string;
-                };
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -34972,37 +34921,6 @@ export interface operations {
             409: components["responses"]["Error"];
             413: components["responses"]["Error"];
             429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_user_machines_machine_id_inbox_file_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header: {
-                "Idempotency-Key": string;
-            };
-            path: {
-                machine_id: string;
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

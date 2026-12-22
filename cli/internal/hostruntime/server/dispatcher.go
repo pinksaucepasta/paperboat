@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"io"
 	"path/filepath"
@@ -57,6 +58,8 @@ type DispatcherConfig struct {
 	SSH                *managedssh.Host
 	Capabilities       CapabilityGate
 	Inspector          BrowserInspector
+	// InboxPath is the machine's Inbox folder, read by the console's machine channel; nil: no Inbox.
+	InboxPath func() (string, error)
 }
 
 type Dispatcher struct {
@@ -80,7 +83,7 @@ func NewDispatcher(config DispatcherConfig) (*Dispatcher, error) {
 
 func (d *Dispatcher) Capabilities() []string {
 	capabilities := []string{"health.v1"}
-	capabilities = append(capabilities, "terminal.v1")
+	capabilities = append(capabilities, "terminal.v1", machinechannel.Capability)
 	if d.config.FileTransfers != nil {
 		capabilities = append(capabilities, "file-transfer.v1")
 	}
@@ -164,6 +167,8 @@ func (d *Dispatcher) handle(ctx context.Context, authorization Authorization, ca
 		return d.browserInspector(ctx, authorization, payload)
 	case recording.Capability:
 		return d.recordingRead(authorization, payload)
+	case machinechannel.Capability:
+		return d.machineChannel(authorization, payload)
 	default:
 		return failure("capability_required")
 	}

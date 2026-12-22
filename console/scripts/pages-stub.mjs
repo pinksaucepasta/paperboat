@@ -8,6 +8,7 @@
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
+import { machineTicket } from "./machine-stub.mjs"
 
 const spec = JSON.parse(readFileSync(new URL("../../server/docs/openapi.json", import.meta.url), "utf8"))
 const now = Date.now()
@@ -242,7 +243,8 @@ const recordings = [
   recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
 ]
 
-const files = [
+/** Every machine's Inbox: the page reads it from the machine (scripts/machine-stub.mjs), not from this API. */
+export const files = [
   ["design-review.pdf", 4.2e6, 8 * minute],
   ["Screenshot 2026-12-20 at 14.02.11.png", 812_000, 2 * hour],
   ["database-dump.sql.gz", 1.9e9, 26 * hour],
@@ -411,7 +413,6 @@ const manyPreviews = spread(previews, 72, (row, i) => ({ id: `${row.id}_${i}`, e
 const manyTunnels = spread(tunnels, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), stable_endpoint: `https://${longName(row.name, i)}.tunnel.example.test` }))
 const manyTerminals = spread(openTerminals, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), current_directory: `/home/ana/work/${long}/services/api` }))
 const manyRecordings = spread(recordings, 72, (row, i) => ({ id: `${row.id}_${i}`, machine_name: longName(row.machine_name, i) }))
-const manyFiles = spread(files, 60, (row, i) => ({ id: `${row.id}_${i}`, name: `${long}-${i}-${row.name}` }))
 
 /** One page of rows by offset or by cursor, whichever the caller used. */
 function paged(rows, url, field = "items") {
@@ -545,7 +546,7 @@ function answer(path, url, scenario, wrote) {
     const found = own.find((row) => row.id === m[1])
     return found && { ...found, ...(many && { alias: longName(found.alias, 1) }), shared: state.shares.some((s) => s.machine === m[1] && !s.pending) }
   }
-  if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : many ? manyFiles : files, total: empty ? 0 : many ? 60 : files.length }
+  if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")

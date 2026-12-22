@@ -13,6 +13,7 @@ import { createServer } from "node:http"
 import { readFileSync, mkdirSync } from "node:fs"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"
+import { machineTicket, stubMachines } from "./machine-stub.mjs"
 
 const playwright = await import(process.env.PW_MODULE ?? "playwright-core")
 const chromium = playwright.chromium ?? playwright.default.chromium
@@ -55,9 +56,11 @@ const latency = [
   { region: "us", name: "US", role: "edge", rtt_ms: 340, placement: "backup" },
   { region: "india", name: "India", role: "relay", rtt_ms: 35 },
 ]
+const asked = []
 const renames = []
 const sends = []
-const inboxFile = { id: "0123456789abcdef", name: "build-log.txt", size: 4096, received_at: new Date(Date.now() - 3600_000).toISOString() }
+const inboxText = "ok  build finished\n".repeat(200)
+const inboxFile = { id: "0123456789abcdef", name: "build-log.txt", size: inboxText.length, received_at: new Date(Date.now() - 3600_000).toISOString() }
 const answers = (path, method, body) => {
   if (path === "apps/app_1") {
     if (method === "PATCH") {
@@ -81,7 +84,7 @@ const answers = (path, method, body) => {
     edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
     "machines/mach_0/network-latency": { items: latency },
     "previews/preview_1": make("PreviewLease", { id: "preview_1", owner_machine_id: "mach_0", endpoint: "https://a-long-preview-name-41.preview.example.test" }),
-    "machines/mach_0/inbox": { items: [inboxFile], total: 1 },
+    "machines/mach_0/browser-ticket": machineTicket("mach_0"),
     "machines/mach_0/front-desk": { port: 8080, scheme: "http" },
   })[path] ?? fromSpec(path)
 }
@@ -90,6 +93,7 @@ const api = createServer((request, response) => {
   request.on("data", (chunk) => (body += chunk))
   request.on("end", () => {
     const path = new URL(request.url, "http://x").pathname.replace(/^\/v1\//, "")
+    asked.push(`${request.method} ${path} ${body}`)
     const data = answers(path, request.method, body)
     response.writeHead(data ? 200 : 404, { "content-type": "application/json" })
     response.end(JSON.stringify(data ? { data } : { error: { code: "not_found", message: "stub" } }))
@@ -119,6 +123,7 @@ try {
       const tag = `${size}-${scheme}`
       const context = await browser.newContext({ viewport, colorScheme: scheme })
       await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
+      await stubMachines(context, { inbox: { mach_0: [inboxFile] }, content: { [inboxFile.id]: inboxText } })
       const page = await context.newPage()
       page.setDefaultTimeout(15_000)
       try {
@@ -167,8 +172,13 @@ try {
         check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
         apps[0].label = "Pixel 6a"
 
-        // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
+        // An Inbox is read from its machine over the encrypted channel: the server hears of no file name and no content.
+        asked.length = 0
         await page.goto(origin + "/files?machine=mach_0", { timeout: 120_000 })
+        const [download] = await Promise.all([page.waitForEvent("download"), page.getByTitle(`Download ${inboxFile.name}`).click()])
+        check(`${tag}: a file downloads from the machine under its own name, whole`, download.suggestedFilename() === inboxFile.name && readFileSync(await download.path(), "utf8") === inboxText, download.suggestedFilename())
+        check(`${tag}: the server issued a ticket and heard no file name`, asked.some((one) => one.startsWith("POST machines/mach_0/browser-ticket")) && !asked.some((one) => one.includes(inboxFile.name)), asked.filter((one) => one.includes("inbox")).join(" | "))
+        // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
         await page.getByRole("button", { name: `Actions for ${inboxFile.name}` }).click()
         await page.getByRole("menuitem", { name: "Send to…" }).click()
         const sendTo = page.getByRole("dialog")

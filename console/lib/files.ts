@@ -2,21 +2,24 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { api, apiAction, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
+import { inboxDownload } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
+import { machines } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
 
 /*
  * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
  * sent from the console, dropped into a terminal, sent with `pb send` or approved from a teammate
- * land. Paperboat keeps no file names, sizes or contents: the machine answers every call live
- * through the server, so an offline machine's Inbox is unavailable until it is back.
+ * land. Paperboat neither keeps nor sees file names or contents: the machine answers every call live
+ * over the page's end-to-end encrypted channel (lib/terminal/machine-channel.ts), so an offline machine's Inbox is
+ * unavailable until it is back.
  */
 
-/** `GET /v1/machines/{id}/inbox`: the machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
-export type InboxListing = Data<"/v1/machines/{machine_id}/inbox">
-export type InboxFile = InboxListing["items"][number]
+export type InboxFile = { id: string; name: string; size: number; received_at: string }
+/** A machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
+export type InboxListing = { total: number; items: InboxFile[] }
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
 export type InboxRequest = Schemas["TeamInboxRequest"]
@@ -73,8 +76,7 @@ export async function storedNames(requests: InboxRequest[], steps = storedNameSt
   )
 }
 
-const inboxPath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/inbox`
-const filePath = (machineId: string, fileId: string) => `${inboxPath(machineId)}/${encodeURIComponent(fileId)}`
+const filePath = (machineId: string, fileId: string) => `machines/${encodeURIComponent(machineId)}/inbox/${encodeURIComponent(fileId)}`
 
 export const fileKeys = {
   /** Every machine's Inbox listing; refreshed after a send or delete. */
@@ -82,14 +84,14 @@ export const fileKeys = {
   requests: queryKeys.inboxRequests,
 }
 
-const listInbox = (machineId: string, workspace: string, signal?: AbortSignal) =>
-  api<InboxListing>(`${inboxPath(machineId)}?${new URLSearchParams({ workspace })}`, { signal })
+const listInbox = (machineId: string, workspace: string) =>
+  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
 
-/** `GET /v1/machines/{id}/inbox`: one machine's Inbox, read live from the machine, newest first. */
+/** One machine's Inbox, read live from the machine, newest first. */
 export const inboxQuery = (machineId: string, workspace: string) =>
   queryOptions({
     queryKey: [...fileKeys.inboxes, machineId],
-    queryFn: ({ signal }) => listInbox(machineId, workspace, signal),
+    queryFn: () => listInbox(machineId, workspace),
     // The machine answers live, so poll gently and let a 409 machine_offline stand.
     refetchInterval: 30_000,
     retry: false,
@@ -107,9 +109,6 @@ export const requestsQuery = (workspace: string) =>
     refetchInterval: 30_000,
   })
 
-/** Where the browser downloads a file from; the machine streams it as it's read. */
-export const downloadUrl = (machineId: string, fileId: string) => `/api/v1/${filePath(machineId, fileId)}/content`
-
 const post = <T>(path: string, body?: unknown) =>
   api<T>(path, {
     method: "POST",
@@ -117,9 +116,8 @@ const post = <T>(path: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   })
 
-/** The server answers 204 with no body, which `api` reads as a failure: the file was deleted but the list never refreshed. */
-export const deleteInboxFile = (machineId: string, fileId: string) =>
-  apiAction(filePath(machineId, fileId), { method: "DELETE" })
+export const deleteInboxFile = (machineId: string, workspace: string, fileId: string) =>
+  machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
 /** Sends an Inbox file to one of the account's phones: the machine keeps a copy until the phone collects it. */
 export const sendInboxFileToApp = (machineId: string, fileId: string, appId: string, workspace: string) =>
@@ -128,15 +126,21 @@ export const sendInboxFileToApp = (machineId: string, fileId: string, appId: str
     { app_id: appId },
   )
 
-/** An Inbox file read into this browser, to send on to another machine. */
-export async function readInboxFile(machine: { id: string; alias: string }, file: InboxFile, signal: AbortSignal): Promise<File> {
-  const failed = `${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`
-  const response = await fetch(downloadUrl(machine.id, file.id), { signal }).catch(() => {
-    throw new Error(signal.aborted ? "Canceled." : failed)
-  })
-  const blob = response.ok ? await response.blob().catch(() => undefined) : undefined
-  if (!blob || blob.size !== file.size) throw new Error(signal.aborted ? "Canceled." : failed)
-  return new File([blob], file.name)
+/** An Inbox file read into this browser, to send on to another machine; `discard` it once it is sent. */
+export function readInboxFile(machine: { id: string; alias: string }, workspace: string, file: InboxFile) {
+  const download = inboxDownload({ machineId: machine.id, workspace, file }, () => undefined)
+  return {
+    file: download.run().then(
+      ({ blob }) => new File([blob], file.name),
+      (error: Error) => {
+        throw error.name === "AbortError"
+          ? new Error("Canceled.")
+          : new Error(`${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`)
+      },
+    ),
+    cancel: download.cancel,
+    discard: download.discard,
+  }
 }
 
 /** Serves an Inbox file at a preview link, as Share a file does, without uploading it again. */

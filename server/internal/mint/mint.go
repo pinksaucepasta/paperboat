@@ -30,6 +30,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
@@ -442,26 +443,28 @@ var credentialPolicies = map[string]struct {
 	scopes   []string
 	maxTTL   time.Duration
 }{
-	"helper_enrollment":           {audience: "paperboat-enrollment", scopes: []string{"helper:enroll"}, maxTTL: 10 * time.Minute},
-	"helper_identity":             {audience: "paperboat-control", scopes: []string{"helper:connect", "helper:renew"}, maxTTL: time.Hour},
-	"machine_control":             {audience: "paperboat-control", scopes: []string{"machine:connect", "machine:renew"}, maxTTL: time.Hour},
-	"config_compare":              {audience: "paperboat-machine", scopes: []string{"config:compare"}, maxTTL: 2 * time.Minute},
-	"config_sync":                 {audience: "paperboat-machine", scopes: []string{"config:pull", "config:apply", "config:report"}, maxTTL: 5 * time.Minute},
-	"terminal_operation":          {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
-	"browser_terminal_operation":  {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
-	"browser_inspector_operation": {audience: "paperboat-machine", scopes: []string{"inspector:use"}, maxTTL: 5 * time.Minute},
-	"exec_operation":              {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
-	"ssh_operation":               {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
-	"preview_launch":              {audience: "paperboat-machine", scopes: []string{"preview:launch"}, maxTTL: 5 * time.Minute},
-	"tunnel_create":               {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
-	"inbox_read":                  {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
-	"inbox_delete":                {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
-	"inbox_list":                  {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
-	"inbox_hold":                  {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
-	"private_access":              {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
-	"native_private":              {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
-	"file_transfer":               {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
-	recording.CredentialClass:     {audience: "paperboat-machine", scopes: []string{recording.Scope}, maxTTL: recording.TicketLifetime},
+	"helper_enrollment":            {audience: "paperboat-enrollment", scopes: []string{"helper:enroll"}, maxTTL: 10 * time.Minute},
+	"helper_identity":              {audience: "paperboat-control", scopes: []string{"helper:connect", "helper:renew"}, maxTTL: time.Hour},
+	"machine_control":              {audience: "paperboat-control", scopes: []string{"machine:connect", "machine:renew"}, maxTTL: time.Hour},
+	"config_compare":               {audience: "paperboat-machine", scopes: []string{"config:compare"}, maxTTL: 2 * time.Minute},
+	"config_sync":                  {audience: "paperboat-machine", scopes: []string{"config:pull", "config:apply", "config:report"}, maxTTL: 5 * time.Minute},
+	"terminal_operation":           {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	"browser_terminal_operation":   {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	"browser_inspector_operation":  {audience: "paperboat-machine", scopes: []string{"inspector:use"}, maxTTL: 5 * time.Minute},
+	"exec_operation":               {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
+	"ssh_operation":                {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
+	"preview_launch":               {audience: "paperboat-machine", scopes: []string{"preview:launch"}, maxTTL: 5 * time.Minute},
+	"tunnel_create":                {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
+	"inbox_read":                   {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
+	"inbox_delete":                 {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
+	"inbox_list":                   {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
+	"inbox_size":                   {audience: "paperboat-machine", scopes: []string{"inbox:size"}, maxTTL: 2 * time.Minute},
+	"inbox_hold":                   {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
+	"private_access":               {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
+	"native_private":               {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
+	"file_transfer":                {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
+	machinechannel.CredentialClass: {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	recording.CredentialClass:      {audience: "paperboat-machine", scopes: []string{recording.Scope}, maxTTL: recording.TicketLifetime},
 }
 
 // private_access grants use the audience for the concrete edge protocol. The
@@ -483,6 +486,9 @@ func credentialAudienceAllowed(class, audience, defaultAudience string) bool {
 func credentialScopesAllowed(class string, scopes, fixed []string) bool {
 	if class == "terminal_operation" || class == "browser_terminal_operation" {
 		return len(scopes) == 1 && slices.Contains([]string{"terminal:view", "terminal:control", "terminal:operate"}, scopes[0])
+	}
+	if class == machinechannel.CredentialClass {
+		return slices.Equal(scopes, machinechannel.Scopes(false)) || slices.Equal(scopes, machinechannel.Scopes(true))
 	}
 	return slices.Equal(scopes, fixed)
 }
@@ -746,11 +752,11 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["machine_id"], claims["user_id"], claims["account_id"], claims["session_id"] = input.MachineID, input.UserID, input.AccountID, input.SessionID
 		claims["browser_attachment_id"], claims["expected_generation"], claims["policy_generation"] = input.BrowserAttachmentID, input.ExpectedGeneration, input.PolicyGeneration
 		claims["browser_public_key_sha256"] = input.BrowserPublicKeySHA256
-	case "browser_inspector_operation":
-		// A console inspector channel: no terminal session. Every request on it
-		// still carries a per-action inspector grant the machine re-verifies.
+	case "browser_inspector_operation", machinechannel.CredentialClass:
+		// A console inspector or machine channel: no terminal session. Every request on an inspector
+		// channel still carries a per-action inspector grant the machine re-verifies.
 		if input.MachineID == "" || input.UserID == "" || input.AccountID != input.UserID || input.BrowserAttachmentID == "" || !validBrowserKeyDigest(input.BrowserPublicKeySHA256) || input.SessionID != "" || input.ExpectedGeneration != 0 || input.PolicyGeneration != 0 || input.CLIClientSessionID != "" || input.SourceMachineID != "" {
-			return "", errors.New("browser inspector bindings are required")
+			return "", errors.New("browser channel bindings are required")
 		}
 		claims["machine_id"], claims["user_id"], claims["account_id"] = input.MachineID, input.UserID, input.AccountID
 		claims["browser_attachment_id"], claims["browser_public_key_sha256"] = input.BrowserAttachmentID, input.BrowserPublicKeySHA256
@@ -781,7 +787,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.AssignmentID != "" {
 			claims["assignment_id"] = input.AssignmentID
 		}
-	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_size", "inbox_hold":
 		if err := validateInboxInput(input.CredentialClass, input.AccountID, input.MachineID, input.UserID, input.ActorID, input.Subject, input.OperationID, input.ResourceKind, input.ResourceID, input.IdempotencyKey, input.RequestID, input.CorrelationID); err != nil {
 			return "", errors.New("inbox bindings are required")
 		}
@@ -1006,7 +1012,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if claims.MachineID == "" || claims.UserID == "" || claims.AccountID != claims.UserID || claims.SessionID == "" || claims.BrowserAttachmentID == "" || !validBrowserKeyDigest(claims.BrowserPublicKeySHA256) || claims.ExpectedGeneration < 1 || claims.PolicyGeneration < 1 || claims.CLIClientSessionID != "" || claims.SourceMachineID != "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "browser_inspector_operation":
+	case "browser_inspector_operation", machinechannel.CredentialClass:
 		if claims.MachineID == "" || claims.UserID == "" || claims.AccountID != claims.UserID || claims.BrowserAttachmentID == "" || !validBrowserKeyDigest(claims.BrowserPublicKeySHA256) || claims.SessionID != "" || claims.ExpectedGeneration != 0 || claims.PolicyGeneration != 0 || claims.CLIClientSessionID != "" || claims.SourceMachineID != "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
@@ -1022,7 +1028,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if claims.MachineID == "" || claims.SourceMachineID == "" || claims.UserID == "" || claims.CLIClientSessionID == "" || !ValidOperationID(claims.OperationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_size", "inbox_hold":
 		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
@@ -1146,7 +1152,7 @@ func validInboxHold(deliveryID, appID, mode string, maxBytes int64) bool {
 	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID) && mode == TransferModeAutomatic && validTransferMode(mode, maxBytes)
 }
 
-// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_hold): one
+// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_size, inbox_hold): one
 // machine, one actor on one account, one operation, one file (the machine itself for a listing);
 // deletes also carry the caller's idempotency key.
 func validateInboxInput(class, accountID, machineID, userID, actorID, subject, operationID, resourceKind, resourceID, idempotencyKey, requestID, correlationID string) error {

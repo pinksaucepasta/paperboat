@@ -366,6 +366,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
+		InboxPath: config.InboxPath,
 	})
 	if err != nil {
 		return nil, err
@@ -383,16 +384,21 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if err != nil {
 		return nil, err
 	}
-	// The Inbox is served on the control plane's route (through the edge, for the console) and on native file streams
-	// (for the app, which reaches its machines only directly or relayed).
+	// The Inbox is read only over end-to-end encrypted streams: a native file stream (the app) and the console's machine
+	// channel (the dispatcher). The control plane's route through the edge only has a file held or sized.
 	var nativeTransferHandler http.Handler = transferHandler
 	var inboxHandler http.Handler
 	if config.InboxPath != nil {
-		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities})
+		inboxConfig := server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities}
+		if inboxHandler, err = server.NewInboxHandler(inboxConfig); err != nil {
+			return nil, err
+		}
+		inboxConfig.Native = true
+		nativeInboxHandler, err := server.NewInboxHandler(inboxConfig)
 		if err != nil {
 			return nil, err
 		}
-		nativeTransferHandler = server.NativeFilesHandler(transferHandler, inboxHandler)
+		nativeTransferHandler = server.NativeFilesHandler(transferHandler, nativeInboxHandler)
 	}
 	providers := []protocol.CapabilityProvider{dispatcher}
 	available, err := protocol.AvailableCapabilities(providers...)
@@ -590,7 +596,6 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		mux.Handle("/v1/tunnel-creates", adoptSupportReference(tunnelCreateHandler))
 	}
 	if inboxHandler != nil {
-		mux.Handle("/v1/inbox-files", inboxHandler)
 		mux.Handle("/v1/inbox-files/", inboxHandler)
 	}
 	registerHostLivenessAndDiagnostics(mux, healthSource, dependencies.HealthTracker, dependencies.Metrics, dependencies.EventLog, func() HostWorkloadCounts {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalend"
 	"io"
@@ -121,8 +122,11 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 	}
 	if ticket.terminalLess() {
 		admit := g.admitInspectorEdge
-		if ticket.Role == RoleRecording {
+		switch ticket.Role {
+		case RoleRecording:
 			admit = g.admitRecordingEdge
+		case machinechannel.Role:
+			admit = g.admitMachineEdge
 		}
 		admitted, err := admit(ticket, decision, attachmentID)
 		if err != nil {

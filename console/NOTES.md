@@ -351,17 +351,18 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
 ## Files (machine Inboxes)
 
 The Files section lists each online machine's Paperboat Inbox (`lib/files.ts`, `components/files/`).
-Privacy: Paperboat stores no Inbox file names, sizes or contents. Every call goes through the server
-to the machine, live, on the same server-to-daemon HTTP boundary previews use (a 90-second single-use
-credential per call, bound to the machine, the operation and the file):
+Privacy: Paperboat never receives an Inbox's file names or contents. The page reads the Inbox from the machine itself over an
+end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is `shared/machinechannel`):
 
-- `GET /v1/machines/{id}/inbox?workspace=` → `{ total, items: [{ id, name, size, received_at }] }`,
-  newest 200. 409 `machine_offline` when the machine is offline, so the page says "Machine offline —
-  Inbox unavailable"; 404 for machines you may not manage (owner, or team owner/admin only).
-- `GET /v1/machines/{id}/inbox/{file_id}/content` → the file as an attachment, streamed through
-  (2 GiB limit, 30 s idle limit). `DELETE /v1/machines/{id}/inbox/{file_id}` needs an
-  Idempotency-Key and the CSRF token. Errors: 404 `inbox_file_not_found`, 409 `machine_offline`,
-  413 `file_too_large`, 503 `machine_unreachable`.
+- `POST /v1/machines/{id}/browser-ticket?workspace=` checks access and issues a single-use ticket for the page's key: 404
+  `user_machine_not_found` for machines whose Inbox you may not manage (owner, or team owner/admin only), 409 `machine_offline`.
+  One connection per machine for the whole page, closed 45 s after its last use.
+- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-read` gives one range of
+  at most 1 MiB. `lib/inbox-download.ts` reads ranges in parallel, writes files of 32 MiB and more to the browser's private storage
+  instead of memory, and after a lost connection goes on where it stopped if the file is unchanged.
+- Browser checks on a stub answer in the machine's place with `scripts/machine-stub.mjs`.
+
+The server can still ask a machine for one Inbox file's size (the limit of a share link) and ask it to hold one for the app.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
 files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine and every phone

@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/browserbroadcast"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -115,7 +116,7 @@ func (connection *browserTerminal) run() {
 
 func (connection *browserTerminal) connectAndServe() error {
 	depth := websocketQueueDepth
-	if connection.config.Mode == connectionModeRecording {
+	if connection.config.Mode == connectionModeRecording || connection.config.Mode == connectionModeMachine {
 		depth = recordingQueueDepth
 	}
 	ws, err := newBrowserWSConn(connection.config.URL, connection.config.Subprotocols, depth)
@@ -183,6 +184,9 @@ func (connection *browserTerminal) connectAndServe() error {
 			}
 			if capability == wire.Capability {
 				connection.recordingReady = true
+			}
+			if capability == machinechannel.Capability {
+				connection.machineReady = true
 			}
 		}
 		if connection.config.Mode != connectionModeTerminal {
@@ -331,7 +335,7 @@ func (connection *browserTerminal) sendHello(writer io.Writer) error {
 
 func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 	var resync screenCheckpoint
-	if connection.config.Mode == connectionModeTerminal {
+	if connection.config.Mode == connectionModeTerminal || connection.config.Mode == connectionModeMachine {
 		done := make(chan struct{})
 		defer close(done)
 		connection.heard.Store(time.Now().UnixNano())
@@ -361,6 +365,12 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 			frame, decodeErr := protocol.DecodeTerminalOutput(payload)
 			if decodeErr != nil {
 				return &terminalConnectError{state: "transport-error", code: "invalid_output", message: "The machine sent invalid terminal output.", cause: decodeErr}
+			}
+			if connection.config.Mode == connectionModeMachine {
+				if err := connection.takeMachineFrame(frame); err != nil {
+					return err
+				}
+				continue
 			}
 			connection.mu.Lock()
 			streamID := connection.streamID
@@ -445,6 +455,9 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 				return &terminalConnectError{state: "denied", code: serverError.Code, message: "Terminal access was revoked. Ask its owner to restore access."}
 			}
 			return &terminalConnectError{state: "transport-error", code: "protocol_error", message: "The machine ended the terminal connection."}
+		}
+		if frame.Type == "event" && connection.config.Mode == connectionModeMachine {
+			continue // a range is whole by its bytes, not by its end event
 		}
 		if frame.Type == "event" {
 			var event struct {

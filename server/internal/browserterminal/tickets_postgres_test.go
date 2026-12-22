@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 var testBrowserKeyDigest = strings.Repeat("A", 43)
@@ -338,5 +339,20 @@ func TestBrowserRecordingTicketIsBoundToItsRecordingPostgres(t *testing.T) {
 	}
 	if _, err := tickets.Issue(ctx, Ticket{UserID: userID, BrowserSessionID: browserSessionID, Origin: "https://dashboard.example.test", Role: RoleRecording, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}); !errors.Is(err, ErrTicketInvalid) {
 		t.Fatalf("recording ticket without a recording: %v", err)
+	}
+	// A machine channel's ticket names one machine and nothing else.
+	machine := Ticket{UserID: userID, BrowserSessionID: browserSessionID, MachineID: "mch_1", Origin: "https://dashboard.example.test", Role: machinechannel.Role, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
+	if issued, err = tickets.Issue(ctx, machine); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := tickets.ConsumeEdge(ctx, issued.Value, issued.Origin, "attachment_mch"); err != nil || used.Role != machinechannel.Role || used.MachineID != "mch_1" || used.TerminalSessionID != "" || used.RecordingID != "" {
+		t.Fatalf("consumed machine ticket = %#v, %v", used, err)
+	}
+	for name, mutate := range map[string]func(*Ticket){"no machine": func(t *Ticket) { t.MachineID = "" }, "a terminal too": func(t *Ticket) { t.TerminalSessionID = "term_1" }, "another role": func(t *Ticket) { t.Role = RoleRecording }} {
+		bad := machine
+		mutate(&bad)
+		if _, err := tickets.Issue(ctx, bad); !errors.Is(err, ErrTicketInvalid) {
+			t.Errorf("machine ticket with %s: %v", name, err)
+		}
 	}
 }

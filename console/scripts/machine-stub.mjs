@@ -1,0 +1,62 @@
+// The machine's side of the encrypted channel (lib/terminal/machine-channel.ts) for browser checks on a stub control plane, which
+// never sees these answers in production either: the stub's API issues `machineTicket`, and `stubMachines` puts a stand-in for the
+// browser's encryption worker into the page that answers in the machine's place.
+const root = { root_key_id: "key_stub", fingerprint: "0".repeat(64) }
+
+/** The API's answer to POST machines/{id}/browser-ticket. */
+export const machineTicket = (machine_id) => ({
+  stream_url: "wss://edge.example.test/v1/browser-terminal",
+  edge_node_id: "edge_stub",
+  subprotocols: ["paperboat.browser-terminal.e2ee.v1", "pb-ticket.stub"],
+  expires_at: new Date(Date.now() + 30_000).toISOString(),
+  role: "machine",
+  machine_id,
+  owner_account_id: "usr_1",
+  root_public_key: "stub",
+  root_key_id: root.root_key_id,
+  root_fingerprint: root.fingerprint,
+})
+
+/** `inbox`: the files each machine lists (`{ id, name, size, received_at }`), by machine id. A file reads as `content[id]`, else as zeros. */
+export const stubMachines = (context, answers) =>
+  context.route("**/terminal/browser-terminal-worker.js*", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: `(${worker})(${JSON.stringify(answers)}, ${JSON.stringify(root)})` }),
+  )
+
+// Runs in the page's worker: only its arguments are in scope.
+function worker({ inbox = {}, content = {} }, root) {
+  const machines = new Map()
+  let last = 0
+  const missing = { error: "inbox_file_not_found", message: "This file is no longer in the Inbox." }
+  const methods = {
+    ready: () => null,
+    createIdentity: () => ({ id: `identity_${++last}`, public_key_sha256: "0".repeat(64) }),
+    inspectRoot: () => root,
+    connect: ([, config], callbackID) => {
+      const connection_id = `connection_${++last}`
+      machines.set(connection_id, config.machine_id)
+      setTimeout(() => self.postMessage({ type: "events", callbackID, batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }] } }), 5)
+      return { id: connection_id }
+    },
+    machineRequest: ([connection, { action, file_id }]) => {
+      const machine = machines.get(connection)
+      const files = inbox[machine] ?? []
+      if (action === "inbox-list") return { result: { items: files, total: files.length } }
+      if (action !== "inbox-delete") return { error: "invalid_request", message: "The stub does not answer this." }
+      if (!files.some((file) => file.id === file_id)) return missing
+      inbox[machine] = files.filter((file) => file.id !== file_id)
+      return { result: {} }
+    },
+    machineRead: ([connection, { file_id, offset = 0, length }]) => {
+      const file = (inbox[machines.get(connection)] ?? []).find((one) => one.id === file_id)
+      if (!file) return missing
+      const text = content[file_id] && new TextEncoder().encode(content[file_id])
+      const size = text ? text.length : file.size
+      const data = text ? text.slice(offset, offset + length) : new Uint8Array(Math.min(length, size - offset))
+      return { result: { name: file.name, size, etag: '"stub"', offset, length: data.length }, data }
+    },
+  }
+  self.onmessage = ({ data }) => {
+    if (data.type === "call") self.postMessage({ type: "result", id: data.id, value: methods[data.method]?.(data.args, data.callbackID) })
+  }
+}

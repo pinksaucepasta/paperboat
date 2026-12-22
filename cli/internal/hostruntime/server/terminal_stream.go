@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"sort"
 	"strings"
@@ -131,6 +132,9 @@ func (d *Dispatcher) OpenStream(ctx context.Context, authorization Authorization
 	}
 	if capability == recording.Capability && outcome.ErrorCode == "" {
 		return d.openRecordingStream(authorization, outcome)
+	}
+	if capability == machinechannel.Capability && outcome.ErrorCode == "" {
+		return d.openMachineStream(authorization, payload, outcome)
 	}
 	if capability == "exec.v1" && outcome.ErrorCode == "" {
 		var request execRequest
