@@ -68,6 +68,9 @@ func TestMachineListEventsPostgres(t *testing.T) {
 		out := make(chan *httptest.ResponseRecorder, 1)
 		go func() { out <- ask(cookies, "?generation="+url.QueryEscape(known)) }()
 		for !hub.Watching("account:" + account) {
+			if f.ctx.Err() != nil {
+				t.Fatal("the wait ended before the change")
+			}
 			time.Sleep(time.Millisecond)
 		}
 		during()
