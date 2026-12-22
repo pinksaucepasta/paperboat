@@ -476,7 +476,7 @@ func (s *Service) Status(ctx context.Context, request previewtunnelapi.RequestCo
 	view = explainHealth(view, facts)
 	if facts.EdgeRefused > 0 {
 		view.FloodProtection = &FloodProtection{Refused: facts.EdgeRefused, Since: facts.EdgeRefusedSince,
-			Summary: fmt.Sprintf("Paperboat's flood protection refused %d requests to this tunnel since %s UTC: some client addresses sent more than the edge allows.", facts.EdgeRefused, facts.EdgeRefusedSince.Format("15:04"))}
+			Summary: fmt.Sprintf("Paperboat's flood protection refused %d requests or packets to this tunnel since %s UTC: some client addresses sent more than the edge allows.", facts.EdgeRefused, facts.EdgeRefusedSince.Format("15:04"))}
 	}
 	return view, nil
 }

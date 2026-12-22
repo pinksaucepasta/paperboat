@@ -26,7 +26,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		t.Fatalf("browser terminals: %q", terminals)
 	}
 	tcp := apiErrorMessageFor("public_tcp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(1), "billing_url": "https://console.example.test/billing"})
-	if !strings.Contains(tcp, "allows 1 public TCP tunnels") || !strings.Contains(tcp, "own tunnel edge") || !strings.HasSuffix(tcp, "https://console.example.test/billing") {
+	if !strings.Contains(tcp, "allows 1 public TCP and UDP tunnels") || !strings.Contains(tcp, "own tunnel edge") || !strings.HasSuffix(tcp, "https://console.example.test/billing") {
 		t.Fatalf("public TCP: %q", tcp)
 	}
 	free := apiErrorMessageFor("public_tcp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})

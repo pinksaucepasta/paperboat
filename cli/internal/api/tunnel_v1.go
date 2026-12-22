@@ -246,7 +246,7 @@ func (c *Client) CreateTunnelRouteV1(ctx context.Context, tunnel, key string, in
 	return c.routeMutation(ctx, http.MethodPost, p, "", key, in)
 }
 func (c *Client) PatchTunnelRouteV1(ctx context.Context, tunnel, id, etag, key string, in TunnelRoutePatch) (TunnelRouteMutation, error) {
-	if in.Name == nil && in.Protocol == nil && in.HostMatch == nil && !in.PathPrefixSet && in.PathPrefix == nil && in.Origin == nil && in.Priority == nil && in.ConnectTimeoutMS == nil && in.IdleTimeoutMS == nil && in.MaxConcurrentStreams == nil && in.DesiredState == nil && !in.RewriteRulesSet {
+	if in.Name == nil && in.Protocol == nil && in.HostMatch == nil && !in.PathPrefixSet && in.PathPrefix == nil && in.Origin == nil && in.Priority == nil && in.ConnectTimeoutMS == nil && in.IdleTimeoutMS == nil && in.MaxConcurrentStreams == nil && in.DesiredState == nil && in.ProxyProtocol == nil && !in.RewriteRulesSet {
 		return TunnelRouteMutation{}, errors.New("route patch must contain a field")
 	}
 	if in.Name != nil && !tunnelRouteNamePatternV1.MatchString(*in.Name) {

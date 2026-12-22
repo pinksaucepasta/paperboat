@@ -240,11 +240,22 @@ func (d *shareData) items() []selector.Item {
 }
 
 func shareTypedRows(value string) []selector.Item {
+	value = strings.TrimSpace(value)
+	udp := func(target, label string) selector.Item {
+		return selector.Item{ID: "udp:" + target, Title: "Share UDP " + label, Description: "Makes a public host name and port; anyone can send to it", Action: true}
+	}
+	if scheme, address, err := splitTunnelOrigin(value); err == nil && scheme == "udp" {
+		return []selector.Item{udp(value, address)}
+	}
 	target, err := parsePreviewTarget(value)
 	if err != nil {
 		return nil
 	}
-	return []selector.Item{{ID: "app:" + strings.TrimSpace(value), Title: "Share " + targetLabel(target), Description: "Makes a private link and copies it", Action: true}}
+	rows := []selector.Item{{ID: "app:" + value, Title: "Share " + targetLabel(target), Description: "Makes a private link and copies it", Action: true}}
+	if port, err := strconv.ParseUint(value, 10, 16); err == nil && port != 0 {
+		rows = append(rows, udp(fmt.Sprintf("udp://127.0.0.1:%d", port), "port "+value))
+	}
+	return rows
 }
 
 // targetLabel names an app the way a person would: its port when it is a local one.
@@ -339,6 +350,11 @@ func runShareSelection(command *cobra.Command, state *shareState, selection sele
 		return reload(false)
 	case kind == "more":
 		return reload(true)
+	case kind == "udp":
+		if err := executeInteractiveCommand(command, []string{"tunnel", "create", value}); err != nil {
+			return err
+		}
+		return reload(false)
 	case kind == "app" && selection.Action == "options":
 		if err := shareWithOptions(command, value); err != nil {
 			return err

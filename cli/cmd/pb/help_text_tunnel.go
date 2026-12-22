@@ -24,8 +24,12 @@ is paused or deleted.`,
 		Long: `Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
 not starting with punctuation, then what it serves: a local port, or an origin URL (http,
-https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
-up; without anything, a terminal opens the share screen.
+https, h2c, tcp, udp or unix). --port and --from say the same as flags, and --udp shares a local
+UDP port. Without a name one is made up; without anything, a terminal opens the share screen.
+
+A UDP tunnel (a game server, WireGuard, HTTP/3, VoIP, DNS) gets a host name and a port that anyone
+can send to without pb. A few services, such as DNS on port 53 or Memcached, are often abused to
+flood other people: pb asks once before it shares one, and --yes answers it.
 
 Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
 a custom hostname after creation. By default the tunnel never expires; --duration sets a
@@ -36,7 +40,8 @@ lifetime, and pb tunnel extend moves it later.
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
-  pb tunnel create temp 8080 --duration 24h`},
+  pb tunnel create temp 8080 --duration 24h
+  pb tunnel create minecraft --udp 19132`},
 	"pb tunnel list": {
 		Long: `List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
@@ -175,8 +180,9 @@ Each change may return an operation that is still connecting; see pb tunnel stat
 	"pb tunnel route add": {
 		Long: `Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
-prefix, which may end in *. --protocol is http (the default), tcp, tls passthrough or
-tcp_private.
+prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
+tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
+--proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
 
 Origin options: --host-header or --preserve-host choose the Host the app sees; --tls-verification
 (system, custom_ca, pinned or insecure) with --tls-ca, --tls-pin and --tls-server-name decide
@@ -189,6 +195,7 @@ to 4).
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
 	"pb tunnel route list": {
 		Long: `List a durable tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID

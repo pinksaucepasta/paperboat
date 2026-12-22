@@ -125,6 +125,8 @@ type RouteOrigin struct {
 	PreserveHost bool      `json:"preserve_host"`
 	HostOverride *string   `json:"host_override,omitempty"`
 	TLS          *RouteTLS `json:"tls,omitempty"`
+	// AcknowledgeAbuseRisk is sent only: the owner confirmed sharing a UDP service that is often abused (udpflow.AbusedService).
+	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 
 type Route struct {
