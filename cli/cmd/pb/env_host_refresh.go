@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/spf13/cobra"
 )
@@ -67,12 +69,24 @@ func refreshENVLayers(command *cobra.Command, manager environmentmanager.Passwor
 	return nil
 }
 
+// changeENVRecordScope sets the names (or, deleted, removes them) and gives the key to the machines that still lack it.
 // Ordinary edits only reconcile missing key grants for their exact source.
 // Existing grants remain valid across record revisions.
-func refreshENVRecordScope(command *cobra.Command, manager environmentmanager.PasswordVault, kind, owner, machine string) error {
-	completed, err := manager.RefreshSource(command.Context(), kind, owner, machine)
+func changeENVRecordScope(ctx context.Context, client *api.Client, manager environmentmanager.PasswordVault, target vaultScopeTarget, values map[string][]byte, deleted bool) error {
+	var windowsErr error
+	manager.WindowsNames = func(ctx context.Context) (windows bool, err error) {
+		windows, windowsErr = scopeReachesWindows(ctx, client, target)
+		return windows, windowsErr
+	}
+	saved, completed, err := manager.ChangeAndDeliver(ctx, target.kind, target.owner, target.machine, values, deleted)
 	if err == nil {
 		return nil
+	}
+	if !saved {
+		if windowsErr != nil {
+			return windowsErr
+		}
+		return safeEnvironmentVariableCommandError(ctx, err)
 	}
 	pending := environmentFailureHasMarker(err, func(cause error) bool { _, ok := cause.(*environmentmanager.LayerPublicationPending); return ok })
 	return &envHostRefreshFailure{cause: err, sourceChanged: true, completed: completed, publicationPending: pending, operationCompleted: true}

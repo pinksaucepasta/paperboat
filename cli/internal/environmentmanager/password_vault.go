@@ -40,10 +40,11 @@ type PasswordVault struct {
 	Store       config.ProfileStore
 	Issuer      string
 	AccountID   string
-	// WindowsNames is set while editing a scope that reaches a Windows machine,
+	// WindowsNames says whether the scope being edited reaches a Windows machine,
 	// where environment variable names are case-insensitive: two names of one
-	// scope that differ only by case would be one variable there.
-	WindowsNames bool
+	// scope that differ only by case would be one variable there. Nil means it
+	// does not; it is asked beside the vault and the scope.
+	WindowsNames func(context.Context) (bool, error)
 }
 
 // vaultIntegrityFailure owns an in-memory API verification failure, preserving

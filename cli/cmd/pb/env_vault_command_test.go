@@ -319,8 +319,8 @@ func TestPasswordVaultCommandSavesRecoveryBeforePublicationAndHidesCode(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fixture.control.hostRefreshes != 1 {
-		t.Fatal("initialization did not refresh already registered recipients after publication")
+	if fixture.control.hostRefreshes != 0 {
+		t.Fatal("initialization asked for scopes and grants that a new vault cannot have")
 	}
 	defer clear(code)
 	if len(code) == 0 || !publicationSawFile || !strings.Contains(stdout, "Variables are set up and unlocked") {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -30,6 +31,10 @@ type layerEnvironmentService struct {
 	credentials managedSSHIdentitySource
 	// Runtime observations require the installation machine-control identity.
 	observationCredentials managedSSHIdentitySource
+	run                    context.Context // the started service's lifetime; nil before Start
+	reports                sync.WaitGroup  // layer reports being sent after their launch
+	reportQueued           atomic.Bool     // a report waits for flushMu and has not read what to send
+	flushMu                sync.Mutex      // one flush of saved layer reports at a time
 	cancel                 context.CancelFunc
 	done                   chan struct{}
 	refresh                chan struct{} // one key registration at a time; a launch gives up on it with its context
@@ -58,7 +63,7 @@ func (s *layerEnvironmentService) Start(ctx context.Context) error {
 		cancel()
 		return ErrProductionInvalid
 	}
-	s.cancel = cancel
+	s.run, s.cancel = run, cancel
 	s.mu.Unlock()
 	go func() {
 		defer close(s.done)
@@ -98,6 +103,14 @@ func (s *layerEnvironmentService) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.done:
+	}
+	// Their context has ended; what they did not deliver stays saved.
+	reported := make(chan struct{})
+	go func() { s.reports.Wait(); close(reported) }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-reported:
 	}
 	return nil
 }

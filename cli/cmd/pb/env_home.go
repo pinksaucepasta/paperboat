@@ -273,11 +273,8 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 			return err
 		}
 		if err := homeLoading(command, "Environment variables", "Removing "+name, func(ctx context.Context) error {
-			return manager.RemoveScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name)
+			return changeENVRecordScope(ctx, client, manager, scope, map[string][]byte{name: nil}, true)
 		}); err != nil {
-			return safeEnvironmentVariableCommandError(command.Context(), err)
-		}
-		if err := refreshENVRecordScope(command, manager, scope.kind, scope.owner, scope.machine); err != nil {
 			return err
 		}
 		selector.SetNotice("Removed " + name + " from " + scope.label + ".")
@@ -294,15 +291,9 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 		return err
 	}
 	defer clear(value)
-	if err := homeLoading(command, "Environment variables", "Encrypting and saving "+name, func(ctx context.Context) (err error) {
-		if manager.WindowsNames, err = scopeReachesWindows(ctx, client, scope); err == nil {
-			err = manager.SetScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name, value)
-		}
-		return err
+	if err := homeLoading(command, "Environment variables", "Encrypting and saving "+name, func(ctx context.Context) error {
+		return changeENVRecordScope(ctx, client, manager, scope, map[string][]byte{name: value}, false)
 	}); err != nil {
-		return safeEnvironmentVariableCommandError(command.Context(), err)
-	}
-	if err := refreshENVRecordScope(command, manager, scope.kind, scope.owner, scope.machine); err != nil {
 		return err
 	}
 	selector.SetNotice("Saved " + name + " for " + scope.label + ". Programs you start now get it.")
