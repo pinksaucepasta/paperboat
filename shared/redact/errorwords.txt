@@ -2869,7 +2869,6 @@ holds_copy
 home
 home_kept
 home_not_answering
-homelab
 hook
 hop_label
 hop_source_file
@@ -7907,7 +7906,6 @@ udpsocket
 ufw
 uid
 unable
-uname
 unauthenticated
 unauthorized
 unavailable
