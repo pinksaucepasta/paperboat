@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -144,8 +145,17 @@ func TestADenyOutlivesItsService(t *testing.T) {
 	}
 	f.save(strings.Replace(view.Policy, `"rules"`, `"groups": {"group:x": []}, "rules"`, 1))
 	closed("after an unrelated edit")
+	denying, err := f.service.Policy(f.ctx, f.owner, f.team, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.save(`{"allow_private_access": true, "rules": [` + allow + `]}`)
 	if !allowed("pn_nas2", 445) || !allowed("pn_cam", 445) {
 		t.Fatal("still closed after the rule was deleted")
+	}
+	// Restoring the version with the deny would bring it back without it: nothing knows the unpublished services any more.
+	var invalid *PolicyInvalidError
+	if _, err := f.service.RestorePolicy(f.ctx, f.owner, f.team, PolicyRestoreRequest{Version: denying.Version, ExpectedVersion: denying.Version + 1}); !errors.As(err, &invalid) {
+		t.Fatalf("restored a version without its denies: %v", err)
 	}
 }

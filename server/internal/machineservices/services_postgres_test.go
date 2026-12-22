@@ -171,9 +171,14 @@ func TestPortServicesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	// Publishing the same port service again moves it; a port service has no ports to add.
+	f.exec(`WITH p AS (INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:x') RETURNING id)
+ INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_port)
+ SELECT id,0,true,'all','','service',$2,'private_access',int4range(1,65536),$3,'port',8080 FROM p`, f.team, app.ID, f.machine)
 	if moved := f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "app", Port: 3000, MachineID: f.machine}); moved.ID != app.ID || moved.Port != 3000 {
 		t.Fatalf("move %+v", moved)
 	}
+	f.exec(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM paperboat.workspace_policy_rules WHERE service_port=3000) THEN RAISE EXCEPTION 'the deny stayed on the old port'; END IF; END $$`)
+	f.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
 	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, app.ID, wire.ServiceChange{AddPorts: []string{"22"}}); !errors.Is(e, wire.ErrInvalid) {
 		t.Fatalf("ports on a port service: %v", e)
 	}

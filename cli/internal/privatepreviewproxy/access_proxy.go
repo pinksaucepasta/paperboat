@@ -38,6 +38,7 @@ const (
 	defaultAccessOpenTimeout        = 15 * time.Second
 	maximumAccessHeaderBytes        = 32 << 10
 	maximumLANPACBytes              = 24 << 10
+	maximumPACBytes                 = 32 << 10 // what macOS's guard takes, in all
 )
 
 var (
@@ -104,6 +105,8 @@ type AccessProxy struct {
 	gate         *peerGate
 	pacMu        sync.RWMutex
 	pacBodies    map[string][]byte
+	pacRoutes    []AccessRoute // guarded by pacMu: the last list read, and the exit rule published with it
+	pacExit      string
 	mu           sync.Mutex
 	active       map[io.Closer]struct{}
 	once         sync.Once
@@ -562,6 +565,7 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 	builder.WriteString("  host = host.toLowerCase().replace(/\\.$/, '').replace(/^\\[|\\]$/g, '');\n")
 	fmt.Fprintf(&builder, "  var proxy = %s;\n", encodedProxy)
 	const trailer = "  return 'DIRECT';\n}\n"
+	header := builder.Len()
 	for _, route := range routes {
 		switch route.MatchType {
 		case AccessMatchExact, AccessMatchManagedExact:
@@ -575,17 +579,15 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 			return nil, ErrAccessProxyInvalid
 		}
 	}
-	previews := builder.Len()
-	builder.WriteString(lan.Exit)
-	if builder.Len()-previews > maximumLANPACBytes || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
-		// No room for the exit rule in one PAC (macOS's guard takes 32 KiB in all).
-		text := builder.String()[:previews]
-		builder.Reset()
-		builder.WriteString(text)
-		builder.WriteString(everythingToProxy)
+	exit := lan.Exit
+	if len(exit) > maximumLANPACBytes {
+		exit = everythingToProxy
 	}
-	builder.WriteString(trailer)
-	return []byte(builder.String()), nil
+	previews := builder.String()
+	if exit != "" && len(previews)+len(exit)+len(trailer) > maximumPACBytes {
+		previews = previews[:header] // the exit rule sends their names to the proxy too
+	}
+	return []byte(previews + exit + trailer), nil
 }
 
 func accessHTTPStatus(err error) int {
@@ -719,11 +721,17 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	listing, cancel := context.WithTimeout(ctx, publishReadTimeout)
 	routes, err := p.snapshot(listing)
 	cancel()
-	if err != nil && (installed != "" || lan.Exit == "" || ctx.Err() != nil) {
+	p.pacMu.RLock()
+	unchanged := lan.Exit == p.pacExit && (installed != "" || lan.Exit == "")
+	if err != nil {
+		routes = p.pacRoutes
+	}
+	p.pacMu.RUnlock()
+	if err != nil && (unchanged || ctx.Err() != nil) {
 		return "", err
 	}
-	// With an exit node selected its rule is published at once, also while the preview list cannot be read: browsers would
-	// go direct until it can. A preview host is refused meanwhile (openRoute), and the next poll adds the list.
+	// An exit node chosen or turned off takes effect at once, also while the preview list cannot be read: browsers would go
+	// direct until it can. The last list stands in, and a preview host is refused meanwhile (openRoute).
 	normalized, err := normalizeAccessRoutes(routes)
 	if err != nil {
 		return "", err
@@ -747,6 +755,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
+	p.pacRoutes, p.pacExit = routes, lan.Exit
 	if _, exists := p.pacBodies[path]; !exists {
 		p.pacBodies[path] = payload
 	}

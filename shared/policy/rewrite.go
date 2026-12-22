@@ -211,3 +211,16 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	})
 	return out, err
 }
+
+// LosesDeny reports whether a deny of a stored file names a service inv no longer knows, which Externalize would drop.
+func LosesDeny(src []byte, inv Inventory) bool {
+	x, lost := newIndex(inv), false
+	_, _, _ = RewriteFunc(src, func(s string, deny bool) (string, bool) {
+		if id, ok := strings.CutPrefix(s, "service:#"); ok && deny && !strings.HasSuffix(id, "/*") {
+			_, known := x.serviceIDs[id]
+			lost = lost || !known
+		}
+		return s, true
+	})
+	return lost
+}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -119,6 +120,52 @@ func TestRenderPACPutsTheExitRuleAfterPreviews(t *testing.T) {
 	}
 }
 
+// So many previews that the exit rule no longer fits the PAC give way: the rule sends their names to the proxy too.
+func TestRenderPACKeepsTheExitRuleOverPreviews(t *testing.T) {
+	previews := make([]AccessRoute, 1000)
+	for i := range previews {
+		previews[i] = AccessRoute{MatchType: AccessMatchExact, Hostname: fmt.Sprintf("app-%d.preview.example.test", i)}
+	}
+	for exit, want := range map[string]string{"": "app-999.preview", "  return proxy; // exit\n": "// exit"} {
+		payload, err := renderPAC("127.0.0.1:9", previews, lanroute.Routes{Exit: exit})
+		if err != nil || !strings.Contains(string(payload), want) || exit != "" && len(payload) > maximumPACBytes || !strings.HasSuffix(string(payload), "return 'DIRECT';\n}\n") {
+			t.Fatalf("exit %q: %d bytes, %v", exit, len(payload), err)
+		}
+	}
+}
+
+// Choosing an exit node, or turning it off, takes effect while the preview list cannot be read.
+func TestExitChangesWhilePreviewsCannotBeRead(t *testing.T) {
+	source := &accessTestSource{routes: []AccessRoute{{MatchType: AccessMatchExact, Hostname: "app.preview.example.test"}}}
+	lan := &lanTestSource{}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{Source: source, LAN: lan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	url, err := proxy.publishPAC(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.mu.Lock()
+	source.snapshot = ErrAccessTemporarilyUnavailable
+	source.mu.Unlock()
+	for _, exit := range []string{"  return proxy; // exit\n", ""} {
+		lan.mu.Lock()
+		lan.routes = lanroute.Routes{Exit: exit}
+		lan.mu.Unlock()
+		if url, err = proxy.publishPAC(t.Context(), url); err != nil {
+			t.Fatalf("exit %q: %v", exit, err)
+		}
+		if body := readServicePAC(t, url); !strings.Contains(body, "app.preview.example.test") || strings.Contains(body, "// exit") != (exit != "") {
+			t.Fatalf("exit %q: %s", exit, body)
+		}
+		if _, err := proxy.publishPAC(t.Context(), url); err == nil {
+			t.Fatal("an unchanged rule hides that the list cannot be read")
+		}
+	}
+}
+
 func TestConnectRoutesLANHostsOnAnyPortAndStreamsBytes(t *testing.T) {
 	lan := &lanTestSource{}
 	proxy := startLANProxy(t, lan)
@@ -210,6 +257,7 @@ func TestAbsoluteURIRequestsGoThroughALANStream(t *testing.T) {
 		if err != nil {
 			return
 		}
+		_, _ = io.Copy(io.Discard, request.Body) // closing before it is read fails the proxy's write
 		body := request.Method + " " + request.RequestURI + " host=" + request.Host + " cookie=" + request.Header.Get("Cookie") + " proxyauth=" + request.Header.Get("Proxy-Authorization")
 		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\nConnection: close\r\n\r\n"+body)
 	}
