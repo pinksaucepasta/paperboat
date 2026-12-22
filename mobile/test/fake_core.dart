@@ -520,6 +520,20 @@ class FakeCore implements Core {
     return 't1';
   }
 
+  /// The account's other phones.
+  var otherPhones = <Phone>[];
+
+  @override
+  Future<List<Phone>> phones() async => otherPhones;
+
+  @override
+  Future<String> filesSendToPhone(String phoneId, List<LocalFile> files) async {
+    calls.add('files.sendToPhone $phoneId');
+    final error = sendError;
+    if (error != null) throw error;
+    return 't1';
+  }
+
   @override
   Future<void> filesCancel(String transferId) async =>
       calls.add('files.cancel $transferId');

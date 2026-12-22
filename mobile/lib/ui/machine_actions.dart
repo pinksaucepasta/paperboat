@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/files_models.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -79,6 +80,22 @@ Future<bool> startSending(
   } catch (e) {
     showMessageOn(messenger, errorText(e));
     return false;
+  }
+}
+
+/// [startSending] to another phone of the account.
+Future<void> startSendingToPhone(
+  BuildContext context,
+  Phone phone,
+  List<LocalFile> files,
+) async {
+  final models = AppScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await models.files.sendToPhone(phone, files);
+    showMessageOn(messenger, 'Sending to ${phone.name}');
+  } catch (e) {
+    showMessageOn(messenger, errorText(e));
   }
 }
 

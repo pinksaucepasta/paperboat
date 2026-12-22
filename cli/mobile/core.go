@@ -228,6 +228,7 @@ func (c *Core) methods() map[string]handler {
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,
 		"inbox.list":             c.inboxList,
@@ -395,7 +396,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	switch area {
 	case "signIn", "signOut":
 		operation, code = "login", "command_failed"
-	case "machines":
+	case "machines", "phones":
 		operation, code = "machine", "command_failed"
 	case "terminal":
 		operation, code = "terminal", "terminal_session_failed"
@@ -486,6 +487,8 @@ func stepName(area string) string {
 		return "Loading your machines"
 	case "terminal":
 		return "Opening the terminal"
+	case "phones":
+		return "Loading your phones"
 	case "files":
 		return "Sending the files"
 	case "inbox":

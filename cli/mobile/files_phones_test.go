@@ -1,0 +1,143 @@
+//go:build linux
+
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+)
+
+const (
+	teamHost    = `{"id":"mch_team","alias":"team-host","platform":"linux","state":"online","online":true,"shared":true,"owner_team_id":"team_1","capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+	offlineHost = `{"id":"mch_off","alias":"laptop","platform":"darwin","state":"offline","online":false,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+	ownHost     = `{"id":"mch_1","environment_id":"env_1","alias":"nas","platform":"linux","state":"online","online":true,"installation_generation":1,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+)
+
+// phoneServer answers a send to phone cli_2 with the account's machines, and records what the core asked for.
+type phoneServer struct {
+	mu       sync.Mutex
+	machines string
+	online   bool
+	refuse   string // error code of the descriptor
+	asked    []string
+	body     map[string]any
+}
+
+func (p *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.asked = append(p.asked, r.Method+" "+r.URL.Path)
+	switch r.Method + " " + r.URL.Path {
+	case "GET /v1/apps":
+		fmt.Fprint(w, `{"data":{"items":[{"id":"cli_1","label":"This one","online":true},{"id":"cli_2","label":"Pixel","online":false,"last_seen_at":"2026-12-01T10:00:00Z"}],"total":2}}`)
+	case "GET /v1/apps/cli_2":
+		fmt.Fprintf(w, `{"data":{"id":"cli_2","label":"Pixel","online":%t}}`, p.online)
+	case "GET /v1/machines":
+		fmt.Fprintf(w, `{"data":{"items":[%s],"total":%d}}`, p.machines, strings.Count(p.machines, `"alias"`))
+	case "GET /v1/me/preferences":
+		fmt.Fprint(w, `{"data":{"file_transfer_mode":"automatic"}}`)
+	case "POST /v1/apps/cli_2/file-transfer-descriptor":
+		_ = json.NewDecoder(r.Body).Decode(&p.body)
+		if p.refuse != "" {
+			refuse(w, http.StatusNotFound, p.refuse)
+			return
+		}
+		descriptor := strings.Replace(boundDescriptor, `"destination_machine_id":"mch_1"`, `"destination_machine_id":"cli_2"`, 1)
+		fmt.Fprint(w, `{"data":{"delivery_id":"delivery_1","environment_id":"env_1","machine_generation":1,"descriptor":`+descriptor+`}}`)
+	default:
+		fmt.Fprint(w, `{"data":{}}`)
+	}
+}
+
+func (p *phoneServer) saw(request string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, a := range p.asked {
+		if a == request {
+			return true
+		}
+	}
+	return false
+}
+
+// sendToPhone sends one file to cli_2 and returns the events, the delivery the batch was sent under and the machine dialed.
+func sendToPhone(t *testing.T, server *phoneServer) (p *eventPlatform, delivery, dialed *string) {
+	t.Helper()
+	c, ap := apiCore(t, server.ServeHTTP)
+	delivery, dialed = new(string), new(string)
+	override(t, &prepareSendLease, func(_ context.Context, _ *session, info resolver.ConnectInfo, _ string) (tunnel.DirectTransferStreamOpener, error) {
+		*dialed = info.MachineID
+		return silentLease{}, nil
+	})
+	override(t, &sendBatch, func(_ context.Context, native *filetransfer.NativeClient, _, sessionID string, _ []filetransfer.Source) error {
+		*delivery = sessionID
+		if !native.Held {
+			t.Error("the send would wait for a receipt the phone cannot give while it is closed")
+		}
+		return nil
+	})
+	fd := detachedFD(t, "photo.jpg", "hello")
+	transferID(t)(c.SendFilesToPhone("cli_2", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))
+	return &ap.eventPlatform, delivery, dialed
+}
+
+// The files go to the account's own online machine, never a team's or an offline one, under the delivery the server
+// names, and the machine is told to keep them. A closed phone's send says where they wait.
+func TestSendToAPhoneWaitsOnTheAccountsOwnMachine(t *testing.T) {
+	server := &phoneServer{machines: teamHost + "," + offlineHost + "," + ownHost}
+	p, session, dialed := sendToPhone(t, server)
+	done := waitTransfer(t, p, "done")
+	if *session != "delivery_1" || *dialed != "mch_1" || server.body["source_machine_id"] != "mch_1" || server.body["file_count"] != float64(1) || server.body["declared_bytes"] != float64(5) {
+		t.Fatalf("sent under %q to %q, asked %v", *session, *dialed, server.body)
+	}
+	if !server.saw("POST /v1/apps/cli_2/deliveries/delivery_1/held") {
+		t.Fatal("the delivery was not kept: it would expire in minutes")
+	}
+	if msg, _ := done["message"].(string); done["appId"] != "cli_2" || done["path"] != nil || !strings.Contains(msg, "Waiting on nas. Open Paperboat on Pixel") {
+		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestSendToAnOpenPhoneSaysNothingMore(t *testing.T) {
+	p, _, _ := sendToPhone(t, &phoneServer{machines: ownHost, online: true})
+	if done := waitTransfer(t, p, "done"); done["message"] != nil {
+		t.Fatalf("done = %v", done)
+	}
+}
+
+func TestSendToAPhoneFailures(t *testing.T) {
+	for name, test := range map[string]struct {
+		server *phoneServer
+		want   string
+	}{
+		"no machine to hold them": {&phoneServer{machines: teamHost + "," + offlineHost}, "none is online"},
+		"the phone signed out":    {&phoneServer{machines: ownHost, refuse: "not_found"}, "could not send to Pixel"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, dialed := sendToPhone(t, test.server)
+			if msg, _ := waitTransfer(t, p, "failed")["message"].(string); !strings.Contains(msg, test.want) || *dialed != "" {
+				t.Fatalf("failed = %q after dialing %q, want %q and no connection", msg, *dialed, test.want)
+			}
+		})
+	}
+}
+
+func TestPhonesListLeavesThisPhoneOut(t *testing.T) {
+	c, _ := apiCore(t, (&phoneServer{}).ServeHTTP)
+	phones, _ := call(t, c, "phones.list", "{}")["phones"].([]any)
+	if len(phones) != 1 {
+		t.Fatalf("phones = %v", phones)
+	}
+	if row := phones[0].(map[string]any); row["id"] != "cli_2" || row["name"] != "Pixel" || row["online"] != false || row["lastSeenAt"] != "2026-12-01T10:00:00Z" {
+		t.Fatalf("phone = %v", row)
+	}
+}

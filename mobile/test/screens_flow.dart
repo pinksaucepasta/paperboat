@@ -339,6 +339,14 @@ Future<List<String>> screensFlow(
 
   await step(() async {
     core = home()
+      ..otherPhones = [
+        const Phone(id: 'p1', name: 'Pixel 9', online: true),
+        Phone(
+          id: 'p2',
+          name: 'Galaxy Tab',
+          lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      ]
       ..onInbox = () async => InboxList([
         InboxFile(
           id: 'f1',
@@ -373,6 +381,21 @@ Future<List<String>> screensFlow(
     await shot('18-files-sending');
     await tap(find.text('Send files'));
     await shot('19-files-choose-machine');
+    await tap(find.text('Galaxy Tab'));
+    core.emit(
+      const TransferEvent(
+        Transfer(
+          id: 't2',
+          phoneId: 'p2',
+          name: 'photo.jpg',
+          sent: 2048,
+          size: 2048,
+          phase: TransferPhase.done,
+          message: 'Waiting on nas. Open Paperboat on Galaxy Tab to receive; nas must be online then.',
+        ),
+      ),
+    );
+    await shot('19b-files-sent-to-phone');
   });
 
   await step(() async {

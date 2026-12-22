@@ -128,6 +128,12 @@ abstract class Core {
 
   Future<List<LocalFile>> filesPick();
   Future<String> filesSend(String machineId, List<LocalFile> files);
+
+  /// The account's other phones signed in with the app.
+  Future<List<Phone>> phones();
+
+  /// [filesSend] to one of [phones]: the files wait on one of the account's machines until it collects them.
+  Future<String> filesSendToPhone(String phoneId, List<LocalFile> files);
   Future<void> filesCancel(String transferId);
   Future<void> filesRetry(String transferId);
 

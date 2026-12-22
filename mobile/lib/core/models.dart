@@ -863,12 +863,13 @@ enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
 
-/// One file transfer to a machine, updated by `transfer` events.
+/// One file transfer to a machine or a phone, updated by `transfer` events.
 @immutable
 class Transfer {
   const Transfer({
     required this.id,
-    required this.machineId,
+    this.machineId = '',
+    this.phoneId,
     required this.name,
     this.sent = 0,
     this.size = -1,
@@ -882,6 +883,7 @@ class Transfer {
   factory Transfer.fromJson(Json j) => Transfer(
     id: asText(j['transferId']) ?? '',
     machineId: asText(j['machineId']) ?? '',
+    phoneId: asText(j['appId']),
     name: asText(j['name']) ?? '',
     sent: asInt(j['sent']),
     size: asInt(j['size'], -1),
@@ -894,6 +896,9 @@ class Transfer {
 
   final String id;
   final String machineId;
+
+  /// The phone a send is for; [machineId] is empty then.
+  final String? phoneId;
   final String name;
   final int sent;
   final int size;
