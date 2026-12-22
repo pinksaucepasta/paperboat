@@ -380,6 +380,8 @@ approve
 approve_new_machines
 approved
 approved_at
+approved_bytes
+approved_files
 approved_version
 apps
 apps_unavailable
