@@ -96,6 +96,9 @@ func teamInboxItems(view teamInboxView) []selector.Item {
 
 // inboxFilesSummary names the files as far as they are known: "report.pdf and 2 more, 4.1 MB".
 func inboxFilesSummary(request api.TeamInboxRequest) string {
+	if request.FilesDiffer {
+		return fmt.Sprintf("%d file%s, %s declared, but the file list differs", request.FileCount, plural(request.FileCount), transferSize(request.TotalBytes))
+	}
 	if len(request.Files) == 0 {
 		return unnamedFilesSummary(request)
 	}

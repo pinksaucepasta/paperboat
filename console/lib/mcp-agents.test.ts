@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import {
   accessText,
   agentHost,
   agentName,
+  agentWithHost,
   approvalStateText,
   argumentRows,
   argumentsText,
@@ -32,6 +34,8 @@ test("an agent is called by the name it gave, else by its client id's host", () 
   expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
   expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
   expect(agentName({ client_id: id })).toBe("claude.ai")
+  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe("Claude (evil.example.test)")
+  expect(agentWithHost({ client_id: id })).toBe("claude.ai")
 })
 
 test("the MCP address is the server's own base plus /v1/mcp, with no doubled slash", () => {
@@ -95,7 +99,7 @@ test("a tool reads in plain words; one this console doesn't know reads as its na
 test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
   expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
-    "Connected Claude Code",
+    "Connected Claude Code (claude.ai)",
   )
   expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
   expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
@@ -115,6 +119,9 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
     "Cursor used List machines (timed out, hosted)",
   )
+  expect(phrase("mcp.tool.called", { client_name: "ci-agent", tool: "machine_list", outcome: "ok", source: "hosted", api_token: "ci" })).toBe(
+    "ci-agent used List machines (succeeded, hosted, API token ci)",
+  )
   expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
@@ -126,11 +133,22 @@ test("other events are not agent events", () => {
 test("every setup says how to connect, cites its docs, and ChatGPT has no local install", () => {
   const url = "https://api.example.test/v1/mcp"
   const all = setups(url)
-  expect(all.map((setup) => setup.id)).toEqual(["claude-code", "claude-desktop", "chatgpt", "cursor", "vscode", "codex", "other"])
+  // The same clients `pb mcp install` knows, read from their table, plus the ones set up only in their own settings.
+  const known = [...readFileSync(new URL("../../cli/internal/agentskill/agentskill.go", import.meta.url), "utf8").matchAll(/\{ID: "([a-z-]+)", Title: "([^"]+)"/g)]
+  expect(known.length).toBeGreaterThan(20)
+  const installed = all.filter((setup) => setup.local?.startsWith("pb mcp install "))
+  expect(installed.map((setup) => setup.id).sort()).toEqual(known.map((entry) => entry[1]).sort())
+  for (const { id, local } of installed) expect(local).toBe(`pb mcp install ${id}`)
+  expect(all.filter((setup) => !installed.includes(setup)).map((setup) => setup.id)).toEqual(["chatgpt", "jetbrains", "trae", "other"])
   for (const setup of all) {
     expect(setup.steps.length).toBeGreaterThan(0)
-    expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
+    expect(setup.steps.some((step) => step.copy?.code.includes(["jetbrains", "trae"].includes(setup.id) ? '"pb"' : url))).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
+  }
+  expect(all.find((setup) => setup.id === "other")!.note).toContain("only what the agent needs")
+  // The dialog is read while doing: one short line per step.
+  for (const { steps, note = "", localNote = "" } of all) {
+    for (const line of [...steps.map((step) => step.text), note, localNote]) expect(line.length).toBeLessThanOrEqual(90)
   }
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
@@ -141,6 +159,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     `codex mcp add paperboat --url ${url}`,
     "codex mcp login paperboat",
   ])
+  expect(JSON.parse(all.find((setup) => setup.id === "opencode")!.steps[0].copy!.code)).toEqual({
+    mcp: { servers: { paperboat: { type: "remote", url } } },
+  })
 })
 
 const real = globalThis.fetch

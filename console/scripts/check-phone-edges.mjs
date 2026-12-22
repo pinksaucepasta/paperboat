@@ -216,14 +216,15 @@ try {
         check(`${tag}: Share and New terminal stay together on one line`, Boolean(share && terminal) && share.y === terminal.y, `${share?.y} ${terminal?.y}`)
 
         await page.goto(origin + "/files", { timeout: 120_000 })
-        const find = page.getByPlaceholder("Search machines").filter({ visible: true })
-        await find.waitFor()
-        const [needs, has] = await find.evaluate((input) => {
+        // Found and measured in one go: the server's page may replace the field in between.
+        const [needs, has] = await page.waitForFunction(() => {
+          const input = [...document.querySelectorAll("input[placeholder='Search machines']")].find((each) => each.checkVisibility({ visibilityProperty: true }))
+          if (!input) return false
           const style = getComputedStyle(input)
           const pen = document.createElement("canvas").getContext("2d")
           pen.font = style.font
           return [pen.measureText(input.placeholder).width, input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)]
-        })
+        }).then((measured) => measured.jsonValue())
         check(`${tag}: Files shows its whole search hint`, needs <= has, `${needs} in ${has}`)
         if (shots) await page.screenshot({ path: `${shots}/files-${tag}.png` })
 

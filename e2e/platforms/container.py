@@ -164,7 +164,12 @@ class ContainerDevice(PosixDevice):
     def _flags(self, user=None):
         if user in self.plain_users:
             return f'-u {user}'
-        return f'{self._root_flag()}-e HOME=/root' if user is None else f'-u {user} -e HOME=/home/{user}'
+        return f'{self._root_flag()}-e HOME=/root' if user is None else f'-u {user} -e HOME={self.home(user)}'
+
+    @staticmethod
+    def home(user):
+        """An account's home, or the one made for a bare `uid:gid` that has no account."""
+        return '/home/' + user.split(':')[0]
 
     def _prelude(self):
         # Where pb is installed. A `docker exec` shell has no login profile that would add it.
@@ -293,19 +298,31 @@ class ContainerDevice(PosixDevice):
                 f'chmod 440 {SUDOERS}', timeout=600).ok()
 
     def install_build_as_user(self, manifest, user):
-        """The same, run by an ordinary user who may sudo: pb install asks for root itself (its privileged step
-        sudo-escalates inside pb, unlike uninstall's printed refusal), and the NOPASSWD rule allow_sudo grants is
-        that step's passwordless sudo. Plain on purpose: the ordinary-user install with no terminal is what
-        G-07 proves, and wrapping it in sudo would stop proving it."""
+        """The same, run by an ordinary user who may sudo: without systemd pb goes to their ~/.local/bin, and nothing
+        asks for root. Plain on purpose: the ordinary-user install with no terminal is what G-07 proves."""
         self._copy_build(manifest)
         self.add_user(user)
         self.allow_sudo(user)
-        self.owner, self.pb_path = user, SYSTEM_PB
+        self.owner, self.pb_path = user, f'{self.home(user)}/.local/bin/pb'
         done = self.sh('/tmp/pb-new install --json', timeout=300, user=user)
         self.sh('rm -f /tmp/pb-new', timeout=60)
         if done.code == 0:
             self.installed(user)
         return done
+
+    def install_build_as_uid(self, manifest, user):
+        """The same for a bare `uid:gid` without an account: pb goes to its ~/.local/bin, and nothing asks for root."""
+        self._copy_build(manifest)
+        self.make_home(user)
+        self.owner, self.pb_path = user, f'{self.home(user)}/.local/bin/pb'
+        done = self.sh('/tmp/pb-new install --json', timeout=300, user=user)
+        self.sh('rm -f /tmp/pb-new', timeout=60)
+        if done.code == 0:
+            self.installed(user)
+        return done
+
+    def make_home(self, user):
+        self.sh(f'mkdir -p {self.home(user)} && chown {user} {self.home(user)}', timeout=60).ok()
 
     def install_published(self, url, options='', environment=None, user=None):
         """`curl -fsSL URL | sh`, the published one-liner, in the stock image (as root, or as `user`)."""
@@ -314,13 +331,18 @@ class ContainerDevice(PosixDevice):
         self.create()
         # an ordinary user cannot install packages: the administrator has put the installer's own needs there
         self._packages(PACKAGES if user else PUBLISHED_PACKAGES)
-        if user:
+        bare = bool(user) and ':' in user  # a uid without an account
+        if bare:
+            self.make_home(user)
+        elif user:
             self.add_user(user)
             self.allow_sudo(user)
+        if user:
             self.owner = user
         result = self.piped_installer(url, options, environment, user=user)
         if result.code == 0:
-            found = self.sh('command -v pb', timeout=60, user=user).stdout.strip()
+            found = self.sh(f'command -v {self.home(user)}/.local/bin/pb' if user else 'command -v pb', timeout=60,
+                            user=user).stdout.strip()
             if not found.startswith('/'):
                 return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH',
                               result.seconds, result.command, result.installer_sha256)
@@ -464,7 +486,7 @@ class ContainerDevice(PosixDevice):
     def launch_user_foreground(self, user, token):
         """`pb daemon --foreground` run by an ordinary user (the container's own with `run_uid`): detached, its output
         in the daemon log. The caller decides whether it serves (the account's view); foreground_exit() says if it left."""
-        token_file = f'/home/{user}/.pbe2e-enrollment-{secrets.token_hex(4)}'
+        token_file = f'{self.home(user)}/.pbe2e-enrollment-{secrets.token_hex(4)}'
         self.sh(f'umask 077; cat > {token_file}', input=token, timeout=60, user=user).ok()
         self.sh(f'rm -f {DAEMON_EXIT} && chmod 0777 /var/log/pbe2e && chmod 0666 {DAEMON_LOG}', timeout=30).ok()
         script = (f'PAPERBOAT_ENROLLMENT_CREDENTIAL=$(cat {token_file}); export PAPERBOAT_ENROLLMENT_CREDENTIAL; '

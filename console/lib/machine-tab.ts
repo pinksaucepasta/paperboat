@@ -17,14 +17,11 @@ export function machineUrl(search: string): MachineUrl {
   return { q: (own && params.get("q")) || "", page: (own && Number(params.get("page"))) || 1, tab, search: params.toString() }
 }
 
-/** A tab's first page, as far as the tab rule needs it. */
-type TabCount = { total: number | undefined; isError: boolean }
-
 /**
- * The tabs to show, in order. A user who never used recipes sees no From recipes tab, unless a search or filter is on,
- * the tab is the one selected, or its list failed to load. Services always shows: its empty state says what a service is.
+ * The tabs to show, in order. A user who never used recipes sees no From recipes tab, unless a search or filter is on or
+ * the tab is the one selected. `recipes`: how many there are, or were the last time. Services always shows: its empty state says what a service is.
  */
-export function shownTabs(selected: MachineTab, searching: boolean, recipes: TabCount): MachineTab[] {
-  const shown = selected === "recipes" || searching || recipes.isError || (recipes.total ?? 0) > 0
+export function shownTabs(selected: MachineTab, searching: boolean, recipes: number | undefined): MachineTab[] {
+  const shown = selected === "recipes" || searching || (recipes ?? 0) > 0
   return ["direct", ...(shown ? (["recipes"] as const) : []), "services"]
 }

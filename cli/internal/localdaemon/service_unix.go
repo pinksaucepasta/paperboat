@@ -89,13 +89,13 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	if err != nil {
 		return serviceConfig{}, err
 	}
-	account, err := user.Current()
+	account, err := usermode.CurrentAccount()
 	if err != nil {
 		return serviceConfig{}, err
 	}
-	group, err := user.LookupGroupId(account.Gid)
-	if err != nil {
-		return serviceConfig{}, err
+	groupName := account.Gid // a container's gid need not be in the group database
+	if group, err := user.LookupGroupId(account.Gid); err == nil {
+		groupName = group.Name
 	}
 	uid, err := strconv.Atoi(account.Uid)
 	if err != nil {
@@ -126,7 +126,7 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	}
 	return serviceConfig{
 		Platform: runtime.GOOS, Home: home, Executable: resolvedExecutable,
-		Username: account.Username, Group: group.Name, UID: uid,
+		Username: account.Username, Group: groupName, UID: uid,
 		Environment: environment, Runner: hostservice.ExecRunner{},
 	}, nil
 }

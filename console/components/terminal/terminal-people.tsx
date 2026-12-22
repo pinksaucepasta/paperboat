@@ -24,11 +24,13 @@ import { ErrorMessage } from "@/components/error-reference"
 
 export const roleLabels = { owner: "Owner", interactive: "Can type", viewer: "Watching" } as const
 
-/** One row per person: two tabs of the same account are one participant with two windows. */
+/** One row per person (two tabs of the same account are one participant with two windows), and one for their AI agents. */
 export type Person = {
   accountId: string
   role: HostParticipant["role"]
   windows: number
+  /** An AI agent working for this person (pb mcp): the host marks its attachment ID. */
+  agent: boolean
   since: string
   displayName?: string
   guest: boolean
@@ -42,15 +44,18 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
   const byAccount = new Map<string, Person>()
   for (const participant of attached) {
     const known = session.people?.find((person) => person.account_id === participant.account_id)
-    const existing = byAccount.get(participant.account_id)
+    const agent = participant.attachment_id.startsWith("agent_")
+    const key = agent ? `agent:${participant.account_id}` : participant.account_id
+    const existing = byAccount.get(key)
     if (existing) {
       existing.windows++
       if (participant.connected_at < existing.since) existing.since = participant.connected_at
     } else {
-      byAccount.set(participant.account_id, {
+      byAccount.set(key, {
         accountId: participant.account_id,
         role: participant.role,
         windows: 1,
+        agent,
         since: participant.connected_at,
         displayName: known?.display_name.trim() || known?.email?.trim() || undefined,
         guest: known?.kind === "guest",
@@ -142,7 +147,7 @@ export function TerminalPeople({
               const removable = isOwner && person.accountId !== session.owner_account
               return (
                 <li
-                  key={person.accountId}
+                  key={`${person.accountId}:${person.agent}`}
                   className="group flex h-14 items-center gap-3 px-4 transition-colors hover:bg-surface has-data-popup-open:bg-surface"
                 >
                   <PersonAvatar name={name} />
@@ -152,9 +157,10 @@ export function TerminalPeople({
                       <StatusDot online />
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
+                      {person.agent && "AI agent · "}
                       {roleLabels[person.role]}
                       {person.guest && " · Guest"}
-                      {person.windows > 1 && ` · ${person.windows} windows`}
+                      {!person.agent && person.windows > 1 && ` · ${person.windows} windows`}
                     </span>
                   </span>
                   {removable && (

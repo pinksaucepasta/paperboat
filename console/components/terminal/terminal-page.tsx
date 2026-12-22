@@ -353,7 +353,7 @@ export function TerminalRoom({
                     <span className="flex -space-x-1 *:ring-2 *:ring-background">
                       {people.slice(0, 3).map((person) => (
                         <PersonAvatar
-                          key={person.accountId}
+                          key={`${person.accountId}:${person.agent}`}
                           accountId={person.accountId}
                           name={personName(person, session, me?.id)}
                         />

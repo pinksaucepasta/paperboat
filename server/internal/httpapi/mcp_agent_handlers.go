@@ -29,7 +29,7 @@ type MCPAgents interface {
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	Approval(ctx context.Context, userID, id string) (mcpauth.Approval, error)
 	Decide(ctx context.Context, userID, id string, approve bool) (mcpauth.Approval, error)
-	Gate(ctx context.Context, g mcpauth.Grant, tool string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
+	Gate(ctx context.Context, g mcpauth.Grant, tool, question string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
 	RecordClientName(ctx context.Context, consentID, name string) error
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
 }
@@ -94,13 +94,7 @@ func mcpClientView(c mcpauth.Client) map[string]any {
 }
 
 func mcpApprovalView(a mcpauth.Approval) map[string]any {
-	question := ""
-	for _, tool := range mcpcatalog.Shared() {
-		if tool.Name == a.Tool {
-			question = tool.Ask(a.Arguments)
-		}
-	}
-	return map[string]any{"question": question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
+	return map[string]any{"question": a.Question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
 		"created_at": a.CreatedAt, "expires_at": a.ExpiresAt, "decided_at": a.DecidedAt, "state": a.State}
 }
 
@@ -236,6 +230,9 @@ func mcpApprovalDecide(agents MCPAgents, approve bool) http.HandlerFunc {
 // mcpToolName is the form of every tool name: pb has tools of its own that this server does not know.
 var mcpToolName = regexp.MustCompile(`^[a-z]+(_[a-z]+){0,5}$`)
 
+// mcpRecordID is the form of a machine or terminal ID in a report, so no text gets into the log that way.
+var mcpRecordID = regexp.MustCompile(`^[A-Za-z0-9_-]{0,128}$`)
+
 // mcpToolCallReport records one tool call `pb mcp` ran on the person's machine, so local and hosted calls share one
 // trail. It takes no arguments or output, only what the activity log keeps (mcpauth.ToolCall).
 func mcpToolCallReport(agents MCPAgents, limiter *ratelimit.Limiter) http.HandlerFunc {
@@ -250,20 +247,24 @@ func mcpToolCallReport(agents MCPAgents, limiter *ratelimit.Limiter) http.Handle
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		var in struct {
-			Tool       string `json:"tool"`
-			ClientName string `json:"client_name"`
-			Outcome    string `json:"outcome"`
-			DurationMS *int64 `json:"duration_ms"`
+			Tool              string `json:"tool"`
+			ClientName        string `json:"client_name"`
+			Outcome           string `json:"outcome"`
+			DurationMS        *int64 `json:"duration_ms"`
+			MachineID         string `json:"machine_id"`
+			TerminalSessionID string `json:"terminal_session_id"`
 		}
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
 		if !mcpToolName.MatchString(in.Tool) || len(in.ClientName) > 128 || !slices.Contains([]string{"ok", "error", "denied", "timeout"}, in.Outcome) ||
-			in.DurationMS == nil || *in.DurationMS < 0 || *in.DurationMS > int64(24*time.Hour/time.Millisecond) {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a tool name, an outcome of ok, error, denied or timeout, and a duration up to 24 hours.")
+			in.DurationMS == nil || *in.DurationMS < 0 || *in.DurationMS > int64(24*time.Hour/time.Millisecond) ||
+			!mcpRecordID.MatchString(in.MachineID) || !mcpRecordID.MatchString(in.TerminalSessionID) {
+			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a tool name, an outcome of ok, error, denied or timeout, a duration up to 24 hours, and IDs as Paperboat gave them.")
 			return
 		}
-		call := mcpauth.ToolCall{ClientName: in.ClientName, Tool: in.Tool, Source: "local", Outcome: in.Outcome, DurationMS: *in.DurationMS}
+		call := mcpauth.ToolCall{ClientName: in.ClientName, Tool: in.Tool, Source: "local", Outcome: in.Outcome, DurationMS: *in.DurationMS,
+			MachineID: in.MachineID, TerminalSessionID: in.TerminalSessionID}
 		if in.Outcome == "denied" {
 			call.Reason = "declined_by_person"
 		}

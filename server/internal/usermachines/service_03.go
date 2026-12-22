@@ -151,6 +151,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	credentialInput.TransferMode, credentialInput.MaxBytes = intent.Mode, signedMaxBytes(intent)
 	if acceptedRequest != nil {
 		credentialInput.RequestID, credentialInput.IdempotencyKey, credentialInput.RequestHash = acceptedRequest.RequestID, acceptedRequest.BatchID, acceptedRequest.ManifestDigest
+		credentialInput.ApprovedFiles, credentialInput.ApprovedBytes = acceptedRequest.FileCount, acceptedRequest.TotalBytes
 	}
 	token, err := s.signProcessCredential(ctx, credentialInput)
 	if err != nil {
@@ -391,12 +392,11 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 			return ConnectionDescriptor{}, err
 		}
 		for capability, allowed := range map[string]*bool{"files": &filesAllowed, "private_access": &privateAllowed} {
-			err := machineaccess.HeldToCredential(ctx, s.db.Queries(), row.ID, capability)
-			if errors.Is(err, auth.ErrOutsideTokenScope) || errors.Is(err, auth.ErrOutsideReach) {
-				*allowed = false
-			} else if err != nil {
+			held, err := s.heldToCredential(ctx, row.ID, capability)
+			if err != nil {
 				return ConnectionDescriptor{}, err
 			}
+			*allowed = *allowed && held
 		}
 	}
 	includeFiles := filesAllowed && slices.Contains(row.ConfiguredCapabilities, "file_receive") && slices.Contains(row.ObservedCapabilities, "file_receive")

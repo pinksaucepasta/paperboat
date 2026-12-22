@@ -544,15 +544,28 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 	return d.platform.RepairManagedSSH(ctx, d.current())
 }
 
+// updateAnswer makes a pb this service cannot replace a refusal the CLI prints as it is.
+func updateAnswer(result json.RawMessage, err error) (json.RawMessage, error) {
+	if errors.Is(err, rootupdate.ErrUnsupported) {
+		return nil, paperboatdRefusal(err.Error())
+	}
+	return result, err
+}
+
+// ownsInstall reports whether this paperboatd updates pb and applies a recipe's ENV: as root, and in a container run with
+// --user, whose user owns the pb the installer put in ~/.local/bin (rootupdate.ErrUnsupported when it belongs to the
+// image) and gets the ENV in their own startup files.
+func (d *paperboatd) ownsInstall() bool { return d.platform.Root() || d.container }
+
 func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
-	return rootupdate.Now(ctx)
+	return updateAnswer(rootupdate.Now(ctx))
 }
 
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
 	return rootupdate.State()
@@ -567,8 +580,8 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	stopGuard := d.stopGuard
 	d.mu.Unlock()
 	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
-	if d.platform.Root() {
-		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	if d.ownsInstall() {
+		err = errors.Join(err, d.removeRecipe(ctx)) // no recipe ENV outlives the install
 	}
 	if stopGuard != nil {
 		stopGuard() // after the children that use it; machineguard.Purge refuses while it serves
@@ -644,7 +657,7 @@ func sameLoginUser(next, current statedir.Install) bool {
 // RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
 // recipe session's, pinned by recipeOwner), read back from the root\ pin.
 func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArgs) (adminapi.RecipeBound, error) {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return adminapi.RecipeBound{}, errUnavailableUserMode
 	}
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
@@ -663,8 +676,8 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 // bindRecipe is recipeenv.Bind, waiting a few seconds for the recipe service of a paperboatd that has just started
 // (a container's first `pb pair` starts it and binds at once).
 func (d *paperboatd) bindRecipe(ctx context.Context, token, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, recipeStartWait)
-	defer cancel()
+	// The limit is for the wait alone: a pairing it cut off left the machine half added.
+	deadline := time.After(recipeStartWait)
 	ticker := time.NewTicker(recipeStartPoll)
 	defer ticker.Stop()
 	for {
@@ -674,6 +687,8 @@ func (d *paperboatd) bindRecipe(ctx context.Context, token, name string) error {
 		}
 		select {
 		case <-ctx.Done():
+			return err
+		case <-deadline:
 			return err
 		case <-ticker.C:
 		}
@@ -707,18 +722,18 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 // UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
 // verifies it exactly as a downloaded release before installing it.
 func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
 	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
 		return nil, paperboatdRefusal("name the release file by its absolute path")
 	}
-	return d.applySupplied(ctx, args.Path, args.Force)
+	return updateAnswer(d.applySupplied(ctx, args.Path, args.Force))
 }
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
 func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return errUnavailableUserMode
 	}
 	return rootupdate.UpdateSettings(d.automaticDefault, func(settings *autoupdate.Preferences) error {
@@ -844,7 +859,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		}
 	}
 	root := platform.Root()
-	if root {
+	if root || hooks != nil && hooks.containerMode() {
 		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here. Only a
 		// rollback whose restart returned ends this process (the service manager starts the restored binary);
 		// anything else is logged and this version keeps serving: exiting would only loop under Restart=always.
@@ -854,6 +869,8 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		} else if err != nil {
 			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
 		}
+	}
+	if root {
 		// Awake by default until the host child hands over the machine's availability policy.
 		if err := platform.KeepAwake(ctx, true); err != nil {
 			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
@@ -1032,7 +1049,7 @@ func (d *paperboatd) rolledBack(err error) error {
 // b9adb6c4c1): the guard's fail-closed rules, then READY to systemd (paperboatd.service is Type=notify and
 // Before=systemd-user-sessions.service, so no login starts before the rules: the old deny unit's guarantee), the
 // guard, then the container's sshd (which may install a package) and enrollment, the login user's state, the
-// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) runs no guard.
+// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) loads no rules: it cannot.
 func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(context.Context) error)) (hostDone <-chan struct{}) {
 	record := d.current()
 	if d.platform.Root() {
@@ -1046,6 +1063,10 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
 		}
 		d.startWatchdog(start)
+		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
+		start("manual pages", func(context.Context) error { return d.refreshManuals() })
+	}
+	if d.platform.Root() || d.container { // without root (a container run with --user) the guard checks each caller itself
 		guardCtx, endGuard := context.WithCancel(ctx)
 		guardDone := make(chan struct{})
 		d.mu.Lock()
@@ -1055,8 +1076,6 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			defer close(guardDone)
 			return d.runMachineGuard(guardCtx)
 		})
-		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
-		start("manual pages", func(context.Context) error { return d.refreshManuals() })
 	}
 	d.restoreKeepAwake(ctx)
 	if d.started != nil {
@@ -1109,7 +1128,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	})
 	record := d.current()
 	hostDone := d.startInOrder(ctx, start)
-	if d.platform.Root() {
+	if d.ownsInstall() {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
 				Restart:          d.restartSerialized,
@@ -1128,8 +1147,12 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		start("update confirmation", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
+	}
+	if d.platform.Root() {
 		// The menu bar app this pb carries, placed (or replaced after an update or rollback) on every start.
 		start("menu bar app", func(ctx context.Context) error { return d.ensureTray(ctx, record) })
+	}
+	if d.ownsInstall() {
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{
 				ControlURL: record.ControlURL,

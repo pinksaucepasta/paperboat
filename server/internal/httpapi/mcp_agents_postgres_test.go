@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -40,6 +42,7 @@ type mcpFixture struct {
 	server     *httptest.Server
 	issuer     *mcpauthtest.Issuer
 	revoker    *recordingRevoker
+	tokens     *apitokens.Service
 	authorizer *mcpauth.Authorizer
 	cfg        config.Config
 	resource   string
@@ -85,11 +88,12 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.revoker = &recordingRevoker{}
 	f.authorizer = &mcpauth.Authorizer{DB: store, Audit: writer, Revoker: f.revoker, MaxAge: f.cfg.MCP.MaxAuthorizationAge,
 		ApprovalTTL: f.cfg.MCP.ApprovalTTL, MaxPendingApprovals: f.cfg.MCP.MaxPendingApprovals}
+	f.tokens = apitokens.New(store, writer, f.cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	const sessionKey = "test-mcp-session-key"
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Auth:       auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
-		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
+		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
 		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})
 	f.handler = authTestOriginHandler{next: router} // the console
 	f.server = httptest.NewServer(router)           // an agent, which sends no Origin
@@ -356,7 +360,7 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 	// The person sees what they approve; the agent's credentials cannot approve, deny or read it.
 	status, out := f.api(http.MethodGet, "/v1/mcp-approvals/"+id, "", true, "")
 	approval, _ := out["data"].(map[string]any)["approval"].(map[string]any)
-	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), "Remove the machine mcp-host") ||
+	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), `Remove the machine "mcp-host" from`) ||
 		approval["arguments"].(map[string]any)["machine"] != "mcp-host" {
 		t.Fatalf("approval = %d %v", status, out)
 	}
@@ -381,6 +385,26 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 
 	if status, out = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != 200 {
 		t.Fatalf("approve = %d %v", status, out)
+	}
+	// An agent that can open the link shows the same words in its own window, with the name of what it gave an ID for.
+	shown := ""
+	opener, err := mcp.NewClient(&mcp.Implementation{Name: "Test Agent", Version: "1"}, &mcp.ClientOptions{
+		Capabilities: &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}},
+		ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			shown = r.Params.Message
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		},
+	}).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: f.server.URL + mcpPath, HTTPClient: &http.Client{Transport: bearerTransport{f.mcpToken}}, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opener.Close()
+	named := `Remove the machine "mcp-host" (` + f.machine + `) from`
+	if _, text = f.call(opener, "machine_revoke", map[string]any{"machine": f.machine}); !strings.Contains(shown, named) {
+		t.Fatalf("the agent's window shows %q (%s), want %q", shown, text, named)
+	}
+	if _, out = f.api(http.MethodGet, "/v1/mcp-approvals/"+f.approvalID(text), "", true, ""); !strings.Contains(fmt.Sprint(out["data"].(map[string]any)["approval"].(map[string]any)["question"]), named) {
+		t.Fatalf("the console shows %v, want %q", out, named)
 	}
 	if status, _ = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != http.StatusConflict {
 		t.Fatalf("approving twice = %d, want 409", status)
@@ -543,10 +567,19 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"exec","client_name":"Claude Desktop","outcome":"denied","duration_ms":12}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
+	// pb signed in with a token for one machine reports too, and says which terminal the call was about.
+	_, scoped := f.apiToken("one-machine", workspace.Scope{ID: "personal"}, `[{"dst":["machine:mcp-host"],"allow":["terminal"]}]`)
+	if status := post(`{"tool":"session_type","outcome":"ok","duration_ms":1,"machine_id":"`+f.machine+`","terminal_session_id":"terminal_1"}`, scoped); status != http.StatusNoContent {
+		t.Fatalf("report with a scoped token = %d, want 204", status)
+	}
+	if typed := f.events("mcp.tool.called")[0]; typed.Details["machine_id"] != f.machine || typed.Details["terminal_session_id"] != "terminal_1" {
+		t.Fatalf("the report lacks the terminal: %+v", typed)
+	}
 	if status := post(`{"tool":"machine_list","outcome":"ok","duration_ms":0}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
 	for name, body := range map[string]string{"not a tool name": `{"tool":"rm -rf /","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"fine","duration_ms":1}`,
+		"text as an ID":     `{"tool":"exec","outcome":"ok","duration_ms":1,"terminal_session_id":"rm -rf /"}`,
 		"negative duration": `{"tool":"exec","outcome":"ok","duration_ms":-1}`, "no duration": `{"tool":"exec","outcome":"ok"}`,
 		"extra field": `{"tool":"exec","outcome":"ok","duration_ms":1,"arguments":{"command":"secret"}}`, "long name": `{"tool":"exec","outcome":"ok","duration_ms":1,"client_name":"` + strings.Repeat("a", 129) + `"}`} {
 		if status := post(body, f.cliToken); status != http.StatusBadRequest {
@@ -560,10 +593,10 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 		t.Errorf("report without sign-in = %d, want 401", status)
 	}
 	events := f.events("mcp.tool.called")
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("events = %+v", events)
 	}
-	denied := events[1]
+	denied := events[2]
 	if denied.Details["tool"] != "exec" || denied.Details["source"] != "local" || denied.Details["client_name"] != "Claude Desktop" || denied.Result != "denied" || denied.Details["duration_ms"] == nil {
 		t.Fatalf("local call event = %+v", denied)
 	}

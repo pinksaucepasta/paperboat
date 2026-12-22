@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,12 +44,12 @@ func networkTools() []Tool {
 			}),
 		New(Tool{Name: "service_publish", Title: "Publish a service", Toolset: "network", Kind: Change, OpenWorld: true, Scope: connectScope,
 			Description: "Give a machine's port, or a host on its local network, a private name. The people the policy allows can reach it. Needs the person's approval."}, nil,
-			func(in servicePublishInput) string {
+			func(in servicePublishInput, names Names) string {
 				ports := ""
 				if in.Ports != "" {
-					ports = " (ports " + in.Ports + ")"
+					ports = " (ports " + strconv.Quote(in.Ports) + ")"
 				}
-				return fmt.Sprintf("Publish %s%s on %s as the service %s: you, and people your policy allows, can then reach it.", in.Target, ports, in.Machine, in.Name)
+				return fmt.Sprintf("Publish %q%s on %s as the service %q: you, and people your policy allows, can then reach it.", in.Target, ports, names.Machine(in.Machine), in.Name)
 			},
 			func(ctx context.Context, c *Caller, in servicePublishInput) (any, error) {
 				kind, port, target, err := machineservices.ParseTarget(in.Target)

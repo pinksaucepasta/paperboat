@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/spf13/cobra"
 )
 
@@ -276,6 +277,14 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout()+5*time.Minute)
 	defer cancel()
 	_, err := resetAdminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
+	if errors.Is(err, adminapi.ErrUnavailable) && hostruntimecmd.NoSystemd() && !neverInstalled() {
+		// A container without an init has no service until something starts it (recipePair): a pairing that failed
+		// before `pb daemon --foreground` was told to reset, and the reset said only that nothing runs.
+		configPath, _ := command.Flags().GetString("config")
+		if err = startContainerSupervisor(ctx, configPath); err == nil {
+			_, err = resetAdminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
+		}
+	}
 	var service *adminapi.Error
 	var refusal *adminclient.Refusal
 	var rerun adminclient.RerunExit

@@ -329,10 +329,29 @@ download_sums() {
   download "$release_url/SHA256SUMS.sig" 60 65536 "$temporary/SHA256SUMS.sig" || { say "pb installer: could not download SHA256SUMS.sig for $version"; return 1; }
 }
 run_step "Downloading the signed checksums of release $version" download_sums || exit 1
-command -v ssh-keygen >/dev/null 2>&1 || install_ssh_keygen || fail "ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun"
-command -v ssh-keygen >/dev/null 2>&1 || fail "ssh-keygen is still missing after installing OpenSSH"
-printf '%s\n' "$allowed_signers" > "$temporary/allowed_signers"
-ssh-keygen -Y verify -f "$temporary/allowed_signers" -I paperboat-release -n paperboat-release -s "$temporary/SHA256SUMS.sig" < "$temporary/SHA256SUMS" > /dev/null 2>&1 || fail "the release signature on SHA256SUMS is not valid (needs ssh-keygen from OpenSSH 8.0 or newer); nothing was installed"
+signature_with_ssh_keygen() {
+  printf '%s\n' "$allowed_signers" > "$temporary/allowed_signers"
+  ssh-keygen -Y verify -f "$temporary/allowed_signers" -I paperboat-release -n paperboat-release -s "$temporary/SHA256SUMS.sig" < "$temporary/SHA256SUMS" > /dev/null 2>&1
+}
+# The same check without ssh-keygen, which a container run as an ordinary user cannot install, and which refuses to run
+# for a user id without an account (docker run --user). Nothing in the signature file is trusted: the signed text
+# (OpenSSH PROTOCOL.sshsig) and the key are built here, and only the 64 signature bytes at its end are read from it.
+signature_with_openssl() {
+  printf '%s\n' "${allowed_signers##* }" | openssl base64 -d -A > "$temporary/key.raw" &&
+    { printf '\060\052\060\005\006\003\053\145\160\003\041\000' && tail -c 32 "$temporary/key.raw"; } > "$temporary/signer.der" &&
+    sed '/^-----/d' "$temporary/SHA256SUMS.sig" > "$temporary/signature.base64" &&
+    openssl base64 -d -in "$temporary/signature.base64" -out "$temporary/signature.blob" &&
+    tail -c 64 "$temporary/signature.blob" > "$temporary/signature.raw" &&
+    openssl dgst -sha512 -binary -out "$temporary/sums.sha512" "$temporary/SHA256SUMS" &&
+    { printf 'SSHSIG\000\000\000\021paperboat-release\000\000\000\000\000\000\000\006sha512\000\000\000\100' && cat "$temporary/sums.sha512"; } > "$temporary/signed.raw" &&
+    openssl pkeyutl -verify -pubin -keyform DER -inkey "$temporary/signer.der" -rawin -in "$temporary/signed.raw" -sigfile "$temporary/signature.raw"
+}
+can_use_openssl() { command -v openssl >/dev/null 2>&1 && command -v tail >/dev/null 2>&1; }
+if ! command -v ssh-keygen >/dev/null 2>&1; then
+  if [ "$(id -u)" -ne 0 ] && [ -z "$SUDO" ] && can_use_openssl; then :
+  else install_ssh_keygen || can_use_openssl || fail "ssh-keygen is required to verify the release signature and could not be installed here; install OpenSSH (openssh-client) and rerun"; fi
+fi
+signature_with_ssh_keygen || { can_use_openssl && signature_with_openssl > /dev/null 2>&1; } || fail "the release signature on SHA256SUMS is not valid, or neither ssh-keygen (OpenSSH 8.0 or newer) nor openssl (3.0 or newer) can check it here; nothing was installed"
 [ "$(sed -n 1p "$temporary/SHA256SUMS")" = "# paperboat-release $version" ] || fail "SHA256SUMS is signed for a different release than $version"
 product_sha=$(awk -v a="$asset" '$2 == a { print $1; n++ } END { if (n != 1) exit 1 }' "$temporary/SHA256SUMS") || fail "SHA256SUMS does not list $asset exactly once"
 [ "${#product_sha}" -eq 64 ] || fail "published product digest is invalid"

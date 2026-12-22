@@ -23,8 +23,8 @@ func workspaceTools() []Tool {
 			Description: "Show a team's members with their roles, its machines and its open invitations. overview lists the teams."}, nil, nil, getTeam),
 		New(Tool{Name: "team_invite", Title: "Invite to a team", Toolset: "team", Kind: Change, OpenWorld: true, Scope: connectScope,
 			Description: "Invite a person to a team by email, as a member. They get an email. Needs the person's approval."}, nil,
-			func(in teamInviteInput) string {
-				return "Invite " + in.Email + " to the team " + in.Team + ". As a member they get what the team's policy gives members, and a seat may be billed."
+			func(in teamInviteInput, names Names) string {
+				return "Invite " + strconv.Quote(in.Email) + " to " + names.team(in.Team) + ". As a member they get what the team's policy gives members, and a seat may be billed."
 			}, inviteToTeam),
 		New(Tool{Name: "policy_get", Title: "Show the access policy", Toolset: "policy",
 			Description: "Show the workspace's access policy: who may do what on which machine, tunnel, preview and service. People change it in the console or with pb policy."}, nil, nil,

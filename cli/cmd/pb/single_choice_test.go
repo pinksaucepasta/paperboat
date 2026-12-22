@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,6 +102,10 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 		"machines, none":            {nil, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeMachines(c) }, "Machines"},
 		"machine without any right": {nil, nil, func(c *cobra.Command, client *api.Client) error { return machineMenu(c, client, stranger) }, "theirs"},
 		"machine to reach only":     {nil, nil, func(c *cobra.Command, client *api.Client) error { return machineMenu(c, client, reachOnly) }, "theirs"},
+		"share, nothing to share yet": {nil, nil, func(c *cobra.Command, _ *api.Client) error {
+			c.Context().Value(homeDataKey{}).(*homeData).keepRows("share", shareData{filters: url.Values{}})
+			return actionShare(c)
+		}, "Share another port"},
 		"home, signed out": {nil, nil, func(c *cobra.Command, _ *api.Client) error {
 			_, err := homeDependenciesOf(c.Context()).menu(homeMenu(c, &homeData{command: c, view: homeView{loaded: true, err: config.ErrNoCredentials}}, false, ""))
 			return err
@@ -121,9 +126,12 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 				data[path] = value
 			}
 			client := emptyAccountServer(t, data)
-			command.SetContext(withHomeDependencies(command.Context(), func(d *homeDependencies) {
-				d.backend = func(*cobra.Command) (*api.Client, error) { return client, nil }
-			}))
+			backend := func(*cobra.Command) (*api.Client, error) { return client, nil }
+			previews := defaultPreviewDependencies()
+			previews.client = backend
+			command.SetContext(context.WithValue(command.Context(), previewDependenciesKey{}, previews))
+			command.SetContext(withTunnelDependencies(command.Context(), func(d *tunnelDependencies) { d.client = backend }))
+			command.SetContext(withHomeDependencies(command.Context(), func(d *homeDependencies) { d.backend = backend }))
 			view := homeView{loaded: true, favorites: favoriteSet{}, machines: test.machines}
 			command.SetContext(context.WithValue(command.Context(), homeDataKey{}, &homeData{command: command, client: client, view: view}))
 			if err := test.open(command, client); err != nil && !interactiveCanceled(err) {
@@ -145,8 +153,9 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 	}
 	// The rows of the screens that are a plain list of rows.
 	for name, items := range map[string][]selector.Item{
-		"exit node, none offered":       exitItems(nil, exitnode.Status{State: exitnode.Off}),
-		"exit node, in use but gone":    exitItems(nil, exitnode.Status{State: exitnode.NotAllowed, MachineID: "m1", Machine: "homelab"}),
+		"exit node, none offered":       exitItems(nil, exitnode.Status{State: exitnode.Off}, ""),
+		"exit node, this computer":      exitItems(nil, exitnode.Status{State: exitnode.Off}, "self"),
+		"exit node, in use but gone":    exitItems(nil, exitnode.Status{State: exitnode.NotAllowed, MachineID: "m1", Machine: "homelab"}, ""),
 		"service without a right to it": serviceMenuItems(api.Service{Kind: machineservices.KindHost, Address: "127.100.128.5", FQDN: "nas.homelab.example.test"}),
 		"link of another computer":      linkItems(shareLink{kind: "preview", url: "https://a.example.test"}),
 		"session of a teammate":         homeSessionActions(api.TerminalSession{State: "running"}),

@@ -166,12 +166,12 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 md:w-60 md:bg-surface md:px-2.5"
+        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 lg:w-60 lg:bg-surface lg:px-2.5"
         aria-label="Search"
       >
         <MagnifyingGlassIcon className="size-4" />
-        <span className="hidden flex-1 text-left md:inline">Search</span>
-        <Kbd className="hidden md:inline-flex">{shortcut}</Kbd>
+        <span className="hidden flex-1 text-left lg:inline">Search</span>
+        <Kbd className="hidden lg:inline-flex">{shortcut}</Kbd>
       </button>
       <CommandDialog
         open={state.open}

@@ -37,6 +37,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
@@ -229,8 +230,14 @@ var newUnixHost = defaultUnixHost
 
 // withLoginUserSteps runs the login user's uninstall steps with h.binary.
 func (h unixHost) withLoginUserSteps() unixHost {
-	h.stopSessions = stopSessionsAsLoginUser(h.binary)
-	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	binary := h.binary
+	if usermode.Enabled() { // no root install, so no service binary: the pb that uninstalls is the login user's own
+		if self, err := os.Executable(); err == nil {
+			binary = self
+		}
+	}
+	h.stopSessions = stopSessionsAsLoginUser(binary)
+	h.cleanHome = cleanHomeAsLoginUser(binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	return h
 }
 

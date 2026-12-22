@@ -91,7 +91,7 @@ func TestApprovedFilesAcceptsOnlyTheSealedList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authorization := server.Authorization{RequestID: "request_1", RequestHash: digest}
+	authorization := server.Authorization{RequestID: "request_1", RequestHash: digest, ApprovedFiles: 2, ApprovedBytes: 3}
 	batch := func() server.CreateFileTransferRequest {
 		return server.CreateFileTransferRequest{SealedManifest: sealed, ManifestKey: slices.Clone(manifestKey),
 			Files: []hosttransfer.File{{Basename: "a.txt", Size: 1, SHA256: one}, {Basename: "b.txt", Size: 2, SHA256: two}}}
@@ -113,5 +113,11 @@ func TestApprovedFilesAcceptsOnlyTheSealedList(t *testing.T) {
 		if approvedFiles(authorization, request) {
 			t.Errorf("%s: admitted", name)
 		}
+	}
+	// The list is the sender's own, but the person approved another number of files or another size.
+	fewer, smaller := authorization, authorization
+	fewer.ApprovedFiles, smaller.ApprovedBytes = 1, 2
+	if approvedFiles(fewer, batch()) || approvedFiles(smaller, batch()) {
+		t.Error("more files or bytes than approved were admitted")
 	}
 }

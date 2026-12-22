@@ -3,21 +3,26 @@ package daemoncmd
 import (
 	"fmt"
 	"io"
+	"os"
+	"os/user"
+	"strconv"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
 
 // maxMachineProofRequest bounds what paperboatd may hand `__userdir machine-proof` on stdin.
 const maxMachineProofRequest = 64 << 10
 
-// userDirCommand is pb daemon __userdir ensure|wipe|machine-proof|home-cleanup (contract B8): the work inside user/ that
+// userDirCommand is pb daemon __userdir ensure|wipe|machine-proof|home-cleanup|agent-skill (contract B8): the work inside user/ that
 // paperboatd needs, run as the login user, because paperboatd as root never opens a path inside user/.
 func userDirCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:           "__userdir ensure|wipe|machine-proof|home-cleanup",
+		Use:           "__userdir ensure|wipe|machine-proof|home-cleanup|agent-skill|authorized-keys",
 		Hidden:        true,
 		Args:          commandArgs(cobra.ExactArgs(1)),
 		SilenceUsage:  true,
@@ -33,6 +38,23 @@ func userDirCommand() *cobra.Command {
 				return statedir.UserDirWipe()
 			case "home-cleanup":
 				return hostinstall.CleanUserHome()
+			case "agent-skill": // pb install names what it added; the daemon writes it at every start
+				folders, err := syncAgentSkill(command)
+				for _, folder := range folders {
+					fmt.Fprintln(command.OutOrStdout(), folder)
+				}
+				return err
+			case "authorized-keys": // sshd's AuthorizedKeysCommand (hostruntimecmd.prepareUserSSHD)
+				account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+				if err != nil {
+					return err
+				}
+				keys, err := managedssh.OwnAuthorizedKeys(account.HomeDir, uint32(os.Geteuid()))
+				if err != nil {
+					return err
+				}
+				_, err = command.OutOrStdout().Write(keys)
+				return err
 			case "machine-proof":
 				request, err := io.ReadAll(io.LimitReader(command.InOrStdin(), maxMachineProofRequest))
 				if err != nil {
@@ -49,4 +71,18 @@ func userDirCommand() *cobra.Command {
 			}
 		},
 	}
+}
+
+// syncAgentSkill keeps pb's skill for AI agents in the login user's home, or out of it when the person turned it off.
+func syncAgentSkill(command *cobra.Command) ([]string, error) {
+	cfg, err := loadDaemonConfig(command)
+	if err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	folders, _, err := agentskill.Sync(home, cfg.AgentSkill != "off")
+	return folders, err
 }

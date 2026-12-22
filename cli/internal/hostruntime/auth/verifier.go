@@ -119,8 +119,11 @@ type Claims struct {
 	// "receive" is an app's collection of files held for it: it may download, never create a batch.
 	TransferDirection string `json:"transfer_direction,omitempty"`
 	MaxBytes          int64  `json:"max_bytes,omitempty"`
-	CounterEpoch      string `json:"counter_epoch,omitempty"`
-	Confirmation      *struct {
+	// ApprovedFiles and ApprovedBytes are the number of files and total size a teammate approved; RequestHash names their list.
+	ApprovedFiles int    `json:"approved_files,omitempty"`
+	ApprovedBytes int64  `json:"approved_bytes,omitempty"`
+	CounterEpoch  string `json:"counter_epoch,omitempty"`
+	Confirmation  *struct {
 		JKT string `json:"jkt"`
 	} `json:"cnf,omitempty"`
 }

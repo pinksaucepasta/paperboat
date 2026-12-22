@@ -324,7 +324,8 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 
 ## Hosted MCP
 
-Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
+MCP clients that sign in with OAuth (claude.ai, ChatGPT, Claude Code, Codex, Cursor, VS Code and the others listed in
+`console/lib/mcp-agents.ts`) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
 the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
 apps and ENV stay in `pb mcp` on the person's computer, and so does what a terminal shows: hosted, `session_list` answers
@@ -346,6 +347,21 @@ dashboard (production environment):
 Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the WorkOS API key and client ID must already be
 set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
 domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
+
+### Agents without a browser
+
+An agent in CI or on a server sends an API token (console: Access → API tokens) instead of signing in:
+
+```
+Authorization: Bearer pbat_…
+```
+
+The token is what it is on the API. Each request a tool makes goes through the API's own token check again
+(`mcpTokenRoutes`), so its workspace, scope, expiry and revocation decide, per request, and never more is allowed than
+with the same token on `/v1`. Routes that take only a browser session stay closed. The toolset switches below belong to a
+sign-in and do not apply. A call that needs the person's approval is refused (`approval_needs_sign_in`), because a token
+has nobody to ask. That refusal holds on `/v1/mcp` only: whoever holds the token can call `/v1` directly, where nothing asks
+for approval, so give it only the machines and permissions the agent needs. Activity names the token, and revoking it ends the agent's access with the next request.
 
 ### What an agent may do
 

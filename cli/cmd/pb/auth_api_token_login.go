@@ -148,6 +148,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 			return browserLoginFailure{message: "Signed in with the API token, but this computer could not be added: " + err.Error() + ". Run the same pb login again to retry.", cause: err}
 		}
 	}
+	noteAgentSkill(cfg, c.ErrWriter)
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, map[string]any{"signed_in": true, "with_api_token": true, "account": config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}})
 	}

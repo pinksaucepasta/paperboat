@@ -204,6 +204,12 @@ func TestInboxNamesSenderAndFiles(t *testing.T) {
 	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from ana@example.test · expires ") {
 		t.Errorf("row = %+v", row)
 	}
+	other := request
+	other.FileCount, other.TotalBytes = 1, 1<<20
+	other.Name(request.Files)
+	if got := inboxFilesSummary(other); got != "1 file, "+transferSize(1<<20)+" declared, but the file list differs" {
+		t.Errorf("a list that is not what was declared reads %q", got)
+	}
 	script, command := teamsScript(t, &covR2HomeCAPI{}, menuStep{pick: "details"}, menuStep{pick: "approve"})
 	if err := answerInboxRequest(command, nil, request, "ana@example.test"); err != nil {
 		t.Fatal(err)

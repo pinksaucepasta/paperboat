@@ -46,9 +46,8 @@ func TestDoctorReportsPendingBrowserTrust(t *testing.T) {
 	}
 }
 
-// A container running pb daemon --foreground has no machine guard by design: pb doctor passes the check instead of
-// telling the owner to run pb install (G-12 Linux containers, build 68e3551afe).
-func TestDoctorPassesTheGuardCheckInContainerMode(t *testing.T) {
+// pb run where no service is installed or running: nothing to report about the guard.
+func TestDoctorPassesTheGuardCheckWithoutAnInstall(t *testing.T) {
 	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
 		d.guardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
 			return machineguard.RuntimeStatus{}, errors.New("connect: no such file")
@@ -56,8 +55,8 @@ func TestDoctorPassesTheGuardCheckInContainerMode(t *testing.T) {
 		d.guardNotExpected = func() bool { return true }
 	})
 	check := probeDoctorGuardVersion(ctx)
-	if check.Status != doctorpkg.StatusPass || check.Fix != "" || !strings.Contains(check.Summary, "container") {
-		t.Fatalf("container mode check: %+v", check)
+	if check.Status != doctorpkg.StatusPass || check.Fix != "" || !strings.Contains(check.Summary, "not installed here") {
+		t.Fatalf("check without an install: %+v", check)
 	}
 }
 
@@ -73,5 +72,18 @@ func TestDoctorFailsWhileGuardProtectionIsMissing(t *testing.T) {
 		if !strings.Contains(reason, "\n") && !strings.Contains(check.Summary, reason) {
 			t.Fatalf("summary %q does not name %q", check.Summary, reason)
 		}
+	}
+}
+
+// A container without root: pb doctor names a caller the guard refused and how other programs trust the certificate, instead of advising a retry that cannot work.
+func TestDoctorExplainsAGuardWithoutRoot(t *testing.T) {
+	status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test", CABundle: "/state/ca-certificates.crt"}
+	check := probeDoctorGuardVersion(withGuardStatus(status, nil))
+	if check.Status != doctorpkg.StatusPass || !strings.Contains(check.Summary, "SSL_CERT_FILE=/state/ca-certificates.crt") {
+		t.Fatalf("trust: %+v", check)
+	}
+	status.Refused = "a program of user id 33 was kept from 127.100.1.2:443: because"
+	if check := probeDoctorGuardVersion(withGuardStatus(status, nil)); check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "user id 33") {
+		t.Fatalf("refused caller: %+v", check)
 	}
 }

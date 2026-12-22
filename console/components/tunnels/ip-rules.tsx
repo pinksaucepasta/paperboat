@@ -18,18 +18,15 @@ import { useShellState } from "@/lib/use-shell-state"
 /** A tunnel's or preview's IP rules: who may reach it by address, checked by the edge before your app. */
 export function IpRules({ kind, id }: { kind: "tunnel" | "preview"; id: string }) {
   const query = useApiQuery(ipRulesQuery(kind, id))
-  if (query.isError)
-    return (
-      <Section title="IP rules">
-        <LoadError what="IP rules" error={query.error} retry={() => query.refetch()} />
-      </Section>
-    )
+  const loading = (
+    <div className="flex h-12 items-center border-b border-divider">
+      <Skeleton className="h-4 w-48" />
+    </div>
+  )
   if (!query.data)
     return (
       <Section title="IP rules">
-        <div className="flex h-12 items-center border-b border-divider">
-          <Skeleton className="h-4 w-48" />
-        </div>
+        {query.isError ? <LoadError what="IP rules" error={query.error} retry={() => query.refetch()} instead={loading} /> : loading}
       </Section>
     )
   // A saved list remounts the form, so its draft starts from what the server holds.

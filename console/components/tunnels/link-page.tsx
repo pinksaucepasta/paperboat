@@ -3,7 +3,7 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Fragment, type ReactNode } from "react"
-import { useMachine } from "@/lib/api"
+import { ApiError, useMachine } from "@/lib/api"
 import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Detail } from "@/components/machine-overview"
@@ -86,10 +86,13 @@ export function LinkActions({ href }: { href: string }) {
   )
 }
 
-/** "on homelab", linked to that machine's tab; a placeholder until its name is known, so the line below stays put. */
+/** "on homelab", linked to that machine's tab; a placeholder until its name is known, and
+ *  "a machine" when it could not be read, so what is below stays put. */
 export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
-  const { data: machine, isPending } = useMachine(id)
-  if (!machine)
+  const { data: machine, isPending, error } = useMachine(id)
+  // Not found: a machine that is gone or not shared with you, so nothing is said about it.
+  const unread = error && !(error instanceof ApiError && error.status === 404)
+  if (!machine && !unread)
     return isPending && id ? (
       <span className="whitespace-nowrap">
         on <Skeleton className="inline-block h-3 w-16 align-middle" />
@@ -99,10 +102,10 @@ export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels"
     <span>
       on{" "}
       <Link
-        href={`/machines/${encodeURIComponent(machine.id)}/${tab}`}
+        href={`/machines/${encodeURIComponent(id)}/${tab}`}
         className="text-foreground underline-offset-4 hover:underline"
       >
-        {machine.alias}
+        {machine?.alias ?? "a machine"}
       </Link>
     </span>
   )

@@ -497,6 +497,7 @@ authenticator
 authenticode
 authkit
 authoritative
+authorities
 authority
 authority_binding
 authority_conflict
@@ -831,6 +832,7 @@ bytes_sent
 bytes_up
 bytes_written
 ca
+ca-certificates
 ca_pem
 ca_pickup_done
 ca_revocation_pending
@@ -854,6 +856,7 @@ callback_origin
 called
 caller
 caller_canceled
+callers
 came
 can
 can't
@@ -3811,6 +3814,7 @@ loss_pct
 loss_percent
 loss_timer
 lost
+low_ports_refused
 lower
 lower_latency
 lowercase
@@ -4801,6 +4805,7 @@ output_key_lag
 output_stream_open_failed
 output_symlink
 outside
+outside_container
 outside_recipe_reach
 outside_token_scope
 outside_validity

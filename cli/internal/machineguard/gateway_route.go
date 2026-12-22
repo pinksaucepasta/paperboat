@@ -15,6 +15,9 @@ import (
 // maxGatewayAttributions bounds the connections being attributed at once; more are closed.
 const maxGatewayAttributions = 64
 
+// handedOver marks a listener whose descriptor is the daemon's end of a socket pair (response.Handoff).
+type handedOver interface{ handedOver() }
+
 func (s *sharedGateway) serve() {
 	defer safego.Report()
 	for {

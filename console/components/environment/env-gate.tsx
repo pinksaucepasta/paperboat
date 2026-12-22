@@ -28,7 +28,14 @@ export function EnvGate({ title, children }: { title?: string; children: React.R
   if (!workspace || !me.data || vault.isPending) return <EnvUnlock loading title={title} />
   // Only before the first answer: a refetch that fails (focus, a 429) must not replace a form being typed in.
   if (vault.isError && vault.data === undefined) {
-    return <LoadError what="your variables" error={vault.error} retry={() => vault.refetch()} />
+    return (
+      <LoadError
+        what="your variables"
+        error={vault.error}
+        retry={() => vault.refetch()}
+        instead={<EnvUnlock loading title={title} />}
+      />
+    )
   }
   if (!vault.data) return <EnvVaultSetup />
   if (!unlocked) return <EnvUnlock title={title} />

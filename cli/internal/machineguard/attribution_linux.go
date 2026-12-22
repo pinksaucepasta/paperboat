@@ -142,6 +142,7 @@ func parseInetDiagMessage(data []byte) (socketOwner, error) {
 		UID:         binary.NativeEndian.Uint32(data[64:]),
 		Established: data[1] == tcpEstablished,
 		Live:        livePeerState(data[1]),
+		Inode:       binary.NativeEndian.Uint32(data[68:]),
 	}, nil
 }
 

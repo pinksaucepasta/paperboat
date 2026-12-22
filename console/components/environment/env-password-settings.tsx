@@ -75,8 +75,8 @@ function Locked() {
   return (
     <>
       <EnvGate title="Unlock your variables to change the password or the recovery code.">{null}</EnvGate>
-      {/* Most accounts have a password, so it holds its place while that is read. */}
-      {(vault.isPending || vault.data) && (
+      {/* Most accounts have a password, so it holds its place while that is read, or could not be. */}
+      {vault.data !== null && (
         <Section title="Password">
           <SettingRow
             label="Lost the password and the recovery code?"

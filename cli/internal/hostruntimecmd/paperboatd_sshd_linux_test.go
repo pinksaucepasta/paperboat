@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func stubForegroundSSHD(t *testing.T, listening bool, installed bool, osRelease 
 		if name == "sudo" && len(args) > 1 {
 			name, args = args[1], args[2:]
 		}
-		if name == "apk" || name == "apt-get" && len(args) > 0 && args[0] == "install" {
+		if name == "apk" || name == "apt-get" && len(args) > 0 && slices.Contains(args, "install") {
 			installed = true
 		}
 		return nil
@@ -66,7 +67,7 @@ func TestForegroundSSHDInstallsOpenSSHNonInteractivelyWhenMissing(t *testing.T) 
 func TestSSHServerInstallCommandsAreNonInteractive(t *testing.T) {
 	commands, environment, err := sshServerInstallCommands(osReleaseIDsFrom(t, "ID=ubuntu\nID_LIKE=debian\n"))
 	if err != nil || len(commands) != 2 || !reflect.DeepEqual(environment, []string{"DEBIAN_FRONTEND=noninteractive"}) ||
-		!strings.Contains(strings.Join(commands[1], " "), "install -y") {
+		!strings.Contains(strings.Join(commands[1], " "), "DPkg::Lock::Timeout=120 install -y") {
 		t.Fatalf("ubuntu plan = %q, %q, %v", commands, environment, err)
 	}
 	if commands, _, err := sshServerInstallCommands(osReleaseIDsFrom(t, "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n")); err != nil || commands[0][0] != "dnf" || commands[0][2] != "-y" {
@@ -129,7 +130,7 @@ func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
 
 	stubForegroundSSHD(t, false, false, "ID=debian\n")
 	if _, err := prepareForegroundSSHD(context.Background(), target, &bytes.Buffer{}); err == nil ||
-		!strings.Contains(err.Error(), "DEBIAN_FRONTEND=noninteractive apt-get install -y") {
+		!strings.Contains(err.Error(), "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y") {
 		t.Fatalf("user without sudo: %v; want the exact install command", err)
 	}
 }

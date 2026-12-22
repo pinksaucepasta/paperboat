@@ -86,6 +86,69 @@ export function ServicesView({ machine }: { machine?: Machine }) {
     </Button>
   )
 
+  const table = (
+    <table className="w-full table-fixed text-sm">
+      <colgroup>
+        <col />
+        <col className="w-[52%] sm:w-[34%]" />
+        <col className="hidden w-[18%] md:table-column" />
+        {!machine && <col className="hidden w-[14%] lg:table-column" />}
+        {team && <col className="hidden w-[14%] lg:table-column" />}
+        <col className="w-12" />
+      </colgroup>
+      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <th>
+            <span className="inline-flex items-center gap-1">
+              <span className="trim-cap">Service</span>
+              <InfoTip label="About services">
+                {meaning} Port names are now services.
+              </InfoTip>
+            </span>
+          </th>
+          <th>
+            <span className="inline-flex items-center gap-1">
+              <span className="trim-cap">Address</span>
+              <InfoTip label="About addresses">
+                The 127.100 address works in every app on your computers. The name is the same service in your
+                browser, with HTTPS.
+              </InfoTip>
+            </span>
+          </th>
+          <th className="hidden md:table-cell">Ports</th>
+          {!machine && <th className="hidden lg:table-cell">Machine</th>}
+          {team && <th className="hidden lg:table-cell">Published by</th>}
+          <th aria-label="Actions" />
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-divider border-b border-divider">
+        {!items && (
+          <TableRowsSkeleton
+            rows={lastRows || 5}
+            list={machine ? undefined : "services:{workspace}:"}
+            columns={[
+              { bar: "w-24", second: "w-28" },
+              // The address over the name; in the whole workspace's list most services have only the name.
+              machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" },
+              { className: "hidden md:table-cell", bar: "w-20" },
+              !machine && { className: "hidden lg:table-cell", bar: "w-16" },
+              team && { className: "hidden lg:table-cell", bar: "w-20" },
+              { empty: true },
+            ]}
+          />
+        )}
+        {items?.map((service) => (
+          <Row
+            key={service.id}
+            service={service}
+            machine={machine}
+            team={team}
+            onOpen={() => setOpen(service.id)}
+          />
+        ))}
+      </tbody>
+    </table>
+  )
   const form = (empty: boolean) => (
     <div className="flex flex-col gap-3">
       {empty ? (
@@ -105,68 +168,12 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             {publish}
           </ListToolbar>
           <div>
-            <table className="w-full table-fixed text-sm">
-              <colgroup>
-                <col />
-                <col className="w-[52%] sm:w-[34%]" />
-                <col className="hidden w-[18%] md:table-column" />
-                {!machine && <col className="hidden w-[14%] lg:table-column" />}
-                {team && <col className="hidden w-[14%] lg:table-column" />}
-                <col className="w-12" />
-              </colgroup>
-              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                  <th>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="trim-cap">Service</span>
-                      <InfoTip label="About services">
-                        {meaning} Port names are now services.
-                      </InfoTip>
-                    </span>
-                  </th>
-                  <th>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="trim-cap">Address</span>
-                      <InfoTip label="About addresses">
-                        The 127.100 address works in every app on your computers. The name is the same service in your
-                        browser, with HTTPS.
-                      </InfoTip>
-                    </span>
-                  </th>
-                  <th className="hidden md:table-cell">Ports</th>
-                  {!machine && <th className="hidden lg:table-cell">Machine</th>}
-                  {team && <th className="hidden lg:table-cell">Published by</th>}
-                  <th aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider border-b border-divider">
-                {list.isPending && (
-                  <TableRowsSkeleton
-                    rows={lastRows || 5}
-                    list={machine ? undefined : "services:{workspace}:"}
-                    columns={[
-                      { bar: "w-24", second: "w-28" },
-                      // The address over the name; in the whole workspace's list most services have only the name.
-                      machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" },
-                      { className: "hidden md:table-cell", bar: "w-20" },
-                      !machine && { className: "hidden lg:table-cell", bar: "w-16" },
-                      team && { className: "hidden lg:table-cell", bar: "w-20" },
-                      { empty: true },
-                    ]}
-                  />
-                )}
-                {items?.map((service) => (
-                  <Row
-                    key={service.id}
-                    service={service}
-                    machine={machine}
-                    team={team}
-                    onOpen={() => setOpen(service.id)}
-                  />
-                ))}
-              </tbody>
-            </table>
-            {list.isError && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
+            {list.isError && !items ? (
+              <LoadError what="services" error={list.error} retry={() => list.refetch()} instead={table} />
+            ) : (
+              table
+            )}
+            {list.isError && items && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
             {items?.length === 0 && (
               <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>
             )}

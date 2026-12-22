@@ -95,7 +95,7 @@ func openExistingOpenSSHConfigDirectory(home string, ownerUID uint32) (int, func
 	if err := validateOwnedDirectory(directory, ownerUID, true); err != nil {
 		return -1, func() {}, err
 	}
-	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	fd, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return -1, func() {}, err
 	}
@@ -372,7 +372,7 @@ func openSSHConfigDirectory(home string, ownerUID uint32) (int, func(), error) {
 	if err := validateOwnedDirectory(directory, ownerUID, true); err != nil {
 		return -1, func() {}, err
 	}
-	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	fd, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return -1, func() {}, err
 	}

@@ -25,7 +25,7 @@ const longValue = "tunnel-with-a-long-name-" + "0123456789abcdef".repeat(12)
 const approval = (id, state, over = {}) => ({
   id, mcp_client_id: "c2", client_id: cursor.client_id, tool: "tunnel_delete",
   arguments: { workspace: "personal", tunnel: longValue, note: "line one\nline two", options: { keep_dns: true } },
-  question: "Delete the tunnel for good? Its address stops working.",
+  question: `Delete the tunnel "blog" (tunnel_7). Its address stops working for good.`,
   created_at: minutes(-2), expires_at: minutes(8), decided_at: state === "pending" ? null : minutes(-1), state, ...over,
 })
 const state = {
@@ -145,7 +145,7 @@ try {
   await page.goto(`${origin}/settings/agents`, { timeout: 120_000 })
   await page.getByText("No agents connected").waitFor(slow)
   const tiles = page.locator("[data-connect]")
-  check("empty: one tile per client (7)", (await tiles.count()) === 7, String(await tiles.count()))
+  check("empty: one tile per client (29)", (await tiles.count()) === 29, String(await tiles.count()))
   check("empty: no list and no Connect button in the heading", (await page.getByRole("button", { name: "Connect an agent" }).count()) === 0)
   check("sidebar: AI agents follows Access", /Access\s+AI agents/.test(await text(page.locator("[data-sidebar='content'], nav").first())))
   await both("agents-empty")
@@ -154,7 +154,7 @@ try {
   await tiles.filter({ hasText: "Claude Code" }).click()
   let dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Connect Claude Code" }).waitFor(slow)
-  check("claude code: numbered steps", (await dialog.locator("ol > li").count()) === 2)
+  check("claude code: one step", (await dialog.locator("ol > li").count()) === 1)
   check("claude code: the add command carries the server's address", (await text(dialog)).includes(`claude mcp add --transport http paperboat ${issuer}/v1/mcp`))
   check("claude code: the local install is offered", (await text(dialog)).includes("pb mcp install claude-code"))
   await both("connect-claude-code", false)
@@ -163,12 +163,16 @@ try {
   check("closing the dialog returns focus to the tile", await page.evaluate(() => document.activeElement?.getAttribute("data-connect") === "claude-code"))
   await tiles.filter({ hasText: "Cursor" }).click()
   dialog = page.getByRole("dialog")
-  await dialog.getByRole("heading", { name: "Connect Cursor" }).waitFor(slow)
+  await dialog.getByRole("heading", { name: "Connect Cursor (Grok Build)" }).waitFor(slow)
   check("cursor: mcp.json carries the address", (await text(dialog)).includes(`"url": "${issuer}/v1/mcp"`))
-  check("cursor: what the docs leave open links to them", (await dialog.getByRole("link", { name: "See Cursor’s docs" }).getAttribute("href")) === "https://cursor.com/docs/mcp")
+  check("cursor: links to its docs", (await dialog.getByRole("link", { name: "Docs" }).getAttribute("href")) === "https://docs.grok.com/build/agents-window/mcp")
   await both("connect-cursor", false)
   await dialog.getByRole("button", { name: "All agents" }).click()
-  check("the dialog's back button returns to the client list", (await dialog.locator("[data-connect]").count()) === 7)
+  await dialog.getByText("Another agent").click()
+  check("another agent: the API token gets only what is needed", (await text(dialog)).includes("only what the agent needs"))
+  await both("setup-another-agent", false)
+  await dialog.getByRole("button", { name: "All agents" }).click()
+  check("the dialog's back button returns to the client list", (await dialog.locator("[data-connect]").count()) === 29)
   await page.keyboard.press("Escape")
 
   // 3. Three agents.
@@ -178,14 +182,15 @@ try {
   await page.waitForFunction(() => document.querySelectorAll("[data-agent]").length === 3, null, slow)
   const row = (id) => page.locator(`[data-agent="${id}"]`)
   check("list: three rows, no tiles", (await page.locator("[data-agent]").count()) === 3 && (await page.locator("[data-connect]").count()) === 0)
-  check("list: read only agent", (await text(row("c1"))).includes("Claude Code") && (await text(row("c1"))).includes("Read only"))
+  check("list: read only agent", (await text(row("c1"))).includes("Claude Code (claude.ai)") && (await text(row("c1"))).includes("Read only"))
   check("list: agent with toolsets", (await text(row("c2"))).includes("Read, and: Machines, Tunnels"))
   check("list: unnamed agent is called by its client's host, never used", (await text(row("c3"))).includes("chatgpt.com") && (await text(row("c3"))).includes("never used"))
   check("list: full client id on hover", (await row("c1").locator("[title]").first().getAttribute("title")) === claudeCode.client_id)
   check("list: Connect an agent is in the heading", (await page.getByRole("button", { name: "Connect an agent" }).count()) === 1)
   await both("agents-three")
   await page.getByRole("button", { name: "Connect an agent" }).click()
-  check("Connect an agent opens the client tiles", (await page.getByRole("dialog").locator("[data-connect]").count()) === 7)
+  await both("connect-tiles", false)
+  check("Connect an agent opens the client tiles", (await page.getByRole("dialog").locator("[data-connect]").count()) === 29)
   await page.keyboard.press("Escape")
   await page.getByRole("dialog").waitFor({ state: "detached" })
 
@@ -202,7 +207,7 @@ try {
   await dialog.getByRole("checkbox", { name: /Previews/ }).click()
   await both("permissions", false)
   await dialog.getByRole("button", { name: "Save" }).click()
-  await dialog.getByRole("heading", { name: /Allow Claude Code this too/ }).waitFor(slow)
+  await dialog.getByRole("heading", { name: /Allow Claude Code \(claude\.ai\) this too/ }).waitFor(slow)
   check("confirm step: names what is being granted, nothing sent yet", (await text(dialog)).includes("Previews") && state.calls.patch.length === 0)
   await both("permissions-confirm", false)
   await dialog.getByRole("button", { name: "Allow", exact: true }).click()

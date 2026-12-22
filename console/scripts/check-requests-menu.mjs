@@ -37,6 +37,12 @@ const paged = (rows, params) => {
 const browser = await chromium.launch({ executablePath: CHROME })
 const ctx = await browser.newContext({ storageState: STATE, viewport: { width: 1280, height: 900 } })
 const page = await ctx.newPage()
+// The server renders the page with the account's own workspaces, fresh for 5 minutes, so the tab would not ask for them and
+// never see the stubbed team. With its clock 6 minutes ahead they are stale, and it reads them again as it opens.
+await page.addInitScript(() => {
+  const now = Date.now
+  Date.now = () => now() + 6 * 60_000
+})
 await ctx.route("**/api/v1/**", async (route) => {
   const url = new URL(route.request().url())
   const path = url.pathname.replace("/api/v1/", "")

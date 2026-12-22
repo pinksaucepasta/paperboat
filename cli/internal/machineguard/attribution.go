@@ -25,6 +25,7 @@ var (
 	errAttributionAmbiguous    = attributionError{"more than one connecting socket matches the connection"}
 	errAttributionInconsistent = attributionError{"the kernel answered for a different connection"}
 	errAttributionUnsupported  = attributionError{"only loopback TCP connections are attributed"}
+	errAttributionElsewhere    = attributionError{"no process of this container that this user may look at holds the connecting socket"}
 	errAttributionNoDaemon     = attributionError{"the connecting OS user has no Paperboat daemon on this computer"}
 )
 
@@ -46,6 +47,8 @@ type socketOwner struct {
 	// Live is a socket that still names its user: established or half-closed, not TIME_WAIT/CLOSED (which report
 	// uid 0). A client that wrote and half-closed before the proxy looked is Live but no longer Established.
 	Live bool
+	// Inode names the socket in /proc/<pid>/fd (Linux only): which process holds it (checkCaller).
+	Inode uint32
 }
 
 // lookupOwners asks the kernel which sockets have tuple. It returns every match.

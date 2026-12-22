@@ -277,8 +277,11 @@ type CredentialInput struct {
 	// TransferMode and MaxBytes bind a file_transfer credential: automatic carries the declared
 	// total as MaxBytes (the destination cuts a stream past it); unlimited has no bound and is
 	// refused by the destination over a Paperboat-hosted relay path.
-	TransferMode   string
-	MaxBytes       int64
+	TransferMode string
+	MaxBytes     int64
+	// ApprovedFiles and ApprovedBytes are the number of files and total size a teammate's request was approved with.
+	ApprovedFiles  int
+	ApprovedBytes  int64
 	RelayByteLimit int64
 	RelayCarriers  []string
 }
@@ -369,6 +372,8 @@ type CredentialClaims struct {
 	ResponderEndpointID    string   `json:"responder_endpoint_id,omitempty"`
 	TransferMode           string   `json:"transfer_mode,omitempty"`
 	MaxBytes               int64    `json:"max_bytes,omitempty"`
+	ApprovedFiles          int      `json:"approved_files,omitempty"`
+	ApprovedBytes          int64    `json:"approved_bytes,omitempty"`
 	RelayByteLimit         int64    `json:"relay_byte_limit,omitempty"`
 	RelayCarriers          []string `json:"relay_carriers,omitempty"`
 }
@@ -865,11 +870,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["expected_generation"], claims["route_generation"], claims["target_generation"] = input.ExpectedGeneration, input.RouteGeneration, input.TargetGeneration
 		claims["target_scheme"], claims["target_address"] = input.TargetScheme, input.TargetAddress
 	case "file_transfer":
-		if !validFileTransferApproval(input.RequestID, input.IdempotencyKey, input.RequestHash) {
+		if !validFileTransferApproval(input.RequestID, input.IdempotencyKey, input.RequestHash, input.ApprovedFiles, input.ApprovedBytes) {
 			return "", errors.New("file transfer approval bindings are invalid")
 		}
 		if input.RequestID != "" {
 			claims["request_id"], claims["idempotency_key"], claims["request_hash"] = input.RequestID, input.IdempotencyKey, input.RequestHash
+			claims["approved_files"], claims["approved_bytes"] = input.ApprovedFiles, input.ApprovedBytes
 		}
 		if input.MachineID == "" || input.UserID == "" || input.CLIClientSessionID == "" || !validFileSource(input.SourceMachineID, input.TransferDirection, input.TransferMode, input.OperationID, input.MaxBytes) {
 			return "", errors.New("machine transfer bindings are required")
@@ -1064,7 +1070,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "file_transfer":
-		if !validFileTransferApproval(claims.RequestID, claims.IdempotencyKey, claims.RequestHash) {
+		if !validFileTransferApproval(claims.RequestID, claims.IdempotencyKey, claims.RequestHash, claims.ApprovedFiles, claims.ApprovedBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 		if claims.MachineID == "" || claims.UserID == "" || claims.CLIClientSessionID == "" || !validFileSource(claims.SourceMachineID, claims.TransferDirection, claims.TransferMode, claims.OperationID, claims.MaxBytes) {
@@ -1097,11 +1103,11 @@ func validTransferMode(mode string, maxBytes int64) bool {
 	}
 }
 
-func validFileTransferApproval(requestID, batchID, digest string) bool {
+func validFileTransferApproval(requestID, batchID, digest string, files int, size int64) bool {
 	if requestID == "" && batchID == "" && digest == "" {
-		return true
+		return files == 0 && size == 0
 	}
-	return validFileTransferID(requestID, 256) && validFileTransferID(batchID, 128) && validPreviewLaunchHash(digest)
+	return files > 0 && size >= 0 && validFileTransferID(requestID, 256) && validFileTransferID(batchID, 128) && validPreviewLaunchHash(digest)
 }
 
 func validFileTransferID(value string, maximum int) bool {
