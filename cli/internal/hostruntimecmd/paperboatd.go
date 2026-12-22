@@ -676,8 +676,8 @@ func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArg
 // bindRecipe is recipeenv.Bind, waiting a few seconds for the recipe service of a paperboatd that has just started
 // (a container's first `pb pair` starts it and binds at once).
 func (d *paperboatd) bindRecipe(ctx context.Context, token, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, recipeStartWait)
-	defer cancel()
+	// The limit is for the wait alone: a pairing it cut off left the machine half added.
+	deadline := time.After(recipeStartWait)
 	ticker := time.NewTicker(recipeStartPoll)
 	defer ticker.Stop()
 	for {
@@ -687,6 +687,8 @@ func (d *paperboatd) bindRecipe(ctx context.Context, token, name string) error {
 		}
 		select {
 		case <-ctx.Done():
+			return err
+		case <-deadline:
 			return err
 		case <-ticker.C:
 		}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
@@ -557,24 +559,45 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	})
 }
 
+func runtimeStateRoot() (string, error) {
+	if stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); stateRoot != "" {
+		return stateRoot, nil
+	}
+	return helperconfig.DefaultStateRoot(os.Getenv)
+}
+
 func runtimeIdentityStore() (*identity.Store, error) {
-	stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
-	var err error
-	if stateRoot == "" {
-		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
-		if err != nil {
-			return nil, err
-		}
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		return nil, err
 	}
 	return identity.Open(identity.Config{StateRoot: stateRoot})
 }
 
-func configuredMachineID() (string, error) {
+// enrolledRegistration is this computer's registration once its enrollment finished, else os.ErrNotExist. The
+// registration is written before the runtime identity: a pairing killed between them left hostd starting without an
+// identity, ending the host child again and again, and no later pairing reached it.
+func enrolledRegistration() (identity.Registration, error) {
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		return identity.Registration{}, err
+	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
-		return "", err
+		return identity.Registration{}, err
 	}
 	registration, err := store.Registration()
+	if err != nil {
+		return identity.Registration{}, err
+	}
+	if _, err := os.Lstat(filepath.Join(stateRoot, enrollment.RuntimeIdentityFile)); err != nil {
+		return identity.Registration{}, err
+	}
+	return registration, nil
+}
+
+func configuredMachineID() (string, error) {
+	registration, err := enrolledRegistration()
 	if err != nil {
 		return "", err
 	}
