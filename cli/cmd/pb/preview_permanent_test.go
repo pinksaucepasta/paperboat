@@ -271,9 +271,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 		return err
 	}
 	lost := func(context.Context, preview.LeaseReader, string) error { return preview.ErrLeaseObserverTerminal }
-	var interrupt context.CancelFunc
-	ctrlC := func(ctx context.Context, _ preview.LeaseReader, _ string) error {
-		interrupt()
+	untilCtrlC := func(ctx context.Context, _ preview.LeaseReader, _ string) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -287,8 +285,8 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 		"the session ended first":   {lost, true, false, false},
 		"json":                      {watched, true, true, false},
 		"really lost":               {lost, false, false, false},
-		"Ctrl+C before the watch":   {ctrlC, true, false, true},
-		"Ctrl+C":                    {ctrlC, false, false, true},
+		"Ctrl+C before the watch":   {untilCtrlC, true, false, true},
+		"Ctrl+C":                    {untilCtrlC, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &permanentAPI{permanent: test.permanent}
@@ -333,7 +331,12 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			command.SetArgs(args)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			interrupt = cancel
+			if test.stopped {
+				command.SetOut(io.MultiWriter(&output, writerFunc(func(p []byte) (int, error) {
+					cancel() // Ctrl+C once the link is printed
+					return len(p), nil
+				})))
+			}
 			err = command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps))
 			// Handed to this computer's service, which serves on until the tunnel does, instead of ended here.
 			if handed := owners.count(http.MethodPatch) == 1; handed != test.permanent {
@@ -434,3 +437,7 @@ func TestTunnelCreateSendsTheHostHeader(t *testing.T) {
 		t.Fatal("a create with another Host resumes the first one")
 	}
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

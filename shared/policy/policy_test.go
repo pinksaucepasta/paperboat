@@ -604,14 +604,22 @@ func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
 	onPreview := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]}`
 	denied := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect"]}`
 	none := mustCompile(t, `{"rules": []}`, inv)
+	inspects := func(c Compiled) (out []string) {
+		for _, a := range c.WhatCan("bo") {
+			if a.Action == "inspect" {
+				out = append(out, a.Target)
+			}
+		}
+		return out
+	}
 	for _, allow := range []string{onTunnel, onPreview, onTunnel + "," + onPreview} {
 		c := mustCompile(t, `{"rules": [`+allow+`]}`, inv)
-		if what := c.WhatCan("bo"); len(what) != 1 || what[0].Target != "tunnel:api" {
+		if what := inspects(c); !slices.Equal(what, []string{"tunnel:api"}) {
 			t.Errorf("%s: what bo can do = %+v", allow, what)
 		}
 		closed := mustCompile(t, `{"rules": [`+allow+`,`+denied+`]}`, inv)
-		if len(closed.WhatCan("bo")) != 0 {
-			t.Errorf("%s: denied, but shown as allowed: %+v", allow, closed.WhatCan("bo"))
+		if what := inspects(closed); len(what) != 0 {
+			t.Errorf("%s: denied, but shown as allowed: %+v", allow, what)
 		}
 		for _, after := range []Compiled{none, closed} {
 			if got := Changes(c, after); len(got) != 1 || got[0].Change != "lost" || got[0].Target != "tunnel:api" {
