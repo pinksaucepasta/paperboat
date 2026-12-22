@@ -38,7 +38,7 @@ const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` 
 
 const hosting = { ...synth({ $ref: "#/components/schemas/MachineCapabilities" }), ...Object.fromEntries(["terminal_host", "file_receive"].map((name) => [name, { configured: true, observed: true }])) }
 const machines = [
-  make("Machine", { id: "mach_0", alias: "apple", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
+  make("Machine", { id: "mach_0", alias: "apple", owner_account: "usr_1", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
   make("Machine", { id: "mach_1", alias: "victus", permissions: ["terminal"], state: "online", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64", capabilities: hosting }),
   make("Machine", { id: "mach_2", alias: "old-laptop", state: "offline", online: false, last_seen_at: new Date(Date.now() - 5 * 86400_000).toISOString(), can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "linux", architecture: "amd64" }),
 ]
