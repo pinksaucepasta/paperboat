@@ -242,7 +242,9 @@ try {
 
   // 8. The machine row under its region.
   const row = edges.getByRole("row", { name: /edge-1/ })
-  await row.waitFor(slow)
+  // The page asks for its lists again once the machine is ready: the answer may come after the dialog has closed.
+  await row.filter({ hasText: /Ready/ }).waitFor(slow).catch(() => undefined)
+  await regionStatus.filter({ hasText: /^Ready$/ }).waitFor(slow).catch(() => undefined)
   const rowText = await text(row)
   check("row: under Edges (not Relays), version and status", (await relays.getByRole("row", { name: /edge-1/ }).count()) === 0 && /1\.4\.0/.test(rowText) && /Ready/.test(rowText), rowText)
   check("row: the region page says Ready", (await text(regionStatus)) === "Ready", await text(regionStatus))
