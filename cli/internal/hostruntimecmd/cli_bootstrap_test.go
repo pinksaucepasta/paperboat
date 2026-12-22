@@ -123,7 +123,7 @@ func TestBootstrapCLICompletionUsesValidatedPeerEnrollment(t *testing.T) {
 						w.WriteHeader(400)
 						return
 					}
-					if r.Header.Get("Authorization") != "Bearer access-new" || r.Header.Get("Idempotency-Key") == "" {
+					if r.Header.Get("Authorization") != "Bearer access-new" || r.Header.Get("X-Paperboat-Fresh-Enrollment") != "1" || r.Header.Get("Idempotency-Key") == "" {
 						t.Error("invalid enrollment authority")
 					}
 					hash := sha256.Sum256(public)
