@@ -288,7 +288,8 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 		if machine.State != "online" || !machine.Online {
 			return ErrMachineOffline
 		}
-		// Every capability of the session is the policy's to give, not only the first (a deny beats the owner too).
+		// Every capability of the session is the policy's to give, not only the first (a deny beats the owner too),
+		// and the API token's or recipe's to use.
 		for _, capability := range in.Capabilities[1:] {
 			var allowed bool
 			if err := tx.QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,$3)`, in.UserID, in.UserMachineID, capability).Scan(&allowed); err != nil {
@@ -296,6 +297,9 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 			}
 			if !allowed {
 				return ErrMachineCapabilityUnavailable
+			}
+			if err := machineaccess.HeldToCredential(ctx, tx.Queries(), in.UserMachineID, capability); err != nil {
+				return err
 			}
 		}
 		for _, capability := range in.Capabilities {
