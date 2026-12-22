@@ -1,11 +1,11 @@
 package teaminbox
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,7 +23,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -485,7 +484,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		var sealedKeys, writer []byte
 		if len(in.SealedKeys) > 0 {
 			writer = in.WriterPublic
-			if err := sourceWriterTx(ctx, tx, in.SourceMachineID, in.WriterPublic); err != nil {
+			if err := sourceWriterTx(ctx, tx, in.SourceMachineID, in.SenderAccount, in.WriterPublic); err != nil {
 				return err
 			}
 			if sealedKeys, err = json.Marshal(in.SealedKeys); err != nil {
@@ -542,20 +541,16 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 }
 
 // sourceWriterTx checks that a machine's sender signed its sealed keys with that machine's identity. An app has no
-// machine identity: it signs with a key it made for the send, and its signed-in session vouches for it.
-func sourceWriterTx(ctx context.Context, tx *db.Tx, source string, writer []byte) error {
-	var public string
-	err := tx.QueryRow(ctx, `SELECT public_identity_key FROM user_machines WHERE id=$1 AND revoked_at IS NULL AND deleted_at IS NULL`, source).Scan(&public)
-	if noRows(err) {
-		return nil // routeTx admitted it, so it is the sender's app
+// machine identity: it signs with a key it made for the send, and its signed-in session vouches for it. A machine
+// removed since the send began vouches for no key.
+func sourceWriterTx(ctx context.Context, tx *db.Tx, source, sender string, writer []byte) error {
+	var vouched bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND public_identity_key=$2 AND revoked_at IS NULL AND deleted_at IS NULL) OR `+appSource,
+		source, base64.RawURLEncoding.EncodeToString(writer), sender).Scan(&vouched)
+	if err == nil && !vouched {
+		err = ErrForbidden
 	}
-	if err != nil {
-		return err
-	}
-	if decoded, err := base64url.Decode(public); err != nil || !bytes.Equal(decoded, writer) {
-		return ErrForbidden
-	}
-	return nil
+	return err
 }
 
 func readTx(ctx context.Context, tx *db.Tx, requestID, account string) (Request, error) {
