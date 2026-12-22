@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from e2e.core import verdict as V
+from e2e.core import config, verdict as V
 
 POOL_RUNNER = re.compile(r'(?:linux|circle|mac|win)pool-[0-9]+')
 MODAL_SANDBOX = re.compile(r'modal-[a-z0-9]{8,26}')  # a sandbox of our own Modal app (fixtures/modal_host.py)
@@ -41,10 +41,16 @@ def _short(host):
     return host.rsplit('@', 1)[-1].strip().rstrip('.').split('.')[0]
 
 
+def is_lane_host(label):
+    """Also a name that starts like one of the operator's `live_hosts` (development targets, outside the repository)."""
+    own = tuple(name.lower() for name in config.get_setting('live_hosts', []) if name)
+    return bool(LANE_HOST.match(label)) or label.lower().startswith(own)
+
+
 def refuse_lane_alias(alias):
     if not isinstance(alias, str) or not alias or alias.startswith('-'):
         refuse(repr(alias)[:80], 'that is not an ssh alias')
-    if LANE_HOST.match(_short(alias)):
+    if is_lane_host(_short(alias)):
         refuse(alias, 'it is a lane host with a live installation')
 
 
@@ -85,7 +91,7 @@ def require_golden(name, alias):
         refuse(name, 'it is neither a pool runner, a Modal sandbox nor an az-* machine')
     refuse_lane_alias(alias)
     hostname = configured_hostname(alias)
-    if LANE_HOST.match(_short(hostname)):
+    if is_lane_host(_short(hostname)):
         refuse(name, 'its ssh alias leads to a lane host with a live installation')
 
 
@@ -99,7 +105,7 @@ def require_wipeable(host):
     answer = host.run('hostname', timeout=40)
     lines = answer.stdout.strip().splitlines()
     reported = lines[-1].strip() if lines else ''
-    if answer.code or not reported.lower().startswith(OWN_PREFIX) or LANE_HOST.match(_short(reported)):
+    if answer.code or not reported.lower().startswith(OWN_PREFIX) or is_lane_host(_short(reported)):
         refuse(name, f'the machine behind {host.alias} did not answer `hostname` with an az- name '
                      f'(exit {answer.code}, {reported[:60]!r})')
     host.identity_confirmed = True

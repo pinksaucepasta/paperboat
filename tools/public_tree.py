@@ -6,7 +6,7 @@ every reference to this repository (Go module paths, installers, images, links) 
 --replace FILE: lines "old new", whole words to swap (our machine names). --refuse FILE: one regular expression per line
 that must not occur; every hit is printed as file:line and the exit code is 1. Both files name private things, so they
 stay outside the repository."""
-import argparse, concurrent.futures, os, pathlib, re, shutil, subprocess, sys
+import argparse, concurrent.futures, itertools, os, pathlib, re, shutil, subprocess, sys
 
 LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md",
              "tools/device-smoke/results", "tools/progress.py", "tools/test_progress.py",
@@ -28,6 +28,22 @@ def rename(data: bytes, old: bytes, new: bytes) -> bytes:
     return re.sub(re.escape(old) + rb"(?![\w-])", new, data)
 
 
+def rewrite(path, dest, old, new, words, refuse):
+    """Renames one file in place; returns whether it changed and its refused lines."""
+    data = pathlib.Path(path).read_bytes()
+    if b"\0" in data:
+        return False, []
+    out = rename(data, old.encode(), new.encode()) if old.encode() in data else data
+    for word, by in words:
+        if word.encode() in out:
+            out = re.sub(rb"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(word.encode()), by.encode(), out)
+    if out != data:
+        pathlib.Path(path).write_bytes(out)
+    text, name = out.decode(errors="replace"), os.path.relpath(path, dest)
+    return out != data, [f"{name}:{n}: {rx.pattern[:40]}" for rx in refuse if rx.search(text)
+                         for n, line in enumerate(text.splitlines(), 1) if rx.search(line)]
+
+
 def main():
     p = argparse.ArgumentParser(usage=__doc__)
     p.add_argument("commit"), p.add_argument("dest", type=pathlib.Path), p.add_argument("repo")
@@ -47,23 +63,11 @@ def main():
         target = a.dest / path
         shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
 
-    go, hits = [], []
-    for path in sorted(a.dest.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        data = path.read_bytes()
-        if b"\0" in data:
-            continue
-        new = rename(data, module.encode(), a.repo.encode())
-        for old, word in words:
-            new = re.sub(rb"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(old.encode()), word.encode(), new)
-        if new != data:
-            path.write_bytes(new)
-            if path.suffix == ".go":
-                go.append(path)
-        name = path.relative_to(a.dest)
-        for n, line in enumerate(new.decode(errors="replace").splitlines(), 1):
-            hits += [f"{name}:{n}: {rx.pattern[:40]}" for rx in refuse if rx.search(line)]
+    files = [str(f) for f in sorted(a.dest.rglob("*")) if f.is_file() and not f.is_symlink()]
+    with concurrent.futures.ProcessPoolExecutor(4) as pool:
+        results = list(pool.map(rewrite, files, *map(itertools.repeat, (str(a.dest), module, a.repo, words, refuse)), chunksize=100))
+    go = [f for f, (changed, _) in zip(files, results) if changed and f.endswith(".go")]
+    hits = [hit for _, found in results for hit in found]
     if go:  # the new name sorts differently between other imports
         chunks = [go[i::4] for i in range(4) if go[i::4]]
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
