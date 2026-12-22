@@ -26,7 +26,7 @@ import {
 } from "@/lib/enrollment"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { cn } from "@/lib/utils"
-import { ShareMachine } from "@/components/share-machine-dialog"
+import { PickMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -72,20 +72,29 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
   const workspace = useWorkspace()
   const { data } = useApiQuery({ ...machineOverviewQuery, enabled: open })
   const installUrl = installUrlFrom(data?.bootstrap_command)
+  const [sharing, setSharing] = useShellState("add-machine-dialog.tsx:sharing", false)
+  const team = sharing && workspace?.kind === "team" ? workspace : undefined
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // The content leaves the page after the closing fade, so the next opening starts over.
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(next) => !next && setSharing(false)}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add a machine</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">{team ? `Share a machine with ${team.name}` : "Add a machine"}</DialogTitle>
         </DialogHeader>
-        {open &&
-          (installUrl && workspace ? (
-            <AddMachineChoices installUrl={installUrl} workspace={workspace} onDone={() => onOpenChange(false)} />
-          ) : data ? (
-            <p className="text-sm text-muted-foreground">You can’t add machines here. Switch to another workspace.</p>
-          ) : (
-            <Skeleton className="h-24 w-full" />
-          ))}
+        {team ? (
+          <PickMachine team={team} onDone={() => onOpenChange(false)} />
+        ) : installUrl && workspace ? (
+          <AddMachineChoices
+            installUrl={installUrl}
+            workspace={workspace}
+            onShare={() => setSharing(true)}
+            onDone={() => onOpenChange(false)}
+          />
+        ) : data ? (
+          <p className="text-sm text-muted-foreground">You can’t add machines here. Switch to another workspace.</p>
+        ) : (
+          <Skeleton className="h-24 w-full" />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -95,19 +104,19 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
 function AddMachineChoices({
   installUrl,
   workspace,
+  onShare,
   onDone,
 }: {
   installUrl: string
   workspace: Workspace
+  onShare: () => void
   onDone: () => void
 }) {
   const { data: workspaces } = useApiQuery(workspacesQuery)
   const [target, setTarget] = useShellState("add-machine-dialog.tsx:target", workspace.id)
   const [plain, setPlain] = useShellState("add-machine-dialog.tsx:plain", false)
-  const [sharing, setSharing] = useShellState("add-machine-dialog.tsx:sharing", false)
   const destination =
     workspaces?.find((entry) => entry.id === target) ?? (target === workspace.id ? workspace : undefined)
-  if (sharing && workspace.kind === "team") return <ShareMachine team={workspace} onDone={onDone} />
   return (
     <div className="flex flex-col gap-4">
       {!plain && workspaces && workspaces.length > 1 && (
@@ -131,7 +140,7 @@ function AddMachineChoices({
       {workspace.kind === "team" && (
         <button
           type="button"
-          onClick={() => setSharing(true)}
+          onClick={onShare}
           className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
           Share a machine you already have
@@ -281,8 +290,7 @@ function AddMachine({
         <ToggleGroup
           value={[shell]}
           onValueChange={(next) => next[0] && setShell(next[0] as Shell)}
-          variant="outline"
-          spacing={0}
+          variant="segmented"
           aria-label="Operating system of the new computer"
         >
           <ToggleGroupItem value="posix">macOS and Linux</ToggleGroupItem>

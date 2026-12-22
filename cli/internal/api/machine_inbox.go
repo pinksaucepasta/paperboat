@@ -8,10 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // A machine's Inbox as the app reads it: the server signs a native stream to the machine and one single-use credential
@@ -25,10 +26,10 @@ const (
 	machineInboxNameBytes   = 1024
 )
 
-var machineInboxFileID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+var machineInboxFileID = lazyre.New(`^[0-9a-f]{16}$`)
 
 // machineInboxMachineID is a machine id as the server gives it; it becomes the request's host name.
-var machineInboxMachineID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var machineInboxMachineID = lazyre.New(`^[A-Za-z0-9_-]{1,128}$`)
 
 // ErrMachineInboxInvalid is returned when the server's or the machine's answer about an Inbox broke the contract.
 var ErrMachineInboxInvalid = errors.New("the Inbox answer is not valid")

@@ -46,12 +46,12 @@ func Confirm(options ConfirmOptions) (bool, error) {
 	}
 	options.Title = selector.SanitizeText(options.Title)
 	options.Description = selector.SanitizeText(options.Description)
-	programOptions := selector.ProgramOptions(options.Stdin, options.Output)
+	var programOptions []tea.ProgramOption
 	if options.Context != nil {
 		programOptions = append(programOptions, tea.WithContext(options.Context))
 	}
 	sized, _ := confirmModel{options: options, description: viewport.New()}.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	final, err := tea.NewProgram(sized, programOptions...).Run()
+	final, err := selector.RunScreen(options.Stdin, options.Output, sized, programOptions...)
 	if err != nil {
 		return false, runFailure(options.Context, err, "run confirmation failed")
 	}

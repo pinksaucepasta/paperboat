@@ -19,6 +19,18 @@ import (
 // generation is the machine installation that grant names, so the dial lists
 // nothing (it listed every machine of the account per connection).
 func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID string, generation uint64) (preview.NativePrivateSession, error) {
+	// Machine access carries authorized raw TCP streams. The preview class
+	// negotiates HTTP/3 and is dispatched to a different host handler.
+	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassInteractive)
+}
+
+// DialPrivatePackets is DialPrivateSession for UDP ports: their packets have an association of their own, so a flood of
+// them never holds up a terminal's.
+func (t *PeerTerminalTunnel) DialPrivatePackets(ctx context.Context, machineID string, generation uint64) (preview.NativePrivateSession, error) {
+	return t.dialPrivate(ctx, machineID, generation, peerquic.ClassDatagram)
+}
+
+func (t *PeerTerminalTunnel) dialPrivate(ctx context.Context, machineID string, generation uint64, class peerquic.Class) (preview.NativePrivateSession, error) {
 	if t == nil || ctx == nil || machineID == "" || generation == 0 {
 		return nil, ErrPeerTerminalInvalid
 	}
@@ -46,9 +58,7 @@ func (t *PeerTerminalTunnel) DialPrivateSession(ctx context.Context, machineID s
 	if err != nil {
 		return nil, err
 	}
-	// Machine access carries authorized raw TCP streams. The preview class
-	// negotiates HTTP/3 and is dispatched to a different host handler.
-	session, err := runtime.Dial(ctx, machineID, peerquic.ClassInteractive)
+	session, err := runtime.Dial(ctx, machineID, class)
 	return session, reachFailure(err)
 }
 

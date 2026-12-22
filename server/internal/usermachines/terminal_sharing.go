@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"math"
@@ -113,10 +115,14 @@ const terminalInventoryQuery = `WITH browser_candidates AS (
     JOIN team_members owner_member ON owner_member.team_id=team.team_id AND owner_member.account_id=target.owner_account AND owner_member.active
     WHERE team.team_id=p.team_id AND team.deleted_at IS NULL AND NOT team.suspended)))
 
+), own_machines AS MATERIALIZED (
+ -- the account's own terminals, while it may use terminals on their machine: asked once per machine, not per terminal
+ SELECT id FROM (SELECT DISTINCT user_machine_id id FROM user_machine_terminal_sessions WHERE owner_account=$1 AND deleted_at IS NULL AND ($2::text[] IS NULL OR id=ANY($2)) OFFSET 0) own
+ WHERE machine_capability_allowed($1,own.id,'terminal')
 ), sessions AS (
  SELECT s.id,s.name,s.launch_cwd,s.desired_state,s.runtime_state,s.last_activity_at,s.closed_at,s.closed_reason,s.is_default,s.created_at,s.updated_at,s.owner_account,s.owner_team_id,'machine'::text kind,m.id target_id,m.alias target_name,m.id machine_id,m.environment_id,m.installation_generation,m.state,m.online,m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host'] terminal_ready,coalesce(s.last_runtime_sync_at > now()-interval '15 minutes',false) host_confirmed,s.runtime_generation,s.runtime_participants FROM user_machine_terminal_sessions s JOIN user_machines m ON m.id=s.user_machine_id WHERE s.deleted_at IS NULL AND m.deleted_at IS NULL
- AND (s.owner_account=$1 OR s.id IN (SELECT id FROM browser_candidates) OR s.id IN (SELECT b.resource_id FROM team_resource_bindings b
-  JOIN team_members tm ON tm.team_id=b.team_id AND tm.account_id=$1 AND tm.active WHERE b.resource_kind='terminal_session' AND b.active)))
+ AND ((s.owner_account=$1 AND m.id IN (SELECT id FROM own_machines)) OR s.owner_account<>$1 AND (s.id IN (SELECT id FROM browser_candidates) OR s.id IN (SELECT b.resource_id FROM team_resource_bindings b
+  JOIN team_members tm ON tm.team_id=b.team_id AND tm.account_id=$1 AND tm.active WHERE b.resource_kind='terminal_session' AND b.active))))
 	 SELECT x.id,x.name,x.launch_cwd,x.desired_state,x.runtime_state,x.last_activity_at,x.closed_at,x.closed_reason,x.is_default,x.owner_account,x.kind,x.target_id,x.target_name,x.machine_id,x.environment_id,x.installation_generation,x.state,x.online,x.terminal_ready,x.host_confirmed,x.runtime_generation,x.runtime_participants,coalesce(b.team_id,''),coalesce(t.generation,0),r.role,x.owner_account=$1,EXISTS(SELECT 1 FROM team_terminal_session_grants ag WHERE ag.team_id=b.team_id AND ag.terminal_session_id=x.id AND ag.audience='all_members' AND ag.active),bc.id IS NOT NULL,x.created_at,x.updated_at,coalesce(x.owner_team_id,''),count(*) OVER()
 	 FROM sessions x LEFT JOIN team_resource_bindings b ON b.resource_kind='terminal_session' AND b.resource_id=x.id AND b.active LEFT JOIN teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
 	 LEFT JOIN browser_candidates bc ON bc.id=x.id
@@ -133,7 +139,8 @@ const terminalInventoryQuery = `WITH browser_candidates AS (
  AND ($6='' OR CASE WHEN x.desired_state<>'open' OR x.runtime_state IN ('closed','exited','deleted') THEN 'closed' WHEN x.runtime_state='running' THEN 'running' ELSE 'unavailable' END=$6)
  AND ($7='' OR ($7='mine' AND x.owner_account=$1) OR ($7='shared' AND x.owner_account<>$1) OR x.owner_account=$7)
  AND ($8::boolean IS NULL OR (x.desired_state<>'open' OR x.runtime_state IN ('closed','exited','deleted'))=$8)
- AND ($9='' OR x.machine_id=$9)`
+ AND ($9='' OR x.machine_id=$9)
+ AND ($10::text IS NULL OR api_token_scope_sees($10,x.machine_id,ARRAY['terminal']))`
 
 // terminalSessionInventory lists the catalog, with live detail unless sessions narrows it (their callers describe).
 func (s *Service) terminalSessionInventory(ctx context.Context, account string, sessions []string, opts InventoryOptions) ([]SharedTerminalSession, int, error) {
@@ -145,7 +152,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 			return nil, 0, err
 		}
 	}
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if workspaceTeamID.Valid {
 		teamID = workspaceTeamID.String
@@ -154,7 +161,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 	if opts.Closed != nil {
 		closed = *opts.Closed
 	}
-	args := []any{account, sessions, workspaceSet, teamID, opts.Q, opts.State, opts.Owner, closed, opts.MachineID}
+	args := []any{account, sessions, workspaceSet, teamID, opts.Q, opts.State, opts.Owner, closed, opts.MachineID, auth.ScopedToken(ctx)}
 	// Runtime probes below must not hold a database snapshot open.
 	tx, err := s.db.Pool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -168,7 +175,7 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 	if (opts.Closed != nil && *opts.Closed) || opts.State == "closed" {
 		order = "coalesce(x.closed_at,x.updated_at) DESC,x.id"
 	}
-	rows, err := tx.Query(ctx, terminalInventoryQuery+" ORDER BY "+order+" LIMIT $10 OFFSET $11", append(args, opts.Limit, opts.Offset)...)
+	rows, err := tx.Query(ctx, terminalInventoryQuery+" ORDER BY "+order+" LIMIT $11 OFFSET $12", append(args, opts.Limit, opts.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -690,15 +697,22 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 	if !current.CanManage {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}
+	stopped, err := s.stopTerminalCode(ctx, account, sessionID)
+	if err != nil {
+		return SharedTerminalSession{}, err
+	}
 
 	var team string
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4) ORDER BY active DESC LIMIT 1`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); errors.Is(err, sql.ErrNoRows) {
+		if stopped {
+			return s.TerminalSessionSharing(ctx, account, sessionID)
+		}
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	} else if err != nil {
 		return SharedTerminalSession{}, err
 	}
-	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil {
+	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil && !(stopped && errors.Is(err, teams.ErrNotFound)) {
 		return SharedTerminalSession{}, err
 	}
 	return s.TerminalSessionSharing(ctx, account, sessionID)
@@ -725,7 +739,7 @@ func (s *Service) RemoveTerminalParticipant(ctx context.Context, account, sessio
 	}
 
 	var team string
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND active AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4)`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); err != nil {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
 
@@ -59,7 +60,7 @@ func TestNativeOwnerRefusalsReachTheFlowLog(t *testing.T) {
 	if config.MeterIncoming == nil || config.DenyIncoming == nil {
 		t.Fatal("the owner config lacks the usage hooks")
 	}
-	config.DenyIncoming(native.DeniedStream{PeerAccountID: "account", PeerEndpointID: "endpoint", Consumer: "ssh", Target: "deploy", Reason: native.DenyLoginNotAllowed})
+	config.DenyIncoming(native.DeniedStream{PeerAccountID: "account", PeerEndpointID: "endpoint", Consumer: "ssh", Target: "deploy", Reason: native.DenyLoginNotAllowed, Carriage: (&tailnet.Authority{}).PeerCarriage("endpoint")})
 	if err := recorder.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}

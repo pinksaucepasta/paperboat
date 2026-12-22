@@ -1,6 +1,11 @@
 package forward
 
-import "github.com/pinksaucepasta/paperboat/shared/nodemesh"
+import (
+	"context"
+	"crypto/tls"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+)
 
 // SetPeersQuietly replaces the peer directory without closing any link: the state a node is in when a directory
 // refresh lands between a link's handshake and a later Open.
@@ -21,4 +26,18 @@ func (m *Mesh) LiveLink(id string) any {
 		return l
 	}
 	return nil
+}
+
+// DialDatagrams opens a datagram connection to node id, with another certificate when cert is set.
+func (m *Mesh) DialDatagrams(ctx context.Context, id string, cert *tls.Certificate) error {
+	own := m.cfg.Certificate
+	if cert != nil {
+		m.cfg.Certificate = *cert
+	}
+	conn, err := m.dialCompanion(ctx, m.liveLink(id))
+	m.cfg.Certificate = own
+	if err == nil {
+		err = conn.CloseWithError(0, "")
+	}
+	return err
 }

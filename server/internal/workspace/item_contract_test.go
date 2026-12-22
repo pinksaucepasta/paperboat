@@ -17,7 +17,7 @@ func TestWorkspaceItemCarriesOnlyDocumentedFields(t *testing.T) {
 	if err = json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"id": true, "name": true, "kind": true, "role": true, "approve_new_machines": true, "sso_required": true, "sso_signed_in": true}
+	allowed := map[string]bool{"id": true, "name": true, "kind": true, "role": true, "approve_new_machines": true, "sso_required": true, "sso_signed_in": true, "default_access": true}
 	for name := range fields {
 		if !allowed[name] {
 			t.Errorf("workspace item field %q is not documented in openapi.json Workspace", name)

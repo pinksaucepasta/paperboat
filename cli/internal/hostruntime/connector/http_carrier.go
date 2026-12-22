@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"io"
 	"net"
 	"net/http"
@@ -204,6 +205,7 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		tlsConfig.NextProtos = []string{"h3"}
 		quicConfig := defaultQUICConfig()
 		quicConfig.MaxIncomingUniStreams = 3
+		quicConfig.EnableDatagrams = true // UDP tunnels (udpflow); HTTP/3 itself does not use them
 		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(dialCtx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
 			dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
 			defer cancelDial()
@@ -293,7 +295,13 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 	if connection := quicConnection.Load(); connection != nil {
 		connectionContext = connection.Context()
 	}
-	link := &httpCarrierLink{reader: resp.Body, writer: writer, cancel: cancel, closeTransport: transport.close, end: quicend.NewLink(connectionContext, http3PeerError)}
+	var datagrams *udpflow.Mux
+	if connection := quicConnection.Load(); connection != nil {
+		if support := connection.ConnectionState().SupportsDatagrams; support.Local && support.Remote {
+			datagrams = udpflow.NewMux(connectionContext, connection)
+		}
+	}
+	link := &httpCarrierLink{datagrams: datagrams, reader: resp.Body, writer: writer, cancel: cancel, closeTransport: transport.close, end: quicend.NewLink(connectionContext, http3PeerError)}
 	if address := remote.Load(); address != nil {
 		link.remote = *address
 	}
@@ -317,12 +325,16 @@ type httpCarrierLink struct {
 	closeTransport func() error
 	remote         net.Addr
 	end            *quicend.Link
+	datagrams      *udpflow.Mux
 	once           sync.Once
 	err            error
 }
 
 func (l *httpCarrierLink) RemoteAddr() net.Addr { return l.remote }
-func (l *httpCarrierLink) endCause() string     { return l.end.Cause() }
+
+// Datagrams is nil when the carrier has none (HTTP/2, or an edge without them).
+func (l *httpCarrierLink) Datagrams() *udpflow.Mux { return l.datagrams }
+func (l *httpCarrierLink) endCause() string        { return l.end.Cause() }
 func (l *httpCarrierLink) Read(p []byte) (int, error) {
 	n, err := l.reader.Read(p)
 	l.end.Observe(err)

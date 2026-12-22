@@ -10,9 +10,10 @@ import "github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 func reconcilePlatformAuthorizedKeys(home string, ownerUID uint32, set *managedSSHCASet) (bool, error) {
 	var keys []string
 	var principal string
+	var bridgeOnly bool
 	if set != nil {
-		keys, principal = set.Keys, set.Principal
+		keys, principal, bridgeOnly = set.Keys, set.Principal, set.bridgeOnly
 	}
-	result, err := managedssh.ReconcileAuthorizedKeys(home, ownerUID, keys, principal)
+	result, err := managedssh.ReconcileAuthorizedKeys(home, ownerUID, keys, principal, bridgeOnly)
 	return result.Changed, err
 }

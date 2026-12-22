@@ -39,7 +39,6 @@ type LiveDaemonBackend struct {
 	peers       map[string]*pb.PeerStatus
 	names       MachineNames
 	subscribers []chan *pb.StatusResponse
-	approve     func(context.Context, string, bool) error
 	accountID   string
 	accountName string
 }
@@ -114,12 +113,6 @@ func (b *LiveDaemonBackend) Account() (string, string) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.accountID, b.accountName
-}
-
-func (b *LiveDaemonBackend) SetApprovalHandler(handler func(context.Context, string, bool) error) {
-	b.mu.Lock()
-	b.approve = handler
-	b.mu.Unlock()
 }
 
 func (b *LiveDaemonBackend) buildStatusResponseLocked() *pb.StatusResponse {
@@ -201,16 +194,4 @@ func (b *LiveDaemonBackend) ResolveMachine(ctx context.Context, query string) (*
 		ForwardedPorts: append([]int32(nil), match.ForwardedPorts...),
 		BrowserUrls:    maps.Clone(match.BrowserUrls),
 	}, nil
-}
-
-// ApprovePeer delegates to the account-root-signed enrollment owner, never the
-// topology projection or a locally invented admission flag.
-func (b *LiveDaemonBackend) ApprovePeer(ctx context.Context, machineID string, approved bool) error {
-	b.mu.RLock()
-	handler := b.approve
-	b.mu.RUnlock()
-	if handler == nil {
-		return fmt.Errorf("signed enrollment approval is unavailable; configure the account signing profile")
-	}
-	return handler(ctx, machineID, approved)
 }

@@ -333,7 +333,7 @@ def check_held_ports(check, platform):
     with steps.step('healthy-before'):
         wait_doctor(device, 'pb doctor healthy before the web server', True, seconds=300)
     with steps.step('web-server-holds-80-443-first'):
-        ok(device.pb('service', 'stop', '--json', timeout=180), 'pb service stop')
+        ok(device.pb('daemon', 'stop', '--json', timeout=180), 'pb daemon stop')
         try:
             if linux:
                 root(device, 'systemctl stop ' + GUARD)  # the web server was there first
@@ -345,7 +345,7 @@ def check_held_ports(check, platform):
         finally:
             if linux:
                 root(device, 'systemctl start ' + GUARD)
-            ok(device.pb('service', 'start', '--json', timeout=180), 'pb service start')
+            ok(device.pb('daemon', 'start', '--json', timeout=180), 'pb daemon start')
     if not windows:
         with steps.step('own-address-opens-while-held'):
             need(state.get('held'), 'the ports are not held')

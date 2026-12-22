@@ -16,6 +16,7 @@ type TokenSet struct {
 	ExpiresIn          int    `json:"expires_in"`
 	Scope              string `json:"scope"`
 	CLIClientSessionID string `json:"cli_client_session_id"`
+	MachineID          string `json:"machine_id"` // a phone's own machine id; a computer gets one when it enrolls
 	// Enrollment is the one-shot machine enrollment an approved login for a joining device carries.
 	Enrollment *DeviceEnrollment `json:"enrollment,omitempty"`
 }

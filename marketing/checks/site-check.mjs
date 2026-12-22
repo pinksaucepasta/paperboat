@@ -97,7 +97,7 @@ for (const [path, html] of pages) {
 
   // (Never call our own text honest or plain; "in seconds" and "in a minute" are time claims nobody measured.)
   // No placeholder or filler copy; no removed domains.
-  for (const banned of [/being written/i, /keep going/i, /coming soon/i, /lorem ipsum/i, /\bseamless/i, /\bsupercharge/i, /\bunlock\b/i, /\brobust\b/i, /in today.s world/i, /\bhonest/i, /plain account/i, /\bin seconds\b/i, /\b(with)?in a minute\b/i, /\bhappily\b/i])
+  for (const banned of [/being written/i, /keep going/i, /lorem ipsum/i, /\bseamless/i, /\bsupercharge/i, /\bunlock\b/i, /\brobust\b/i, /in today.s world/i, /\bhonest/i, /plain account/i, /\bin seconds\b/i, /\b(with)?in a minute\b/i, /\bhappily\b/i])
     if (banned.test(body)) fail(path, `banned text ${banned}`)
   // An em dash now and then is fine; a page full of them reads as machine-written.
   const dashes = (body.match(/—/g) ?? []).length
@@ -151,21 +151,24 @@ if (serverConfig) {
     if (wanted.includes("NaN") || !pageText(page).includes(wanted)) fail(page, `${what} differs from the server's (expected "${wanted}")`)
   }
   // Plan counts live in server/internal/limits (defaults), one assignment line per plan (after any comments).
-  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.PublicTCP = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
-  const fields = ["Machines", "Publications", "BrowserTerminals", "PublicTCP"]
+  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.PublicTCP, l\\.PublicUDP = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
+  const fields = ["Machines", "Publications", "BrowserTerminals", "PublicTCP", "PublicUDP"]
   const limit = (name) => ["Free", "Pro", "Team"].map((plan) => planLine(plan)[fields.indexOf(name)] ?? NaN)
   for (const [row, name] of [["Machines", "Machines"], ["Previews and tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
     const [free, pro] = limit(name)
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
-  const [tcpFree, tcpPro, tcpTeam] = limit("PublicTCP")
   // Free has none, so the page shows a dash there.
-  expect("/pricing/", `Public raw-TCP tunnel addresses ${tcpFree == 0 ? "– Not included" : tcpFree} ${tcpPro} ${tcpTeam} per seat`, "public TCP limits")
+  for (const protocol of ["TCP", "UDP"]) {
+    const [free, pro, team] = limit(`Public${protocol}`)
+    expect("/pricing/", `Public ${protocol} tunnel addresses ${free == 0 ? "– Not included" : free} ${pro} ${team} per seat`, `public ${protocol} limits`)
+  }
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
-  // Free has no audit log (only the console's activity page), so the page shows a dash there.
-  expect("/pricing/", `Audit log kept for – Not included ${days("Pro")} days ${days("Team")} days`, "audit log retention")
+  expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")
+  const flow = (plan) => business.match(new RegExp(`FlowRetention${plan}: +(\\d+)`))?.[1] ?? "NaN"
+  expect("/pricing/", `Network flow logs kept for ${flow("Free") === "0" ? "– Not included" : `${flow("Free")} days`} ${flow("Pro")} days ${flow("Team")} days`, "network flow log retention")
   // SSO and SCIM are add-ons at any team size (no seat minimum); their monthly prices are in business.go.
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")

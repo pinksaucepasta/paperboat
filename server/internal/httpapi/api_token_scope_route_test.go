@@ -5,13 +5,51 @@ import (
 	"testing"
 )
 
-// A scoped API token reads as its creator, but changes only what its scope is checked on.
+// A scoped API token reads and changes only what its scope is checked on; a route nobody listed is refused.
 func TestScopedTokenRoute(t *testing.T) {
 	for _, c := range []struct {
 		method, path string
 		want         bool
 	}{
-		{"GET", "/v1/favorites", true},
+		{"GET", "/v1/favorites", false},
+		{"GET", "/v1/a-route-added-later", false},
+		{"GET", "/v1/machines/m1", true},
+		{"GET", "/v1/machines/m1/config-assignment", false},
+		{"GET", "/v1/machines/m1/config-assignment/warning", false},
+		{"GET", "/v1/machines/m1/config-rule", false},
+		{"GET", "/v1/machines/m1/maintenance-approvals", false},
+		{"GET", "/v1/machines/m1/private-access-policy", false},
+		{"GET", "/v1/machines/m1/discovered", false},
+		{"GET", "/v1/machines/m1/update-status", true},
+		{"GET", "/v1/machines/running-counts", false},
+		{"GET", "/v1/machines/overview", false},
+		{"GET", "/v1/machines/update-summary", false},
+		{"GET", "/v1/terminal-sessions", true},
+		{"GET", "/v1/terminal-sessions/s1/browser-access-policy", false},
+		{"GET", "/v1/previews", true},
+		{"GET", "/v1/tunnels/t1/routes", true},
+		{"GET", "/v1/services", true},
+		{"GET", "/v1/machine-services", true},
+		{"POST", "/v1/apps/a1/file-transfer-descriptor", false}, // a scope cannot name a phone
+		{"GET", "/v1/teams/acme/recordings", true},
+		{"GET", "/v1/teams", false},
+		{"GET", "/v1/teams/acme", false},
+		{"GET", "/v1/teams/acme/machines", false},
+		{"GET", "/v1/workspaces/acme/policy", false},
+		{"GET", "/v1/workspaces/acme/tags", false},
+		{"GET", "/v1/workspaces/acme/recipes", false},
+		{"GET", "/v1/workspaces/acme/api-tokens", true},
+		{"GET", "/v1/activity", false},
+		{"GET", "/v1/flows", false},
+		{"GET", "/v1/usage", false},
+		{"GET", "/v1/domains", false},
+		{"GET", "/v1/lazy-policies", false},
+		{"GET", "/v1/app-deliveries", false},
+		{"GET", "/v1/team-inbox/requests", false},
+		{"POST", "/v1/team-inbox/requests", false},
+		{"GET", "/v1/team-inbox/send-mode", true}, // pb send; teaminbox checks the machines
+		{"POST", "/v1/sends/prepare", true},
+		{"GET", "/v1/auth/cli-client-sessions", false},
 		{"GET", "/v1/machines", true},
 		{"GET", "/v1/search", false},
 		{"HEAD", "/v1/search", false},
@@ -26,8 +64,11 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"POST", "/v1/peer-network/config", true},
 		{"POST", "/v1/machines/m1/ssh-certificate", true},
 		{"POST", "/v1/machines/m1/ssh-descriptor", true},
+		{"PUT", "/v1/machines/m1/network-latency", true}, // for its own machine only (machineLatencyReport)
+		{"PUT", "/v1/machines/m1/tags/network-latency", false},
+		{"POST", "/v1/machines/m1/network-latency", false},
 		{"PUT", "/v1/ssh/client-keys/abc", false},
-		{"POST", "/v1/workspaces/acme/policy/explain", true},
+		{"POST", "/v1/workspaces/acme/policy/explain", false},
 		{"POST", "/v1/auth/api-token-sessions", true},
 		{"PUT", "/v1/workspaces/acme/policy", false},
 		{"PUT", "/v1/favorites", false},
@@ -36,16 +77,17 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"DELETE", "/v1/machines/m1", false},
 		{"POST", "/v1/machines/m1/terminal-sessions/s1/close", true},
 		{"POST", "/v1/terminal-sessions/s1/sharing", false},
+		{"PATCH", "/v1/previews/p1", false},
+		{"POST", "/v1/machines/m1/tunnels", false},
 	} {
 		if got := scopedTokenRoute(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
 			t.Errorf("%s %s: %v, want %v", c.method, c.path, got, c.want)
 		}
 	}
-	// pb login registers the session's own endpoint certificate, always as a fresh enrollment
-	// (identitybootstrap.EnrollCLI); the server binds it to this session (peeridentity
-	// BootstrapFresh: EndpointID is the session), so it reaches nothing beyond the session.
+	// pb login registers the session's own endpoint certificate
+	// (identitybootstrap.EnrollCLI); the server binds it to this session (peeridentity.Bootstrap: EndpointID
+	// is the session), so it reaches nothing beyond the session.
 	r := httptest.NewRequest("POST", "/v1/e2ee/bootstrap", nil)
-	r.Header.Set("X-Paperboat-Fresh-Enrollment", "1")
 	if !scopedTokenRoute(r) {
 		t.Error("a scoped session cannot register its own E2EE certificate, so pb login --api-token fails")
 	}

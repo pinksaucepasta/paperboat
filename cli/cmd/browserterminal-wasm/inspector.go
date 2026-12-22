@@ -45,9 +45,9 @@ func callRequestFrame(requestID, operationID, capability string, payload json.Ra
 func browserInspectorFailure(remoteCode string) (string, string) {
 	switch remoteCode {
 	case "capability_required", "capability_disabled":
-		return "capability_required", "Update Paperboat on this machine to inspect previews from the console."
+		return "capability_required", "Update Paperboat on this machine to inspect its requests from the console."
 	case "not_found_or_forbidden":
-		return remoteCode, "You do not have access to inspect this preview."
+		return remoteCode, "You do not have access to inspect these requests."
 	case "credential_expired":
 		return remoteCode, "Inspector access expired. Reconnecting."
 	case "invalid_request":

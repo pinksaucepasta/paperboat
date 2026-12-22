@@ -1,11 +1,10 @@
 # Contract Decisions
 
-Status: current v1 decisions; implementation and deployment evidence live in CHECKLIST.md.
+Status: current v1 decisions.
 
 ## Authority
 
-The current [product plan](../../../PLAN.md), the server router, the v1 schemas and the
-evidence recorded in [CHECKLIST.md](../../../CHECKLIST.md) define the implemented boundaries.
+The server router and the v1 schemas define the implemented boundaries.
 
 ## Approved Or Draft Decisions
 

@@ -91,7 +91,7 @@ export const features: Feature[] = [
     slug: "env",
     icon: "vault",
     name: "ENV",
-    line: "Secrets on every machine, encrypted so only you can read them.",
+    line: "Secrets on every machine, encrypted before they leave yours.",
     command: "pb env run -- npm test",
     group: "Set up and share",
   },
@@ -128,6 +128,9 @@ export const features: Feature[] = [
     group: "Set up and share",
   },
 ]
+
+/** Not built yet: listed with the features, always marked "Coming soon". */
+export const upcoming = { name: "MCP gateway", line: "One place to give AI agents approved access to your MCP servers." }
 
 export const featureGroups = ["Work on your machines", "Put things online", "Set up and share"] as const
 export const feature = (slug: string) => {

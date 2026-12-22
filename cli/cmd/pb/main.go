@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,12 +83,13 @@ func mainExit() (exitCode int) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	signalDone := make(chan struct{})
+	stopped := ctx.Done() // ctx is reassigned below; the goroutine waits on this one
 	go func() {
 		defer close(signalDone)
 		select {
 		case <-interrupts:
 			cancel()
-		case <-ctx.Done():
+		case <-stopped:
 		}
 	}()
 	defer func() {
@@ -147,16 +149,33 @@ func writePanicDetail(w io.Writer, failure any, stack []byte) {
 	_, _ = fmt.Fprintf(w, "pb: panic: %v\n%s", failure, stack)
 }
 
+// daemonLifecycle reports pb daemon start|stop|restart|status: a person's commands, unlike the daemon's own processes.
+func daemonLifecycle(command *cobra.Command) bool {
+	if command.Parent() == nil || command.Parent().Name() != "daemon" {
+		return false
+	}
+	switch command.Name() {
+	case "start", "stop", "restart", "status":
+		return true
+	}
+	return false
+}
+
 func processComponent(args []string) string {
+	// Asked several times by every command: building the whole command tree is only needed when the answer can differ.
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "daemon" || strings.HasPrefix(arg, "__runtime-") }) {
+		return "pb"
+	}
 	root := newRootCommand()
 	command, _, err := root.Find(args)
 	if err != nil || command == nil {
 		return "pb"
 	}
+	lifecycle := daemonLifecycle(command)
 	for command.Parent() != nil && command.Parent() != root {
 		command = command.Parent()
 	}
-	if command.Name() == "daemon" || strings.HasPrefix(command.Name(), "__runtime-") {
+	if command.Name() == "daemon" && !lifecycle || strings.HasPrefix(command.Name(), "__runtime-") {
 		return "paperboatd"
 	}
 	return "pb"
@@ -168,11 +187,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return runWithReporter(ctx, args, stdout, stderr, nil)
 }
 
-func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Writer, reporter *errorreport.Reporter) (exitCode int) {
+func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Writer, reporter *errorreport.Reporter) int {
+	return runWithInput(ctx, args, nil, stdout, stderr, reporter)
+}
+
+// runWithInput is runWithReporter with the command's standard input given: nil means the process stdin. `pb mcp` passes
+// an empty reader so a tool call can never read the stdin that carries its own JSON-RPC frames.
+func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, reporter *errorreport.Reporter) (exitCode int) {
 	if supportref.FromContext(ctx) == "" {
 		ctx = supportref.WithContext(ctx, supportref.New())
 	}
 	root := newRootCommand()
+	if stdin != nil {
+		root.SetIn(stdin)
+	}
 	operation := "command"
 	if resolved, _, err := root.Find(args); err == nil && resolved != nil {
 		for resolved.Parent() != nil && resolved.Parent() != root {
@@ -291,7 +319,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if failure.kind == commandCanceled {
 		for command := executed; command != nil; command = command.Parent() {
-			if command.Name() == "daemon" && command.Parent() == root {
+			if command.Name() == "daemon" && command.Parent() == root && !daemonLifecycle(executed) {
 				return 0
 			}
 		}
@@ -472,8 +500,8 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	addConnectFlags(connect)
 	root.AddCommand(connect)
 	newTerminal := &cobra.Command{
-		Use: "new", Short: "Open a fresh terminal on this device in the current directory",
-		Long: "Create and attach a fresh durable terminal on this enrolled device in the current directory. The device runtime must be running and the selected workspace must authorize this device. Use --name to name the new session; use pb session attach to reconnect later.",
+		Use: "new", Short: "Open a fresh terminal on this machine in the current directory",
+		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.",
 		Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateConnectInvocation(command); err != nil {
@@ -583,20 +611,19 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
 	root.AddCommand(sendCommand())
+	root.AddCommand(mcpCommand())
 	root.AddCommand(statusCommand())
 	root.AddCommand(waitCommand())
 	root.AddCommand(bugreportCommand())
-	root.AddCommand(daemoncmd.NewCommand())
-	service := daemoncmd.ServiceCommand()
-	for _, sub := range service.Commands() {
-		if run := sub.RunE; run != nil {
+	daemon := daemoncmd.NewCommand()
+	for _, sub := range daemon.Commands() {
+		if run := sub.RunE; run != nil && daemonLifecycle(sub) {
 			sub.RunE = func(command *cobra.Command, args []string) error {
 				return rejectAdministratorRequired(run(command, args))
 			}
 		}
 	}
-	service.AddCommand(serviceCommands()...)
-	root.AddCommand(service)
+	root.AddCommand(daemon, serviceCommand())
 	resolve := daemoncmd.ResolveCommand()
 	resolve.Args = commandArgs(resolve.Args)
 	resolveRun := resolve.RunE
@@ -604,16 +631,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		return explainNoLocalService(configPathFlag(command), rejectDaemonAccount(resolveRun(command, args)))
 	}
 	root.AddCommand(resolve)
-	approve := daemoncmd.ApproveCommand()
-	approve.Args = commandArgs(approve.Args)
-	approveRun := approve.RunE
-	approve.RunE = func(command *cobra.Command, args []string) error {
-		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
-			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
-		}
-		return explainNoLocalService(configPathFlag(command), rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args))))
-	}
-	root.AddCommand(approve)
 	root.AddCommand(privilegedServiceOperationCommand())
 	root.AddCommand(platformInstallCommand())
 	root.AddCommand(platformUninstallHelperCommand())

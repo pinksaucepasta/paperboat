@@ -47,6 +47,7 @@ func certificateTelemetry(producer *telemetry.Producer) func(context.Context, tu
 type tunnelExpiryReconciler interface {
 	ReconcileExpired(context.Context, tunnelv1.ExpiryReconcileRequest) ([]tunnelv1.MutationResult, error)
 	SettleAddressMoves(context.Context, tunnelv1.ExpiryReconcileRequest) error
+	SettlePreviewHandovers(context.Context) error
 }
 
 func previewLeaseReconciliationWorker(service previewLeaseReconciler, interval time.Duration, producers ...*telemetry.Producer) workers.Worker {
@@ -94,6 +95,9 @@ func tunnelExpiryReconciliationWorker(service tunnelExpiryReconciler, interval t
 			RequestID: requestID, CorrelationID: correlationID,
 		}); err != nil {
 			return fmt.Errorf("settle tunnel address moves: %w", err)
+		}
+		if err := service.SettlePreviewHandovers(ctx); err != nil {
+			return fmt.Errorf("settle previews made permanent: %w", err)
 		}
 		return nil
 	})

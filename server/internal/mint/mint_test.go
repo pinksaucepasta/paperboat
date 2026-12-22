@@ -1230,3 +1230,43 @@ func TestRetiredConnectorAdmissionClassIsNotSigned(t *testing.T) {
 		t.Fatal("signed a retired connector_admission credential")
 	}
 }
+
+// A tunnel_create credential names one machine, the person it belongs to and one request body, for at most two minutes.
+func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	provider, err := NewEphemeral(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := CredentialInput{
+		Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_tunnel_1",
+		IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "tunnel_create", Scopes: []string{"tunnel:create"},
+		EnvironmentID: "env_1", AccountID: "user_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
+		OperationID: "operation_1", IdempotencyKey: "key_1", RequestHash: strings.Repeat("a", 64), RequestID: "request_1", CorrelationID: "correlation_1",
+	}
+	token, err := provider.SignCredential(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_create", now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
+		t.Fatalf("claims=%+v err=%v", claims, err)
+	}
+	if _, err := provider.VerifyCredential(token, valid.Issuer, "preview_launch", now); err == nil {
+		t.Error("tunnel_create verified as preview_launch")
+	}
+	for name, change := range map[string]func(*CredentialInput){
+		"no machine":       func(in *CredentialInput) { in.MachineID = "" },
+		"someone else":     func(in *CredentialInput) { in.ActorID = "user_2" },
+		"no body":          func(in *CredentialInput) { in.RequestHash = "" },
+		"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
+		"no operation":     func(in *CredentialInput) { in.OperationID = "" },
+		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"preview:launch"} },
+		"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
+	} {
+		invalid := valid
+		change(&invalid)
+		if _, err := provider.SignCredential(invalid); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

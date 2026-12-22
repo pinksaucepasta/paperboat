@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { toast } from "sonner"
-import { policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
+import { policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
 import {
   editRecordingRules,
   ensureRecordingKey,
@@ -74,7 +74,7 @@ export function RecordingSettings({
       <RecordingAccess teamId={team.team_id} />
       <KeySection teamId={team.team_id} state={key.data} emails={emails} admin={admin} owner={owner} />
       <ManualStartSection teamId={team.team_id} state={key.data} admin={admin} />
-      <RulesSection policy={policy.data} admin={admin} />
+      {!policyHidden(policy.error) && <RulesSection policy={policy.data} admin={admin} />}
     </div>
   )
 }
@@ -272,7 +272,7 @@ function RulesSection({ policy, admin }: { policy: Policy | undefined; admin: bo
             data-recording-rule={rule.action}
           >
             <span className="w-24 shrink-0 text-muted-foreground">{actionTitles[rule.action]}</span>
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 wrap-break-word">
               {rule.src.map(subjectLabel).join(", ")} <span className="text-muted-foreground">on</span>{" "}
               {rule.dst.map(subjectLabel).join(", ")}
             </span>
@@ -379,8 +379,7 @@ function AddRuleDialog({
           <ToggleGroup
             value={[action]}
             onValueChange={(next) => next[0] && setAction(next[0] as RecordingAction)}
-            variant="outline"
-            spacing={0}
+            variant="segmented"
           >
             <ToggleGroupItem value="record">Record sessions</ToggleGroupItem>
             <ToggleGroupItem value="recording_view">Allow replay</ToggleGroupItem>
@@ -391,8 +390,7 @@ function AddRuleDialog({
               <ToggleGroup
                 value={[who]}
                 onValueChange={(next) => next[0] && setWho(next[0] as Who)}
-                variant="outline"
-                spacing={0}
+                variant="segmented"
               >
                 <ToggleGroupItem value="*">Everyone</ToggleGroupItem>
                 <ToggleGroupItem value="role:admin">Admins</ToggleGroupItem>
@@ -415,10 +413,9 @@ function AddRuleDialog({
               <ToggleGroup
                 value={[where]}
                 onValueChange={(next) => next[0] && setWhere(next[0] as Where)}
-                variant="outline"
-                spacing={0}
+                variant="segmented"
               >
-                <ToggleGroupItem value="tag">Tagged machines</ToggleGroupItem>
+                <ToggleGroupItem value="tag">Tagged</ToggleGroupItem>
                 <ToggleGroupItem value="machine">One machine</ToggleGroupItem>
                 <ToggleGroupItem value="machine:*">All machines</ToggleGroupItem>
               </ToggleGroup>

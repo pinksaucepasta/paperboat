@@ -64,7 +64,7 @@ class World:
 
     def exec(self, binary, verb, target, dashes, *argv, **kwargs):
         script = argv[-1]
-        if 'service restart' in script:
+        if 'daemon restart' in script:
             issued = self.time() + self.skew
             self.restart('receiver', issued)
             return str(issued).encode(), b''

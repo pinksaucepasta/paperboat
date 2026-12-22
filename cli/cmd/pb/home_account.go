@@ -29,7 +29,7 @@ func actionHomeAccount(command *cobra.Command) error {
 				{ID: "logout", Title: "Sign out", Description: "End this computer's sign-in"},
 			}
 		}
-		choice, err := chooseHomeActionIn(command, "Account", subtitle, items)
+		choice, only, err := pickIn(command, selector.Options{Title: "Account", Subtitle: subtitle, Items: items})
 		if err != nil {
 			return err
 		}
@@ -37,7 +37,9 @@ func actionHomeAccount(command *cobra.Command) error {
 		case "status":
 			err = runHomeResult(command, []string{"auth", "status"})
 		case "login":
-			err = executeInteractiveCommand(command, []string{"auth", "login"})
+			if err = executeInteractiveCommand(command, []string{"auth", "login"}); err != nil && only {
+				return err
+			}
 		case "change-account":
 			if err = executeInteractiveCommand(command, []string{"auth", "login", "--change-account"}); err == nil {
 				return selector.ErrInterrupted // home reopens for the new account
@@ -60,7 +62,7 @@ func actionHomeConfig(command *cobra.Command) error {
 		choice, err := chooseHomeAction(command, "Advanced", []selector.Item{
 			{ID: "server", Title: "Paperboat server", Description: orNone(cfg.ServerURL), Search: "edit url endpoint"},
 			{ID: "auth", Title: "File credential fallback", Description: onOff(cfg.Auth.AllowFileFallback), Search: "toggle auth credentials"},
-			{ID: "path", Title: "Configuration file", Description: cfg.Path()},
+			{ID: "path", Title: "Configuration file", Description: cfg.Path() + " · Enter copies it"},
 		})
 		if err != nil {
 			return err
@@ -97,9 +99,7 @@ func actionHomeConfig(command *cobra.Command) error {
 				return saveErr
 			}
 		case "path":
-			if infoErr := showInformation(command, "Configuration file", cfg.Path(), nil); !errors.Is(infoErr, selector.ErrCanceled) {
-				return infoErr
-			}
+			copyText(command, cfg.Path())
 		}
 	}
 }
@@ -165,18 +165,6 @@ func onOff(value bool) string {
 		return "on"
 	}
 	return "off"
-}
-
-func showInformation(command *cobra.Command, title, subtitle string, items []selector.Item) error {
-	for {
-		choice, err := selector.Choose(selector.Options{Title: title, Subtitle: subtitle, Items: items, Empty: "Nothing else to show", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-		if err != nil {
-			return err
-		}
-		if err := showHomeText(command, choice.Title, choice.Description); err != nil && !interactiveCanceled(err) {
-			return err
-		}
-	}
 }
 
 func chooseHomeAction(command *cobra.Command, title string, items []selector.Item) (selector.Item, error) {

@@ -21,7 +21,7 @@ func (f durablePolicyRoundTripFunc) RoundTrip(request *http.Request) (*http.Resp
 }
 
 func TestGatewayDispatchesDurableRouteToCanonicalCarrier(t *testing.T) {
-	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test"} {
+	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test", "was-a-preview.preview.example.test"} {
 		t.Run(host, func(t *testing.T) { testGatewayDispatchesDurableRoute(t, host) })
 	}
 }
@@ -54,7 +54,7 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 		AssignmentGeneration:       1,
 		ObservedState:              "ready",
 	}
-	if strings.HasSuffix(host, ".tunnels.example.test") {
+	if host != "service.customer.test" {
 		rule.MatchType = route.MatchManagedExact
 	}
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {

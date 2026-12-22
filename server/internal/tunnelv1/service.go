@@ -50,6 +50,7 @@ type Service struct {
 // domain, connector, events, and logs remain separate follow-up boundaries.
 type API interface {
 	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
+	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
@@ -125,6 +126,20 @@ func newEndpointBuilder(baseURL string, random io.Reader) (EndpointBuilder, erro
 	}, nil
 }
 
+// ValidateCreateRequest checks a create request's own fields before a machine is asked to make it.
+func ValidateCreateRequest(input CreateTunnelRequest) error {
+	if _, err := validateTunnelName(input.Name); err != nil {
+		return err
+	}
+	if input.AccessMode != "" {
+		if _, err := normalizeAccessMode(input.AccessMode); err != nil {
+			return err
+		}
+	}
+	_, err := normalizeOriginRequest(input.Origin)
+	return err
+}
+
 func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
 	if err := s.authorize(request, true, "write"); err != nil {
 		return MutationResult{}, err
@@ -136,6 +151,11 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 	name, err := validateTunnelName(input.Name)
 	if err != nil {
 		return MutationResult{}, err
+	}
+	if strings.TrimSpace(input.AccessMode) == "" {
+		if input.AccessMode, err = s.defaultAccessMode(ctx, request.Actor.AccountID, input.Origin.Scheme); err != nil {
+			return MutationResult{}, err
+		}
 	}
 	accessMode, err := normalizeAccessMode(input.AccessMode)
 	if err != nil {
@@ -219,6 +239,25 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return view, nil
 	}
 	return MutationResult{}, ErrEndpointConflict
+}
+
+// defaultAccessMode is who can open a tunnel whose creator did not choose: the workspace policy's default_access.
+// TCP serves no team, so there a team default is private.
+func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(scheme), "udp") {
+		return AccessPublic, nil // the only kind of UDP tunnel there is
+	}
+	reader, ok := s.repository.(interface {
+		DefaultTunnelAccess(context.Context, string) (string, error)
+	})
+	if !ok { // unit fakes without a workspace policy
+		return AccessPublic, nil
+	}
+	mode, err := reader.DefaultTunnelAccess(ctx, account)
+	if err == nil && mode == AccessTeam && strings.EqualFold(strings.TrimSpace(scheme), "tcp") {
+		mode = AccessPrivate
+	}
+	return mode, err
 }
 
 func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.RequestContext, rawCursor string, limit int) (TunnelPage, error) {
@@ -476,7 +515,7 @@ func (s *Service) Status(ctx context.Context, request previewtunnelapi.RequestCo
 	view = explainHealth(view, facts)
 	if facts.EdgeRefused > 0 {
 		view.FloodProtection = &FloodProtection{Refused: facts.EdgeRefused, Since: facts.EdgeRefusedSince,
-			Summary: fmt.Sprintf("Paperboat's flood protection refused %d requests to this tunnel since %s UTC: some client addresses sent more than the edge allows.", facts.EdgeRefused, facts.EdgeRefusedSince.Format("15:04"))}
+			Summary: fmt.Sprintf("Paperboat's flood protection refused %d requests or packets to this tunnel since %s UTC: some client addresses sent more than the edge allows.", facts.EdgeRefused, facts.EdgeRefusedSince.Format("15:04"))}
 	}
 	return view, nil
 }
@@ -598,7 +637,7 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		overallCode = "tunnel_expired"
 		summary = "Tunnel expiry has passed; new traffic must be rejected."
 		retrying = false
-		repairAction = "Run `pb tunnel extend <tunnel> --duration 24h`, or delete the tunnel."
+		repairAction = "Run `pb tunnel extend <tunnel> --ttl 24h`, or delete the tunnel."
 		dimensions.Service = HealthDimension{Status: "down", Code: "tunnel_expired"}
 		dimensions.Edge = HealthDimension{Status: "down", Code: "tunnel_expired"}
 		dimensions.Route = HealthDimension{Status: "down", Code: "route_expired"}
@@ -699,7 +738,7 @@ func validateOriginRequest(origin OriginRequest) error {
 		return fmt.Errorf("%w: origin.address is not canonical", ErrInvalidInput)
 	}
 	switch origin.Scheme {
-	case "http", "https", "h2c", "tcp":
+	case "http", "https", "h2c", "tcp", "udp":
 		if err := validateHostPort(origin.Address); err != nil {
 			return fmt.Errorf("%w: origin.address: %v", ErrInvalidInput, err)
 		}

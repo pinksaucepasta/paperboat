@@ -15,9 +15,9 @@ func machineOfflineError(err error) bool {
 	return errors.As(err, &remote) && remote.Code == "machine_offline"
 }
 
-// offlineMachineError is what every command says about a machine that is offline (pb service stop, powered off).
+// offlineMachineError is what every command says about a machine that is offline (pb daemon stop, powered off).
 func offlineMachineError(alias string) error {
-	return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", alias)
+	return fmt.Errorf("%s is offline; start Paperboat on it (`pb daemon start`) or repair it (`pb doctor`), then retry", alias)
 }
 
 // forSessionMachine names the machine that hosts a terminal session on a machine_offline refusal about it: the server's

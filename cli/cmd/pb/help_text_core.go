@@ -45,15 +45,14 @@ server removes the setting.`,
 		Long: `Enroll this machine in the signed-in account and set it up: create its Inbox, install the
 running executable as the Paperboat service, and register its managed SSH target. Sign in with
 pb login first. --name chooses the machine name (the policy decides who may use what on it), and
---ssh-port names the loopback port of the SSH server already running here (default 22). A recovery key is written only where
---recovery-output says; store it carefully.
+--ssh-port names the loopback port of the SSH server already running here (default 22).
 
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a
 hostname such as Name.local is shortened to its first label for the machine name.`,
 		Example: `
   pb setup --name studio
   pb setup --name studio --ssh-port 2222
-  pb setup --recovery-output /root/pb-recovery.txt --json`},
+  pb setup --name studio --json`},
 	"pb install": {Example: `
   pb install
   pb install --json`},
@@ -102,7 +101,7 @@ computer only: nothing is sent or traced, and the command prints where the bundl
   pb bugreport --json`},
 	"pb status": {
 		Long: `Show this machine's Paperboat state, or the observed status of the machine you name. It is
-a snapshot, not a wait: use pb doctor for a deeper check, pb service status for the background
+a snapshot, not a wait: use pb doctor for a deeper check, pb daemon status for the background
 service and pb wait to wait for a condition. On a machine that is waiting to be added, status
 reports the signed-out state; run pb login.`,
 		Example: `
@@ -134,7 +133,4 @@ lost sample. A reachable transport does not mean the service on the machine is r
 	"pb resolve": {Example: `
   pb resolve studio
   pb resolve studio --json`},
-	"pb approve": {Example: `
-  pb approve 01JABCDEF
-  pb approve 01JABCDEF --json`},
 }

@@ -1001,7 +1001,7 @@ func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing
 	}
 }
 
-// B3 (L6 e2e plan): an offline machine (the owner's `pb service stop`, signed out) has no host child to wait for;
+// B3 (L6 e2e plan): an offline machine (the owner's `pb daemon stop`, signed out) has no host child to wait for;
 // paperboatd answering is ready enough, or pb install over it could never succeed.
 func TestReadyAcceptsAnOfflineMachine(t *testing.T) {
 	if err := readyFrom(adminapi.Status{Online: false}); err != nil {

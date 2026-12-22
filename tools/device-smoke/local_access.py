@@ -345,8 +345,8 @@ def main():
                     if args.restart_first:
                         global RETRY_SECONDS
                         RETRY_SECONDS = 10
-                        restarted = winhost.run_pb(winhost.pb_path(), ['service', 'restart'], 120)
-                        assert restarted.returncode == 0, 'pb service restart failed: ' + restarted.stderr.decode(errors='replace')[-120:]
+                        restarted = winhost.run_pb(winhost.pb_path(), ['daemon', 'restart'], 120)
+                        assert restarted.returncode == 0, 'pb daemon restart failed: ' + restarted.stderr.decode(errors='replace')[-120:]
                     windows_probe(name, machine, port, origin.marker)
                     print(f'PASS local-access:{name}:windows->{args.target} {time.time() - started:.1f}s  {title}', flush=True)
                 except Exception as error:

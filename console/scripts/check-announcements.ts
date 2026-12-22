@@ -35,7 +35,7 @@ const view = () => ({
 
 const answers: Record<string, () => unknown> = {
   "/v1/me": () => sampleFor("GET /v1/me", { id: "usr_check", email: "person@example.test", display_name: "Person", created_at: ago(60 * 24 * 30) }),
-  "/v1/workspaces": () => ({ items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] }),
+  "/v1/workspaces": () => ({ items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }),
   "/v1/billing/workspaces/personal": () =>
     sampleFor("GET /v1/billing/workspaces/personal", { state: "free", allowance_bytes: null, usage_bytes: 0, allowance_period_start: ago(60 * 24 * 3), allowance_period_end: new Date(Date.now() + 27 * 864e5).toISOString(), topups: [], limits: {}, can_manage: true, granted: false }),
   "/v1/billing/workspaces/personal/products": () => ({ items: [] }),

@@ -34,7 +34,7 @@ func TestInspectorRequestFrameIsBounded(t *testing.T) {
 }
 
 func TestInspectorFailureMessagesAreAuthored(t *testing.T) {
-	if code, message := browserInspectorFailure("capability_required"); code != "capability_required" || message != "Update Paperboat on this machine to inspect previews from the console." {
+	if code, message := browserInspectorFailure("capability_required"); code != "capability_required" || message != "Update Paperboat on this machine to inspect its requests from the console." {
 		t.Fatalf("capability_required -> %q %q", code, message)
 	}
 	if code, _ := browserInspectorFailure("secret prose from the machine"); code != "inspector_failed" {

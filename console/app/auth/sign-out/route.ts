@@ -5,8 +5,8 @@ import {
   isSameOrigin,
   cookieAttributes,
   relayCookies,
-  safeReturnPath,
 } from "@/lib/server/control-plane"
+import { safeReturnPath } from "@/lib/return-path"
 
 const workosLogout = { origin: "https://api.workos.com", pathname: "/user_management/sessions/logout" }
 

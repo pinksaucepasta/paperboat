@@ -27,7 +27,7 @@ func refreshSignedInDaemon(ctx context.Context, cfg *config.Config, newSignIn bo
 	if newSignIn {
 		if err := restartDaemonForNewSignIn(ctx, cfg); err != nil {
 			// The sign-in stands; the old identity stays until the daemon restarts.
-			return fmt.Errorf("signed in, but the running daemon could not restart for the new sign-in; run `pb service restart`: %w", err)
+			return fmt.Errorf("signed in, but the running daemon could not restart for the new sign-in; run `pb daemon restart`: %w", err)
 		}
 	}
 	_, _, err = startLocalDaemonAndWait(ctx, cfg, installDependenciesOf(ctx).installService)

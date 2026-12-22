@@ -56,6 +56,7 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
+	values[hostruntime.ListenAddressEnv] = freeLoopbackAddress(t) // hostd adds it for the worker
 	environ := func(name string) string { return values[name] }
 	config, err := runtimeconfig.FromEnv("test", environ)
 	if err != nil {

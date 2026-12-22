@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
@@ -145,7 +146,7 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 
 	// A company proxy, no desktop or a stopped local proxy: the status never claims web browsing goes through.
 	fake.set(true, true, true)
-	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb service restart"} {
+	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb daemon restart"} {
 		code, stdout, _ = runExitCLIWith(t, browser, "", serverURL, state, "exit", "status")
 		if code != 0 || !strings.Contains(stdout, "does not go through exit-box") || !strings.Contains(stdout, want) || strings.Contains(stdout, "SOCKS5") {
 			t.Fatalf("%s: code=%d stdout=%q", browser, code, stdout)
@@ -183,5 +184,35 @@ func TestDoctorExitNodeLine(t *testing.T) {
 	check := doctorExitNodeCheck(exitnode.Status{}, errors.New(strings.Repeat("x", 2000)))
 	if check.Status != doctorpkg.StatusWarning || len(check.Summary) > 512 {
 		t.Fatalf("failure: %+v", check)
+	}
+}
+
+func TestStatusSaysWhenTheExitNodeIsOffline(t *testing.T) {
+	state := t.TempDir()
+	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.localProxy = func(context.Context) (string, string) { return "paperboat", "" }
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: state}, nil }
+	})
+	line := func(account *localapi.AccountStatus) string {
+		var out strings.Builder
+		writeExitNodeLine(ctx, &out, account)
+		return out.String()
+	}
+	node := func(online bool) *localapi.AccountStatus {
+		return &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}}
+	}
+	if got := line(node(false)); got != "" {
+		t.Fatalf("no exit node selected: %q", got)
+	}
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		account *localapi.AccountStatus
+		want    string
+	}{{nil, ""}, {node(true), "Exit node: Web browsing and apps that use the system proxy go through exit-box."}, {node(false), "Exit node: exit-box is offline. Web browsing"}, {&localapi.AccountStatus{}, "Exit node: You may no longer use exit-box"}} {
+		if got := line(c.account); !strings.HasPrefix(got, c.want) || (got == "") != (c.want == "") {
+			t.Errorf("%q, want %q", got, c.want)
+		}
 	}
 }

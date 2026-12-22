@@ -127,7 +127,7 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 		systemBlob := wtFwpByteBlob{size: systemSD.Length(), data: (*byte)(unsafe.Pointer(systemSD))}
 		prefixBytes := parsedPrefix.Addr().As4()
 		prefix := wtFwpV4AddrAndMask{addr: binary.BigEndian.Uint32(prefixBytes[:]), mask: 0xffff0000}
-		if err = addRule(engine, "paperboat-in-permit", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, []wtFwpmFilterCondition0{protocol(), addrCondition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, &prefix), blobCondition(cFWPM_CONDITION_ALE_APP_ID, cFWP_BYTE_BLOB_TYPE, unsafe.Pointer(app)), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(&systemBlob))}); err != nil {
+		if err = addRule(engine, "paperboat-in-permit", cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_PERMIT, 14, append(tcpAndUDP(), addrCondition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, &prefix), blobCondition(cFWPM_CONDITION_ALE_APP_ID, cFWP_BYTE_BLOB_TYPE, unsafe.Pointer(app)), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(&systemBlob)))); err != nil {
 			return fmt.Errorf("inbound app permit: %w", err)
 		}
 		// The public browser gateway has a stable address even when the native range changes.
@@ -149,10 +149,10 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 			bytes := blockedPrefix.Addr().As4()
 			blocked := wtFwpV4AddrAndMask{addr: binary.BigEndian.Uint32(bytes[:]), mask: 0xffff0000}
 			second := int(bytes[1])
-			if err = addRule(engine, fmt.Sprintf("paperboat-in-block-%d", second), cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{protocol(), addrCondition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, &blocked)}); err != nil {
+			if err = addRule(engine, fmt.Sprintf("paperboat-in-block-%d", second), cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, cFWP_ACTION_BLOCK, 12, append(tcpAndUDP(), addrCondition(cFWPM_CONDITION_IP_LOCAL_ADDRESS, &blocked))); err != nil {
 				return fmt.Errorf("inbound block: %w", err)
 			}
-			if err = addRule(engine, fmt.Sprintf("paperboat-out-block-%d", second), cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_BLOCK, 12, []wtFwpmFilterCondition0{protocol(), addrCondition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, &blocked)}); err != nil {
+			if err = addRule(engine, fmt.Sprintf("paperboat-out-block-%d", second), cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_BLOCK, 12, append(tcpAndUDP(), addrCondition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, &blocked))); err != nil {
 				return fmt.Errorf("outbound block: %w", err)
 			}
 			runtime.KeepAlive(blocked)
@@ -181,7 +181,7 @@ func desiredPolicy(leases []Lease, loopbackCIDR string, protectedValues ...strin
 			}
 			address := binary.BigEndian.Uint32(ip.AsSlice())
 			sdBlob := wtFwpByteBlob{size: sd.Length(), data: (*byte)(unsafe.Pointer(sd))}
-			conditions := []wtFwpmFilterCondition0{protocol(), uint32Condition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, address), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(&sdBlob))}
+			conditions := append(tcpAndUDP(), uint32Condition(cFWPM_CONDITION_IP_REMOTE_ADDRESS, address), blobCondition(cFWPM_CONDITION_ALE_USER_ID, cFWP_SECURITY_DESCRIPTOR_TYPE, unsafe.Pointer(&sdBlob)))
 			if err = addRule(engine, "paperboat-user-"+lease.IP, cFWPM_LAYER_ALE_AUTH_CONNECT_V4, cFWP_ACTION_PERMIT, 15, conditions, key); err != nil {
 				return err
 			}
@@ -233,6 +233,11 @@ func guidFor(value string) windows.GUID {
 }
 func protocol() wtFwpmFilterCondition0 {
 	return uint8Condition(cFWPM_CONDITION_IP_PROTOCOL, uint8(cIPPROTO_TCP))
+}
+
+// tcpAndUDP matches either: conditions on one field are alternatives.
+func tcpAndUDP() []wtFwpmFilterCondition0 {
+	return []wtFwpmFilterCondition0{protocol(), uint8Condition(cFWPM_CONDITION_IP_PROTOCOL, uint8(cIPPROTO_UDP))}
 }
 func uint8Condition(key windows.GUID, v uint8) wtFwpmFilterCondition0 {
 	return wtFwpmFilterCondition0{fieldKey: key, matchType: cFWP_MATCH_EQUAL, conditionValue: wtFwpConditionValue0{_type: cFWP_UINT8, value: uintptr(v)}}

@@ -38,10 +38,10 @@ server contract changes.
 ## Browser terminal
 
 Terminals render with `@wterm/dom` on `@wterm/ghostty`, pinned to the same exact version;
-`patches/` carries a resize fix for `@wterm/dom`. `public/terminal/` is the runtime, copied as
+`patches/` keeps `@wterm/dom`'s cells on whole device pixels. `public/terminal/` is the runtime, copied as
 built and excluded from lint and formatting:
 
-- `ghostty-vt-0.5.1.wasm` — Ghostty's VT core, identical to the package's `wasm/ghostty-vt.wasm`.
+- `ghostty-vt-0.6.1.wasm` — Ghostty's VT core, identical to the package's `wasm/ghostty-vt.wasm`.
   Its versioned URL is cached for a year (`next.config.ts`), so updating the package means
   copying the new file under a new name.
 - `browserterminal.wasm`, `wasm_exec.js`, `browser-terminal-worker.js`, `output-flow.js` — the

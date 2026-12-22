@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -218,7 +219,7 @@ func cliClientSessionsRevokeOthers(service *auth.DeviceService) http.HandlerFunc
 		}
 		revoked, err := service.RevokeOtherClients(r.Context(), p.User.ID, keep)
 		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Other devices could not be signed out. Retry.", err)
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Other machines could not be signed out. Retry.", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"revoked": revoked}})
@@ -256,6 +257,9 @@ func deviceRequestPayload(out auth.DeviceRequest, user auth.User, issuer string)
 func writeTokenSet(w http.ResponseWriter, out auth.TokenSet) {
 	noStore(w)
 	data := map[string]any{"access_token": out.AccessToken, "refresh_token": out.RefreshToken, "token_type": out.TokenType, "expires_in": out.ExpiresIn, "scope": out.Scope, "cli_client_session_id": out.CLIClientSessionID}
+	if out.MachineID != "" {
+		data["machine_id"] = out.MachineID
+	}
 	if out.Enrollment != nil {
 		data["enrollment"] = map[string]any{"bootstrap_token": out.Enrollment.BootstrapToken, "server_url": out.Enrollment.ServerURL, "expires_at": out.Enrollment.ExpiresAt, "workspace_id": out.Enrollment.WorkspaceID, "admission": out.Enrollment.Admission}
 	}
@@ -303,7 +307,7 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 		status = http.StatusForbidden
 		message = "You cannot add machines to that workspace."
 	case "workspace_required":
-		message = "Choose the workspace this device joins."
+		message = "Choose the workspace this machine joins."
 	case "device_request_not_pending":
 		status = http.StatusConflict
 		message = "Authorization request is not pending."
@@ -363,13 +367,21 @@ func newRequestNetwork(trustedCIDRs []string) func(*http.Request) string {
 	}
 }
 
-type requestNetworkContextKey struct{}
+type (
+	requestNetworkContextKey struct{}
+	// forwardedContextKey marks a request that arrived with a forwarding header, before untrusted ones are removed.
+	forwardedContextKey struct{}
+)
+
+var forwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP"}
 
 func trustedClientNetwork(trustedCIDRs []string, next http.Handler) http.Handler {
 	resolve := newRequestNetwork(trustedCIDRs)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded := slices.ContainsFunc(forwardingHeaders, func(name string) bool { return r.Header.Get(name) != "" })
 		network := resolve(r)
 		ctx := context.WithValue(r.Context(), requestNetworkContextKey{}, network)
+		ctx = context.WithValue(ctx, forwardedContextKey{}, forwarded)
 		// The audit log records where a signed-in action came from (PLAN F19-07).
 		ctx = audit.WithClient(ctx, audit.Client{IP: network, UserAgent: r.UserAgent()})
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -391,7 +403,7 @@ func ipInNetworks(ip net.IP, networks []net.IPNet) bool {
 }
 
 func stripForwardingHeaders(header http.Header) {
-	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP"} {
+	for _, name := range forwardingHeaders {
 		header.Del(name)
 	}
 }

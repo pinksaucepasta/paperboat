@@ -211,11 +211,11 @@ func (h *workflowAcceptanceHarness) serveControlPlane(w http.ResponseWriter, r *
 			h.t.Errorf("decode tunnel input: %v", err)
 			return
 		}
-		if input.Name != "workflow" || input.AccessMode != "public" || input.Origin != (api.TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:8080"}) {
+		if input.Name != "workflow" || input.AccessMode != "" || input.Origin != (api.TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:8080"}) {
 			h.t.Errorf("tunnel input=%#v", input)
 		}
 		tunnel := validCommandTunnel()
-		tunnel.ID, tunnel.Name, tunnel.AccessMode = "tun_workflow", input.Name, input.AccessMode
+		tunnel.ID, tunnel.Name, tunnel.AccessMode = "tun_workflow", input.Name, "public" // the workspace's default
 		tunnel.ETag = `"tunnel:tun_workflow:1"`
 		if h.selfhost {
 			tunnel.StableEndpoint, tunnel.SummaryCode = "", "custom_domain_required"

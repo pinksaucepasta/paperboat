@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 type testExit struct{}
@@ -162,6 +164,33 @@ func TestOpenLANDialsTheResolvedTarget(t *testing.T) {
 	got = Target{}
 	if _, err := r.OpenLAN(context.Background(), "172.16.0.1", 80); !errors.Is(err, ErrNotRouted) || got != (Target{}) {
 		t.Fatalf("unrouted dialed %+v: %v", got, err)
+	}
+}
+
+// UDP goes where TCP to the same name and port goes, and nowhere else.
+func TestOpenPacketsTakesTheTargetOfATCPDial(t *testing.T) {
+	r := testRouter()
+	if _, err := r.OpenLANPackets(context.Background(), "nas.home.example.test", 53, nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no dialer: %v", err)
+	}
+	var got Target
+	refused := error(ErrNoAccess)
+	r.WithPackets(func(_ context.Context, target Target, _ udpflow.Handler) (udplink.Packets, error) {
+		got = target
+		return nil, refused
+	})
+	want := Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:53"}
+	var refusal *Refusal
+	if _, err := r.OpenLANPackets(context.Background(), "nas.home.example.test", 53, nil); got != want || !errors.As(err, &refusal) || !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("by name: %+v %v", got, err)
+	}
+	got = Target{}
+	if _, err := r.OpenServicePackets(context.Background(), "svc_nas", 53, nil); got != want || !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("by service: %+v %v", got, err)
+	}
+	got = Target{}
+	if _, err := r.OpenLANPackets(context.Background(), "172.16.0.1", 53, nil); !errors.Is(err, ErrNotRouted) || got != (Target{}) {
+		t.Fatalf("unrouted went to %+v: %v", got, err)
 	}
 }
 

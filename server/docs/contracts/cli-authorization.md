@@ -69,7 +69,7 @@ Approval atomically transitions the grant from `pending` to `approved`; it does 
 the grant or issue tokens. One token issuance atomically transitions the
 grant from `approved` to `consumed` while returning
 `access_token`, `refresh_token`, `token_type: "Bearer"`, `expires_in`, `scope`, and
-`cli_client_session_id`, plus `enrollment` (`bootstrap_token`, `server_url`, `expires_at`,
+`cli_client_session_id`, `machine_id` for a phone, plus `enrollment` (`bootstrap_token`, `server_url`, `expires_at`,
 `workspace_id`, `admission`) when the grant was created with `enroll`. Access-token lifetime is dynamically configured; the initial production
 default is 900 seconds. Poll responses and token responses use `Cache-Control: no-store` and
 `Pragma: no-cache`.

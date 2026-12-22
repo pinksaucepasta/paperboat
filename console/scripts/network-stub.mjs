@@ -238,8 +238,8 @@ export async function startNetworkStub() {
       if (path === "workspaces")
         return ok(response, {
           items: [
-            { id: "personal", name: "Personal", kind: "personal", role: "owner" },
-            { id: "acme", name: "Acme", kind: "team", role: "owner" },
+            { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
@@ -279,7 +279,7 @@ export async function startNetworkStub() {
       }
       if (path === "domains")
         return ok(response, {
-          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [] })].map(
+          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [], used_by_others: 0 })].map(
             (d) => d,
           ),
           pagination: page(1),

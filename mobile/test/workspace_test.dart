@@ -556,7 +556,7 @@ void main() {
     await settle(tester);
     expect(
       find.text(
-        'Your access rules do not let this device open a terminal on desk',
+        'Your access rules do not let this phone open a terminal on desk',
       ),
       findsOneWidget,
     );

@@ -6,7 +6,7 @@ End sharing while preserving the owner's terminal
 
 End sharing while preserving the owner's terminal
 
-End sharing for one session while preserving the owner's terminal and history. Existing participants lose the shared grant according to the resulting authorization state.
+End sharing for one session while preserving the owner's terminal and history. Teammates lose the shared grant, and guests who joined with a code are disconnected, also after the code stopped letting new people join.
 
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
 

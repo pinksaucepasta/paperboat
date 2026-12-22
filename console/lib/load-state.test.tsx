@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { QueryClient, QueryObserver } from "@tanstack/react-query"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ApiError, usageQuery, usageSinceQuery, usageTimeoutMs } from "@/lib/api"
+import { ApiError, usageQuery, usageSinceQuery, usageTimeoutMs, withFields } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
 import { LoadError } from "@/components/load-error"
 import { AllowanceLegend } from "@/components/usage/allowance"
@@ -120,5 +120,17 @@ describe("a usage card", () => {
     expect(failed).toContain("Retry")
     expect(failed).not.toContain("animate-pulse")
     expect(renderToStaticMarkup(<AllowanceLegend split={{ ...split, state: "loading" }} />)).toContain("animate-pulse")
+  })
+
+  test("a replaced result does not redraw on a refresh that changed nothing", async () => {
+    const observer = new QueryObserver(client(), { queryKey: ["same"], queryFn: () => 1 })
+    await observer.refetch()
+    expect(withFields(observer.trackResult(observer.getCurrentResult()), { data: undefined, isPending: true }).isPending).toBe(true)
+    void observer.trackResult(observer.getCurrentResult()).data
+    let draws = 0
+    const stop = observer.subscribe(() => draws++)
+    await observer.refetch()
+    stop()
+    expect(draws).toBe(0)
   })
 })

@@ -66,6 +66,10 @@ function subscribe(listener: () => void) {
   }
 }
 
+/** The code lets people in, or someone it let in is still connected: its expiry only stops new people from joining. */
+export const codeInUse = (access: CodeAccess | undefined): access is CodeAccess =>
+  !!access && (access.enabled || access.guests.length > 0)
+
 /** The live code for this terminal, if this browser made it. */
 export function useKnownCode(sessionId: string, access: CodeAccess | undefined): string | undefined {
   const saved = useSyncExternalStore(
@@ -103,7 +107,7 @@ export function inviteText(session: TerminalSession, code?: string, expiresAt?: 
     lines.push(`Code: ${code}`)
     if (expiresAt) {
       const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(expiresAt))
-      lines.push(`Works until ${time}`)
+      lines.push(`Join before ${time}`)
     }
   }
   return lines.join("\n")

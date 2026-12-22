@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'events.dart';
 import 'files_models.dart';
 import 'models.dart';
+import 'usage_models.dart';
 
 /// The Dart side of CONTRACT.md §1. Every method either returns or throws a
 /// `PlatformException` whose `message` is a sentence to show as it is.
@@ -45,6 +46,13 @@ abstract class Core {
 
   /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
   Future<void> setDeviceType(String machineId, String deviceType);
+
+  /// Names a machine and returns the name as saved ("Zoë's Mac" is saved as zoes-mac; a [phone]'s stays as typed).
+  Future<String> renameMachine(
+    String machineId,
+    String name, {
+    bool phone = false,
+  });
 
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
@@ -110,6 +118,11 @@ abstract class Core {
   /// SSO sign-in on the web console) or `invalid_request`.
   Future<Workspace> setWorkspace(String id);
 
+  /// The selected workspace's included traffic and this period's traffic (`usage.get`); [keptUsage] as it was when
+  /// last read, kept on the device like [cachedMachines].
+  Future<UsageSummary> usage();
+  Future<UsageSummary?> keptUsage();
+
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
   Future<TerminalOpen> terminalOpen(
@@ -128,6 +141,12 @@ abstract class Core {
 
   Future<List<LocalFile>> filesPick();
   Future<String> filesSend(String machineId, List<LocalFile> files);
+
+  /// The account's other phones signed in with the app.
+  Future<List<Phone>> phones();
+
+  /// [filesSend] to one of [phones]: the files wait on one of the account's machines until it collects them.
+  Future<String> filesSendToPhone(String phoneId, List<LocalFile> files);
   Future<void> filesCancel(String transferId);
   Future<void> filesRetry(String transferId);
 

@@ -3,17 +3,17 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"regexp"
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const TunnelV1Schema = "paperboat.preview-tunnel/v1"
 
-var tunnelEndpointUUIDPattern = regexp.MustCompile(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var tunnelEndpointUUIDPattern = lazyre.New(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 var (
 	ErrUnsafeTunnelResponse = errors.New("paperboat-server returned an unsafe tunnel response")
@@ -42,6 +42,8 @@ type TunnelOriginInput struct {
 	Address      string  `json:"address"`
 	PreserveHost *bool   `json:"preserve_host,omitempty"`
 	HostOverride *string `json:"host_override,omitempty"`
+	// AcknowledgeAbuseRisk: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
+	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 
 type TunnelCreateInput struct {
@@ -88,6 +90,7 @@ type TunnelRouteInput struct {
 	IdleTimeoutMS        int32                   `json:"idle_timeout_ms,omitempty"`
 	MaxConcurrentStreams int32                   `json:"max_concurrent_streams,omitempty"`
 	RewriteRules         *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
+	ProxyProtocol        string                  `json:"proxy_protocol,omitempty"` // udp: off, first or every
 }
 
 type TunnelRoutePatch struct {
@@ -102,6 +105,7 @@ type TunnelRoutePatch struct {
 	IdleTimeoutMS        *int32                `json:"idle_timeout_ms,omitempty"`
 	MaxConcurrentStreams *int32                `json:"max_concurrent_streams,omitempty"`
 	DesiredState         *string               `json:"desired_state,omitempty"`
+	ProxyProtocol        *string               `json:"proxy_protocol,omitempty"`
 	// RewriteRules replaces the route's rules when RewriteRulesSet; no rules (nil or empty) clears them.
 	RewriteRules    *tunnelrouterules.Rules `json:"-"`
 	RewriteRulesSet bool                    `json:"-"`

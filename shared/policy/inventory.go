@@ -2,12 +2,12 @@ package policy
 
 import (
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Inventory is what a policy is compiled against: the workspace's current members, machines,
@@ -54,6 +54,8 @@ type Resource struct {
 	Name      string
 	MachineID string
 	Owner     string
+	// MadeFrom is the ID of the preview a tunnel was made permanent from: rules that name that preview apply to the tunnel.
+	MadeFrom string
 }
 
 // Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
@@ -136,7 +138,7 @@ type Limits struct {
 	MaxTests          int
 }
 
-var nameExpression = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var nameExpression = lazyre.New(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // ValidName reports whether s is a valid tag or group name (the part after the prefix):
 // lowercase letters, digits, '.', '_' and '-', up to 63 characters.

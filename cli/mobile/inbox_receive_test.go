@@ -67,13 +67,13 @@ func TestCollectionSavesIntoTheInboxReportsEachFileAndEnds(t *testing.T) {
 		id := "transfer_" + uuid.NewString()
 		digest := sha256.Sum256([]byte(f.data))
 		holder.files[id] = []byte(f.data)
-		holder.pending = append(holder.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: f.name, Size: int64(len(f.data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
+		holder.pending = append(holder.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "machine_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: f.name, Size: int64(len(f.data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	runCtx, stopRun := context.WithCancel(ctx)
 	counted := newCollection(holder, c, api.AppDelivery{MachineID: "mch_1", FileCount: 2, TotalBytes: 15}, stopRun, &deliveryProgress{})
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "machine_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func (h *fakeHolder) hold(name, data string) string {
 	id := "transfer_" + uuid.NewString()
 	digest := sha256.Sum256([]byte(data))
 	h.files[id] = []byte(data)
-	h.pending = append(h.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "cli_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: name, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
+	h.pending = append(h.pending, filetransfer.Manifest{TransferID: id, BatchID: "fb_1", SourceMachineID: "mch_1", DestinationMachineID: "machine_app", InitiatingUserID: "usr_1", SessionID: "delivery_1", Basename: name, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:]), State: "pending"})
 	return id
 }
 
@@ -130,7 +130,7 @@ func runCollection(t *testing.T, c *Core, holder *fakeHolder, d api.AppDelivery,
 	if prepare != nil {
 		prepare(counted)
 	}
-	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "cli_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
+	in, err := inbox.New(inbox.Config{Client: counted, MachineID: "machine_app", SessionID: "delivery_1", Path: c.inboxDir(), PollSeconds: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

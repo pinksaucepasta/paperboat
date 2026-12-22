@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/schemagen"
 	"github.com/xeipuuv/gojsonschema"
 )
@@ -125,8 +125,8 @@ func Documented(t *testing.T, schema []byte) {
 }
 
 var (
-	propertyName = regexp.MustCompile(`^(\$schema|[a-z][a-z0-9]*(_[a-z0-9]+)*)$`)
-	defName      = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+	propertyName = lazyre.New(`^(\$schema|[a-z][a-z0-9]*(_[a-z0-9]+)*)$`)
+	defName      = lazyre.New(`^[a-z][A-Za-z0-9]*$`)
 )
 
 // House fails when a schema leaves the house style every Paperboat schema shares: the draft and a

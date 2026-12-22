@@ -38,7 +38,7 @@ type lanRequestService struct {
 	operationID func() (string, error)
 	events      *machineevents.Subscription
 	scan        func(ctx context.Context, warm bool) ([]wire.Neighbor, error)
-	probe       func(ctx context.Context, host string) ([]int, error)
+	probe       func(ctx context.Context, host string) (tcp, udp []int, err error)
 	wake        func(mac net.HardwareAddr, target netip.Addr) error
 	lookup      func(ctx context.Context, host string) ([]netip.Addr, error)
 
@@ -51,7 +51,9 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	// The scan itself is bounded by lanscan.MaxDuration; requests by the client timeout.
 	client := api.New(base.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect})
 	client.SetMachineAuth(credentials)
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: lanscan.Scan, probe: lanscan.NewProber().Probe, wake: lanscan.Wake,
+	prober := lanscan.NewProber()
+	prober.Dial = dialLAN
+	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
@@ -121,8 +123,8 @@ func (s *lanRequestService) runProbes(ctx context.Context, probes []wire.ProbeRe
 			defer safego.Report()
 			defer wg.Done()
 			defer func() { <-slots }()
-			open, err := s.probe(ctx, probe.Target)
-			report := wire.DiscoveryReport{Probe: &wire.ProbeReport{ServiceID: probe.ServiceID, Target: probe.Target, RequestedAt: probe.RequestedAt, OpenPorts: append([]int{}, open...), Error: failureText(err)}}
+			open, udp, err := s.probe(ctx, probe.Target)
+			report := wire.DiscoveryReport{Probe: &wire.ProbeReport{ServiceID: probe.ServiceID, Target: probe.Target, RequestedAt: probe.RequestedAt, OpenPorts: append([]int{}, open...), OpenUDPPorts: append([]int{}, udp...), Error: failureText(err)}}
 			results[i] = s.report(ctx, func(operation string) error { return s.client.ReportLANDiscovery(ctx, operation, report) })
 		}()
 	}

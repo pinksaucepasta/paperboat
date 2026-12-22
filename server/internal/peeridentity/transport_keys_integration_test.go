@@ -73,7 +73,7 @@ func TestTransportKeysCountOnlySessionsThatCanStillRefresh(t *testing.T) {
 		}
 		fingerprint := sha256.Sum256(public)
 		certificate.KeyID, certificate.RootFingerprint = keyIDForFingerprint(fingerprint), fingerprint
-		if _, err := repository.BootstrapFresh(ctx, "operation_trust_"+id, userID, id, public, certificate, now); err != nil {
+		if _, err := repository.Bootstrap(ctx, "operation_trust_"+id, userID, id, public, certificate, now); err != nil {
 			t.Fatal(err)
 		}
 		keyOf[name] = certificate.KeyID

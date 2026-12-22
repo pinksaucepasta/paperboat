@@ -100,7 +100,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
 		}
 		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"` + machineID +
-			`","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+			`","destination_machine_id":"machine_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
 	default:
 		refuse(w, http.StatusBadRequest, "invalid_request")
@@ -658,7 +658,7 @@ func TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration(t *testing.T)
 // signInTest signs c in again as acct_me, as apiCore does, with a session generation drawn as openSession draws it.
 func signInTest(t *testing.T, c *Core) *session {
 	t.Helper()
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"},
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1", Account: config.Account{ID: "acct_me"},
 		AccessExpiresAt: time.Now().Add(time.Hour)}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)

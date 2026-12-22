@@ -190,7 +190,7 @@ func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 		case "favorites":
 			names := sortedPreferenceNames(doc.Shortcuts)
 			if len(names) == 0 {
-				err = showHomeText(c, "Pinned shortcuts", "Create a shortcut first, then pin it here.")
+				selector.SetNotice("Create a shortcut first, then pin it here.")
 			} else {
 				doc.TUI.Favorites, err = editPreferenceOrder(c, "Pinned shortcuts", names, nil, doc.TUI.Favorites, nil)
 			}

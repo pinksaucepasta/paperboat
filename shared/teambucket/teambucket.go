@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Object layout under the team's prefix.
@@ -95,12 +97,12 @@ func ArchivedPath(recordingID string) string {
 var (
 	ErrInvalid = errors.New("invalid bucket configuration")
 
-	regionPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
-	bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
-	prefixPattern = regexp.MustCompile(`^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$`)
-	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9+/=_.-]{1,128}$`)
-	idPattern     = regexp.MustCompile(`^[a-z]{2,8}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	hexSHA256     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	regionPattern = lazyre.New(`^[A-Za-z0-9-]{1,32}$`)
+	bucketPattern = lazyre.New(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	prefixPattern = lazyre.New(`^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$`)
+	keyPattern    = lazyre.New(`^[A-Za-z0-9+/=_.-]{1,128}$`)
+	idPattern     = lazyre.New(`^[a-z]{2,8}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	hexSHA256     = lazyre.New(`^[0-9a-f]{64}$`)
 )
 
 // Validate checks the fields the server stores. The endpoint must be an https URL without credentials, path or query.
@@ -127,11 +129,12 @@ func (in Input) Validate() error {
 	return nil
 }
 
-// publicHost: a dotted host name, or an IP literal that is not private, loopback, link-local or unspecified. Machines
+// publicHost: a dotted host name, or an IP literal on the public internet (lanaddr.PublicOnly). Machines
 // and browsers fetch presigned URLs from this host themselves, so it must not point into anyone's network by name.
 func publicHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+		_, refused := lanaddr.PublicOnly(ip)
+		return !refused
 	}
 	return strings.Contains(host, ".") && host != "localhost" && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".internal") && !strings.HasSuffix(host, ".local")
 }

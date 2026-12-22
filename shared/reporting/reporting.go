@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
@@ -230,9 +230,9 @@ func firstNonempty(value, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
-var regionPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
-var instancePattern = regexp.MustCompile(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`)
-var releasePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+var regionPattern = lazyre.New(`^[a-z][a-z0-9-]{0,23}$`)
+var instancePattern = lazyre.New(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`)
+var releasePattern = lazyre.New(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 func fleetEnvironment() (string, string, error) {
 	region, instance := strings.TrimSpace(os.Getenv("PAPERBOAT_SENTRY_REGION")), strings.TrimSpace(os.Getenv("PAPERBOAT_SENTRY_INSTANCE"))
@@ -258,14 +258,14 @@ func optionalBool(name string, fallback bool) (bool, error) {
 }
 
 // nodePattern is the registered node id: nothing personal, only the fleet's own identifier.
-var nodePattern = regexp.MustCompile(`^node_[0-9a-f-]{36}$`)
+var nodePattern = lazyre.New(`^node_[0-9a-f-]{36}$`)
 
 // NodeNameEnv names the node an operator reads (europe-helsinki-1: the first label of its server name,
 // <region>-<label>.<zone>); pbh sets it for the relay and edge it starts, a server's deployment for the server.
 const NodeNameEnv = "PAPERBOAT_SENTRY_NODE_NAME"
 
 // nodeNamePattern is one DNS label: an operator's free-text self-hosted name is never sent.
-var nodeNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var nodeNamePattern = lazyre.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // NodeName is the optional node name from NodeNameEnv, the node_name tag of every event, log and metric; a value that
 // is not one DNS label is ignored.
@@ -849,7 +849,7 @@ func (r *Reporter) Close() { r.CloseContext(context.Background()) }
 
 var entropy = rand.Reader
 
-var supportReferencePattern = regexp.MustCompile(`^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var supportReferencePattern = lazyre.New(`^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func Reference() string {
 	var raw [16]byte

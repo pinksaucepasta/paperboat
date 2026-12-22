@@ -124,6 +124,8 @@ func (r *DataCarrierRouteRegistry) HeldFromDecisions(decisions []connectorprotoc
 		switch {
 		case d.Binding.Protocol == "tcp" && edgeports.PublicTCP(int(d.Binding.PublicPort)):
 			keys = append(keys, nodemesh.TCPKey(d.Binding.PublicPort))
+		case d.Binding.Protocol == "udp" && edgeports.PublicTCP(int(d.Binding.PublicPort)):
+			keys = append(keys, nodemesh.UDPKey(d.Binding.PublicPort))
 		case d.Binding.Protocol == "tls" && d.Binding.PublicPort == 443 && d.Binding.ListenerID == "listener_tls_443":
 			if host := strings.ToLower(d.Binding.Hostname); nodemesh.ValidName(host) == nil {
 				keys = append(keys, host)

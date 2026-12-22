@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -193,7 +194,8 @@ func setCanonicalMachineIdentity(response *ConnectionDescriptor, row dbsqlc.User
 
 // ConnectSharedTerminalSession issues only the exact current session role. It
 // deliberately bypasses machine capability grants: the session grant is the
-// complete authority and confers no file, ENV, exec, or resharing access.
+// complete authority of the person and confers no file, ENV, exec, or resharing
+// access. An API token's scope or a recipe's reach still limits the request.
 func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sourceMachineID, cliClientSessionID, sessionID string) (ConnectionDescriptor, error) {
 	if sourceMachineID == "" || cliClientSessionID == "" || sessionID == "" {
 		return ConnectionDescriptor{}, ErrNotFound
@@ -203,14 +205,11 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	} else if !allowed {
 		return ConnectionDescriptor{}, ErrNotFound
 	}
-	teamFilter := ""
-	if scope, selected := workspace.FromContext(ctx); selected {
-		if scope.TeamID == "" {
-			return ConnectionDescriptor{}, ErrTerminalSessionNotFound
-		}
-		teamFilter = scope.TeamID
+	selected, team := machineaccess.WorkspaceTeam(ctx)
+	if selected && !team.Valid {
+		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
-	decision, err := teams.NewService(s.db).ResolveTerminalSessionInTeam(ctx, userID, sessionID, teamFilter)
+	decision, err := teams.NewService(s.db).ResolveTerminalSessionInTeam(ctx, userID, sessionID, team.String)
 	if err != nil {
 		if err == teams.ErrNotFound {
 			return ConnectionDescriptor{}, ErrTerminalSessionNotFound
@@ -222,6 +221,9 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
 	if err != nil {
+		return ConnectionDescriptor{}, err
+	}
+	if err := machineaccess.HeldToCredential(ctx, s.db.Queries(), row.ID, "terminal"); err != nil {
 		return ConnectionDescriptor{}, err
 	}
 	if !slices.Contains(row.ConfiguredCapabilities, "terminal_host") {
@@ -331,12 +333,9 @@ func (s *Service) Connect(ctx context.Context, userID, sourceMachineID, userMach
 }
 
 func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, terminalSessionID string) (ConnectionDescriptor, error) {
-	if err := s.terminalSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID); err != nil {
+	sourceMachineID, err := s.terminalSource(ctx, userID, sourceMachineID, cliClientSessionID)
+	if err != nil {
 		return ConnectionDescriptor{}, err
-	}
-	if sourceMachineID == "" {
-		// An app is its own endpoint: its credentials (and the in-terminal upload's) name its session as the source.
-		sourceMachineID = cliClientSessionID
 	}
 	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -378,11 +377,20 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	if scope, selected := workspace.FromContext(ctx); selected {
 		personal = personal && scope.TeamID == ""
 	}
-	// Files and private access ride along only where the policy gives them (a deny beats the owner too).
+	// Files and private access ride along only where the policy gives them (a deny beats the owner too) and the
+	// request's API token or recipe covers them.
 	var filesAllowed, privateAllowed bool
 	if personal {
 		if err := s.db.Pool().QueryRow(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'files'),paperboat.machine_capability_allowed($1,$2,'private_access')`, userID, row.ID).Scan(&filesAllowed, &privateAllowed); err != nil {
 			return ConnectionDescriptor{}, err
+		}
+		for capability, allowed := range map[string]*bool{"files": &filesAllowed, "private_access": &privateAllowed} {
+			err := machineaccess.HeldToCredential(ctx, s.db.Queries(), row.ID, capability)
+			if errors.Is(err, auth.ErrOutsideTokenScope) || errors.Is(err, auth.ErrOutsideReach) {
+				*allowed = false
+			} else if err != nil {
+				return ConnectionDescriptor{}, err
+			}
 		}
 	}
 	includeFiles := filesAllowed && slices.Contains(row.ConfiguredCapabilities, "file_receive") && slices.Contains(row.ObservedCapabilities, "file_receive")

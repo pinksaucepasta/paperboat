@@ -154,7 +154,7 @@ func TestInspectorForwardingRejectsIncompleteAndStreamingReplay(t *testing.T) {
 		}
 	})
 
-	for _, contentType := range []string{"text/event-stream", "application/grpc"} {
+	for _, contentType := range []string{"application/grpc"} {
 		t.Run(contentType, func(t *testing.T) {
 			request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/stream", nil)
 			store, record := forwardInspectorRequest(t, inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}, request, func(w http.ResponseWriter, _ *http.Request) {
@@ -276,5 +276,144 @@ func TestInspectorPublicForwardingSurvivesCapturePressure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A webhook that arrives while the service is down is captured whole, with the cause, and can be replayed.
+func TestInspectorKeepsARequestTheServiceNeverGot(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true, CaptureRequestBody: true, CaptureResponseBody: true, CaptureRaw: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store}
+	route := inspectorTestRoute(address)
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	request, _ := http.NewRequest(http.MethodPost, "http://public.example.test/hook", bytes.NewBufferString(`{"event":"paid"}`))
+	go func() { _ = request.Write(client) }()
+	response, err := http.ReadResponse(bufio.NewReader(client), request)
+	if err != nil || response.StatusCode != http.StatusBadGateway {
+		t.Fatalf("visitor got %+v, %v", response, err)
+	}
+	_ = client.Close()
+	<-serveErr
+	page, err := store.List(context.Background(), inspectorTestCredential("route_regression"), "", 10)
+	if err != nil || len(page.Records) != 1 {
+		t.Fatalf("captures=%d err=%v", len(page.Records), err)
+	}
+	record := page.Records[0]
+	if record.ErrorCode != "origin_refused" || string(record.RequestBody) != `{"event":"paid"}` || record.RequestBytes != 16 || record.ReplayIneligible != "" {
+		t.Fatalf("record = %+v", record)
+	}
+	if replayed, err := replayCapturedBody(t, store, record); err != nil || string(replayed) != `{"event":"paid"}` {
+		t.Fatalf("replayed %q, %v", replayed, err)
+	}
+}
+
+// Without capture the visitor's error page never waits for a request body the service would not have got.
+func TestServiceDownAnswersBeforeTheBodyWithoutCapture(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store}
+	route := inspectorTestRoute(address)
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	defer client.Close()
+	go func() { _ = forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(client, "POST /hook HTTP/1.1\r\nHost: public.example.test\r\nContent-Length: 16\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.ReadResponse(bufio.NewReader(client), nil)
+	if err != nil || response.StatusCode != http.StatusBadGateway {
+		t.Fatalf("visitor got %+v, %v", response, err)
+	}
+}
+
+// An event stream is text: it is kept like any other body, and a request for one can be replayed.
+func TestInspectorKeepsEventStreams(t *testing.T) {
+	request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/events", nil)
+	_, record := forwardInspectorRequest(t, inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}, request, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: one\n\n"))
+	})
+	if string(record.ResponseBody) != "data: one\n\n" || record.ResponseBytes != 11 || record.ReplayIneligible != "" || record.RespondedAt.Before(record.StartedAt) || record.RespondedAt.After(record.FinishedAt) {
+		t.Fatalf("record = %+v", record)
+	}
+}
+
+// A stream that outlives the capture is recorded with what has arrived, marked as cut, and the visitor keeps getting it.
+func TestInspectorRecordsALongStreamWhileItGoesOn(t *testing.T) {
+	more := make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: one\n\n"))
+		w.(http.Flusher).Flush()
+		<-more
+		_, _ = w.Write([]byte("data: two\n\n"))
+	}))
+	defer origin.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store, cutAfter: 300 * time.Millisecond}
+	route := inspectorTestRoute(origin.Listener.Addr().String())
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(30 * time.Second))
+	go func() { _ = forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/events", nil)
+	go func() { _ = request.Write(client) }()
+	response, err := http.ReadResponse(bufio.NewReader(client), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make([]byte, 11)
+	if _, err := io.ReadFull(response.Body, first); err != nil {
+		t.Fatal(err)
+	}
+	list := func() inspector.Page {
+		page, err := store.List(context.Background(), inspectorTestCredential("route_regression"), "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	page := list()
+	for deadline := time.Now().Add(20 * time.Second); len(page.Records) == 0 && time.Now().Before(deadline); page = list() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(page.Records) != 1 || len(page.Open) != 0 {
+		t.Fatalf("page = %+v", page)
+	}
+	record := page.Records[0]
+	if !record.Cut || string(record.ResponseBody) != "data: one\n\n" || record.ResponseBodyState != inspector.StateTruncated || record.ReplayIneligible != "" {
+		t.Fatalf("record = %+v", record)
+	}
+	close(more)
+	rest, err := io.ReadAll(response.Body)
+	if err != nil || string(rest) != "data: two\n\n" {
+		t.Fatalf("the visitor got %q, %v", rest, err)
+	}
+	if after := list(); len(after.Records) != 1 {
+		t.Fatalf("the stream was recorded %d times", len(after.Records))
 	}
 }

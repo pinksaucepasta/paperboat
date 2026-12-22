@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -20,9 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-var tunnelTLSPinPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var tunnelTLSPinPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
 // fetchOriginPin reads the certificate the origin presents (as seen from this machine), shows it and
 // asks to pin it, SSH known_hosts style. Without a terminal it fails with the --tls-pin to pass.

@@ -21,7 +21,6 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	DaemonService_StreamStatus_FullMethodName   = "/daemonrpc.DaemonService/StreamStatus"
 	DaemonService_ResolveMachine_FullMethodName = "/daemonrpc.DaemonService/ResolveMachine"
-	DaemonService_ApprovePeer_FullMethodName    = "/daemonrpc.DaemonService/ApprovePeer"
 )
 
 // DaemonServiceClient is the client API for DaemonService service.
@@ -30,7 +29,6 @@ const (
 type DaemonServiceClient interface {
 	StreamStatus(ctx context.Context, in *Empty, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StatusResponse], error)
 	ResolveMachine(ctx context.Context, in *MachineQuery, opts ...grpc.CallOption) (*MachineAddress, error)
-	ApprovePeer(ctx context.Context, in *ApprovePeerRequest, opts ...grpc.CallOption) (*ApprovePeerResponse, error)
 }
 
 type daemonServiceClient struct {
@@ -70,23 +68,12 @@ func (c *daemonServiceClient) ResolveMachine(ctx context.Context, in *MachineQue
 	return out, nil
 }
 
-func (c *daemonServiceClient) ApprovePeer(ctx context.Context, in *ApprovePeerRequest, opts ...grpc.CallOption) (*ApprovePeerResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ApprovePeerResponse)
-	err := c.cc.Invoke(ctx, DaemonService_ApprovePeer_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // DaemonServiceServer is the server API for DaemonService service.
 // All implementations must embed UnimplementedDaemonServiceServer
 // for forward compatibility.
 type DaemonServiceServer interface {
 	StreamStatus(*Empty, grpc.ServerStreamingServer[StatusResponse]) error
 	ResolveMachine(context.Context, *MachineQuery) (*MachineAddress, error)
-	ApprovePeer(context.Context, *ApprovePeerRequest) (*ApprovePeerResponse, error)
 	mustEmbedUnimplementedDaemonServiceServer()
 }
 
@@ -102,9 +89,6 @@ func (UnimplementedDaemonServiceServer) StreamStatus(*Empty, grpc.ServerStreamin
 }
 func (UnimplementedDaemonServiceServer) ResolveMachine(context.Context, *MachineQuery) (*MachineAddress, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveMachine not implemented")
-}
-func (UnimplementedDaemonServiceServer) ApprovePeer(context.Context, *ApprovePeerRequest) (*ApprovePeerResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ApprovePeer not implemented")
 }
 func (UnimplementedDaemonServiceServer) mustEmbedUnimplementedDaemonServiceServer() {}
 func (UnimplementedDaemonServiceServer) testEmbeddedByValue()                       {}
@@ -156,24 +140,6 @@ func _DaemonService_ResolveMachine_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
-func _DaemonService_ApprovePeer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ApprovePeerRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(DaemonServiceServer).ApprovePeer(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: DaemonService_ApprovePeer_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DaemonServiceServer).ApprovePeer(ctx, req.(*ApprovePeerRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 // DaemonService_ServiceDesc is the grpc.ServiceDesc for DaemonService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -184,10 +150,6 @@ var DaemonService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveMachine",
 			Handler:    _DaemonService_ResolveMachine_Handler,
-		},
-		{
-			MethodName: "ApprovePeer",
-			Handler:    _DaemonService_ApprovePeer_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

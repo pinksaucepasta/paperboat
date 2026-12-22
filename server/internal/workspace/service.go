@@ -5,6 +5,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 type Item struct {
@@ -18,6 +19,9 @@ type Item struct {
 	// theirs counts (the console labels the team "Needs SSO sign-in" while it does not).
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
+	// DefaultAccess is who can open a new preview or tunnel when its creator does not choose (the policy file's
+	// default_access, resolved), so the create forms start from it.
+	DefaultAccess policy.DefaultAccess `json:"default_access"`
 }
 
 type Service struct{ db *db.DB }
@@ -71,6 +75,18 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 		rows.Close()
 		if len(out)-1 > teams.MaximumTeamsPerAccount() {
 			return teams.ErrLimit
+		}
+		ids := make([]string, 0, len(out)-1)
+		for _, item := range out[1:] {
+			ids = append(ids, item.ID)
+		}
+		defaults, err := teams.DefaultAccessTx(ctx, tx, account, ids)
+		if err != nil {
+			return err
+		}
+		out[0].DefaultAccess = defaults[""]
+		for i := range out[1:] {
+			out[i+1].DefaultAccess = defaults[out[i+1].ID]
 		}
 		return nil
 	})

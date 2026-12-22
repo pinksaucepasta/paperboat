@@ -79,15 +79,15 @@ export function TerminalSurface({
 
         {busy && (
           <div
-            className="pointer-events-none absolute inset-x-0 top-3 flex justify-center"
+            className="pointer-events-none absolute inset-x-3 top-3 flex justify-center"
             role="status"
             aria-live="polite"
           >
             <div
-              className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs shadow-sm backdrop-blur"
+              className="flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm backdrop-blur"
               style={overlay}
             >
-              <CircleNotchIcon className="size-3.5 animate-spin" />
+              <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" />
               {phase === "reconnecting" ? (error ? `Reconnecting: ${error}` : "Reconnecting") : "Connecting"}
               {phase === "reconnecting" && (
                 <Button size="xs" variant="outline" className="pointer-events-auto ml-1" onClick={connection.reconnect}>
@@ -231,8 +231,8 @@ export function TerminalSurface({
         )}
       </div>
 
-      {/* Keys phones lack, shown only on touch screens and only to people who can type. */}
-      {role !== "viewer" && (
+      {/* Keys phones lack, shown only on touch screens and only to people who can type, while there is a shell. */}
+      {role !== "viewer" && phase !== "closed" && (
         <div
           className="no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 py-1.5 pointer-coarse:flex"
           style={{ borderColor: overlay.borderColor }}

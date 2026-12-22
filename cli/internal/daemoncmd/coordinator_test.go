@@ -571,8 +571,9 @@ type coordinatorNameClient struct {
 	conflictPorts map[int]bool
 	blockAcquire  bool
 	addresses     map[int]string
-	gateway       map[int]string // gateway-address listeners by port
-	gatewayPorts  []int          // every gateway acquisition attempted, in order
+	packets       map[string]*memoryPackets // UDP listeners by address:port
+	gateway       map[int]string            // gateway-address listeners by port
+	gatewayPorts  []int                     // every gateway acquisition attempted, in order
 	failReplace   bool
 	refuseNames   int // ReplaceNames answers ErrNamesRefused this many times
 	// failGatewayPorts fails this many acquisitions of a per-port gateway listener (not :80/:443).
@@ -747,6 +748,9 @@ func (c *generationNameClient) ApplyPolicy(context.Context) error { return nil }
 func (c *generationNameClient) AcquireMachine(ctx context.Context, _, _, hostname string, ip netip.Addr, port int) (net.Listener, netip.Addr, error) {
 	listener, err := c.Acquire(ctx, hostname, ip, port)
 	return listener, ip, err
+}
+func (c *generationNameClient) AcquireMachineUDP(context.Context, string, string, string, netip.Addr, int) (machineguard.PacketListener, netip.Addr, error) {
+	return nil, netip.Addr{}, errors.ErrUnsupported
 }
 func (c *generationNameClient) ReplaceClaims(context.Context, string, []string) error { return nil }
 func (c *generationNameClient) Acquire(_ context.Context, hostname string, _ netip.Addr, port int) (net.Listener, error) {

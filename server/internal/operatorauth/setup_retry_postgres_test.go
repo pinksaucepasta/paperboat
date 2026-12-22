@@ -2,6 +2,7 @@ package operatorauth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -60,8 +61,20 @@ func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := &Service{Store: store, BootstrapEmail: email}
-	session, err := s.Setup(ctx, email, "a sufficiently long operator password")
+	s := &Service{Store: store, BootstrapEmail: email, SecretKey: "operator-test-encryption-key"}
+	setupToken, err := s.SetupToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The configured email alone, or a token of another server or another email, sets up nobody.
+	otherServer, _ := (&Service{BootstrapEmail: email, SecretKey: "another-server-key"}).SetupToken()
+	otherEmail, _ := (&Service{BootstrapEmail: "x" + email, SecretKey: s.SecretKey}).SetupToken()
+	for _, wrong := range []string{"", otherServer, otherEmail} {
+		if _, err = s.Setup(ctx, email, wrong, "a sufficiently long operator password"); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Setup without the server's token: %v", err)
+		}
+	}
+	session, err := s.Setup(ctx, email, setupToken, "a sufficiently long operator password")
 	if err != nil {
 		t.Fatalf("Setup after one forced 40001: %v", err)
 	}
@@ -75,7 +88,7 @@ func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, fmt.Sprintf(`SELECT last_value FROM paperboat.%s`, seq)).Scan(&calls); err != nil || calls != 2 {
 		t.Fatalf("the insert ran %d times, want 2 (one forced failure, one replay): %v", calls, err)
 	}
-	if _, err = s.Setup(ctx, email, "a sufficiently long operator password"); err != ErrBootstrapConsumed {
+	if _, err = s.Setup(ctx, email, setupToken, "a sufficiently long operator password"); err != ErrBootstrapConsumed {
 		t.Fatalf("second Setup: %v", err)
 	}
 }

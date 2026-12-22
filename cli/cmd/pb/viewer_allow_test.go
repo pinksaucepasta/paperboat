@@ -22,7 +22,7 @@ import (
 func parsedAllowList(t *testing.T, args ...string) ([]string, error) {
 	t.Helper()
 	command := &cobra.Command{Use: "x"}
-	addViewerAllowFlag(command, "preview")
+	addViewerAllowFlag(command)
 	if err := command.ParseFlags(args); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 		args []string
 	}{
 		{"allow", []string{"preview", "3000", "--allow", "*"}},
-		{"allow", []string{"tunnel", "--ephemeral", "3000", "--allow", "*@com"}},
+		{"allow", []string{"preview", "3000", "--allow", "*@com"}},
 		{"allow", []string{"tunnel", "create", "demo", "--port", "3000", "--allow", "*"}},
 		{"allow", []string{"tunnel", "create", "demo", "--from", "tcp://127.0.0.1:22", "--allow", "a@x.com"}},
 		// The two flags cannot be combined; pb words every flag conflict this way.
@@ -67,7 +67,7 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 
 func TestTunnelCreateAllowListDigestKeepsTheOldOneWithoutAList(t *testing.T) {
 	digest := func(allowed ...string) string {
-		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", 0, nil, allowed)
+		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", "", 0, nil, allowed)
 		if err != nil {
 			t.Fatal(err)
 		}

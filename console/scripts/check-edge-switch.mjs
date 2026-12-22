@@ -72,7 +72,7 @@ await context.route("**/api/v1/**", async (route) => {
     state.kind = "self_hosted"
     return ok(route, { kind: "self_hosted", primary: region("home", "home"), fallback: region("lab", "lab") })
   }
-  if (path === "workspaces") return ok(route, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] })
+  if (path === "workspaces") return ok(route, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
   if (path === "relays") return ok(route, { items: [region("fsn1", "Falkenstein")], observed_at: now })
   if (path === "edges") return ok(route, { items: [region("fsn1", "Falkenstein"), region("hel1", "Helsinki")], observed_at: now })
   if (path.startsWith("selfhost/installations/") && method === "POST") {

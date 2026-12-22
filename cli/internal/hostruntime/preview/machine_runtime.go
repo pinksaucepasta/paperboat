@@ -147,13 +147,13 @@ func NewMachinePreviewRuntime(config MachinePreviewRuntimeConfig) (*MachinePrevi
 	return &MachinePreviewRuntime{sessions: sessions, private: privateAccess, auth: auth, machineID: registration.MachineID, route: route}, nil
 }
 
-// attachPrivate lets this machine's own browser reach its private preview through the local
-// private access proxy, over the hub's runtime carrier.
-func (r *MachinePreviewRuntime) attachPrivate(hub *DataCarrierPreviewHub, lease Lease) (func(), error) {
-	if lease.AccessMode != "private" || r.private == nil {
+// attachPrivate lets this machine's own browser reach its preview through the local private access proxy, over the
+// hub's runtime carrier, for as long as the preview is private.
+func (r *MachinePreviewRuntime) attachPrivate(hub *DataCarrierPreviewHub, currentLease func() Lease) (func(), error) {
+	if r.private == nil {
 		return func() {}, nil
 	}
-	return r.private.registerEndpoint(lease, hub)
+	return r.private.registerEndpoint(currentLease, hub)
 }
 
 // agentAnswerWait bounds how long a new preview waits for the agent's first attachment answer

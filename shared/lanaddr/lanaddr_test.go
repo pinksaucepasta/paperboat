@@ -15,6 +15,7 @@ func TestBlockedAndPublicOnly(t *testing.T) {
 		{"172.16.0.1", "", "private"},
 		{"100.64.0.1", "", "private"},
 		{"fd12:3456::10", "", "private"},
+		{"fec0::1", "", "private"},
 		{"93.184.216.34", "", ""},
 		{"2001:db8::1", "", ""},
 		{"127.0.0.1", "loopback", "loopback"},

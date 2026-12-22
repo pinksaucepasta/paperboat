@@ -46,7 +46,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 	}
 	email := "policy-" + uuid.NewString() + "@example.test"
 	password := "policy integration fixture " + uuid.NewString()
-	op := &operatorauth.Service{Store: store, BootstrapEmail: email}
+	op := &operatorauth.Service{Store: store, BootstrapEmail: email, SecretKey: "operator-test-encryption-key"}
 	policy := clientupdate.New(store, audit.NewWriter(store), "")
 	original, e := policy.Get(ctx)
 	if e != nil {
@@ -91,7 +91,11 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 		return w
 	}
 	origin := "https://console.example.test"
-	credentials, _ := json.Marshal(map[string]string{"email": email, "password": password})
+	setupToken, e := op.SetupToken()
+	if e != nil {
+		t.Fatal(e)
+	}
+	credentials, _ := json.Marshal(map[string]string{"email": email, "token": setupToken, "password": password})
 	setup := request("POST", "/v1/operator/setup", string(credentials), "", "", origin, "", "")
 	if setup.Code != 200 {
 		t.Fatalf("setup failed status=%d", setup.Code)

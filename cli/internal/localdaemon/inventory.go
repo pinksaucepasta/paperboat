@@ -535,7 +535,7 @@ func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, ca
 	var untrusted x509.UnknownAuthorityError
 	if errors.As(cause, &untrusted) {
 		item.Title = "Control plane is unavailable: this computer does not trust the certificate it was shown (unknown authority), as when a TLS-inspecting proxy's CA is missing from the system trust store"
-		item.Recovery = "Add your organization's CA certificate to the system trust store, then run `pb service restart`"
+		item.Recovery = "Add your organization's CA certificate to the system trust store, then run `pb daemon restart`"
 		return []localapi.HealthItem{healthSince(current, now, item)}
 	}
 	var proxy *httptransport.ProxyError

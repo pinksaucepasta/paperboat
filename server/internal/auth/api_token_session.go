@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 var (
@@ -89,6 +90,40 @@ type apiTokenKey struct{}
 // session); machine authorizations then also check the token's scope.
 func WithAPIToken(ctx context.Context, tokenID string) context.Context {
 	return context.WithValue(ctx, apiTokenKey{}, tokenID)
+}
+
+type scopedTokenKey struct{}
+
+// WithScopedToken marks ctx as a request of an API token that has a scope: lists and reads then leave out what the scope
+// does not cover (ScopedToken).
+func WithScopedToken(ctx context.Context, tokenID string) context.Context {
+	return context.WithValue(ctx, scopedTokenKey{}, tokenID)
+}
+
+// ScopedToken is the request's API token when it has a scope, else NULL: the argument of paperboat.api_token_scope_sees
+// and api_token_scope_sees_item in every list query.
+func ScopedToken(ctx context.Context) sql.NullString {
+	id, _ := ctx.Value(scopedTokenKey{}).(string)
+	return sql.NullString{String: id, Valid: id != ""}
+}
+
+// CredentialSees reports whether the request's own credential covers one thing of account: it belongs to the workspace
+// the request is pinned to, and to the API token's scope when it has one (kinds: workspace_sees_item,
+// api_token_scope_sees_item).
+func (s *DeviceService) CredentialSees(ctx context.Context, account, kind, id string) (bool, error) {
+	return credentialSees(ctx, s.db, account, kind, id)
+}
+
+// CredentialSees is DeviceService.CredentialSees for the console's routes, which an API token may also call.
+func (s *Service) CredentialSees(ctx context.Context, account, kind, id string) (bool, error) {
+	return credentialSees(ctx, s.db, account, kind, id)
+}
+
+func credentialSees(ctx context.Context, store *db.DB, account, kind, id string) (sees bool, err error) {
+	pin, _ := workspace.Pinned(ctx)
+	err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,nullif($2,''),$3,$4) AND ($5::text IS NULL OR paperboat.api_token_scope_sees_item($5,$3,$4))`,
+		account, pin.TeamID, kind, id, ScopedToken(ctx)).Scan(&sees)
+	return sees, err
 }
 
 // APITokenFromContext returns the API token the request was made with, if any.

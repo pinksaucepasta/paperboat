@@ -9,10 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-var conflictRevisionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var conflictRevisionPattern = lazyre.New(`^[a-f0-9]{64}$`)
 
 type ConflictResolution struct {
 	ID                     string `json:"id"`

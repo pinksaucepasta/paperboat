@@ -20,7 +20,7 @@ func TestStatusNamesEachFailureModeAndWhatToDo(t *testing.T) {
 	wantDimension := map[string]string{
 		"host offline":     "connector_offline",
 		"edge unreachable": "edge_unavailable", "dns pending": "dns_pending", "certificate pending": "certificate_pending",
-		"origin refused": "origin_refused", "origin timeout": "origin_timeout", "origin tls": "origin_tls", "origin redirect loop": "origin_redirect_loop", "origin certificate changed": "origin_certificate_changed", "insecure remote origin": "origin_tls_unverified",
+		"origin refused": "origin_refused", "origin timeout": "origin_timeout", "origin tls": "origin_tls", "origin redirect loop": "origin_redirect_loop", "origin certificate changed": "origin_certificate_changed", "insecure remote origin": "origin_tls_unverified", "udp over tcp": "udp_over_tcp",
 		"route rejected": "route_rejected", "bandwidth throttled": "bandwidth_throttled",
 	}
 	for name, tc := range map[string]struct {
@@ -52,6 +52,8 @@ func TestStatusNamesEachFailureModeAndWhatToDo(t *testing.T) {
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "--tls-verification pinned", wantRetrying: true},
 		"insecure remote origin": {summary: "ready", facts: with(func(f *HealthFacts) { f.InsecureRemoteRoute = "nas" }), wantCode: "ready",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Origin.Code }, wantAction: "pb tunnel route update <tunnel> nas --tls-verification pinned"},
+		"udp over tcp": {summary: "ready", facts: with(func(f *HealthFacts) { f.UDPOverTCP = true }), wantCode: "ready",
+			wantDimCode: func(v HealthView) string { return v.Dimensions.Edge.Code }, wantAction: "Allow outgoing UDP"},
 		"route rejected": {summary: "route_unavailable", facts: healthyConnector, wantCode: "route_unavailable",
 			wantDimCode: func(v HealthView) string { return v.Dimensions.Route.Code }, wantAction: "pb tunnel route update", wantRetrying: true},
 		"bandwidth throttled": {summary: "ready", facts: healthyConnector, bandwidth: true, wantCode: "bandwidth_throttled",

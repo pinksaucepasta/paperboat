@@ -5,13 +5,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 )
 
 // Lock the selected team, or every existing team binding of an unscoped
 // machine, before inspecting the grant. Team and policy writers lock the team
 // row before changing membership, bindings, or policy.
 func lockAccessTeamsTx(ctx context.Context, tx *db.Tx, machine string) ([]string, error) {
-	selected, team := workspaceTeamArgument(ctx)
+	selected, team := machineaccess.WorkspaceTeam(ctx)
 	if selected && !team.Valid {
 		return nil, nil
 	}
