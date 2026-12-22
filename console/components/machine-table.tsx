@@ -73,8 +73,8 @@ export function MachineTable() {
   const list = machines
   const recipeTab = tab === "recipes"
   // Phones and TVs signed in with the app are devices too: rows of the Devices list, after the machines. They belong
-  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
-  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
+  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out, but for the one that asks for phones.
+  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.every(([key, value]) => key === "os" && value === "phone"))
   const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
   const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
   // The Services tab has a search of its own, so its count is always of every service.
@@ -169,7 +169,7 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
-                rows={lastRows ?? Math.min(summary.data?.total ?? 3, cursorPageSize)}
+                rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),

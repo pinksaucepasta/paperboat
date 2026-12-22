@@ -292,8 +292,8 @@ try {
         const card = await homeCard(name, s)
         check(`${name}/${s}: home card is titled Included traffic`, card.title === "Included traffic", card.title)
         check(
-          `${name}/${s}: home card shows <used> of <total>, resets <date>, without the split, nothing truncated`,
-          new RegExp(`${used}(\\.0)? of 100 GB, resets [A-Za-z0-9 ]+$`).test(card.text) && !card.clipped,
+          `${name}/${s}: home card shows <used> of <total>, the reset date and the split, nothing truncated`,
+          new RegExp(`${used}(\\.0)? of 100 GB Resets [A-Za-z]+ \\d+ Relay .+ Edge `).test(card.text) && !card.clipped,
           `${card.text}${card.clipped ? " (clipped)" : ""}`,
         )
         if (s === "throttled") {

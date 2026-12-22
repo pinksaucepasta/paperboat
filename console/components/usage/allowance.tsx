@@ -78,7 +78,7 @@ export function AllowanceLegend({ split }: { split: Split }) {
           {split.byPath ? (
             <span className="text-foreground tabular-nums">{formatBytes(split.byPath[key])}</span>
           ) : (
-            <Skeleton className="h-2.5 w-10" />
+            <Skeleton className="h-2.5 w-10 bg-foreground/10" />
           )}
         </span>
       ))}
