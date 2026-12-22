@@ -49,7 +49,8 @@ func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewE
 	if since == "" || since != last.cursor {
 		last.carriers = nil
 	}
-	rows, err := s.DB.Pool().Query(ctx, `SELECT route_id,generation,session_id,expires_at FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))`, edge.NodeID, edge.ProcessEpoch)
+	// OFFSET 0: read this edge's rows once, not one lookup for each valid route.
+	rows, err := s.DB.Pool().Query(ctx, `SELECT route_id,generation,session_id,expires_at FROM (SELECT * FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 OFFSET 0) a WHERE route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))`, edge.NodeID, edge.ProcessEpoch)
 	if err != nil {
 		return runtimewire.Snapshot{}, err
 	}
