@@ -134,7 +134,8 @@ try {
     await page.getByPlaceholder(/^Search/).last().fill(machine.alias)
     await page.getByRole("option", { name: machine.alias }).first().click()
     await page.waitForURL(/machine=/, long)
-    await row(`${prefix}_A`).waitFor(long)
+    // The list of all machines (one row per place) stays up until the machine's own is there.
+    await row(`${prefix}_A`).filter({ hasText: "instead of all your machines" }).waitFor(long)
     check((await row(`${prefix}_A`).count()) === 1, "the name is listed twice")
     const text = await row(`${prefix}_A`).innerText()
     check(text.includes(`${machine.alias} only`) && text.includes("instead of all your machines"), `the row says: ${text}`)
