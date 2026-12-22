@@ -86,6 +86,7 @@ account_suspended
 account_sweep
 account_topic_fold
 account_topic_fold_failed
+account_unavailable
 account_unban
 accountdeletion
 accounting
@@ -216,6 +217,7 @@ against
 age
 age_s
 agent
+ai_agent
 alert
 algorithm
 alias
@@ -485,6 +487,7 @@ authentication_required
 authentication_unavailable
 authenticator
 authenticode
+authkit
 authoritative
 authority
 authority_binding
@@ -513,8 +516,10 @@ authorization_or_entitlement
 authorization_pending
 authorization_rejected
 authorization_required
+authorization_server
 authorization_unavailable
 authorization_url
+authorizations
 authorize
 authorized
 authorized-keys
@@ -589,6 +594,7 @@ batch_bytes
 batch_files
 batch_id
 batch_limit
+batch_unsupported
 be
 bearer
 bearer_present
@@ -1741,6 +1747,7 @@ destination_removed
 destination_storage_full
 destination_target
 destination_write_failed
+destructive
 detached
 detect
 detected
@@ -3131,6 +3138,7 @@ input_p50_ms
 input_p95_ms
 input_p99_ms
 input_rejected
+input_schema
 input_sequence
 input_to_next_output
 input_uncertain
@@ -3349,6 +3357,8 @@ invalid_terminal_session_cwd
 invalid_terminal_session_name
 invalid_terminal_workspace
 invalid_time
+invalid_token
+invalid_transaction
 invalid_transfer_intent
 invalid_usage_query
 invalid_usage_report
@@ -3435,6 +3445,7 @@ json_decode
 json_trailing
 junction
 jwks
+jwks_fetch
 jwks_file
 jwt
 keep
@@ -3684,6 +3695,7 @@ local_io
 local_key_id
 local_lease
 local_names
+local_only
 local_path
 local_peer_open
 local_peer_resume
@@ -4011,6 +4023,7 @@ max
 max-streams
 max_attempts
 max_attempts_before_alert
+max_authorization_age
 max_batch_bytes
 max_batch_files
 max_body_bytes
@@ -4055,6 +4068,17 @@ may
 mbit_s
 mdns
 mdns_services
+mcp
+mcp_auth
+mcp_authorization
+mcp_calls_burst
+mcp_calls_per_minute
+mcp_jwks_unavailable
+mcp_tool_panic
+mcp_workos_revoke_failed
+mcp_workos_revoke_record_failed
+mcpauth
+mcpcatalog
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4539,6 +4563,7 @@ open_at_login
 open_ports
 open_ssh
 open_streams
+open_world
 openat
 opened
 opener
@@ -5350,6 +5375,7 @@ preview_leases
 preview_leases_endpoint_key
 preview_leases_endpoint_reserved
 preview_limit_reached
+preview_list
 preview_manage
 preview_not_active
 preview_not_found
@@ -6217,6 +6243,7 @@ request_sha256
 request_timeout
 request_timeout_seconds
 request_to_origin
+request_too_large
 request_trace
 request_validation
 requested
@@ -6533,6 +6560,7 @@ routing_records
 row
 rows
 rrggbb
+rs
 rsa
 rss_bytes
 rss_mb
@@ -7287,6 +7315,7 @@ strong
 structure
 structured
 stun
+sub_profile
 subcommand
 subdomain
 subdomain_reserved
@@ -7453,6 +7482,7 @@ team_entitlement_required
 team_entitlements_failed
 team_epoch
 team_generation
+team_get
 team_id
 team_id_reserved
 team_identity_state
@@ -7473,6 +7503,7 @@ team_inbox_unavailable
 team_invitations
 team_jit_requests
 team_limit
+team_list
 team_machine_requests
 team_members
 team_not_entitled
@@ -7733,6 +7764,7 @@ total_size_exceeded
 total_timeout_millis
 totp
 totp_code
+touch
 trace
 trace_id
 trace_metric
@@ -7855,6 +7887,7 @@ tunnel_http_wss
 tunnel_https_wss
 tunnel_id
 tunnel_key
+tunnel_list
 tunnel_log_entries
 tunnel_logs
 tunnel_manage
@@ -8442,6 +8475,7 @@ workos_client_id
 workos_configured
 workos_event_poll
 workos_refresh_token_ciphertext
+workos_revoke
 workos_subject
 workos_user
 works

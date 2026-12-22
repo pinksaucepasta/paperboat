@@ -2080,6 +2080,34 @@ type ManagedSshUserCa struct {
 	StateChangedAt       time.Time
 }
 
+type McpApproval struct {
+	ID            string
+	ConsentID     string
+	UserID        string
+	Tool          string
+	Arguments     []byte
+	ArgumentsHash string
+	State         string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	DecidedAt     sql.NullTime
+	UsedAt        sql.NullTime
+}
+
+type McpAuthorization struct {
+	ConsentID       string
+	UserID          string
+	Subject         string
+	ClientID        string
+	ClientName      sql.NullString
+	WriteToolsets   []string
+	WriteUpdatedAt  sql.NullTime
+	CreatedAt       time.Time
+	LastUsedAt      time.Time
+	RevokedAt       sql.NullTime
+	WorkosRevokedAt sql.NullTime
+}
+
 type MintWithdrawnKey struct {
 	KeyID       string
 	ActorUserID string

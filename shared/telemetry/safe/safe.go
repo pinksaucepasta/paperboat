@@ -55,6 +55,13 @@ var safeStringRedactions = append(append([]redact.Rule(nil), secretStringRedacti
 // homePathRule is the one definition of a path under a user's home directory, which names the user.
 var homePathRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue}
 
+// RedactSecrets replaces secret-like values (keys, tokens, credentials) in value and keeps everything else, paths
+// included: for text a person or an agent reads, where a path is part of the answer.
+func RedactSecrets(value string) string {
+	value, _ = redact.Apply(value, secretStringRedactions)
+	return value
+}
+
 var secretAndPathRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), homePathRule)
 
 // RedactSecretsAndPaths replaces secret-like values (keys, tokens, credentials) and home-directory paths in value. It
