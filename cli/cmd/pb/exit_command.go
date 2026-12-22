@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -18,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/spf13/cobra"
 )
 
@@ -46,11 +48,20 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err != nil {
 				return err
 			}
-			machine, err := resolveUserMachine(command.Context(), client, args[0])
-			if err != nil {
-				return friendlyCommandError(err)
+			// None of the three answers needs another: asked together, each still decides.
+			var asked sync.WaitGroup
+			var machine api.UserMachine
+			var services []api.MachineServicesMachine
+			var configuration clientapi.ClientConfiguration
+			var machineErr, servicesErr, configurationErr error
+			asked.Go(func() { machine, machineErr = resolveUserMachine(command.Context(), client, args[0]) })
+			asked.Go(func() { services, servicesErr = client.MachineServices(command.Context()) })
+			asked.Go(func() { configuration, configurationErr = client.ClientConfiguration(command.Context()) })
+			asked.Wait()
+			if machineErr != nil {
+				return friendlyCommandError(machineErr)
 			}
-			allowed, err := exitNodeAllowed(command.Context(), client, machine.ID)
+			allowed, err := exitNodeAllowed(services, servicesErr, machine.ID)
 			if err != nil {
 				return err
 			}
@@ -62,9 +73,8 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err != nil {
 				return err
 			}
-			configuration, err := client.ClientConfiguration(command.Context())
-			if err != nil {
-				return friendlyCommandError(err)
+			if configurationErr != nil {
+				return friendlyCommandError(configurationErr)
 			}
 			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, SelectedAt: time.Now().UTC(),
 				Direct: hostNames(client.ServerURL(), configuration.ConsoleURL, configuration.MachinesURL)}
@@ -157,20 +167,24 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	if err != nil {
 		return exitnode.Status{}, err
 	}
-	allowed, err := exitNodeAllowed(command.Context(), client, selection.MachineID)
+	var asked sync.WaitGroup
+	var machine api.UserMachine
+	var machineErr error
+	asked.Go(func() { machine, machineErr = client.GetUserMachine(command.Context(), selection.MachineID) })
+	services, servicesErr := client.MachineServices(command.Context())
+	asked.Wait()
+	allowed, err := exitNodeAllowed(services, servicesErr, selection.MachineID)
 	if err != nil || !allowed {
 		return exitnode.Evaluate(selection, true, false, false), err
 	}
-	machine, err := client.GetUserMachine(command.Context(), selection.MachineID)
-	if err != nil {
-		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
+	if machineErr != nil {
+		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, machineErr)
 	}
 	return exitnode.Evaluate(selection, true, true, machine.Online), nil
 }
 
 // exitNodeAllowed is the viewer snapshot's answer: the machine is offered and the policy allows this user exit_node.
-func exitNodeAllowed(ctx context.Context, client *api.Client, machineID string) (bool, error) {
-	items, err := client.MachineServices(ctx)
+func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read which exit nodes you may use: %w", err)
 	}
