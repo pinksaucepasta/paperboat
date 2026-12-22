@@ -65,7 +65,8 @@ owning repositories.
 Pushing a validated `YYYY.MM.DD.X` tag runs `.github/workflows/release.yml`. It builds the
 five native assets (Linux amd64 and arm64, macOS arm64, Windows amd64 and arm64), verifies their
 GitHub API-reported size and digest, signs the five TUF asset targets, and atomically publishes the installer and
-TUF metadata. The
+TUF metadata. The Android app is the release asset `app-release.apk`, signed with Paperboat's Android key and listed in
+`SHA256SUMS`. The
 server publishes metadata only; installers and runtime updates download executable bytes from
 the immutable GitHub release URLs recorded in the signed metadata.
 
