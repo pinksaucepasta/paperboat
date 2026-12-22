@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"golang.org/x/sys/unix"
 )
 
@@ -196,7 +196,7 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 }
 
 // pfNoise is pfctl's ALTQ banner, printed on every call and never the cause.
-var pfNoise = regexp.MustCompile(`(?m)^(No ALTQ support in kernel|ALTQ related functions disabled)\n?`)
+var pfNoise = lazyre.New(`(?m)^(No ALTQ support in kernel|ALTQ related functions disabled)\n?`)
 
 // darwinRun runs pfctl and ifconfig; tests replace it (both need root).
 var darwinRun = darwinExec
