@@ -208,13 +208,16 @@ function Network() {
             Relay regions
             <InfoTip label="About relay regions">Used when your devices can’t reach this machine directly.</InfoTip>
           </h3>
-          {relays.length > 0 ? (
-            <RelayList relays={relays} />
-          ) : measuring ? (
-            <RelayListSkeleton />
-          ) : (
-            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
-          )}
+          {/* As tall as one relay row, so the sentence takes the placeholder's place without moving what's below. */}
+          <div className="min-h-13.5">
+            {relays.length > 0 ? (
+              <RelayList relays={relays} />
+            ) : measuring ? (
+              <RelayListSkeleton />
+            ) : (
+              <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
+            )}
+          </div>
         </div>
       </div>
     </Section>
