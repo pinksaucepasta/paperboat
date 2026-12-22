@@ -82,7 +82,8 @@ const places = [
   ["terminals", "/terminals", async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()],
   ["palette", "/", async (page) => {
     await page.keyboard.press("Control+k")
-    await page.getByPlaceholder("Search or run a command").fill("home")
+    await page.getByRole("option", { name: "Open a terminal" }).click()
+    await page.getByRole("option", { name: /homelab/ }).waitFor()
   }],
 ]
 async function run(scale) {
