@@ -819,7 +819,7 @@ class FakeCore implements Core {
     calls.add('teamInbox.files ${ids.join(',')}');
     return {
       for (final id in ids)
-        if (fileNames[id] case final files?) id: files,
+        id: ?fileNames[id],
     };
   }
 

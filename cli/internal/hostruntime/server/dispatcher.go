@@ -33,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"golang.org/x/sync/singleflight"
 )
 
 type HealthSource interface{ Snapshot() health.Snapshot }

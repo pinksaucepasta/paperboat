@@ -45,8 +45,8 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   check(`${name}: the rows are there before the machines answer`, !(await row("api server").innerText()).match(/in use|vim/i))
   const before = await boxes()
   if (out) await page.screenshot({ path: `${out}/${name}-before.png` })
-  await row("api server").getByText(/^In use$|· in use$/).first().waitFor()
-  await row("deploy logs").getByText(/^Idle$|· idle$/).first().waitFor()
+  await row("api server").getByText(/^In use$|· in use$/).filter({ visible: true }).first().waitFor()
+  await row("deploy logs").getByText(/^Idle$|· idle$/).filter({ visible: true }).first().waitFor()
   if (name === "desktop") {
     check("desktop: title and folder come from the machine", /vim main\.go/.test(await row("api server").innerText()) && /\/home\/ana\/src\/api/.test(await row("api server").innerText()))
     await row("pairing with Ben").getByText("Running").waitFor() // m2 answers nothing about it
