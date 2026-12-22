@@ -615,16 +615,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		return explainNoLocalService(configPathFlag(command), rejectDaemonAccount(resolveRun(command, args)))
 	}
 	root.AddCommand(resolve)
-	approve := daemoncmd.ApproveCommand()
-	approve.Args = commandArgs(approve.Args)
-	approveRun := approve.RunE
-	approve.RunE = func(command *cobra.Command, args []string) error {
-		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
-			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
-		}
-		return explainNoLocalService(configPathFlag(command), rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args))))
-	}
-	root.AddCommand(approve)
 	root.AddCommand(privilegedServiceOperationCommand())
 	root.AddCommand(platformInstallCommand())
 	root.AddCommand(platformUninstallHelperCommand())

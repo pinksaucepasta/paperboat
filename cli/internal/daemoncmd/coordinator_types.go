@@ -144,7 +144,6 @@ type CoordinatorConfig struct {
 	DialService func(ctx context.Context, serviceID string, port uint16) (net.Conn, error)
 	// ServicesMoved learns which services are served at another address than the server's (lanroute.Router.SetMoved).
 	ServicesMoved func(map[string]string)
-	ApprovePeer   func(context.Context, string, bool) error
 	// ConsoleURL returns the console address from server discovery for the local access page; nil means none.
 	ConsoleURL       func(context.Context) string
 	ReconcileTimeout time.Duration

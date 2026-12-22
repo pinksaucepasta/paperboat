@@ -445,126 +445,6 @@ func (x *MachineAddress) GetBrowserUrls() map[int32]string {
 	return nil
 }
 
-type ApprovePeerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	Approved      bool                   `protobuf:"varint,2,opt,name=approved,proto3" json:"approved,omitempty"`
-	AccountId     string                 `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ApprovePeerRequest) Reset() {
-	*x = ApprovePeerRequest{}
-	mi := &file_daemon_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ApprovePeerRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ApprovePeerRequest) ProtoMessage() {}
-
-func (x *ApprovePeerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ApprovePeerRequest.ProtoReflect.Descriptor instead.
-func (*ApprovePeerRequest) Descriptor() ([]byte, []int) {
-	return file_daemon_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *ApprovePeerRequest) GetMachineId() string {
-	if x != nil {
-		return x.MachineId
-	}
-	return ""
-}
-
-func (x *ApprovePeerRequest) GetApproved() bool {
-	if x != nil {
-		return x.Approved
-	}
-	return false
-}
-
-func (x *ApprovePeerRequest) GetAccountId() string {
-	if x != nil {
-		return x.AccountId
-	}
-	return ""
-}
-
-type ApprovePeerResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
-	Approved      bool                   `protobuf:"varint,2,opt,name=approved,proto3" json:"approved,omitempty"`
-	Success       bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ApprovePeerResponse) Reset() {
-	*x = ApprovePeerResponse{}
-	mi := &file_daemon_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ApprovePeerResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ApprovePeerResponse) ProtoMessage() {}
-
-func (x *ApprovePeerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_daemon_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ApprovePeerResponse.ProtoReflect.Descriptor instead.
-func (*ApprovePeerResponse) Descriptor() ([]byte, []int) {
-	return file_daemon_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *ApprovePeerResponse) GetMachineId() string {
-	if x != nil {
-		return x.MachineId
-	}
-	return ""
-}
-
-func (x *ApprovePeerResponse) GetApproved() bool {
-	if x != nil {
-		return x.Approved
-	}
-	return false
-}
-
-func (x *ApprovePeerResponse) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
 var File_daemon_proto protoreflect.FileDescriptor
 
 const file_daemon_proto_rawDesc = "" +
@@ -621,22 +501,10 @@ const file_daemon_proto_rawDesc = "" +
 	"\fbrowser_urls\x18\x06 \x03(\v2*.daemonrpc.MachineAddress.BrowserUrlsEntryR\vbrowserUrls\x1a>\n" +
 	"\x10BrowserUrlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x05R\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"n\n" +
-	"\x12ApprovePeerRequest\x12\x1d\n" +
-	"\n" +
-	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1a\n" +
-	"\bapproved\x18\x02 \x01(\bR\bapproved\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x03 \x01(\tR\taccountId\"j\n" +
-	"\x13ApprovePeerResponse\x12\x1d\n" +
-	"\n" +
-	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1a\n" +
-	"\bapproved\x18\x02 \x01(\bR\bapproved\x12\x18\n" +
-	"\asuccess\x18\x03 \x01(\bR\asuccess2\xe2\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012\x94\x01\n" +
 	"\rDaemonService\x12=\n" +
 	"\fStreamStatus\x12\x10.daemonrpc.Empty\x1a\x19.daemonrpc.StatusResponse0\x01\x12D\n" +
-	"\x0eResolveMachine\x12\x17.daemonrpc.MachineQuery\x1a\x19.daemonrpc.MachineAddress\x12L\n" +
-	"\vApprovePeer\x12\x1d.daemonrpc.ApprovePeerRequest\x1a\x1e.daemonrpc.ApprovePeerResponseBHZFgithub.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto;protob\x06proto3"
+	"\x0eResolveMachine\x12\x17.daemonrpc.MachineQuery\x1a\x19.daemonrpc.MachineAddressBHZFgithub.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto;protob\x06proto3"
 
 var (
 	file_daemon_proto_rawDescOnce sync.Once
@@ -650,32 +518,28 @@ func file_daemon_proto_rawDescGZIP() []byte {
 	return file_daemon_proto_rawDescData
 }
 
-var file_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_daemon_proto_goTypes = []any{
-	(*Empty)(nil),               // 0: daemonrpc.Empty
-	(*StatusResponse)(nil),      // 1: daemonrpc.StatusResponse
-	(*PeerStatus)(nil),          // 2: daemonrpc.PeerStatus
-	(*DERPStatus)(nil),          // 3: daemonrpc.DERPStatus
-	(*MachineQuery)(nil),        // 4: daemonrpc.MachineQuery
-	(*MachineAddress)(nil),      // 5: daemonrpc.MachineAddress
-	(*ApprovePeerRequest)(nil),  // 6: daemonrpc.ApprovePeerRequest
-	(*ApprovePeerResponse)(nil), // 7: daemonrpc.ApprovePeerResponse
-	nil,                         // 8: daemonrpc.PeerStatus.BrowserUrlsEntry
-	nil,                         // 9: daemonrpc.MachineAddress.BrowserUrlsEntry
+	(*Empty)(nil),          // 0: daemonrpc.Empty
+	(*StatusResponse)(nil), // 1: daemonrpc.StatusResponse
+	(*PeerStatus)(nil),     // 2: daemonrpc.PeerStatus
+	(*DERPStatus)(nil),     // 3: daemonrpc.DERPStatus
+	(*MachineQuery)(nil),   // 4: daemonrpc.MachineQuery
+	(*MachineAddress)(nil), // 5: daemonrpc.MachineAddress
+	nil,                    // 6: daemonrpc.PeerStatus.BrowserUrlsEntry
+	nil,                    // 7: daemonrpc.MachineAddress.BrowserUrlsEntry
 }
 var file_daemon_proto_depIdxs = []int32{
 	2, // 0: daemonrpc.StatusResponse.peers:type_name -> daemonrpc.PeerStatus
 	3, // 1: daemonrpc.StatusResponse.derp_relays:type_name -> daemonrpc.DERPStatus
-	8, // 2: daemonrpc.PeerStatus.browser_urls:type_name -> daemonrpc.PeerStatus.BrowserUrlsEntry
-	9, // 3: daemonrpc.MachineAddress.browser_urls:type_name -> daemonrpc.MachineAddress.BrowserUrlsEntry
+	6, // 2: daemonrpc.PeerStatus.browser_urls:type_name -> daemonrpc.PeerStatus.BrowserUrlsEntry
+	7, // 3: daemonrpc.MachineAddress.browser_urls:type_name -> daemonrpc.MachineAddress.BrowserUrlsEntry
 	0, // 4: daemonrpc.DaemonService.StreamStatus:input_type -> daemonrpc.Empty
 	4, // 5: daemonrpc.DaemonService.ResolveMachine:input_type -> daemonrpc.MachineQuery
-	6, // 6: daemonrpc.DaemonService.ApprovePeer:input_type -> daemonrpc.ApprovePeerRequest
-	1, // 7: daemonrpc.DaemonService.StreamStatus:output_type -> daemonrpc.StatusResponse
-	5, // 8: daemonrpc.DaemonService.ResolveMachine:output_type -> daemonrpc.MachineAddress
-	7, // 9: daemonrpc.DaemonService.ApprovePeer:output_type -> daemonrpc.ApprovePeerResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
+	1, // 6: daemonrpc.DaemonService.StreamStatus:output_type -> daemonrpc.StatusResponse
+	5, // 7: daemonrpc.DaemonService.ResolveMachine:output_type -> daemonrpc.MachineAddress
+	6, // [6:8] is the sub-list for method output_type
+	4, // [4:6] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
 	4, // [4:4] is the sub-list for extension extendee
 	0, // [0:4] is the sub-list for field type_name
@@ -692,7 +556,7 @@ func file_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_daemon_proto_rawDesc), len(file_daemon_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

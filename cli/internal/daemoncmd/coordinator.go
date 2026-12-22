@@ -144,7 +144,6 @@ func NewCoordinator(cfg CoordinatorConfig) (*Coordinator, error) {
 		servicesNudge: make(chan struct{}, 1),
 		accessChanged: make(chan struct{}, 1),
 	}
-	coordinator.rpcBackend.SetApprovalHandler(cfg.ApprovePeer)
 	coordinator.rpcBackend.SetAccount(cfg.AccountID, cfg.AccountLabel)
 	return coordinator, nil
 }

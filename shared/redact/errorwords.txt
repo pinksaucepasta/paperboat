@@ -79,8 +79,6 @@ account_mismatch
 account_not_found
 account_owns_team
 account_platform
-account_root_public
-account_root_seed
 account_sessions_revoke
 account_suspended
 account_sweep
@@ -358,19 +356,15 @@ apply_configuration
 apply_state
 applying
 approval
-approval_ambiguous
 approval_id
-approval_not_pending
 approval_pending
 approval_required
-approval_signer_unavailable
 approval_url
 approve
 approve_new_machines
 approved
 approved_at
 approved_version
-approves
 apps
 apps_unavailable
 architecture
@@ -3069,6 +3063,7 @@ inbox_path
 inbox_paths
 inbox_preserved
 inbox_read
+inbox_request
 inbox_requests
 inbox_state
 inbox_unavailable
@@ -3699,7 +3694,6 @@ local_transport_unavailable
 localapi
 localappdata
 localdaemon
-locally
 localmachine
 localsystem
 localtestroot
@@ -3786,7 +3780,6 @@ machine_device_type_failed
 machine_edge_unavailable
 machine_enrolled
 machine_enrollment
-machine_enrollment_client
 machine_environment_unavailable
 machine_events
 machine_events_answer
@@ -3896,6 +3889,7 @@ machine_update_required
 machine_usage_upload_burst
 machine_usage_upload_per_minute
 machine_version_skew
+machineaccess
 machineaddress
 machinealias
 machinecontrol
@@ -5050,8 +5044,6 @@ pbt
 pcblist_n
 peer
 peer_account_id
-peer_approval
-peer_approve
 peer_authority
 peer_authority_failed
 peer_authority_lookup
@@ -5070,7 +5062,6 @@ peer_found
 peer_identity
 peer_label
 peer_lookup
-peer_machines
 peer_mesh_log
 peer_mesh_log_removed
 peer_mesh_log_superseded
@@ -5082,16 +5073,13 @@ peer_network_denied
 peer_network_too_large
 peer_network_unavailable
 peer_paths
-peer_pending
 peer_probe
 peer_probe_unavailable
 peer_quic
 peer_reachability
 peer_restarted
 peer_role
-peer_root
 peer_setup_unconfirmed
-peer_signer
 peer_start_unheard
 peer_stream
 peer_stream_opened
@@ -5112,7 +5100,6 @@ pending_dns
 pending_domain_operations_failed
 pending_epoch
 pending_invites
-pending_requests
 pending_revocation
 pending_usage
 people
@@ -5908,18 +5895,14 @@ recovered_checkout
 recovery
 recovery-file
 recovery-input-file
-recovery-key
-recovery-output
 recovery_actions
 recovery_codes
 recovery_enabled
 recovery_file
 recovery_on_crash
-recovery_output
 recovery_required
 recovery_reset
 recovery_unavailable
-recoverykey
 recurring
 recv
 recvfrom
@@ -6414,7 +6397,6 @@ revoke_failed_release
 revoked
 revoked_at
 revoked_key_ids
-revoking
 rewind
 rewrite
 rewrite-path
@@ -6695,6 +6677,7 @@ secret_base64url
 secret_cipher
 secret_ciphertext
 secret_ref
+secret_required
 secrets
 sections
 secure
@@ -7801,6 +7784,7 @@ traybin
 treats
 tree
 triage
+tries
 trip
 true
 truncated
@@ -7815,8 +7799,6 @@ trusted
 trusted-root
 trusted_keys
 trusted_proxy_cidrs
-trusted_root_fingerprint
-trusted_root_public_key
 trustedkeys
 trusts
 try
@@ -8238,7 +8220,6 @@ verification_url
 verified
 verified_edge
 verifier
-verifier_only
 verify
 verify-ingress
 verify-published

@@ -73,7 +73,7 @@ func CompleteLogin(ctx context.Context, r LoginCompletion) (config.Profile, erro
 			return config.Profile{}, loadErr
 		}
 	}
-	if _, err = identitybootstrap.EnrollCLI(ctx, identitybootstrap.CLIRequest{Store: r.Store, Client: r.Client, Issuer: issuer, AccountID: me.ID, CLIClientSessionID: r.SessionID, Fresh: true}); err != nil {
+	if _, err = identitybootstrap.EnrollCLI(ctx, identitybootstrap.CLIRequest{Store: r.Store, Client: r.Client, Issuer: issuer, AccountID: me.ID, CLIClientSessionID: r.SessionID}); err != nil {
 		return config.Profile{}, fmt.Errorf("enroll CLI peer identity: %w", err)
 	}
 	if err = ctx.Err(); err != nil {

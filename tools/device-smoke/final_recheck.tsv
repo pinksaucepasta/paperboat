@@ -95,7 +95,6 @@ team-two-account	cmd	@team_two_account.py	python3 tools/device-smoke/team_two_ac
 session-idle-start	device	EXTRA	python3 session_idle.py start {peer}
 session-idle-verify	device	F3-04	python3 session_idle.py verify {peer}
 machine-revoke	cmd	C036	tools/device-smoke/final_pair_extras.sh revoke {host}
-approve-refusals	device	C001	python3 approve_refusals.py
 console-files	cmd	F6-06	tools/device-smoke/final_console_files.sh {host} {ct_a} {ct_b}
 # Linux scripts the final re-check does not run, and why (a row citing only these shows NO CHECK in `inventory`):
 #   account_inventory.py, machine_lifecycle.py revoke: revoke removes the peer machine; the other machine_lifecycle checks run above

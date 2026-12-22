@@ -16,7 +16,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb api-token create](pb_api-token_create.md) | Create an API token and print its secret once |
 | [pb api-token list](pb_api-token_list.md) | List API tokens |
 | [pb api-token revoke](pb_api-token_revoke.md) | Revoke an API token |
-| [pb approve](pb_approve.md) | Approve a peer machine for local access |
 | [pb auth](pb_auth.md) | Sign in, sign out and switch accounts |
 | [pb auth login](pb_auth_login.md) | Add this computer to your account, or sign in again, through browser approval |
 | [pb auth logout](pb_auth_logout.md) | Sign out on this computer |

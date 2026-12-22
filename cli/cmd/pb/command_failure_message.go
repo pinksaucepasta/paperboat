@@ -25,7 +25,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -290,10 +289,6 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return "Not signed in to Paperboat. " + dashboardEnrollmentGuidance + " Then retry."
 	case config.ErrSecretNotFound:
 		return "This CLI is signed in but not paired for private transport. Run the enrollment command from the Paperboat dashboard."
-	case identitybootstrap.ErrPairingRequired:
-		return "This CLI needs approval from a paired machine before private transport can be enabled. Run the enrollment command from the Paperboat dashboard."
-	case identitybootstrap.ErrEnrollmentExpired:
-		return "Private transport approval expired. Run the enrollment command from the Paperboat dashboard."
 	}
 	if message, ok := hostruntimecmd.FailureMessage(err); ok && failure.kind != commandOperational {
 		return "Paperboat could not finish: " + message + ". Check the current state before retrying; run `pb doctor` if this continues."

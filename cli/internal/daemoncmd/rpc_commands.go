@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/codes"
@@ -101,63 +99,9 @@ func rpcResolveCommand() *cobra.Command {
 	return cmd
 }
 
-// ErrRevokeIsMachineRevoke says where revoking a machine's enrollment lives.
-var ErrRevokeIsMachineRevoke = errors.New("revoking a machine is `pb machine revoke <machine>`, which asks for confirmation")
-
-func rpcApproveCommand() *cobra.Command {
-	var revoke bool
-	cmd := &cobra.Command{
-		Use:   "approve <machine-id>",
-		Short: "Approve a peer machine for local access",
-		Args:  commandArgs(cobra.ExactArgs(1)),
-		RunE: func(cmd *cobra.Command, args []string) (resultErr error) {
-			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
-			defer cancel()
-
-			client, err := daemonrpc.NewClient(ctx, "")
-			if err != nil {
-				return coordinatorFailure("Could not connect to the local Paperboat daemon; run pb status and retry.", err)
-			}
-			defer func() {
-				if closeErr := client.Close(); closeErr != nil {
-					resultErr = coordinatorFailure("Local daemon connection cleanup failed.", resultErr, closeErr)
-				}
-			}()
-
-			machineID := args[0]
-			approved := !revoke
-			account, err := CurrentAccountID(cmd)
-			if err != nil {
-				return coordinatorFailure("Could not read this CLI's signed-in account; run pb doctor and retry.", err)
-			}
-			resp, err := client.ApprovePeer(ctx, machineID, approved, account)
-			if mismatch := DaemonRequestFailure(err); mismatch != err {
-				return mismatch
-			}
-			if code, refused := daemonrpc.RefusalCode(err); refused {
-				return &ApprovalRefusal{Code: code, Machine: printableMachineArg(machineID)}
-			}
-			if err != nil {
-				return coordinatorFailure("Could not change peer approval through the local daemon; run pb status and retry.", err)
-			}
-
-			return writeDaemonCommandResult(cmd, resp, fmt.Sprintf("Approved machine %s: it can now connect to your other machines.", resp.MachineId))
-		},
-	}
-	cmd.Flags().BoolVar(&revoke, "revoke", false, "not supported here: revoking a machine is pb machine revoke")
-	_ = cmd.Flags().MarkHidden("revoke")
-	cmd.Flags().Bool("json", false, "print JSON")
-	return cmd
-}
-
 // ResolveCommand creates the pb resolve command.
 func ResolveCommand() *cobra.Command {
 	return rpcResolveCommand()
-}
-
-// ApproveCommand creates the pb approve command.
-func ApproveCommand() *cobra.Command {
-	return rpcApproveCommand()
 }
 
 func accountLabel(account config.Account) string {
@@ -194,23 +138,6 @@ func CurrentAccountID(command *cobra.Command) (string, error) {
 	return profile.Account.ID, nil
 }
 
-// ApprovalRefusal is the daemon saying why a machine could not be approved. Nothing changed.
-type ApprovalRefusal struct{ Code, Machine string }
-
-func (e *ApprovalRefusal) Error() string {
-	switch e.Code {
-	case localdaemon.RefusalMachineNotFound:
-		return e.Machine + " is not an active machine of this account. Run `pb machine list` to see your machines."
-	case localdaemon.RefusalApprovalNotPending:
-		return e.Machine + " has no pending approval: it is already approved, or it has not asked to join yet. Nothing changed."
-	case localdaemon.RefusalApprovalAmbiguous:
-		return e.Machine + " has more than one pending approval request. Wait a minute and retry; if this stays, run `pb doctor`."
-	case localdaemon.RefusalSignerUnavailable:
-		return "This computer cannot approve machines: it does not hold the account's signing key. Approve " + e.Machine + " from a computer that does, or run `pb doctor`."
-	}
-	return "The daemon refused to approve " + e.Machine + " (" + e.Code + ")."
-}
-
 // ErrDaemonAccountMismatch is a daemon refusing a request from another account's session.
 type ErrDaemonAccountMismatch struct{ Message string }
 
@@ -222,18 +149,4 @@ func DaemonRequestFailure(err error) error {
 		return ErrDaemonAccountMismatch{Message: status.Convert(err).Message()}
 	}
 	return err
-}
-
-// printableMachineArg keeps a typed argument safe to repeat in a message.
-func printableMachineArg(value string) string {
-	clean := strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		return r
-	}, value)
-	if len(clean) > 64 {
-		clean = clean[:64] + "…"
-	}
-	return clean
 }

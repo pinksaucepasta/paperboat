@@ -30,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -363,16 +362,6 @@ func TestUserFacingErrorSanitizesInfrastructureFailures(t *testing.T) {
 			name: "missing private transport custody",
 			err:  config.ErrSecretNotFound,
 			want: "not paired for private transport",
-		},
-		{
-			name: "pairing required",
-			err:  identitybootstrap.ErrPairingRequired,
-			want: "needs approval from a paired machine",
-		},
-		{
-			name: "pairing approval expired",
-			err:  identitybootstrap.ErrEnrollmentExpired,
-			want: "Run the enrollment command from the Paperboat dashboard",
 		},
 		{
 			name:   "uninstall cleanup keeps safe stage",

@@ -26,12 +26,12 @@ func TestInventoryDiagnosticsContainOnlySafeStageAndCategory(t *testing.T) {
 		{"mixed rejection", errors.Join(api.ErrUnauthenticated, syscall.EIO), "system_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := inventorySourceFailure("peer_approval", tc.err)
+			err := inventorySourceFailure("credential", tc.err)
 			if !errors.Is(err, tc.err) {
 				t.Fatal("lost original error identity")
 			}
 			severity, fields := inventoryRefreshDiagnostic(err)
-			want := map[string]string{"outcome": "degraded", "phase": "peer_approval", "reason": tc.reason}
+			want := map[string]string{"outcome": "degraded", "phase": "credential", "reason": tc.reason}
 			if severity != "warning" || !reflect.DeepEqual(fields, want) {
 				t.Fatalf("diagnostic=%s %v", severity, fields)
 			}

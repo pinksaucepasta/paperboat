@@ -97,9 +97,6 @@ func (d *connectedMachineAccess) control(r *http.Request, identity clientauthori
 	case "/v1/machine-services":
 		d.discoveries.Add(1)
 		data = map[string]any{"items": []api.MachineServicesMachine{{MachineID: "machine_connected", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Minute)}}}
-	case "/v1/e2ee/root":
-		k := identity.TrustedKeys[0]
-		data = api.E2EERoot{Version: 1, TrustedKeys: []api.E2EEKey{{KeyID: k.KeyID, PublicKey: base64.RawURLEncoding.EncodeToString(k.PublicKey), Fingerprint: hex.EncodeToString(k.Fingerprint[:]), Generation: 1}}}
 	case "/v1/e2ee/bootstrap":
 		var input api.E2EEBootstrapInput
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
