@@ -5,6 +5,7 @@ package machineguard
 import (
 	"errors"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ type serviceTestConn struct {
 
 func newServiceTestGuard(t *testing.T) *guardServer {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the protected domain record needs an administrator on Windows; the checks are the same code on every system")
+	}
 	g := &guardServer{
 		cfg:         Config{StateDir: testStateDir(t), LoopbackCIDR: "127.100.0.0/16"},
 		reserved:    reservations{Names: map[string]string{}, Claims: map[string]claim{}},

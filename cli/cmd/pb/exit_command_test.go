@@ -74,7 +74,7 @@ func runExitCLIWith(t *testing.T, browser, socks5, serverURL, stateRoot string, 
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, serverURL)
-	socket := filepath.Join(stateRoot, "pb.sock")
+	socket := filepath.Join(commandRuntimeTestRoot(t), "pb.sock") // short: macOS refuses a socket path over 104 bytes
 	if runtime.GOOS == "windows" {
 		socket = `\\.\pipe\pb-exit-command-test`
 	}
