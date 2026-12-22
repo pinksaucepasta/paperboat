@@ -150,7 +150,8 @@ type Team struct {
 	MemberCount  int              `json:"member_count"`
 	GrantCount   int              `json:"grant_count"`
 	MachineCount int              `json:"machine_count"`
-	readsPolicy  bool             // the viewer sees every access rule (ReadsPolicyTx); set on the reads that load no machine rows
+	policy       teamPolicy       // for ViewFor
+	storedGrants map[string]int   // stored grants per account, for ViewFor
 	// MyRole is the viewer's role in the team ("" when not a current member).
 	MyRole string `json:"my_role,omitempty"`
 	// ApproveNewMachines: machines that members add wait for an owner or admin.

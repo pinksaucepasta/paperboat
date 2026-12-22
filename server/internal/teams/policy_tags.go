@@ -69,7 +69,7 @@ func (s *Service) SetMachineTags(ctx context.Context, account, ws, machineID str
 		return MachineTagsView{}, err
 	}
 	var name string
-	view, err := s.writePolicy(ctx, account, ws, func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
+	view, err := s.writePolicy(ctx, account, ws, machineID, func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
 		inv, err := policyInventoryTx(ctx, tx, w)
 		if err != nil {
 			return policySave{}, err

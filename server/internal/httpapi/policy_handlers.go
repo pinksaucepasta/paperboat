@@ -133,9 +133,9 @@ func writePolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyForbidden):
 		writeError(w, r, http.StatusForbidden, "policy_edit_forbidden", "Only owners and admins can change this; members can change access only to the machines they shared.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyReadForbidden):
-		writeError(w, r, http.StatusForbidden, "policy_read_forbidden", "Only owners, admins, auditors and members who shared a machine can see the access policy. `pb policy explain --src user:<your email>` shows what you can reach.")
+		writeError(w, r, http.StatusForbidden, "policy_read_forbidden", "Only owners, admins and auditors can see the access policy. `pb policy explain --src user:<your email>` shows what you can reach.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyExplainForbidden):
-		writeError(w, r, http.StatusForbidden, "policy_explain_forbidden", "Members can explain only their own access; ask an owner or admin.")
+		writeError(w, r, http.StatusForbidden, "policy_explain_forbidden", "Members can explain only their own access, and who can use a machine they shared; ask an owner or admin.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyMachineNotFound):
 		writeError(w, r, http.StatusNotFound, "not_found", "That machine is not in this workspace. Run `pb machine list` to see its machines.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyUnavailable):

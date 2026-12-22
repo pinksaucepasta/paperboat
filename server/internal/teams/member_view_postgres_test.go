@@ -13,7 +13,7 @@ import (
 )
 
 // A plain member (no right to manage access, no machine shared) gets no rules, no draft testing and no name of a machine
-// or service they cannot reach; owners, admins, auditors and members who shared a machine read the policy as before.
+// or service they cannot reach, and neither does one who shared a machine; owners, admins and auditors read the policy.
 func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	f := newPolicyFixture(t)
 	plain, auditor := "pp_"+f.team[4:], "pu_"+f.team[4:]
@@ -33,7 +33,7 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	for _, who := range []struct {
 		account string
 		want    error
-	}{{f.owner, nil}, {f.admin, nil}, {f.member, nil}, {auditor, nil}, {plain, ErrPolicyReadForbidden}} {
+	}{{f.owner, nil}, {f.admin, nil}, {f.member, ErrPolicyReadForbidden}, {auditor, nil}, {plain, ErrPolicyReadForbidden}} {
 		if _, err := f.service.Policy(f.ctx, who.account, f.team, 0); !errors.Is(err, who.want) {
 			t.Errorf("policy for %s: %v", who.account, err)
 		}
@@ -98,11 +98,17 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := json.Marshal(ViewFor(team, plain)); strings.Contains(string(raw), f.runner) {
+	view := ViewFor(team, plain)
+	if raw, _ := json.Marshal(view); strings.Contains(string(raw), f.runner) {
 		t.Errorf("the team names a machine they cannot reach: %s", raw)
+	}
+	if view.MachineCount != machines.Total || view.GrantCount != 0 || view.MemberCount != 6 {
+		t.Errorf("counts %d machines, %d grants, %d members", view.MachineCount, view.GrantCount, view.MemberCount)
 	}
 	if team, err = f.service.Get(f.ctx, auditor, f.team); err != nil || len(ViewFor(team, auditor).MachineGrants) != 2 {
 		t.Errorf("the auditor's team: %+v %v", team.MachineGrants, err)
+	} else if view := ViewFor(team, auditor); view.MachineCount != 4 {
+		t.Errorf("the auditor's machine count %d", view.MachineCount)
 	}
 
 	// Creating an API token is no way to ask which names exist.
@@ -124,6 +130,70 @@ func TestPlainMemberSeesOnlyWhatTheyReach(t *testing.T) {
 	}
 	if a, b := scope(plain, "tag:open"), scope(f.owner, "machine:runner"); a != "" || b != "" {
 		t.Errorf("scopes refused: %q %q", a, b)
+	}
+}
+
+// Sharing a machine is no way to read the workspace's rules: the sharer sees and changes who may use that machine, and
+// everything else as any member.
+func TestSharerManagesOnlyTheirMachine(t *testing.T) {
+	f := newPolicyFixture(t)
+	web, other := "machine:"+f.email(f.member)+"/web1", "user:"+f.email(f.other)
+	f.save(`{"tags": {"tag:secret": ["machine:runner"], "tag:web": ["` + web + `"]}, "rules": [
+	 {"src": ["` + other + `"], "dst": ["machine:runner"], "allow": ["exec"]},
+	 {"src": ["` + other + `"], "dst": ["tag:web"], "allow": ["files"]},
+	 {"src": ["` + other + `"], "dst": ["` + web + `"], "allow": ["exec"]}],
+	 "tests": [{"src": "` + other + `", "dst": "` + web + `", "allow": ["files"]}, {"src": "` + other + `", "dst": "machine:runner", "deny": ["terminal"]}]}`)
+
+	if _, err := f.service.Policy(f.ctx, f.member, f.team, 0); !errors.Is(err, ErrPolicyReadForbidden) {
+		t.Errorf("policy: %v", err)
+	}
+	if _, err := f.service.SavePolicy(f.ctx, f.member, f.team, PolicySaveRequest{Policy: `{"rules": []}`}); !errors.Is(err, ErrPolicyForbidden) {
+		t.Errorf("save: %v", err)
+	}
+	if _, err := f.service.RestorePolicy(f.ctx, f.member, f.team, PolicyRestoreRequest{Version: 1}); !errors.Is(err, ErrPolicyForbidden) {
+		t.Errorf("restore: %v", err)
+	}
+
+	team, err := f.service.Get(f.ctx, f.member, f.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := ViewFor(team, f.member)
+	if len(view.MachineGrants) != 1 || view.MachineGrants[0].MachineID != f.web1 || view.MachineGrants[0].AccountID != f.other || view.MachineCount != 1 {
+		t.Errorf("team: %+v, %d machines", view.MachineGrants, view.MachineCount)
+	}
+	if page, err := f.service.Machines(f.ctx, f.member, f.team, "", 0); err != nil || page.Total != 1 || page.Items[0].MachineID != f.web1 {
+		t.Errorf("machines: %+v %v", page, err)
+	}
+	tags, err := f.service.WorkspaceTagList(f.ctx, f.member, f.team)
+	if err != nil || tags.CanEdit != "own_machines" || len(tags.Tags) != 1 || tags.Tags[0].Name != "tag:web" {
+		t.Errorf("tags: %+v %v", tags, err)
+	}
+	who, err := f.service.ExplainPolicy(f.ctx, f.member, f.team, PolicyExplainRequest{Dst: web, Action: "files"})
+	if err != nil || len(who.WhoCan) == 0 {
+		t.Fatalf("who can use their machine: %+v %v", who, err)
+	}
+	for _, a := range who.WhoCan {
+		if a.Rules != nil || a.Target != web {
+			t.Errorf("who can: %+v", a)
+		}
+	}
+	for _, name := range []string{"machine:runner", "machine:absent"} {
+		if _, err := f.service.ExplainPolicy(f.ctx, f.member, f.team, PolicyExplainRequest{Dst: name, Action: "exec"}); !errors.Is(err, ErrPolicyExplainForbidden) {
+			t.Errorf("who can use %s: %v", name, err)
+		}
+	}
+
+	// The per-machine calls change it; a refusal by the file's own tests names nobody.
+	if _, err := f.service.SetMachineTags(f.ctx, f.member, f.team, f.runner, MachineTagsRequest{ExpectedVersion: tags.PolicyVersion}); !errors.Is(err, ErrPolicyForbidden) {
+		t.Errorf("another's machine tagged: %v", err)
+	}
+	var invalid *PolicyInvalidError
+	if _, err := f.service.SetMachineTags(f.ctx, f.member, f.team, f.web1, MachineTagsRequest{ExpectedVersion: tags.PolicyVersion}); !errors.As(err, &invalid) || strings.Contains(invalid.Errors.Error(), "@") || strings.Contains(invalid.Errors.Error(), "runner") {
+		t.Errorf("a change the tests refuse: %v", err)
+	}
+	if _, err := f.service.GrantMachine(f.ctx, f.member, f.team, MachineGrantRequest{OperationID: "op_" + f.team, ExpectedGeneration: view.Generation, MachineID: f.web1, Audience: "selected_member", AccountID: f.other, Capabilities: []string{"terminal"}, Active: true}); err != nil || !f.sqlAllowed(f.other, f.web1, "terminal", 0) {
+		t.Errorf("per-machine access: %v", err)
 	}
 }
 

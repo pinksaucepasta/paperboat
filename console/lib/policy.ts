@@ -43,7 +43,7 @@ const sentences: Record<string, string> = {
   [notOnServer]: "Access policy isn't available on this server yet.",
   policy_version_conflict: "Someone saved the policy after you opened it.",
   policy_edit_forbidden: "You can change access only for your own machines.",
-  policy_read_forbidden: "Only owners, admins, auditors and members who shared a machine can see the policy.",
+  policy_read_forbidden: "Only owners, admins and auditors can see the policy.",
   policy_explain_forbidden: "Only owners and admins can test someone else's access.",
   api_token_name_taken: "You already have a token with this name.",
   forbidden: "You don't have permission to do this.",

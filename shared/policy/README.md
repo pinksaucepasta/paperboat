@@ -166,7 +166,7 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | `GET /v1/workspaces/{ws}/policy[?version=N]` | readers | — | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
-| `POST /v1/workspaces/{ws}/policy/explain` | members (own access), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
+| `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
 | `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
@@ -193,11 +193,11 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   changes anyone's access and `confirm` is missing or not the digest of that change list, it is
   412 `policy_changes_unconfirmed` with `details.access_changes` and `details.confirm`; send the
   same request again with that `confirm`. A save that changes no access needs no `confirm`.
-- **Editors**: owners and admins (`can_edit: "all"`); a member who owns a personal machine
-  shared into the team may save a change that only adds, removes or changes rules whose `dst`
-  is only their own machines (`can_edit: "own_machines"`; otherwise 403
-  `policy_edit_forbidden`). Personal workspace: the owner.
-- **Readers**: owners, admins, auditors and members who may edit rules for a machine they shared. As with Tailscale's
+- **Editors**: owners and admins (`can_edit: "all"`); others get 403 `policy_edit_forbidden`. Personal workspace: the
+  owner. A member who shared a personal machine changes who may use it and its tags through the per-machine calls
+  (`POST /v1/teams/{team}/machine-grants`, `PUT /v1/workspaces/{ws}/machines/{machine}/tags`; `can_edit: "own_machines"`),
+  never through the file. They see those grants in the team, and explain answers who can do an action on that machine.
+- **Readers**: owners, admins and auditors. As with Tailscale's
   Member role, any other member gets no saved rules, versions or draft testing (403 `policy_read_forbidden`), and no names
   of machines or services they cannot reach: `tags` lists only the machines they reach and the tags those carry; explain
   answers about themselves on the saved policy, without rule numbers; a name they cannot reach, in explain or in the scope

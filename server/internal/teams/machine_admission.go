@@ -79,19 +79,28 @@ func readMachineRequestsTx(ctx context.Context, tx *db.Tx, team string, out *Tea
 	return rows.Err()
 }
 
-// ViewFor shows account the team as it may see it: members who may not read the policy get only the access rules about
-// themselves or every member, and those who are not owners or admins only their own machine requests.
+// ViewFor shows account the team as it may see it: everything to whoever reads the policy; other members see the access
+// rules about themselves or every member on machines they reach, and every rule on the machines they shared, and the
+// machine and grant counts of what the pages list for them. Only owners and admins see others' machine requests.
 func ViewFor(t Team, account string) Team {
 	t.MyRole = viewerRole(t, account)
-	if Allowed(t.MyRole, PermissionSettingsManage) {
+	if !Allowed(t.MyRole, PermissionSettingsManage) {
+		t.MachineRequests = kept(t.MachineRequests, func(r MachineAdmission) bool { return r.RequestedBy == account })
+	}
+	if ReadsPolicy(t.MyRole) {
 		return t
 	}
-	t.MachineRequests = kept(t.MachineRequests, func(r MachineAdmission) bool { return r.RequestedBy == account })
-	reads := t.readsPolicy || Allowed(t.MyRole, PermissionAuditRead) ||
-		slices.ContainsFunc(t.Machines, func(b MachineBinding) bool { return b.Active && b.OwnerAccount == account })
-	if !reads {
-		t.MachineGrants = kept(t.MachineGrants, func(g MachineGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
-		t.TerminalSessionGrants = kept(t.TerminalSessionGrants, func(g TerminalSessionGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
+	seen := t.policy.compiled().SeenBy(account).MachineIDs()
+	t.MachineGrants = kept(t.MachineGrants, func(g MachineGrant) bool {
+		return ownsMachine(t.policy.inv, account, g.MachineID) ||
+			slices.Contains(seen, g.MachineID) && (g.Audience == "all_members" || g.AccountID == account)
+	})
+	t.TerminalSessionGrants = kept(t.TerminalSessionGrants, func(g TerminalSessionGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
+	t.MachineCount, t.GrantCount = len(seen), t.storedGrants[account]
+	for _, g := range policyGrants(t.policy, t.TeamID) {
+		if g.AccountID == account {
+			t.GrantCount++
+		}
 	}
 	return t
 }

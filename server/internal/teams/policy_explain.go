@@ -4,18 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 // ExplainPolicy answers "may src do action on dst, and why", "who may do action on dst" or
-// "what may src do" (src: the caller when nothing is given), on the saved policy or on a draft. Members who may not read the policy ask only about themselves,
-// on the saved policy, and get no rule numbers; what they cannot reach answers like what does not exist.
+// "what may src do" (src: the caller when nothing is given), on the saved policy or on a draft. Members who may not read
+// the policy ask only about themselves and about who reaches a machine they shared, on the saved policy, and get no rule
+// numbers; what they cannot reach answers like what does not exist.
 func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r PolicyExplainRequest) (PolicyExplanation, error) {
 	var out PolicyExplanation
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -32,12 +34,15 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			r.Src = userLabel(inv, account) // no question at all: what may I do
 		}
 		reader := sc.readsPolicy()
+		ownMachine := r.Src == "" && r.Recipe == "" && r.APIToken == "" && r.Action != "" && slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool {
+			return m.PersonalOwner == account && strings.EqualFold(r.Dst, "machine:"+inv.MachineName(m.ID))
+		})
 		if !reader {
 			// Before any name is looked up: every other question is refused the same way.
 			if r.Policy != nil {
 				return ErrPolicyReadForbidden
 			}
-			if self := userLabel(inv, account); !strings.EqualFold(r.Src, self) && (r.Src != "" || r.Recipe == "") {
+			if self := userLabel(inv, account); !ownMachine && !strings.EqualFold(r.Src, self) && (r.Src != "" || r.Recipe == "") {
 				return ErrPolicyExplainForbidden
 			}
 		}
@@ -66,8 +71,6 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if compileFailed(errs) {
 			return &PolicyInvalidError{Errors: errs}
 		}
-		// Explaining anyone's access is an audit right (owners, admins, auditors); members explain themselves.
-		admin := Allowed(sc.actor.Role, PermissionAuditRead)
 		var src string
 		if r.Src != "" {
 			id, ok := c.User(r.Src)
@@ -76,7 +79,7 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			src = id
 		}
-		if !admin && src != account {
+		if !reader && !ownMachine && src != account {
 			return ErrPolicyExplainForbidden
 		}
 		var target policy.Target
@@ -137,8 +140,10 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			if out.Decision != nil {
 				out.Decision.Rules = nil
 			}
-			for i := range out.WhatCan {
-				out.WhatCan[i].Rules = nil
+			for _, list := range [][]policy.Access{out.WhatCan, out.WhoCan} {
+				for i := range list {
+					list[i].Rules = nil
+				}
 			}
 		}
 		return nil
