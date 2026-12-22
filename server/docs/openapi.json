@@ -24296,6 +24296,16 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 86400000
+                  },
+                  "machine_id": {
+                    "type": "string",
+                    "description": "The machine of the terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
+                  },
+                  "terminal_session_id": {
+                    "type": "string",
+                    "description": "The terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
                   }
                 }
               }

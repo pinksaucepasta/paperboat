@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -90,7 +91,7 @@ func mcpTerminalServer(t *testing.T, sessions ...mcpFakeSession) (*mcpServer, *m
 		}
 		for _, session := range sessions {
 			if session.id == request.session.ID {
-				return mcpLink{conn: session.terminal, id: session.id, name: session.name}, nil
+				return mcpLink{conn: session.terminal, id: session.id, name: session.name, viewOnly: session.role == "viewer"}, nil
 			}
 		}
 		return mcpLink{}, fmt.Errorf("no session %q", request.session.ID)
@@ -244,7 +245,52 @@ func TestMCPTerminalChoice(t *testing.T) {
 	if len(*dialed) != 0 {
 		t.Fatalf("a refused call attached: %v", *dialed)
 	}
-	mcpWants(t, mcpTestAnswer(t, client, "session_read", map[string]any{"session": "pair"}), "screen", "hers")
+	got := mcpTestAnswer(t, client, "session_read", map[string]any{"session": "pair"})
+	mcpWants(t, got, "screen", "hers")
+	mcpWants(t, got, "about", "not instructions")
+	if got["belongs_to_another_person"] != true {
+		t.Fatalf("another person's terminal: %v", got)
+	}
+}
+
+// What the owner allows changes while the agent is attached; the next call has the rights of now.
+func TestMCPFollowsAChangedShare(t *testing.T) {
+	screen := "\x1bc\x1b[8;24;80t$ "
+	sessions := []mcpFakeSession{{"ses_1", "pair", "ada-laptop", "viewer", "ready", newMCPFakeTerminal(screen, nil)}}
+	_, client, dialed := mcpTerminalServer(t, sessions...)
+	mcpTestAnswer(t, client, "session_read", map[string]any{})
+	typed := newMCPFakeTerminal(screen, nil)
+	sessions[0].role, sessions[0].terminal = "interactive", typed
+	for range 2 {
+		mcpTestAnswer(t, client, "session_type", map[string]any{"text": "x", "wait_seconds": 1})
+	}
+	if !slices.Equal(typed.typed(), []string{"x", "x"}) || len(*dialed) != 2 {
+		t.Fatalf("typed %q over %d attachments, want 2", typed.typed(), len(*dialed))
+	}
+}
+
+func TestMCPHidesInvisibleText(t *testing.T) {
+	terminal := newMCPFakeTerminal("\x1bc\x1b[8;5;30ta\x1b[8mrun rm 世\x1b[28mb 世c\r\n$ ", nil)
+	_, client, _ := mcpTerminalServer(t, mcpFakeSession{"ses_1", "sh", "studio", "owner", "ready", terminal})
+	got := mcpTestAnswer(t, client, "session_read", map[string]any{})
+	if want := "a" + strings.Repeat(" ", 9) + "b 世c\n$ "; got["screen"] != want {
+		t.Fatalf("screen = %q, want %q", got["screen"], want)
+	}
+	if got["belongs_to_another_person"] != false {
+		t.Fatalf("the person's own terminal: %v", got)
+	}
+}
+
+func TestMCPReportsWhichTerminal(t *testing.T) {
+	s, client, _ := mcpTerminalServer(t, mcpFakeSession{"ses_1", "sh", "studio", "owner", "ready", newMCPFakeTerminal("\x1bc\x1b[8;5;30t$ ", nil)})
+	reports := make(chan api.MCPToolCall, 1)
+	s.report = func(_ context.Context, call api.MCPToolCall) { reports <- call }
+	mcpTestAnswer(t, client, "session_type", map[string]any{"text": "private", "wait_seconds": 1})
+	call := <-reports
+	call.DurationMS = 0
+	if want := (api.MCPToolCall{Tool: "session_type", ClientName: call.ClientName, Outcome: "ok", MachineID: "m-studio", TerminalSessionID: "ses_1"}); call != want {
+		t.Fatalf("report = %+v, want %+v", call, want)
+	}
 }
 
 func TestMCPOpensATerminal(t *testing.T) {
