@@ -97,15 +97,23 @@ func saveExitRule(path, rule string) error {
 	return nil
 }
 
+// everythingToProxy is the exit rule when the real one cannot be read or does not fit: every host goes to the proxy, which
+// refuses what the exit node may not carry. Never direct.
+const everythingToProxy = "  return proxy;\n"
+
+// readExitRule is the kept rule, "" when none was kept.
 func readExitRule(path string) string {
 	file, err := os.Open(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return ""
+	}
+	if err != nil {
+		return everythingToProxy
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maximumLANPACBytes+1))
 	if err != nil || len(data) > maximumLANPACBytes {
-		return ""
+		return everythingToProxy
 	}
 	return string(data)
 }

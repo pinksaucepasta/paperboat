@@ -112,9 +112,9 @@ func TestRenderPACPutsTheExitRuleAfterPreviews(t *testing.T) {
 		}
 		at += next + len(line)
 	}
-	// A rule too large for the PAC never costs the previews theirs.
+	// A rule too large for the PAC never costs the previews theirs, and never lets the rest go direct.
 	payload, err = renderPAC("127.0.0.1:9", previews, lanroute.Routes{Exit: strings.Repeat("  // x\n", maximumLANPACBytes)})
-	if err != nil || !strings.Contains(string(payload), "app.preview.example.test") || strings.Contains(string(payload), "// x") {
+	if err != nil || !strings.Contains(string(payload), "app.preview.example.test") || strings.Contains(string(payload), "// x") || !strings.Contains(string(payload), "\n  return proxy;\n") {
 		t.Fatalf("%v: %d bytes", err, len(payload))
 	}
 }

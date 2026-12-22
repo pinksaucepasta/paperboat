@@ -321,6 +321,16 @@ func TestLANDialRefusesDeniedTargets(t *testing.T) {
 	if err := d.validate(t.Context(), free); !errors.Is(err, admission.ErrRevoked) {
 		t.Fatalf("a deny added later kept the flow: %v", err)
 	}
+	// A denied name known before stays closed while DNS fails, and does not cost the other hosts.
+	answer.denied = []string{"db.example.test"}
+	d.deniedNames["db.example.test"] = deniedName{addrs: d.deniedNames["db.example.test"].addrs}
+	delete(dns, "db.example.test")
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.50:443")); !errors.Is(err, server.ErrPrivateTargetDenied) {
+		t.Fatalf("denied name while DNS fails: %v", err)
+	}
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.71:443")); err != nil {
+		t.Fatalf("another host while DNS fails: %v", err)
+	}
 	// What cannot be looked up now refuses instead of guessing.
 	answer.denied = []string{"unknown.example.test"}
 	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.70:443")); err == nil {

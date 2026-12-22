@@ -34,7 +34,7 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.mu.Lock()
 	report := err != nil && !p.lanFailing
 	p.lanFailing = err != nil
-	save := err == nil && routes.Exit != p.lanKnown.Exit
+	save := err == nil && routes.Exit != p.exitKept // also after a failed write
 	if err == nil {
 		p.lanKnown = lanroute.Routes{Exit: routes.Exit} // Moved is for pb; it must not change the PAC
 	}
@@ -43,6 +43,10 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	if save {
 		if err := saveExitRule(p.exitFile, routes.Exit); err != nil {
 			observePrivateAccessAttempt(ctx, err)
+		} else {
+			p.mu.Lock()
+			p.exitKept = routes.Exit
+			p.mu.Unlock()
 		}
 	}
 	if report && ctx.Err() == nil {

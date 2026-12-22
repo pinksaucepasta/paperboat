@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -656,6 +657,20 @@ func TestAccessServiceKeepsTheExitRuleAcrossARestart(t *testing.T) {
 	}
 	stop(service)
 
+	// A server that never answers, and a kept rule that cannot be read.
+	rule := exitRulePath(file)
+	if err := errors.Join(os.Remove(rule), os.Mkdir(rule, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	service, _ = start(&hangingSource{}, down)
+	if url, ok := service.PACURL(); !ok || !strings.Contains(readServicePAC(t, url), "return proxy;") {
+		t.Fatalf("browsers go direct while the server hangs: %q %v", url, ok)
+	}
+	stop(service)
+	if err := os.Remove(rule); err != nil {
+		t.Fatal(err)
+	}
+
 	service, _ = start(&accessTestSource{}, &lanTestSource{})
 	stop(service)
 	service, _ = start(&accessTestSource{snapshot: ErrAccessTemporarilyUnavailable}, down)
@@ -663,4 +678,12 @@ func TestAccessServiceKeepsTheExitRuleAcrossARestart(t *testing.T) {
 		t.Fatalf("an exit node that was turned off came back: %s", readServicePAC(t, url))
 	}
 	stop(service)
+}
+
+// hangingSource is a server that takes a request and never answers.
+type hangingSource struct{ accessTestSource }
+
+func (*hangingSource) Snapshot(ctx context.Context) ([]AccessRoute, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
 }

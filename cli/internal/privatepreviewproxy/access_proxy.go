@@ -94,6 +94,7 @@ type AccessProxy struct {
 	lanFailing bool            // guarded by mu: one report per LAN route failure streak
 	lanKnown   lanroute.Routes // guarded by mu: the daemon's last answer
 	exitFile   string          // its exit rule, kept for the next start
+	exitKept   string          // guarded by mu: the rule in exitFile
 	openWait   time.Duration
 	runContext context.Context
 	cancel     context.CancelFunc
@@ -207,7 +208,8 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	}
 	if config.LAN != nil && config.AddressFile != "" {
 		proxy.exitFile = exitRulePath(config.AddressFile)
-		proxy.lanKnown.Exit = readExitRule(proxy.exitFile)
+		proxy.exitKept = readExitRule(proxy.exitFile)
+		proxy.lanKnown.Exit = proxy.exitKept
 	}
 	address := listener.Addr().String()
 	proxy.ProxyAddress = address
@@ -218,7 +220,7 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 		IdleTimeout:       config.IdleTimeout,
 		MaxHeaderBytes:    maximumAccessHeaderBytes,
 	}
-	split := newProtocolListener(netutil.LimitListener(ownerListener{listener, proxy.gate}, config.MaximumConnections), proxy, config.HeaderTimeout)
+	split := newProtocolListener(netutil.LimitListener(newOwnerListener(listener, proxy.gate), config.MaximumConnections), proxy, config.HeaderTimeout)
 	proxy.listener = split
 	go func() {
 		defer safego.Report()
@@ -576,11 +578,11 @@ func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) (
 	previews := builder.Len()
 	builder.WriteString(lan.Exit)
 	if builder.Len()-previews > maximumLANPACBytes || builder.Len()+len(trailer) > connectorprotocol.MaximumSnapshotBytes {
-		// No room for the exit rule in one PAC (macOS's guard takes 32 KiB in all): keep the preview rules rather than
-		// lose every route.
+		// No room for the exit rule in one PAC (macOS's guard takes 32 KiB in all).
 		text := builder.String()[:previews]
 		builder.Reset()
 		builder.WriteString(text)
+		builder.WriteString(everythingToProxy)
 	}
 	builder.WriteString(trailer)
 	return []byte(builder.String()), nil
@@ -704,11 +706,19 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 	return p.source.Snapshot(ctx)
 }
 
+// publishReadTimeout bounds each of the two reads of publishPAC, whose callers give it 15 s.
+const publishReadTimeout = 5 * time.Second
+
 // publishPAC retains the installed and candidate revisions for refresh rollback.
 // Its digest covers only sorted routing tuples, never authority or expiration.
 func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string, error) {
-	lan := p.lanRoutes(ctx)
-	routes, err := p.snapshot(ctx)
+	reading, done := context.WithTimeout(ctx, publishReadTimeout)
+	lan := p.lanRoutes(reading)
+	done()
+	// A list that hangs must not use up the caller's time: the exit rule is published without it (below).
+	listing, cancel := context.WithTimeout(ctx, publishReadTimeout)
+	routes, err := p.snapshot(listing)
+	cancel()
 	if err != nil && (installed != "" || lan.Exit == "" || ctx.Err() != nil) {
 		return "", err
 	}

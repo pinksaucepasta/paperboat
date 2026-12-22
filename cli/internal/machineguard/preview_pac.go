@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -76,7 +77,12 @@ func (g *guardServer) keepPreviewPAC(uid, body string) error {
 	return atomicfile.Write(path, []byte(body), atomicfile.CurrentOwnerOptions(0o600))
 }
 
-// previewPACFor is the PAC of uid's daemon connection, else the one kept for uid, or directPAC.
+// proxyAddress is a user's proxy in their PAC.
+var proxyAddress = regexp.MustCompile(`PROXY 127\.0\.0\.1:[0-9]+`)
+
+// previewPACFor is the PAC of uid's daemon connection, else the one kept for uid, or directPAC. While that daemon is away
+// its proxy's port is free for any user of the computer to take: the kept PAC names the guard's own port instead, which
+// proxies nothing, so the browser is refused.
 func (g *guardServer) previewPACFor(uid uint32) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -88,7 +94,7 @@ func (g *guardServer) previewPACFor(uid uint32) string {
 	}
 	if g.cfg.StateDir != "" {
 		if body, err := os.ReadFile(g.keptPAC(want)); err == nil && len(body) <= maxPreviewPACBody {
-			return string(body)
+			return proxyAddress.ReplaceAllString(string(body), "PROXY 127.0.0.1:"+strconv.Itoa(PreviewPACPort))
 		}
 	}
 	return directPAC

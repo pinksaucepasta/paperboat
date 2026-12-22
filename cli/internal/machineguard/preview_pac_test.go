@@ -11,7 +11,7 @@ import (
 
 type pacConn struct{ controlConn }
 
-const userPAC = "function FindProxyForURL(url, host) {\n  return 'PROXY 127.100.1.9:1';\n}\n"
+const userPAC = "function FindProxyForURL(url, host) {\n  return 'PROXY 127.0.0.1:1';\n}\n"
 
 func TestPreviewPACIsPerUserAndDirectForOthers(t *testing.T) {
 	alice, bob := &pacConn{}, &pacConn{}
@@ -66,7 +66,13 @@ func TestPreviewPACHandlerServesAttributedUserOnly(t *testing.T) {
 	}
 }
 
-// A user's PAC outlives a guard restart and a hostd that went away, until that hostd's user withdraws it.
+// refusing is body as it is served while its hostd is away: another user could take that hostd's port.
+func refusing(body string) string {
+	return strings.NewReplacer("127.0.0.1:1'", "127.0.0.1:17391'", "127.0.0.1:2'", "127.0.0.1:17391'").Replace(body)
+}
+
+// A user's PAC outlives a guard restart and a hostd that went away, until that hostd's user withdraws it. Without the
+// hostd it sends the browser to the guard, which refuses.
 func TestPreviewPACIsKeptUntilWithdrawn(t *testing.T) {
 	dir := t.TempDir()
 	old, next := &pacConn{}, &pacConn{}
@@ -75,11 +81,11 @@ func TestPreviewPACIsKeptUntilWithdrawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(g.previewPAC, old) // its connection ended
-	if got := g.previewPACFor(501); got != userPAC || g.previewPACFor(502) != directPAC {
+	if got := g.previewPACFor(501); got == userPAC || got != refusing(userPAC) || g.previewPACFor(502) != directPAC {
 		t.Fatalf("after hostd went away: %q", got)
 	}
 	restarted := &guardServer{cfg: Config{StateDir: dir}}
-	if got := restarted.previewPACFor(501); got != userPAC {
+	if got := restarted.previewPACFor(501); got != refusing(userPAC) {
 		t.Fatalf("after a guard restart: %q", got)
 	}
 	// A handover: the new hostd registers, then the old one withdraws.
@@ -87,7 +93,7 @@ func TestPreviewPACIsKeptUntilWithdrawn(t *testing.T) {
 	if err := errors.Join(g.setPreviewPAC(old, userPAC), g.setPreviewPAC(next, newer), g.setPreviewPAC(old, "")); err != nil {
 		t.Fatal(err)
 	}
-	if got := restarted.previewPACFor(501); got != newer {
+	if got := restarted.previewPACFor(501); got != refusing(newer) {
 		t.Fatalf("the hostd that left took its successor's PAC along: %q", got)
 	}
 	if err := g.setPreviewPAC(next, ""); err != nil || restarted.previewPACFor(501) != directPAC {

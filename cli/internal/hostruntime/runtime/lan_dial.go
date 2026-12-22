@@ -51,7 +51,17 @@ type lanDialer struct {
 
 	mu     sync.Mutex
 	scopes map[lanScopeKey]lanScope
+	// deniedNames are the last answers for names in deny rules.
+	deniedNames map[string]deniedName
 }
+
+// deniedName is what a name in a deny rule last resolved to.
+type deniedName struct {
+	addrs []netip.Addr
+	at    time.Time
+}
+
+const deniedNameFresh = 30 * time.Second
 
 type lanScopeKey struct{ access, kind, target string }
 
@@ -269,6 +279,32 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 	return addrs, uint16(port), nil
 }
 
+// deniedAddresses looks up a denied name, at most every deniedNameFresh. While the lookup fails its last answer holds.
+func (d *lanDialer) deniedAddresses(ctx context.Context, name string) ([]netip.Addr, error) {
+	now := time.Now()
+	d.mu.Lock()
+	known, ok := d.deniedNames[name]
+	d.mu.Unlock()
+	if ok && now.Sub(known.at) < deniedNameFresh {
+		return known.addrs, nil
+	}
+	found, err := d.lookup(ctx, name)
+	var missing *net.DNSError
+	if err != nil && !(errors.As(err, &missing) && missing.IsNotFound) {
+		if !ok {
+			return nil, err
+		}
+		found = known.addrs
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.deniedNames == nil || len(d.deniedNames) >= lanScopeLimit {
+		d.deniedNames = map[string]deniedName{}
+	}
+	d.deniedNames[name] = deniedName{addrs: found, at: now}
+	return found, nil
+}
+
 // closed reports whether a denied target is one of addrs. A denied name is resolved here, where the published name is
 // too; one that has no address closes nothing, and one that cannot be looked up now refuses.
 func (d *lanDialer) closed(ctx context.Context, addrs []netip.Addr, denied []string) (bool, error) {
@@ -279,9 +315,8 @@ func (d *lanDialer) closed(ctx context.Context, addrs []netip.Addr, denied []str
 	defer cancel()
 	for _, target := range denied {
 		if nativeprivate.HostName(target) {
-			found, err := d.lookup(ctx, target)
-			var missing *net.DNSError
-			if err != nil && !(errors.As(err, &missing) && missing.IsNotFound) {
+			found, err := d.deniedAddresses(ctx, target)
+			if err != nil {
 				return false, fmt.Errorf("resolve the denied LAN host %s on this machine: %w", target, err)
 			}
 			for _, addr := range found {

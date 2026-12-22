@@ -252,3 +252,34 @@ func TestProxyLimitCountsOnlyTheOwner(t *testing.T) {
 		t.Fatalf("the owner behind another user's connections: status %d", code)
 	}
 }
+
+// Connections whose owner takes long to find do not hold up the owner's.
+func TestProxyLooksOwnersUpSideBySide(t *testing.T) {
+	stuck, first := make(chan struct{}), atomic.Bool{}
+	gate := &peerGate{uid: 501, owner: func(net.Conn) (uint32, error) {
+		if first.CompareAndSwap(false, true) {
+			<-stuck
+			return 0, errors.New("no owner")
+		}
+		return 501, nil
+	}}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{gate: gate, Source: &accessTestSource{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	defer close(stuck)
+	conn, err := net.Dial("tcp", proxy.ProxyAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for deadline := time.Now().Add(5 * time.Second); !first.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first connection was never looked up")
+		}
+	}
+	if code := fetchPAC(t, proxy); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+}
