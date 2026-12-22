@@ -7799,7 +7799,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser inspector ticket
-         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to a preview's machine for one of the caller's own live inspector credentials (preview only). The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
+         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a preview or tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
          */
         post: operations["inspector_browser_ticket_issue"];
         delete?: never;

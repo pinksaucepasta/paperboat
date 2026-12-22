@@ -1,6 +1,6 @@
 // Browser check for F17-03..06. Paste into the console of a signed-in tab on
-// /previews/<id>/inspect for a live preview you own (machine with the inspector capability).
-// Set window.__previewHost to the preview's host to let the check send traffic to it.
+// /previews/<id>/inspect or /tunnels/<id>/inspect for a live one you own (machine with the inspector capability).
+// Set window.__previewHost to its host to let the check send traffic to it.
 // Checks: the page connects, capture can be turned on, requests arrive live without
 // duplicates, filters narrow the list, the detail pane shows headers in full and bodies, replay
 // appears marked "Replay", pause stops updates, and Clear empties the list. Leaves capture
@@ -77,11 +77,11 @@
   await sleep(3000)
   pass("no duplicate rows after several polls", new Set(ids()).size === ids().length, `${ids().length} rows`)
 
-  const search = document.querySelector('input[placeholder="Filter by path"]')
+  const search = document.querySelector('input[placeholder="Search path, headers, body"]')
   // The filter is a deferred value: it applies when React gets to it.
   type(search, `${tag}/b`)
   const narrowed = await until(() => rows().length === 1 && rows()[0].innerText.includes(`${tag}/b`), 5000)
-  pass("path filter narrows the list", Boolean(narrowed), listed())
+  pass("search narrows the list", Boolean(narrowed), listed())
   type(search, "")
   await until(() => rows().length >= 2, 5000)
   button("Filter")?.click()
