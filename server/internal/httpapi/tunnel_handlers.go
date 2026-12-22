@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,6 +187,40 @@ func tunnelGet(service tunnelv1.API) http.HandlerFunc {
 
 // tunnelPatch applies one tunnel patch. An address change (subdomain) also takes a token from addressLimiter,
 // keyed by the account, so a client cannot churn or scan the public names; a nil limiter allows everything.
+// previewMakePermanent turns a preview into a tunnel (tunnelv1 MakePreviewPermanent). A preview renews its generation
+// every few seconds and the preview is checked under its lock, so the request needs no If-Match.
+func previewMakePermanent(service tunnelv1.API) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, ok := readTunnelRequestBody(w, r)
+		if !ok {
+			return
+		}
+		var document struct {
+			Name string `json:"name,omitempty"`
+		}
+		if !decodeTunnelJSON(body, &document) {
+			writeTunnelError(w, r, fmt.Errorf("%w: invalid make-permanent document", tunnelv1.ErrInvalidInput))
+			return
+		}
+		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		if err != nil {
+			writeTunnelError(w, r, err)
+			return
+		}
+		request, ok := tunnelRequestFromHTTP(w, r)
+		if !ok {
+			return
+		}
+		hash := sha256.Sum256([]byte(r.PathValue("preview_id") + "\n" + document.Name))
+		result, err := service.MakePreviewPermanent(r.Context(), request, r.PathValue("preview_id"), document.Name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: hash})
+		if err != nil {
+			writeTunnelError(w, r, err)
+			return
+		}
+		writeTunnelMutation(w, result, result.Replayed, true)
+	}
+}
+
 func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readTunnelRequestBody(w, r)
@@ -541,6 +576,14 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writePreviewTunnelError(w, r, http.StatusConflict, "idempotency_conflict", "The idempotency key was already used for different tunnel input.", "unchanged", false, "retry_with_new_idempotency_key", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
 		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewNotFound):
+		writePreviewTunnelError(w, r, http.StatusNotFound, "preview_not_found", "The preview was not found.", "unchanged", false, "refresh", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewEnded):
+		writePreviewTunnelError(w, r, http.StatusConflict, "preview_ended", "This preview has ended, so it cannot be made permanent. Create a tunnel instead.", "unchanged", false, "create_new_tunnel", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewOwnerOnly):
+		writePreviewTunnelError(w, r, http.StatusForbidden, "preview_owner_required", "Only the person who shared this preview can make it permanent.", "unchanged", false, "ask_preview_owner", err)
+	case errors.Is(err, tunnelv1.ErrPreviewNotPermanent):
+		writePreviewTunnelError(w, r, http.StatusBadRequest, "preview_not_permanent", "This preview cannot be made permanent: a tunnel serves a port on your machine, not a shared file or a Unix socket, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNameConflict):
 		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_name_conflict", "A tunnel with this name already exists in the account.", "unchanged", false, "choose_another_name", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):

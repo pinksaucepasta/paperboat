@@ -4314,6 +4314,10 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "tunnel_id": {
+            "type": "string",
+            "description": "The tunnel this preview was made permanent as. The preview is then in no list."
           }
         },
         "allOf": [
@@ -27993,6 +27997,102 @@
           }
         },
         "operationId": "delete_v1_previews_preview_id"
+      }
+    },
+    "/v1/previews/{preview_id}/make-permanent": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/PreviewID"
+        }
+      ],
+      "post": {
+        "summary": "Make a preview permanent",
+        "description": "Turns the preview into a tunnel on the same machine that keeps its address, access mode, allowed people, IP rules, custom domains and team shares; only the time limit goes. People using the link are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared the preview can do it. The preview is then in no list, and a read of it names its tunnel_id.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write",
+          "tunnels:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "description": "The tunnel name. The first label of the address when absent."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tunnel, once it is serving (idempotent replay).",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The tunnel exists; the operation ends when it serves.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewTunnelOperationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_tunnels_tunnel_id_pause"
       }
     },
     "/v1/previews/{preview_id}/lease/renew": {
