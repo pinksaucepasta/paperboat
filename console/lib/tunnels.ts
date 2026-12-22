@@ -391,6 +391,8 @@ export function addressParts(endpoint: string) {
   const dot = Math.max(host.indexOf("."), 0)
   return { label: host.slice(0, dot), base: host.slice(dot) }
 }
+/** Whether a browser can open a tunnel's address; one that serves only TCP or UDP ports is a host:port. */
+export const isWebAddress = (address: string) => address.startsWith("https://")
 export const urlOf = (host: string) => (/^[a-z]+:\/\//.test(host) ? host : `https://${host}`)
 
 /** Where traffic goes on the machine, written the way people type it: `localhost:3000`. */

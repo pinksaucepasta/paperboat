@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestTunnelCreateUDP(t *testing.T) {
 		var sent api.TunnelCreateInput
 		deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
 			tunnel := validCommandTunnel()
-			tunnel.Name, tunnel.AccessMode = "game", "public"
+			tunnel.Name, tunnel.AccessMode, tunnel.StableEndpoint = "game", "public", udpAddress
 			switch {
 			case r.Method == http.MethodPost:
 				if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
@@ -39,9 +40,9 @@ func TestTunnelCreateUDP(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
 			}
 		})
-		command, out := tunnelCobraCommandV1(), &strings.Builder{}
+		command, out, notes := tunnelCobraCommandV1(), &strings.Builder{}, &strings.Builder{}
 		command.SetOut(out)
-		command.SetErr(io.Discard)
+		command.SetErr(notes)
 		command.SetArgs(append([]string{"create"}, args...))
 		if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -52,6 +53,40 @@ func TestTunnelCreateUDP(t *testing.T) {
 		if want := "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567 (UDP) -> udp://127.0.0.1:19132"; !strings.Contains(out.String(), want) {
 			t.Fatalf("%v printed %q", args, out)
 		}
+		if !strings.Contains(notes.String(), "open to everyone") {
+			t.Fatalf("%v did not say who can send to it: %q", args, notes)
+		}
+	}
+}
+
+const udpAddress = "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567"
+
+// A UDP tunnel is reached at a host and port: list, show and --json print that, and nothing offers to open it.
+func TestUDPTunnelAddressIsHostAndPort(t *testing.T) {
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		tunnel := validCommandTunnel()
+		tunnel.AccessMode, tunnel.StableEndpoint = "public", udpAddress
+		if strings.HasSuffix(r.URL.Path, "/tunnels") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelPage{Items: []api.Tunnel{tunnel}, Total: 1}})
+			return
+		}
+		w.Header().Set("ETag", tunnel.ETag)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
+	})
+	for _, args := range [][]string{{"list"}, {"list", "--json"}, {"show", "tun_1"}, {"show", "tun_1", "--json"}} {
+		command, out := tunnelCobraCommandV1(), &strings.Builder{}
+		command.SetOut(out)
+		command.SetErr(io.Discard)
+		command.SetArgs(args)
+		if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !strings.Contains(out.String(), udpAddress) || strings.Contains(out.String(), "https://") {
+			t.Errorf("%v printed %q", args, out)
+		}
+	}
+	if ids := itemIDs(linkItems(shareLink{kind: "tunnel", url: udpAddress})); slices.Contains(ids, "open") || !slices.Contains(ids, "copy") {
+		t.Errorf("the link menu offers %v", ids)
 	}
 }
 
