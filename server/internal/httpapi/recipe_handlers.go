@@ -16,10 +16,6 @@ import (
 
 // Recipes (PLAN F26). Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
 
-type recipeWorkspaceKey struct{}
-
-func recipeWorkspace(c *auth.ClientPrincipal) workspace.Scope { return teamOrPersonal(c.RecipeTeamID) }
-
 func teamOrPersonal(team string) workspace.Scope {
 	if team == "" {
 		return workspace.Scope{ID: "personal"}
@@ -113,10 +109,6 @@ func recipeRequest(w http.ResponseWriter, r *http.Request) (string, workspace.Sc
 	ws, err := workspace.Parse(r.PathValue("ws"))
 	if err != nil {
 		writeWorkspaceError(w, r, workspace.ErrInvalid)
-		return "", workspace.Scope{}, false
-	}
-	if p.Client != nil && p.Client.RecipeID != "" && recipeWorkspace(p.Client) != ws {
-		writeWorkspaceError(w, r, workspace.ErrForbidden)
 		return "", workspace.Scope{}, false
 	}
 	return p.User.ID, ws, true

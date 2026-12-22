@@ -61,9 +61,11 @@ func newTokenWorkspaceFixture(t *testing.T) tokenWorkspaceFixture {
 	f.tokens = apitokens.New(store, writer, cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	devices := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"test-api-token-session-key"})
 	devices.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
+	machines := usermachines.New(store, writer, usermachines.Policy{PairingLifetime: time.Minute}, nil)
+	machines.ConfigureInstallationEncryption("test-installation-key")
 	f.handler = NewRouter(Options{Config: cfg, Auth: auth.NewService(store, writer, nil, []string{"test-api-token-key"}, false), DeviceAuth: devices,
 		Workspaces: workspace.New(store), APITokens: f.tokens, Teams: teams.NewService(store), Policy: teams.NewService(store),
-		Recipes: recipes.New(store, writer, nil), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
+		Recipes: recipes.New(store, writer, nil), Machines: machines,
 		GitHub: pbgithub.NewService(store, writer, &pbgithub.FakeClient{}, cfg), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	return f
 }
@@ -125,4 +127,55 @@ func TestAnAPITokenApprovesNoSignInOrGitHubConnection(t *testing.T) {
 		}
 	}
 	pollDevice(t, f.handler, grant.DeviceCode, http.StatusBadRequest) // still pending: no session was made
+}
+
+// An unscoped API token, and a pb session made from it, acts in the token's workspace only: another workspace of its
+// creator is 403 workspace_unavailable in the path, the selector and the body, and lists show the token's workspace.
+func TestAnUnscopedAPITokenStaysInItsWorkspace(t *testing.T) {
+	f := newTokenWorkspaceFixture(t)
+	own, other := f.teams[0], f.teams[1]
+	machine := "mch_" + f.user
+	f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machine, f.user)
+	f.exec(t, `INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled)
+ VALUES($1,$2,$1,'laptop','linux','amd64','/w','online','occupied',true,1,true)`, machine, f.user)
+
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: own, TeamID: own}) {
+		for _, route := range [][3]string{
+			{http.MethodGet, "/v1/teams/" + other}, {http.MethodGet, "/v1/teams/" + other + "/members"}, {http.MethodPost, "/v1/teams/" + other + "/invitations", `{}`},
+			{http.MethodGet, "/v1/workspaces/" + other + "/policy"}, {http.MethodPut, "/v1/workspaces/" + other + "/policy", `{}`},
+			{http.MethodGet, "/v1/workspaces/" + other + "/recipes"}, {http.MethodPost, "/v1/workspaces/personal/recipes", `{}`},
+			{http.MethodGet, "/v1/workspaces/personal/api-tokens"}, {http.MethodGet, "/v1/machines?workspace=" + other},
+			{http.MethodPost, "/v1/machine-enrollments", `{"workspace":"` + other + `"}`}, {http.MethodPost, "/v1/machine-enrollments", `{"workspace":"personal"}`},
+		} {
+			if status, code, body := f.do(t, route[0], route[1], bearer, route[2]); status != http.StatusForbidden || code != "workspace_unavailable" {
+				t.Errorf("%s: %s %s %s = %d %s", name, route[0], route[1], route[2], status, body)
+			}
+		}
+		for _, path := range []string{"/v1/teams/" + own, "/v1/workspaces/" + own + "/policy", "/v1/workspaces/" + own + "/recipes", "/v1/machines?workspace=" + own} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK {
+				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+		if status, _, body := f.do(t, http.MethodGet, "/v1/machines", bearer, ""); status != http.StatusOK || strings.Contains(body, machine) {
+			t.Errorf("%s: a team's token lists its creator's own machine: %d %s", name, status, body)
+		}
+		if status, _, body := f.do(t, http.MethodPost, "/v1/machine-enrollments", bearer, `{}`); status != http.StatusCreated {
+			t.Errorf("%s: enrollment = %d %s", name, status, body)
+		}
+	}
+	var joining, all int
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE workspace_team_id=$2),count(*) FROM user_machine_pairings WHERE bootstrap_owner_account=$1`, f.user, own).Scan(&joining, &all); err != nil {
+		t.Fatal(err)
+	}
+	if joining != 2 || all != 2 {
+		t.Errorf("%d of %d enrollments join the token's workspace, want 2 of 2", joining, all)
+	}
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: "personal"}) {
+		if status, code, body := f.do(t, http.MethodGet, "/v1/teams/"+own, bearer, ""); status != http.StatusForbidden || code != "workspace_unavailable" {
+			t.Errorf("%s: a personal token reads a team = %d %s", name, status, body)
+		}
+		if status, _, body := f.do(t, http.MethodGet, "/v1/machines", bearer, ""); status != http.StatusOK || !strings.Contains(body, machine) {
+			t.Errorf("%s: a personal token does not list its creator's machine: %d %s", name, status, body)
+		}
+	}
 }

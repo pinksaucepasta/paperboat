@@ -3,8 +3,8 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -87,6 +87,18 @@ func requestWorkspace(r *http.Request) (workspace.Scope, bool, error) {
 	return scope, present, err
 }
 
+// selectedWorkspace is the workspace a list is about: the selector's, else the one the request is pinned to, else Personal.
+func selectedWorkspace(r *http.Request) (workspace.Scope, error) {
+	scope, present, err := requestWorkspace(r)
+	if present || err != nil {
+		return scope, err
+	}
+	if pin, pinned := pinnedWorkspace(r.Context()); pinned {
+		return pin, nil
+	}
+	return workspace.Scope{ID: "personal"}, nil
+}
+
 // requireWorkspaceTarget prevents a selected workspace from being used to
 // manage an explicitly targeted resource owned by another workspace. Requests
 // without a selector keep their existing resource-bound behavior.
@@ -108,7 +120,61 @@ func requirePersonalWorkspaceTarget(w http.ResponseWriter, r *http.Request) bool
 }
 
 func requireTeamWorkspaceTarget(w http.ResponseWriter, r *http.Request, teamID string) bool {
+	if pin, pinned := pinnedWorkspace(r.Context()); pinned && pin.TeamID != teamID {
+		writeOtherWorkspace(w, r, pin)
+		return false
+	}
 	return requireWorkspaceTarget(w, r, workspace.Scope{ID: teamID, TeamID: teamID})
+}
+
+// pinnedWorkspace is the only workspace a request may act in: that of its API token, used directly or through a pb
+// session made from it, or that of the recipe its session was paired from.
+func pinnedWorkspace(ctx context.Context) (workspace.Scope, bool) {
+	p, _ := principalFromContext(ctx)
+	switch {
+	case p.APIToken != nil:
+		return p.APIToken.Workspace, true
+	case p.Client != nil && p.Client.APITokenID != "":
+		return teamOrPersonal(p.Client.APITokenTeamID), true
+	case p.Client != nil && p.Client.RecipeID != "":
+		return teamOrPersonal(p.Client.RecipeTeamID), true
+	}
+	return workspace.Scope{}, false
+}
+
+// pathWorkspace is the workspace the route's path names, or "". TestEveryWorkspaceInAPathIsHeldToThePin fails for a
+// route that names one differently.
+func pathWorkspace(r *http.Request) string {
+	if id := r.PathValue("ws") + r.PathValue("team_id"); id != "" { // no route has both
+		return id
+	}
+	if r.PathValue("owner_kind") == "team" || r.PathValue("kind") == "team" {
+		return r.PathValue("owner_id")
+	}
+	if strings.HasPrefix(r.URL.Path, "/v1/billing/workspaces/personal") {
+		return "personal"
+	}
+	return ""
+}
+
+// holdToPinnedWorkspace refuses a pinned request that names another workspace in its selector or path. The
+// authentication wrappers call it for every route, inside the mux, where the path values are known.
+func holdToPinnedWorkspace(w http.ResponseWriter, r *http.Request) bool {
+	pin, pinned := pinnedWorkspace(r.Context())
+	if !pinned {
+		return true
+	}
+	selection, _ := r.Context().Value(workspaceQueryKey{}).(workspaceQuerySelection)
+	named := pathWorkspace(r)
+	if selection.present && selection.err == nil && selection.scope != pin || named != "" && named != pin.ID {
+		writeOtherWorkspace(w, r, pin)
+		return false
+	}
+	return true
+}
+
+func writeOtherWorkspace(w http.ResponseWriter, r *http.Request, pin workspace.Scope) {
+	writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This API token or recipe works only in the workspace "+pin.ID+".")
 }
 
 func personalWorkspaceContext(ctx context.Context) context.Context {
@@ -123,12 +189,8 @@ func personalWorkspaceContext(ctx context.Context) context.Context {
 // ordinary user routes and signed publisher handlers.
 func ValidateWorkspaceSelection(ctx context.Context, service *workspace.Service, account string) (workspace.Scope, bool, error) {
 	scope, present, err := validateWorkspaceSelection(ctx, service, account)
-	if token, ok := apitokens.FromContext(ctx); ok && err == nil && (!present || scope != token.Workspace) {
-		// An API token acts only in its own workspace (apiTokenAuth selects it).
-		return workspace.Scope{}, false, workspace.ErrForbidden
-	}
-	if own, ok := ctx.Value(recipeWorkspaceKey{}).(workspace.Scope); ok && err == nil && (present && scope != own || !present && own.TeamID != "") {
-		// A recipe session acts only in its recipe's workspace.
+	// A token's request always has its workspace selected (apiTokenAuth, clientContext); a recipe's session names it.
+	if pin, pinned := pinnedWorkspace(ctx); pinned && err == nil && scope != pin && (present || pin.TeamID != "") {
 		return workspace.Scope{}, false, workspace.ErrForbidden
 	}
 	return scope, present, err

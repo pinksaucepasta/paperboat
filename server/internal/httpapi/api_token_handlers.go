@@ -58,11 +58,10 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if len(token.Scope) > 0 && !scopedTokenRoute(r) {
-			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+			writeOutsideTokenScope(w, r)
 			return
 		}
 		ctx = workspace.WithContext(ctx, token.Workspace)
-		ctx = apitokens.WithPrincipal(ctx, token)
 		ctx = audit.WithAPIToken(ctx, token.TokenID)
 		ctx = auth.WithAPIToken(ctx, token.TokenID)
 		if len(token.Scope) > 0 {
@@ -101,9 +100,8 @@ func apiTokenView(t apitokens.Token) apiTokenJSON {
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
 }
 
-// apiTokenRequest resolves {ws} and the acting account. A token may only act in its own
-// workspace, and neither a token nor a session made from one may create tokens: a new token
-// could be wider than the scope or outlive the token.
+// apiTokenRequest resolves {ws} and the acting account. Neither a token nor a session made from one may
+// create tokens: a new token could be wider than the scope or outlive the token.
 func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (string, workspace.Scope, bool) {
 	noStore(w)
 	p, ok := principalFromContext(r.Context())
@@ -114,10 +112,6 @@ func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (strin
 	ws, err := workspace.Parse(r.PathValue("ws"))
 	if err != nil {
 		writeWorkspaceError(w, r, workspace.ErrInvalid)
-		return "", workspace.Scope{}, false
-	}
-	if p.APIToken != nil && p.APIToken.Workspace != ws {
-		writeWorkspaceError(w, r, workspace.ErrForbidden)
 		return "", workspace.Scope{}, false
 	}
 	if _, viaToken := auth.APITokenFromContext(r.Context()); (p.APIToken != nil || viaToken) && create {
@@ -306,8 +300,8 @@ func scopedTokenRead(path string) bool {
 	return false
 }
 
-// scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace: the token's
-// own). An endpoint is a machine, or the session itself.
+// scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace:
+// holdToPinnedWorkspace). An endpoint is a machine, or the session itself.
 var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
 	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "team_id": "workspace", "ws": "workspace"}
 
@@ -340,20 +334,16 @@ func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, o
 			return false
 		}
 		if !sees {
-			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+			writeOutsideTokenScope(w, r)
 		}
 		return sees
 	}
-	workspace, _ := workspace.FromContext(r.Context())
 	for name, kind := range scopedPathKind {
 		id := r.PathValue(name)
-		if id == "" || kind == "workspace" && id == workspace.ID || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
 			continue
 		}
-		sees, err := false, error(nil)
-		if kind != "workspace" {
-			sees, err = scope.ScopeSees(r.Context(), token.String, kind, id)
-		}
+		sees, err := scope.ScopeSees(r.Context(), token.String, kind, id)
 		if err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
 			return false

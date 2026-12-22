@@ -25,13 +25,10 @@ func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		scope, present, err := requestWorkspace(r)
+		scope, err := selectedWorkspace(r)
 		if err != nil {
 			writeWorkspaceError(w, r, err)
 			return
-		}
-		if !present {
-			scope = workspace.Scope{ID: "personal"}
 		}
 		values := r.URL.Query()
 		allowed := map[string]bool{"workspace": true, "actor_account_id": true, "start": true, "end": true, "resource_id": true, "resource_kind": true, "resource_route_id": true, "machine_id": true, "mode": true, "hosting": true, "limit": true, "offset": true, "path_limit": true, "path_offset": true}

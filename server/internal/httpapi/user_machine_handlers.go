@@ -189,6 +189,13 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				return
 			}
 		}
+		if pin, pinned := pinnedWorkspace(r.Context()); pinned {
+			if body.Workspace != "" && body.Workspace != pin.ID {
+				writeOtherWorkspace(w, r, pin)
+				return
+			}
+			body.Workspace = pin.ID
+		}
 		team := body.Workspace
 		if team == "personal" {
 			team = ""
