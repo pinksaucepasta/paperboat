@@ -1,8 +1,12 @@
 // The disposable inbox and the AuthKit sign-up form, shared by fresh_account.mjs and console_invite_mail.mjs.
-// The inbox is our own Mailpit when E2E_MAIL_URL is set (E2E_MAIL_USER/E2E_MAIL_PASSWORD: HTTP basic auth, read from the
-// environment only; E2E_MAIL_DOMAIN, else the URL's host, is the address domain; any address there lands in it), else mail.tm.
+// The inbox is our own Mailpit when E2E_MAIL_URL is set (E2E_MAIL_USER/E2E_MAIL_PASSWORD: HTTP basic auth;
+// E2E_MAIL_DOMAIN, else the URL's host, is the address domain; any address there lands in it) or the smoke settings name
+// it (SMOKE_MAIL_URL, and SMOKE_MAIL_CRED: a mode-600 file with user= and password= lines), else mail.tm.
 // Nothing secret is printed. A message is {id, text, subject, html, createdAt}; an inbox is identified by its `mailToken`
 // (mail.tm: a bearer token; Mailpit: the address itself, so a stored identity keeps its shape).
+
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -34,11 +38,21 @@ export const mailtm = (path, token, body, sleep = pause) =>
     body: body && JSON.stringify(body),
   }, sleep)
 
+// The file's user and password become the environment's, unless that has them.
+const loadCredentials = (file) => {
+  if (!file) return
+  for (const [, key, value] of readFileSync(file.replace(/^~(?=\/)/, homedir()), "utf8").matchAll(/^(user|password)\s*[=:]\s*(.+?)\s*$/gm))
+    process.env[`E2E_MAIL_${key.toUpperCase()}`] ||= value
+}
+
+const mailUrl = () => process.env.E2E_MAIL_URL || process.env.SMOKE_MAIL_URL
+
 const mailpitConfig = () => {
-  const url = process.env.E2E_MAIL_URL
+  const url = mailUrl()
   if (!url) return null
+  if (!process.env.E2E_MAIL_URL) loadCredentials(process.env.SMOKE_MAIL_CRED)
   const { E2E_MAIL_USER: user, E2E_MAIL_PASSWORD: password } = process.env
-  if (!user || !password) throw new Error("E2E_MAIL_URL is set but E2E_MAIL_USER / E2E_MAIL_PASSWORD are not")
+  if (!user || !password) throw new Error("the mail server is set but its login is not: E2E_MAIL_USER / E2E_MAIL_PASSWORD, or the file SMOKE_MAIL_CRED names")
   return { origin: new URL(url).origin, domain: process.env.E2E_MAIL_DOMAIN || new URL(url).hostname, auth: "Basic " + Buffer.from(`${user}:${password}`).toString("base64") }
 }
 
@@ -82,7 +96,7 @@ const mailpitInbox = {
   drop: (address, id) => mailpit("/api/v1/messages", { method: "DELETE", body: { IDs: [id] } }).catch(() => {}),
 }
 
-const inbox = () => (process.env.E2E_MAIL_URL ? mailpitInbox : mailtmInbox)
+const inbox = () => (mailUrl() ? mailpitInbox : mailtmInbox)
 
 /** A new inbox: {email, password (for the console account), mailToken}. The caller keeps it in a mode-600 file. */
 export const newInbox = (prefix, random) => inbox().create(prefix, random)

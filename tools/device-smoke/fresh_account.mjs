@@ -1,10 +1,10 @@
-// A throwaway console account for the final re-check: signup creates it (disposable mail.tm inbox, AuthKit sign-up) and
-// leaves its session in DIR/state.json; delete removes it again through the console's Delete account page.
+// A throwaway console account for the final re-check: signup creates it (AuthKit sign-up with a disposable inbox; which mail
+// server and its settings: console_signup.mjs) and leaves its session in DIR/state.json; delete removes it again through the console's Delete account page.
 // usage: ORIGIN=<console origin> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node fresh_account.mjs signup|delete|reauth DIR
 // DIR is created mode 700, its files mode 600; nothing secret is printed.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { mailtm, signUpForm } from "./console_signup.mjs"
+import { listMessages, newInbox, readMessage, signUpForm } from "./console_signup.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN
@@ -27,11 +27,7 @@ async function warm() {
 
 async function signup() {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const domain = (await mailtm("/domains")) ["hydra:member"][0].domain
-  const email = `final-${randomBytes(5).toString("hex")}@${domain}`
-  const password = randomBytes(12).toString("hex") + "Aa1!"
-  await mailtm("/accounts", null, { address: email, password })
-  const mailToken = (await mailtm("/token", null, { address: email, password })).token
+  const { email, password, mailToken } = await newInbox("final", randomBytes)
   write(accountFile, JSON.stringify({ email, password, mailToken }))
   const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
   const context = await browser.newContext()
@@ -53,7 +49,7 @@ async function signup() {
 // The server asks for a sign-in from the last five minutes before it deletes an account, and a run takes longer: sign in again
 // (email, password, and the emailed code from the disposable inbox) and come back to the delete page.
 async function reauthenticate(page, { email, password, mailToken }) {
-  const seen = new Set(((await mailtm("/messages", mailToken))["hydra:member"] ?? []).map((m) => m.id))
+  const seen = new Set((await listMessages(mailToken)).map((m) => m.id))
   // The delete page may already have sent the browser to the sign-in page.
   const again = page.getByRole("link", { name: "Sign in again" }).or(page.getByRole("button", { name: "Sign in again" })).first()
   if (page.url().startsWith(origin) && (await again.waitFor({ timeout: 30000 }).then(() => true, () => false))) await again.click()
@@ -95,8 +91,8 @@ async function reauthenticate(page, { email, password, mailToken }) {
     if (!done.has("code") && (await shown(code))) {
       let sent = ""
       for (let i = 0; i < 30 && !sent; i++) {
-        const fresh = ((await mailtm("/messages", mailToken))["hydra:member"] ?? []).find((m) => !seen.has(m.id))
-        if (fresh) sent = ((await mailtm(`/messages/${fresh.id}`, mailToken)).text ?? "").match(/\b(\d{6})\b/)?.[1] ?? ""
+        const fresh = (await listMessages(mailToken)).find((m) => !seen.has(m.id))
+        if (fresh) sent = ((await readMessage(mailToken, fresh.id)).text ?? "").match(/\b(\d{6})\b/)?.[1] ?? ""
         else await new Promise((r) => setTimeout(r, 4000))
       }
       if (!sent) throw new Error("no sign-in code arrived in the disposable inbox")
