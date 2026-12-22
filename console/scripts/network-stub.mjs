@@ -279,7 +279,7 @@ export async function startNetworkStub() {
       }
       if (path === "domains")
         return ok(response, {
-          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [] })].map(
+          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [], used_by_others: 0 })].map(
             (d) => d,
           ),
           pagination: page(1),
