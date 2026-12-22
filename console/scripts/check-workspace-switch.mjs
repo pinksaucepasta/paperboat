@@ -104,7 +104,7 @@ const lists = [
   { path: "/usage" },
   { path: "/logs" },
   { path: "/access", rows: false },
-  { path: "/settings/api-tokens" },
+  { path: "/access?tab=tokens" },
   { path: "/billing", rows: false },
   { path: "/team", rows: false },
 ]

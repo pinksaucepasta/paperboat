@@ -197,6 +197,34 @@ func TestSharerManagesOnlyTheirMachine(t *testing.T) {
 	}
 }
 
+// Per-machine access the policy's own tests refuse: one who reads the policy is told the failing test, a member who shared
+// the machine only that the policy refuses, and nothing is saved.
+func TestMachineGrantRefusedByPolicyTests(t *testing.T) {
+	f := newPolicyFixture(t)
+	target, subject := "machine:"+f.email(f.member)+"/web1", "user:"+f.email(f.other)
+	saved := f.save(`{"rules": [], "tests": [{"src": "` + subject + `", "dst": "` + target + `", "deny": ["terminal"]}]}`)
+	for _, who := range []struct {
+		account string
+		named   bool
+	}{{f.admin, true}, {f.member, false}} {
+		team, err := f.service.Get(f.ctx, who.account, f.team)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.service.GrantMachine(f.ctx, who.account, f.team, MachineGrantRequest{OperationID: "op_" + who.account, ExpectedGeneration: team.Generation, MachineID: f.web1, Audience: "selected_member", AccountID: f.other, Capabilities: []string{"terminal"}, Active: true})
+		var invalid *PolicyInvalidError
+		if !errors.As(err, &invalid) || len(invalid.Errors) != 1 {
+			t.Fatalf("%s: %v", who.account, err)
+		}
+		if got := invalid.Errors[0]; who.named != (got.Path == "/tests/0/deny/0") || who.named != strings.Contains(got.Message, subject) {
+			t.Errorf("%s was told %+v", who.account, got)
+		}
+	}
+	if now, err := f.service.Policy(f.ctx, f.owner, f.team, 0); err != nil || now.Version != saved.Version || f.sqlAllowed(f.other, f.web1, "terminal", 0) {
+		t.Errorf("a refused grant was saved: %v %v", now.Version, err)
+	}
+}
+
 func TestGrantPageShowsAMemberTheirOwn(t *testing.T) {
 	f := newPolicyFixture(t)
 	plain := "pg_" + f.team[4:]

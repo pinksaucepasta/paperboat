@@ -3,7 +3,7 @@
 // renders; React then replaces the shell's tree (it never reconciles a fallback with its content), so plain
 // `useState` would be lost (lib/use-shell-state.tsx keeps it). Only pages with a `WithSession` leaf show such
 // a shell (tunnels, terminals, config, activity, files, recipes list, [name], [name]/edit,
-// settings/api-tokens, and every page under /machines/[machineId]/ via the machine layout's own leaf); the
+// and every page under /machines/[machineId]/ via the machine layout's own leaf); the
 // Files shell has no machine picked (its Inbox filename filter needs one), so it has no case. For each case:
 // hold the server's render (every control-plane read waits on a promise: no sleeping), push the target on the
 // client, enter state on the SHELL (the live tree stays interactive throughout), release, and assert the server

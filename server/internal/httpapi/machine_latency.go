@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -67,20 +68,25 @@ func machineLatencyReport(machines machineLookup, latency machineLatencyService)
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send the relay measurements as JSON.")
 			return
 		}
-		machine, err := machines.Get(r.Context(), p.User.ID, r.PathValue("machine_id"))
-		if errors.Is(err, usermachines.ErrNotFound) {
-			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
-			return
+		machine := r.PathValue("machine_id")
+		// A daemon signed in with a scoped API token manages nothing and may see nothing of the machine it runs on; it
+		// still reports for that one, which its session was bound to when it signed in.
+		if own := auth.ScopedToken(r.Context()).Valid && p.Client != nil && p.Client.MachineID != "" && p.Client.MachineID == machine; !own {
+			found, err := machines.Get(r.Context(), p.User.ID, machine)
+			if errors.Is(err, usermachines.ErrNotFound) {
+				writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
+				return
+			}
+			if err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
+			if !found.CanManage {
+				writeError(w, r, http.StatusForbidden, "forbidden", "This account cannot report for that machine.")
+				return
+			}
 		}
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
-			return
-		}
-		if !machine.CanManage {
-			writeError(w, r, http.StatusForbidden, "forbidden", "This account cannot report for that machine.")
-			return
-		}
-		if err := latency.SaveRelays(r.Context(), p.User.ID, machine.ID, in.Relays); err != nil {
+		if err := latency.SaveRelays(r.Context(), p.User.ID, machine, in.Relays); err != nil {
 			if errors.Is(err, machinelatency.ErrInvalid) {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Report between 1 and 64 relays this account can use, with a time from 0 to 10000 ms.")
 				return

@@ -255,6 +255,8 @@ func scopedTokenRoute(r *http.Request) bool {
 		return true
 	case p == "/v1/e2ee/bootstrap":
 		return true // pb login registers the session's own endpoint certificate (EndpointID = this session)
+	case r.Method == http.MethodPut && strings.HasPrefix(p, "/v1/machines/") && strings.HasSuffix(p, "/network-latency") && strings.Count(p, "/") == 4:
+		return true // the machine the session signed in on reports its relays (machineLatencyReport)
 	}
 	if r.Method != http.MethodPost {
 		return false

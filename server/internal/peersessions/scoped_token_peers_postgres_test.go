@@ -57,12 +57,20 @@ func TestScopedTokenConfigurationNamesOnlyItsPeersOnPostgres(t *testing.T) {
 		if _, err := network.Configuration(ctx, in); err != nil {
 			t.Fatalf("%s: %v", cli, err)
 		}
-		doc, err := network.buildPolicy(ctx, in, nil, time.Now().UTC())
+		now := time.Now().UTC()
+		doc, err := network.buildPolicy(ctx, in, nil, now)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if doc.validUntil.Before(now.Add(maxPolicyAge - meshMaxAge)) {
+			t.Errorf("%s: the document holds %v; a scope's services change with a notification", cli, doc.validUntil.Sub(now))
+		}
 		var names []string
 		for _, p := range doc.peers {
+			if p.Identity.Role == "cli" {
+				names = append(names, strings.TrimSuffix(strings.TrimPrefix(p.Identity.EndpointID, "stp_cli_"), "_"+s))
+				continue
+			}
 			names = append(names, strings.TrimPrefix(strings.TrimPrefix(p.Identity.EndpointID, user+"_"), other+"_m_0"))
 			if p.Identity.EndpointID == host {
 				names[len(names)-1] = "host"
@@ -107,13 +115,19 @@ VALUES($2,$1,'cli',NULL,1,0,1,sha256(convert_to('key'||$1,'UTF8')),sha256(conver
 	want("every machine of the personal workspace", every, "m_0 m_1 m_2 m_3 m_4")
 	shared, _ := session("shared", team, nil, rule{"all_machines", "", "exec"})
 	want("a team's token: no personal machine that is not in the team", shared, "m_4")
+	// The other way round: a machine lists the sessions that list it, and is told of no other token's session.
+	want("machine 0", machine(0), "all every m_1 m_2 m_3 m_4")
+	want("a machine a scope names", machine(1), "all every m_0 m_2 m_3 m_4 one")
+	want("a machine whose service a scope names", machine(2), "all every m_0 m_1 m_3 m_4 one")
+	want("the machine signed in on", machine(3), "all every m_0 m_1 m_2 m_4 one")
+	want("a machine of the token's team", machine(4), "all every m_0 m_1 m_2 m_3 shared")
 	// A session opened under the scope brings its machine, also one of another account.
 	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,operation_id,expires_at,team_id,capabilities)
 VALUES('control_plane_signed',$1,$2,$3,$4,$5,'https://m.example.test',$1||'_t',$1||'_f',$1||'_op',now()+interval '10 minutes',$6,ARRAY['exec'])`, "session_"+s, host, user, other+"_env_0", shared, team)
 	want("a team's token with an open exec", shared, "host m_4")
-	// Once the service is gone, its machine leaves with the next document, at most meshMaxAge later.
 	exec(`DELETE FROM paperboat.machine_port_names WHERE id=$1`, service)
 	want("the service is gone", one, "m_1 m_3")
+	want("its machine no longer lists the session", machine(2), "all every m_0 m_1 m_3 m_4")
 	exec(`UPDATE paperboat.api_tokens SET revoked_at=now(),revoked_by=account_id WHERE id=$1`, oneToken)
 	want("revoked: the scope covers nothing", one, "m_3")
 }

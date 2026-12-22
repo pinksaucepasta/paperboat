@@ -159,13 +159,38 @@ export function removeParticipant(session: TerminalSession, accountId: string) {
   )
 }
 
-/** Starts a shell on a machine in a workspace and returns its id. */
-export const startShell = (machineId: string, workspace: string) =>
-  api<Data<"/v1/machines/{machine_id}/terminal-sessions", "post">>(`machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`, {
+export type StartedShell = Data<"/v1/machines/{machine_id}/terminal-sessions", "post">
+
+/** Starts a shell on a machine in a workspace and returns its id. A repeated `key` is the same shell. */
+export const startShell = (machineId: string, workspace: string, key = idempotencyKey()) =>
+  api<StartedShell>(`machines/${encodeURIComponent(machineId)}/terminal-sessions?workspace=${encodeURIComponent(workspace)}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "idempotency-key": idempotencyKey() },
+    headers: { "content-type": "application/json", "idempotency-key": key },
     body: JSON.stringify({}),
   })
+
+/**
+ * A shell of your own as the terminal page needs it before the server has described it: `shell` is missing while it is
+ * being started, and `/sharing` replaces all of this a moment later.
+ */
+export const startingSession = (machine: { id: string; name: string }, shell?: StartedShell): TerminalSession => ({
+  id: shell?.id ?? "",
+  name: shell?.name ?? "New terminal",
+  title: "",
+  machine: machine.id,
+  started_in: shell?.started_in ?? "",
+  state: "running",
+  desired_state: "open",
+  runtime_state: "running",
+  owner_account: "",
+  can_manage: true,
+  role: "owner",
+  browser_only: false,
+  target: { kind: "machine", id: machine.id, name: machine.name, machine_id: machine.id, machine_generation: 1, status: "ready", reason: "" },
+  sharing: { generation: 0, team_id: "", audience: "none", grants: [], recent_output_warning: "" },
+  participants: [],
+  participants_available: false,
+})
 
 /** Ends the shell on the machine for everyone. The server may queue it (202) until the machine confirms. */
 export function closeTerminal(machineId: string, sessionId: string) {

@@ -1,15 +1,15 @@
-// Browser check for F18-09 (workspace Access page and Settings → API tokens). Paste into the
+// Browser check for F18-09 (workspace Access page and its API tokens tab). Paste into the
 // console of a signed-in tab, in the workspace under test (personal or a team you own or admin).
 //
-// On /access: the three tabs (the page opens on Policy file), the
+// On /access: the policy's three tabs (the page opens on Policy file), the
 // editor holding the saved file, a broken draft getting inline errors (path and code) from
 // .../policy/validate and a fixed one getting none, Test answering what POST .../policy/explain
 // answers, and History listing what .../policy/versions lists. With `window.__save = true` it also
 // saves a comment-only change (no access change, so no confirm) and restores the previous version
 // from History, leaving the file as it was with two new versions.
 //
-// On /settings/api-tokens: creates a scoped token named check-<random> on the Create token page, checks the secret
-// is shown once and the token is listed with its scope, revokes it and checks it reads Revoked under Revoked and expired. The secret
+// On /access?tab=tokens: creates a scoped token named check-<random> on the Create token page, checks the secret
+// is shown once and the token is listed with its scope, revokes it and checks it reads Revoked with the Revoked and expired filter. The secret
 // is never printed or kept in the steps. Prints the steps.
 ;(async () => {
   const save = window.__save
@@ -55,7 +55,7 @@
   const ws = (workspaces.find((w) => w.id === chosen) ?? workspaces.find((w) => w.kind === "personal")).id
   const base = `workspaces/${encodeURIComponent(ws)}`
 
-  if (location.pathname.startsWith("/settings/api-tokens")) return tokens()
+  if (new URLSearchParams(location.search).get("tab") === "tokens") return tokens()
 
   const policy = await call(`${base}/policy`)
   pass("the server answers GET policy", policy.status === 200, `status ${policy.status}`)
@@ -146,7 +146,7 @@
       }
     }
     // Creating a token is its own page, one form: a name, Custom, one permission on all machines; then the secret once.
-    document.querySelector('main a[href$="/settings/api-tokens/new"]').click()
+    document.querySelector('main a[href$="/access/tokens/new"]').click()
     type(await until(() => document.querySelector("#token-name")), name)
     ;(await until(() => button(document, (t) => t === "Create token"))).click()
     pass("an unfinished form says what is missing", Boolean(await until(() => /Choose what the token can do/.test(document.querySelector("main").innerText))))
@@ -170,9 +170,10 @@
     pass("revoking asks for confirmation", Boolean(confirm))
     if (!confirm) return steps
     confirm.click()
-    // A revoked token leaves Active for the "Revoked and expired" tab.
+    // A revoked token leaves the list; the "Revoked and expired" filter has it.
     const gone = await until(() => !document.querySelector(`[data-token="${name}"]`))
-    ;(await until(() => document.querySelector('[data-tab="ended"]'))).click()
+    button(document, (t) => t === "Filter").click()
+    ;(await until(() => [...document.querySelectorAll("[role=menuitemradio]")].find((item) => item.textContent.trim() === "Revoked and expired"))).click()
     const revoked = await until(() => {
       button(document, (t) => t === "Load more")?.click()
       return /Revoked/.test(document.querySelector(`[data-token="${name}"]`)?.innerText ?? "")
