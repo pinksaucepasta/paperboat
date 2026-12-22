@@ -1,5 +1,5 @@
 -- +goose Up
--- 519's function. A list of live previews (what pb and the daemon ask for) read every preview the account's machines had
+-- 666's function (519, without the previews made permanent). A list of live previews (what pb and the daemon ask for) read every preview the account's machines had
 -- in 30 days to keep the few that are live: 33,928 rows for 6 on the largest account, 36 ms on average. What is
 -- listed, its order and its totals are unchanged (TestPreviewListMatchesThePreviousDecisionsOnPostgres).
 SET LOCAL lock_timeout = '5s';
@@ -33,7 +33,8 @@ BEGIN RETURN QUERY
    WHERE b.resource_kind = 'machine' AND b.active
  ), candidates AS MATERIALIZED (
   SELECT p.id, p.account_id, p.owner_team_id, p.owner_machine_id, p.access_mode, p.created_at FROM preview_leases AS p
-  WHERE p.owner_machine_id IN (SELECT m.id FROM hosts JOIN user_machines AS m ON m.id = hosts.id
+  WHERE NOT EXISTS(SELECT 1 FROM preview_handovers AS h WHERE h.preview_id = p.id)
+    AND p.owner_machine_id IN (SELECT m.id FROM hosts JOIN user_machines AS m ON m.id = hosts.id
     WHERE m.deleted_at IS NULL AND (machine='' OR m.id=machine))
     AND (p.account_id = actor OR p.access_mode IN ('private', 'team'))
     AND (q='' OR position(lower(q) in lower(p.id||' '||p.endpoint||' '||p.owner_machine_id))>0)
