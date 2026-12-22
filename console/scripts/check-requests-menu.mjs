@@ -64,7 +64,7 @@ await ctx.route("**/api/v1/**", async (route) => {
   }
   if (path === "workspaces" && method === "GET") {
     const real = await (await route.fetch()).json()
-    real.data.items = [...real.data.items.filter((w) => w.id !== "stubteam"), { id: "stubteam", name: "stubteam", kind: "team", role: "admin" }]
+    real.data.items = [...real.data.items.filter((w) => w.id !== "stubteam"), { id: "stubteam", name: "stubteam", kind: "team", role: "admin", default_access: { previews: "public", tunnels: "public" } }]
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(real) })
   }
   if (path === "teams/stubteam" && method === "GET")
