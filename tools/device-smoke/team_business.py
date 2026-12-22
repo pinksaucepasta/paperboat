@@ -266,7 +266,7 @@ def identity(c, team):
 
 def machine_access(c, start):
     """F19-07 in the personal workspace: an exec from this machine to --peer is recorded as
-    machine.access_started; the peer, signed in with an API token that may only exec on itself,
+    machine.access_started; the peer, signed in with an API token that may only exec on itself and send files here,
     is refused exec on this machine and that is recorded as machine.access_denied with reason
     outside_token_scope and the token. Both are read back from the personal audit log. The peer's
     CLI session is replaced by the token and ends when it is revoked."""
@@ -286,8 +286,8 @@ def machine_access(c, start):
     tag = 'f19-%d' % time.time()
     rc, out, err = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-read', 'personal', '.f19ptok'])
     rc2, out2, err2 = c.run(['python3', '.f19helper.py', 'token', c.a.pb, tag + '-scoped', 'personal', '.f19stok',
-                             json.dumps([{'dst': ['machine:' + c.a.peer_alias], 'allow': ['exec']}])])
-    if not c.step('create a reader token and a token that may only exec on the peer', rc == 0 and rc2 == 0, err + err2):
+                             json.dumps([{'dst': ['machine:' + c.a.peer_alias], 'allow': ['exec']}, {'dst': ['machine:' + c.a.alias], 'allow': ['files']}])])
+    if not c.step('create a reader token and a token that may only exec on the peer and send files here', rc == 0 and rc2 == 0, err + err2):
         return
     try:
         rc, secret, err = c.run(['cat', '.f19stok'])

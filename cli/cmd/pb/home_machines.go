@@ -378,7 +378,11 @@ func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (i
 	if platform := platformLabel(machine.Platform); platform != "" {
 		subtitle += " · " + platform
 	}
-	return pickIn(command, selector.Options{Title: machine.Alias, Subtitle: subtitle, Items: machineHomeActions(machine), Empty: "You may not use anything on this machine yet. Ask its owner for access."})
+	empty := "You may not use anything on this machine yet. Ask its owner for access."
+	if machine.Reach != nil {
+		empty = "No terminal or files are shared with you here; the line above says what is."
+	}
+	return pickIn(command, selector.Options{Title: machine.Alias, Subtitle: subtitle, Items: machineHomeActions(machine), Empty: empty})
 }
 
 // machineStatusSummary also names what is allowed on a machine someone else manages.
@@ -387,6 +391,9 @@ func machineStatusSummary(machine api.UserMachine) string {
 		return machineAvailabilityLabel(machine)
 	}
 	allowed := firstNonEmpty(strings.ReplaceAll(strings.Join(machine.Permissions, ", "), "_", " "), "nothing")
+	if machine.Reach != nil {
+		allowed = machine.Reach.String()
+	}
 	return machineAvailabilityLabel(machine) + " · you may use: " + allowed
 }
 

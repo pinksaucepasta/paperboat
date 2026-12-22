@@ -642,6 +642,15 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if err != nil {
 		return nil, err
 	}
+	scoped := false
+	if self.Role == peernetwork.RoleCLI {
+		scoped, mesh, err = scopedTokenPeers(ctx, tx, self.EndpointID, mesh)
+	} else {
+		mesh, err = withoutUnknownTokens(ctx, tx, self.EndpointID, mesh)
+	}
+	if err != nil {
+		return nil, err
+	}
 	for _, binding := range mesh {
 		p := byPeer[binding.EndpointID]
 		if p == nil {
@@ -705,7 +714,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if err = tx.Commit(); err != nil { // no connection is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
-	if untilRevoked && self.Role == peernetwork.RoleCLI {
+	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
+	// session does not learn of the hosts at all.
+	if untilRevoked && self.Role == peernetwork.RoleCLI && !scoped {
 		hosts, err := s.teamHosts(ctx, self.AccountID, basis.entitlement, now)
 		if err != nil {
 			return nil, err
@@ -880,6 +891,69 @@ func personalNetworkPeers(ctx context.Context, tx *sql.Tx, self networkBinding, 
 		}
 	}
 	return peers, nil
+}
+
+// scopeKnowsMachine is whether the scope of token t covers something on machine m of the token's workspace, or its
+// session c signed in on it: only then do the two see each other.
+const scopeKnowsMachine = `(m.id=c.user_machine_id
+  OR (t.team_id IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))
+   AND paperboat.api_token_scope_sees(t.id,m.id,NULL))`
+
+// scopedTokenPeers is mesh as the session of a scoped API token may know it: only the machines scopeKnowsMachine. Any
+// other session (scoped false) knows all of them. Peers of an open access session are not in question: each was opened
+// under the scope.
+func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []networkBinding) (scoped bool, _ []networkBinding, _ error) {
+	ids := make([]string, len(mesh))
+	for i, binding := range mesh {
+		ids[i] = binding.MachineID
+	}
+	covered, err := stringSet(ctx, tx, `SELECT coalesce(m.id,'') FROM paperboat.cli_client_sessions c
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ LEFT JOIN paperboat.user_machines m ON m.id=ANY($2::text[]) AND `+scopeKnowsMachine+`
+ WHERE c.id=$1`, session, ids)
+	if err != nil || len(covered) == 0 {
+		return false, mesh, err
+	}
+	return true, slices.DeleteFunc(mesh, func(b networkBinding) bool { return !covered[b.MachineID] }), nil
+}
+
+// withoutUnknownTokens is mesh as machine may know it: without the sessions of scoped API tokens that do not know the
+// machine. Their documents leave it out, so nothing could connect; it need not learn that they exist.
+func withoutUnknownTokens(ctx context.Context, tx *sql.Tx, machine string, mesh []networkBinding) ([]networkBinding, error) {
+	var sessions []string
+	for _, binding := range mesh {
+		if binding.Role == peernetwork.RoleCLI {
+			sessions = append(sessions, binding.EndpointID)
+		}
+	}
+	if len(sessions) == 0 {
+		return mesh, nil
+	}
+	unknown, err := stringSet(ctx, tx, `SELECT c.id FROM paperboat.cli_client_sessions c
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ JOIN paperboat.user_machines m ON m.id=$1
+ WHERE c.id=ANY($2::text[]) AND `+scopeKnowsMachine+` IS NOT TRUE`, machine, sessions)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(mesh, func(b networkBinding) bool { return unknown[b.EndpointID] }), nil
+}
+
+func stringSet(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		out[value] = true
+	}
+	return out, rows.Err()
 }
 
 // relayGrants signs one grant per eligible relay node, each for every peer: relay traffic is never refused

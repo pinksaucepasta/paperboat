@@ -991,7 +991,7 @@ def check_apply(check, platform):
     with steps.step('daemon-restart'):
         state['mtime'], state['at_restart'] = target.apply_record()
         time.sleep(2)
-        ok(target.pb('service', 'restart', '--json', timeout=240), 'pb service restart')
+        ok(target.pb('daemon', 'restart', '--json', timeout=240), 'pb daemon restart')
         state['restarted'] = True
     with steps.step('apply-runs-again-after-restart'):
         need(state.get('restarted'), 'the daemon was not restarted')

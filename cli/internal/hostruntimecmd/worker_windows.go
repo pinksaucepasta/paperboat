@@ -281,7 +281,7 @@ type windowsRuntimeWorker struct {
 
 // windowsWorkerCommand is the worker's command. It is not tied to ctx: the host child ending cancels it, and Go would
 // terminate the worker before hostd has written the goodbye marker and stopped it (windowsRuntimeWorker.Stop closes its
-// control pipe and waits) so its last observation can say the machine went offline (`pb service stop`). The worker is a
+// control pipe and waits) so its last observation can say the machine went offline (`pb daemon stop`). The worker is a
 // background child, so its console window is hidden here, where the process-launch policy sees the exec call.
 func windowsWorkerCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
 	command := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)

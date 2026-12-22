@@ -63,6 +63,8 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 	online.CanManage, second.CanManage = true, true
 	stranger := testMachine("m_theirs", "theirs", true)
 	stranger.Permissions = []string{"nothing"}
+	reachOnly := stranger
+	reachOnly.Reach = &api.MachineReach{Ports: "22"}
 	subnet := api.Service{ID: "svc_lan", Kind: machineservices.KindSubnet, Name: "lan", MachineAlias: "homelab", Target: "192.168.1.0/24"}
 	team := api.Team{TeamID: "team_1", Name: "Alpha", MyRole: "owner", MemberCount: 1}
 	me := api.TeamMember{AccountID: "acct_1", DisplayName: "Ana", Role: "owner", Active: true}
@@ -98,6 +100,7 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 		}, ""},
 		"machines, none":            {nil, nil, func(c *cobra.Command, _ *api.Client) error { return actionHomeMachines(c) }, "Machines"},
 		"machine without any right": {nil, nil, func(c *cobra.Command, client *api.Client) error { return machineMenu(c, client, stranger) }, "theirs"},
+		"machine to reach only":     {nil, nil, func(c *cobra.Command, client *api.Client) error { return machineMenu(c, client, reachOnly) }, "theirs"},
 		"home, signed out": {nil, nil, func(c *cobra.Command, _ *api.Client) error {
 			_, err := homeDependenciesOf(c.Context()).menu(homeMenu(c, &homeData{command: c, view: homeView{loaded: true, err: config.ErrNoCredentials}}, false, ""))
 			return err

@@ -68,7 +68,8 @@ func apiTokenCreateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "create <name>", Short: "Create an API token and print its secret once", Long: `Create an API token in the active workspace that acts as you until it
 expires. --expires sets its lifetime in days (default 90d). --scope or
 --scope-file narrows it to a JSON list of {"dst", "allow", "ports"} entries
-using the policy's names. The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+using the policy's names: the token then sees and uses only what they cover.
+The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		expires, _ := command.Flags().GetString("expires")
 		days, err := parseExpiryDays(expires)
 		if err != nil {

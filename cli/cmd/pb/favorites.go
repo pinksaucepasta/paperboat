@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 func compareFavorites(a, b bool) int {
@@ -35,6 +36,10 @@ func (f favoriteSet) Set(kind, id string, favorite bool) {
 
 func loadFavorites(ctx context.Context, client *api.Client) (favoriteSet, error) {
 	items, err := client.ListFavorites(ctx)
+	var refused *api.APIError
+	if errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode {
+		return favoriteSet{}, nil // a scoped API token has no favorites; the menus work without them
+	}
 	if err != nil {
 		return nil, friendlyCommandError(err)
 	}

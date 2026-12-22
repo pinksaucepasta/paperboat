@@ -6,11 +6,13 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -63,6 +65,9 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 		ctx = apitokens.WithPrincipal(ctx, token)
 		ctx = audit.WithAPIToken(ctx, token.TokenID)
 		ctx = auth.WithAPIToken(ctx, token.TokenID)
+		if len(token.Scope) > 0 {
+			ctx = auth.WithScopedToken(ctx, token.TokenID)
+		}
 		ctx = context.WithValue(ctx, authContextKey{}, principal{User: token.User, APIToken: &token})
 		bindSupportOwner(ctx, token.User.ID)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -235,30 +240,28 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 }
 
 // scopedTokenRoute is what a scoped API token may call, directly or through a pb session made
-// from it: reads (as its creator) except search, which spans the whole workspace, the machine
-// actions whose authorization checks the scope (usermachines.heldToCredential), the connection
-// plumbing pb needs for them, the policy's read-only explain and validate, and the API-token
-// routes (whose handlers forbid a token from making tokens). Any other change is refused rather
-// than widened.
+// from it: the reads in scopedTokenRead, the machine actions whose authorization checks the scope
+// (usermachines.heldToCredential), the connection plumbing pb needs for them, and revoking an API
+// token. Everything else is refused rather than widened.
 func scopedTokenRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		return r.URL.Path != "/v1/search"
+		return scopedTokenRead(r.URL.Path)
 	}
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/v1/workspaces/") && (strings.HasSuffix(p, "/policy/explain") || strings.HasSuffix(p, "/policy/validate")):
-		return true
 	case r.Method == http.MethodDelete && strings.HasPrefix(p, "/v1/workspaces/") && strings.Contains(p, "/api-tokens/"):
 		return true // revoking only narrows; creating is refused for every token request
 	case p == "/v1/auth/api-token-sessions", p == "/v1/peer-network/config", p == "/v1/peer-network/register":
 		return true
 	case p == "/v1/e2ee/bootstrap":
 		return true // pb login registers the session's own endpoint certificate (EndpointID = this session)
+	case r.Method == http.MethodPut && strings.HasPrefix(p, "/v1/machines/") && strings.HasSuffix(p, "/network-latency") && strings.Count(p, "/") == 4:
+		return true // the machine the session signed in on reports its relays (machineLatencyReport)
 	}
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if p == "/v1/native-private-access/grants" || p == fileTransferReleasePath || p == operationAccessReleasePath {
+	if p == "/v1/native-private-access/grants" || p == "/v1/sends/prepare" || p == fileTransferReleasePath || p == operationAccessReleasePath {
 		return true
 	}
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")
@@ -274,6 +277,112 @@ func scopedTokenRoute(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// scopedTokenRead lists what a scoped API token may read: things a scope can name, whose lists leave out what it does not
+// cover (auth.ScopedToken) and whose items answer as missing (hideOutOfScope), and what names nothing of the workspace. A
+// new read is refused until it is added here with its filter.
+func scopedTokenRead(path string) bool {
+	switch path {
+	case "/v1/me", "/v1/me/preferences", "/v1/workspaces", "/v1/client-configuration", "/v1/client/update-policy", "/v1/client-caps", "/v1/server-version",
+		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/e2ee/root", "/v1/e2ee/pending-endpoints", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
+		"/v1/team-inbox/send-mode": // it checks the machines in its query (teaminbox.routeTx), as POST /v1/sends/prepare does those in its body
+		return true
+	case "/v1/machines/overview", "/v1/machines/running-counts", "/v1/machines/update-summary":
+		return false // counts over every machine
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/v1/"), "/")
+	switch parts[0] {
+	case "machines":
+		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
+		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
+	case "machine-services", "previews", "tunnels", "services", "apps", "endpoints", "schemas", "environment":
+		return true
+	case "terminal-sessions": // the rest is the console's
+		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
+	case "teams":
+		return len(parts) == 3 && (parts[2] == "recordings" || parts[2] == "recording-key")
+	case "workspaces":
+		return len(parts) == 3 && parts[2] == "api-tokens" // only itself
+	}
+	return false
+}
+
+// scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace: the token's
+// own). An endpoint is a machine, or the session itself.
+var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
+	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "team_id": "workspace", "ws": "workspace"}
+
+// scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
+// are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
+var scopedPathHarmless = []string{"generation", "domain_id", "route_id", "file_id", "name"}
+
+type scopeReader interface {
+	ScopeSees(ctx context.Context, tokenID, kind, id string) (bool, error)
+}
+
+// auditedMachineAction are the machine actions that record a refusal and answer it as a missing machine themselves
+// (usermachines.machineForCapability).
+var auditedMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true, "ssh-certificate": true,
+	"connection-descriptor": true, "terminal-sessions": true}
+
+// hideOutOfScope makes everything a scoped API token's scope does not cover answer as what does not exist, for every
+// method: the id in the path becomes one nothing has. own is a pb session and the machine it signed in on, which it always sees.
+// It runs inside the mux, where the path values are known. False: it answered the request.
+func hideOutOfScope(w http.ResponseWriter, r *http.Request, scope scopeReader, own ...string) bool {
+	token := auth.ScopedToken(r.Context())
+	if !token.Valid {
+		return true
+	}
+	path := r.URL.Path
+	if strings.HasPrefix(path, "/v1/environment") {
+		sees, err := scope.ScopeSees(r.Context(), token.String, "env", "")
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			return false
+		}
+		if !sees {
+			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+		}
+		return sees
+	}
+	workspace, _ := workspace.FromContext(r.Context())
+	for name, kind := range scopedPathKind {
+		id := r.PathValue(name)
+		if id == "" || kind == "workspace" && id == workspace.ID || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && auditedMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+			continue
+		}
+		sees, err := false, error(nil)
+		if kind != "workspace" {
+			sees, err = scope.ScopeSees(r.Context(), token.String, kind, id)
+		}
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "API token authentication is temporarily unavailable. Please retry.", err)
+			return false
+		}
+		if !sees {
+			r.SetPathValue(name, missingID(id))
+		}
+	}
+	return true
+}
+
+// missingID is an id of the same form that nothing has: random digits and letters after the prefix.
+func missingID(id string) string {
+	random := strings.ReplaceAll(uuid.NewString()+uuid.NewString(), "-", "")
+	out := []byte(id)
+	for i, n := strings.LastIndexByte(id, '_')+1, 0; i < len(out); i, n = i+1, n+1 {
+		c := random[n%len(random)]
+		switch {
+		case out[i] >= '0' && out[i] <= '9':
+			out[i] = '0' + c%10
+		case out[i] >= 'a' && out[i] <= 'z':
+			out[i] = 'a' + c%6
+		case out[i] >= 'A' && out[i] <= 'Z':
+			out[i] = 'A' + c%6
+		}
+	}
+	return string(out)
 }
 
 // apiTokenSessionCreate exchanges an API token (the request's bearer) for a token-backed CLI

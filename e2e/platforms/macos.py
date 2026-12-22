@@ -119,7 +119,7 @@ true
             'log-show': f'/usr/bin/log show --start {start} --style compact --info '
                         f'--predicate \'process CONTAINS[c] "paperboat" OR process == "pb" OR eventMessage CONTAINS[c] "paperboat"\' '
                         f'2>&1 | tail -c {LIMIT}',
-            'service': 'pb service status --json 2>&1; launchctl list | grep -i paperboat; sudo -n launchctl list | grep -i paperboat; true',
+            'service': 'pb daemon status --json 2>&1; launchctl list | grep -i paperboat; sudo -n launchctl list | grep -i paperboat; true',
             'doctor': 'pb doctor --json 2>&1; true',
             'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),
             'logs': pblogs.as_root(pblogs.log_files_script()),
