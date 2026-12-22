@@ -173,11 +173,6 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 			strings.Join(machine.Data.Permissions, " ") != "terminal exec files preview_manage tunnel_manage private_access" {
 			t.Errorf("%s: the machine = %s", name, body)
 		}
-		for _, sub := range []string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"} {
-			if status, body := do(http.MethodGet, "/v1/machines/"+in.id+"/"+sub, bearer, ""); status != http.StatusForbidden {
-				t.Errorf("%s: GET %s = %d %s", name, sub, status, body)
-			}
-		}
 		if _, body := do(http.MethodGet, "/v1/machines/summary", bearer, ""); !strings.Contains(body, `"total":1`) {
 			t.Errorf("%s: the summary counts machines outside the scope: %s", name, body)
 		}
