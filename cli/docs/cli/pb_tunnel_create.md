@@ -7,8 +7,12 @@ Create a durable tunnel
 Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
 not starting with punctuation, then what it serves: a local port, or an origin URL (http,
-https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
-up; without anything, a terminal opens the share screen.
+https, h2c, tcp, udp or unix). --port and --from say the same as flags, and --udp shares a local
+UDP port. Without a name one is made up; without anything, a terminal opens the share screen.
+
+A UDP tunnel (a game server, WireGuard, HTTP/3, VoIP, DNS) gets a host name and a port that anyone
+can send to without pb. A few services, such as DNS on port 53 or Memcached, are often abused to
+flood other people: pb asks once before it shares one, and --yes answers it.
 
 A tunnel is public unless your workspace's policy sets another default (default_access). On the
 Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
@@ -33,6 +37,7 @@ pb tunnel create [name] [port|url] [flags]
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
   pb tunnel create temp 8080 --duration 24h
+  pb tunnel create minecraft --udp 19132
 ```
 
 ### Options
@@ -41,7 +46,7 @@ pb tunnel create [name] [port|url] [flags]
       --allow strings       let these people open the private HTTP tunnel too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
       --domain strings      custom domain to add after creation (repeatable)
       --duration duration   tunnel lifetime (default: the tunnel does not expire)
-      --from string         origin URL: http, https, h2c, tcp or unix (instead of --port)
+      --from string         origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
   -h, --help                help for create
       --json                print canonical JSON
       --port int            local TCP port to serve (or use --from)
@@ -49,7 +54,9 @@ pb tunnel create [name] [port|url] [flags]
       --public              let anyone with the link open it (on Free, browser visitors sign in)
       --team                teammates you grant access can open it
       --timeout duration    maximum time to wait for operation completion (default 2m0s)
+      --udp int             local UDP port to serve, such as a game server's
       --wait                wait for the operation to reach a terminal state
+      --yes                 do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

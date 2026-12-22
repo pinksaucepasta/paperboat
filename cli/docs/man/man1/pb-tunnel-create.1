@@ -13,8 +13,13 @@ pb-tunnel-create - Create a durable tunnel
 Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
 not starting with punctuation, then what it serves: a local port, or an origin URL (http,
-https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
-up; without anything, a terminal opens the share screen.
+https, h2c, tcp, udp or unix). --port and --from say the same as flags, and --udp shares a local
+UDP port. Without a name one is made up; without anything, a terminal opens the share screen.
+
+.PP
+A UDP tunnel (a game server, WireGuard, HTTP/3, VoIP, DNS) gets a host name and a port that anyone
+can send to without pb. A few services, such as DNS on port 53 or Memcached, are often abused to
+flood other people: pb asks once before it shares one, and --yes answers it.
 
 .PP
 A tunnel is public unless your workspace's policy sets another default (default_access). On the
@@ -46,7 +51,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--from\fP=""
-	origin URL: http, https, h2c, tcp or unix (instead of --port)
+	origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
@@ -77,8 +82,16 @@ JSON output is supported with --json.
 	maximum time to wait for operation completion
 
 .PP
+\fB--udp\fP=0
+	local UDP port to serve, such as a game server's
+
+.PP
 \fB--wait\fP[=false]
 	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -108,6 +121,7 @@ JSON output is supported with --json.
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
   pb tunnel create temp 8080 --duration 24h
+  pb tunnel create minecraft --udp 19132
 .EE
 
 

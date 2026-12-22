@@ -297,7 +297,7 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 }
 
 // assertEdge is every path through the edge: a file send (the runtime route), a public preview and a tunnel
-// fetched through the edge's HTTPS listener from outside.
+// fetched through the edge's HTTPS listener from outside, and a public UDP tunnel.
 func (e *e2eCore) assertEdge(phase string) {
 	a, b := e.machines[0], e.machines[1]
 	e.step(fmt.Sprintf("%s: send %s -> %s", phase, a, b), func() error {
@@ -321,6 +321,7 @@ func (e *e2eCore) assertEdge(phase string) {
 	e.step(fmt.Sprintf("%s: tunnel of %s fetched through the edge", phase, b), func() error {
 		return e.publication(phase, b, "tunnel", "8081", "--ephemeral", "--background", "--json")
 	})
+	e.assertUDP(phase)
 }
 
 // publication serves a marker over HTTP on port in machine, publishes it with pb <kind> and fetches it through

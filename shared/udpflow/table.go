@@ -26,7 +26,7 @@ type Limits struct {
 // Rate is a token bucket.
 type Rate struct{ PerSecond, Burst float64 }
 
-// DefaultLimits. 4096 bytes beyond 3x for each packet of the client let every first answer through that a real protocol
+// DefaultLimits are a public edge's. 4096 bytes beyond 3x for each packet of the client let every first answer through that a real protocol
 // gives (DNS with EDNS 4096 is the largest; table_test.go has one case per protocol). An address in our replies that never
 // proves it is real gets at most 16 kB/s when it sends once per flow, 256 kB/s when it repeats, and all such addresses
 // together 16 MB/s.
