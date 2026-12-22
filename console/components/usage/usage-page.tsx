@@ -43,7 +43,6 @@ const paths: { mode: PathMode; label: string; detail: string; bar: string }[] = 
   { mode: "direct", label: "Direct", detail: "Machine to machine", bar: "bg-path-direct" },
   { mode: "relay", label: "Relay", detail: "Through a relay", bar: "bg-path-relay" },
   { mode: "edge", label: "Edge", detail: "Tunnels and previews", bar: "bg-path-edge" },
-  { mode: "unknown", label: "Unknown", detail: "Path not identified", bar: "bg-muted-foreground/50" },
 ]
 
 const kindLabels: Record<string, string> = {
@@ -80,7 +79,7 @@ type Split = Record<PathMode, { up: number; down: number }>
 /** Totals per path for the whole period, from the server's aggregates. */
 function split(usage: Usage): Split {
   const none = () => ({ up: 0, down: 0 })
-  const byPath: Split = { direct: none(), relay: none(), edge: none(), unknown: none() }
+  const byPath: Split = { direct: none(), relay: none(), edge: none() }
   for (const path of usage.totals.by_path) {
     byPath[path.mode].up += path.upload_bytes
     byPath[path.mode].down += path.download_bytes
@@ -177,7 +176,6 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
   const [all, setAll] = useShellState("usage/usage-page.tsx:all", false)
   const shown = all ? rows : rows.slice(0, topRows)
   const noun = perMachine ? "machines" : "resources"
-  const unknown = byPath.unknown.up + byPath.unknown.down > 0
 
   return (
     <>
@@ -198,25 +196,23 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
-            {paths
-              .filter((path) => path.mode !== "unknown" || unknown)
-              .map((path) => {
-                const bytes = byPath[path.mode].up + byPath[path.mode].down
-                return (
-                  <div key={path.mode} className="flex flex-col gap-1">
-                    <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <span className={cn("size-2 rounded-full", path.bar)} />
-                      {path.label}
-                    </dt>
-                    <dd className="text-sm tabular-nums">
-                      {formatBytes(bytes)}
-                      <span className="ml-1.5 text-xs text-muted-foreground">
-                        {total > 0 ? `${Math.round((bytes / total) * 100)}%` : ""}
-                      </span>
-                    </dd>
-                  </div>
-                )
-              })}
+            {paths.map((path) => {
+              const bytes = byPath[path.mode].up + byPath[path.mode].down
+              return (
+                <div key={path.mode} className="flex flex-col gap-1">
+                  <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-2 rounded-full", path.bar)} />
+                    {path.label}
+                  </dt>
+                  <dd className="text-sm tabular-nums">
+                    {formatBytes(bytes)}
+                    <span className="ml-1.5 text-xs text-muted-foreground">
+                      {total > 0 ? `${Math.round((bytes / total) * 100)}%` : ""}
+                    </span>
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
         </div>
         {total > 0 && <TrafficChart usage={usage} period={period} />}
@@ -263,11 +259,6 @@ function Loaded({ usage, period, perMachine }: { usage: Usage; period: UsagePeri
       )}
 
       {/* Footnotes below the table, so they don't push the page down when the data lands. */}
-      {unknown && (
-        <p className="text-sm text-muted-foreground">
-          Unknown is traffic a machine sent while it could not tell which path it took.
-        </p>
-      )}
       {!usage.coverage.native && (
         <p className="text-sm text-muted-foreground">
           Not every machine reports its direct traffic yet, so direct totals may be low.
@@ -341,19 +332,17 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             <Skeleton className="my-[3px] h-3 w-28" />
           </div>
           <dl className="flex gap-6">
-            {paths
-              .filter((path) => path.mode !== "unknown")
-              .map((path) => (
-                <div key={path.mode} className="flex flex-col gap-1">
-                  <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className={cn("size-2 rounded-full", path.bar)} />
-                    {path.label}
-                  </dt>
-                  <dd>
-                    <Skeleton className="my-1 h-3.5 w-18" />
-                  </dd>
-                </div>
-              ))}
+            {paths.map((path) => (
+              <div key={path.mode} className="flex flex-col gap-1">
+                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className={cn("size-2 rounded-full", path.bar)} />
+                  {path.label}
+                </dt>
+                <dd>
+                  <Skeleton className="my-1 h-3.5 w-18" />
+                </dd>
+              </div>
+            ))}
           </dl>
         </div>
         <div className="flex flex-col gap-2">
@@ -404,7 +393,7 @@ function perDay(buckets: Bucket[]): Bucket[] {
   const days = new Map<string, Bucket>()
   for (const bucket of buckets) {
     const key = new Date(bucket.start).toDateString()
-    const day = days.get(key) ?? { start: bucket.start, by: { direct: 0, relay: 0, edge: 0, unknown: 0 }, total: 0 }
+    const day = days.get(key) ?? { start: bucket.start, by: { direct: 0, relay: 0, edge: 0 }, total: 0 }
     for (const path of paths) day.by[path.mode] += bucket.by[path.mode]
     day.total += bucket.total
     days.set(key, day)

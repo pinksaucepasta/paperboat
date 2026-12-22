@@ -7,13 +7,17 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 
 // DeniedStream is one refused incoming stream for the host's flow log (shared/nativeflow): the session's verified
 // peer, the consumer ("unknown" when the header named none this host serves), the target only when it decoded as a
 // valid binding or login user, and a nativeflow denied reason.
-type DeniedStream struct{ PeerAccountID, PeerEndpointID, Consumer, Target, Reason string }
+type DeniedStream struct {
+	PeerAccountID, PeerEndpointID, Consumer, Target, Reason string
+	Carriage                                                *tailnet.PeerCarriage // what carried the refused request
+}
 
 // Flow-log reasons a host decides (shared/nativeflow Flow.Reason).
 const (
@@ -36,7 +40,7 @@ func (s *Session) Deny(header streamauth.Header, reason string) {
 	if peerconsumer.NetworkCapability(consumer) == "" {
 		consumer = "unknown"
 	}
-	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: flowTarget(header), Reason: reason})
+	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: flowTarget(header), Reason: reason, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // headerDenial is the reason for a header that could not be read or parsed.

@@ -511,10 +511,8 @@ func createTunnelFromPreview(ctx context.Context, parent *cobra.Command, target 
 	if err := command.Flags().Set("from", target.Scheme+"://"+target.Address); err != nil {
 		return "", err
 	}
-	if visibility == "private" || visibility == "team" {
-		if err := command.Flags().Set(visibility, "true"); err != nil {
-			return "", err
-		}
+	if err := command.Flags().Set(visibility, "true"); err != nil { // the tunnel opens to whom the preview does
+		return "", err
 	}
 	// The live preview remains available until the durable operation is ready.
 	if err := command.Flags().Set("wait", "true"); err != nil {

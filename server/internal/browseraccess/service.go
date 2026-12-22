@@ -292,9 +292,9 @@ func (s *Service) makeRoomForBegin(ctx context.Context, tx *db.Tx, now time.Time
 
 type authority struct {
 	kind, id, owner, mode, nativeMode, route string
-	// gated is a native public preview or HTTP tunnel on the Free plan (workspace_navigation_gated): browser grants
-	// treat it as private (owner, or the viewer policy's emails/domain), and only page loads are gated at the edge.
-	gated                       bool
+	// gated is a public preview or HTTP tunnel route whose page loads sign in: on the Free plan (planGated) or because
+	// its owner saved a list. Browser grants treat it as private; every other request passes at the edge.
+	gated, planGated            bool
 	machine                     string
 	ownerTeam                   string
 	previewOwnerSession         string
@@ -820,17 +820,25 @@ func navigationGated(ctx context.Context, tx *db.Tx, kind, id, owner, ownerTeam,
 	return gated, err
 }
 
-// applyNavigationGate makes a gated public route private for browser grants: the sign-in a page load needs on the
-// Free plan is a private grant (owner, or the viewer policy's emails/domain).
+// applyNavigationGate makes a public route private for browser grants where its page loads sign in: on the Free plan,
+// and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
 func applyNavigationGate(ctx context.Context, tx *db.Tx, a *authority) error {
 	if a.mode != "public" {
 		return nil
 	}
-	gated, err := navigationGated(ctx, tx, a.kind, a.id, a.owner, a.ownerTeam, a.route)
-	if err != nil || !gated {
+	var err error
+	if a.planGated, err = navigationGated(ctx, tx, a.kind, a.id, a.owner, a.ownerTeam, a.route); err != nil {
 		return err
 	}
-	a.gated, a.mode = true, "private"
+	a.gated = a.planGated
+	if !a.gated {
+		if err = tx.QueryRow(ctx, `SELECT public_link_limited($1,$2,$3,$4,NULLIF($5,'')) AND ($1<>'tunnel' OR EXISTS(SELECT 1 FROM tunnel_routes WHERE id=$3 AND protocol='http'))`, a.kind, a.id, a.route, a.owner, a.ownerTeam).Scan(&a.gated); err != nil {
+			return err
+		}
+	}
+	if a.gated {
+		a.mode = "private"
+	}
 	return nil
 }
 

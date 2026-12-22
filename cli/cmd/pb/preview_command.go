@@ -73,16 +73,12 @@ func ephemeralTunnelCommand(use, short string) *cobra.Command {
 	// implementation: the alias exposes the same controls, not a second path.
 	inspect := previewInspectCommand()
 	replay := previewReplayCommand()
-	command.AddCommand(list, status, stop, deleteCommand, inspect, replay, ipRulesCommand("preview"))
+	command.AddCommand(list, status, stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"))
 	return command
 }
 
 func configureEphemeralLaunchFlags(command *cobra.Command) {
-	command.Flags().Bool("private", false, "limit the preview to this account")
-	command.Flags().Bool("team", false, "require an explicit team grant for browser access")
-	command.MarkFlagsMutuallyExclusive("private", "team")
-	addViewerAllowFlag(command, "preview")
-	command.MarkFlagsMutuallyExclusive(viewerAllowFlag, "team")
+	addAccessFlags(command, "preview")
 	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)")
 	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)")
 	command.Flags().StringArray("domain", nil, "attach a verified custom domain (repeatable)")
@@ -149,10 +145,6 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	private, err := command.Flags().GetBool("private")
-	if err != nil {
-		return err
-	}
 	jsonOutput, err := command.Flags().GetBool("json")
 	if err != nil {
 		return err
@@ -165,10 +157,10 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	return runPreviewWithDomains(command, target, private, ttl, background, jsonOutput, domains, allowed)
+	return runPreviewWithDomains(command, target, chosenAccess(command, allowed), ttl, background, jsonOutput, domains, allowed)
 }
 
-func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, private bool, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
+func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, accessMode string, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
 	// The path only shapes the printed link: leases and carriers compare targets without it.
 	linkTarget := target
 	target.Path = ""
@@ -345,14 +337,6 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 			return closePreviewCarrier(command.Context(), carrier, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err))
 		}
 	}
-	accessMode := "public"
-	// --allow starts from a private preview: until the list is saved, only the owner can open it.
-	if private || len(allowed) > 0 {
-		accessMode = "private"
-	}
-	if team, _ := command.Flags().GetBool("team"); team {
-		accessMode = "team"
-	}
 	targetCopy := target
 	sessionDuration := duration
 	var userDeadline *time.Time
@@ -462,7 +446,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 			retainOwnerLease = true
 			return updated.ExpiresAt, nil
 		}
-		outcome, consoleErr := previewDependenciesOf(command).console(command, foreground.Lease, target, accessMode, domains, client, ended, transfer)
+		outcome, consoleErr := previewDependenciesOf(command).console(command, foreground.Lease, target, foreground.Lease.AccessMode, domains, client, ended, transfer)
 		// A canceled UI may not have received a successful handoff response.
 		// Only a displayed successful action relinquishes foreground ownership.
 		if outcome.action != "background" {
@@ -508,6 +492,9 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, p
 			cancel()
 			waitErr := foreground.Wait()
 			return previewFailure("preview output failed", err, waitErr)
+		}
+		if len(allowed) == 0 {
+			fmt.Fprintln(command.OutOrStdout(), whoCanOpenLine("preview", foreground.Lease.ID, foreground.Lease.AccessMode, foreground.Lease.EffectiveAccess))
 		}
 		if line := api.FreeBrowserGateLine(foreground.Lease.EffectiveAccess, foreground.Lease.UpgradeURL); line != "" {
 			fmt.Fprintln(command.OutOrStdout(), line)

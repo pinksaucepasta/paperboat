@@ -299,6 +299,21 @@ func publicTCPLimitTx(ctx context.Context, tx *db.Tx, l config.PublicTCPLimit, s
 	return l.Free, false, nil
 }
 
+// Advertised is each count limit a workspace has on a product; nil is unlimited. Public TCP tunnels are per seat for a team.
+func Advertised(scope Scope, product string) map[Kind]*int {
+	l, plan := current.Load().limits, planOf(scope, product)
+	out := map[Kind]*int{}
+	for _, kind := range []Kind{Machines, Publications, BrowserTerminals} {
+		out[kind] = nil
+		if plan != Team {
+			out[kind] = new(limitFor(l, kind, plan))
+		}
+	}
+	tcp := map[Plan]int{Free: l.PublicTCP.Free, Pro: l.PublicTCP.Pro, Team: l.PublicTCP.TeamPerSeat}[plan]
+	out[PublicTCP] = &tcp
+	return out
+}
+
 func limitFor(l config.PlanLimits, kind Kind, plan Plan) int {
 	p := l.Machines
 	switch kind {

@@ -31,8 +31,10 @@ A UDP tunnel (a game server, WireGuard, HTTP/3, VoIP, DNS) gets a host name and 
 can send to without pb. A few services, such as DNS on port 53 or Memcached, are often abused to
 flood other people: pb asks once before it shares one, and --yes answers it.
 
-Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
-a custom hostname after creation. By default the tunnel never expires; --duration sets a
+A tunnel is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --domain adds a custom hostname after creation. By default the tunnel never expires; --duration sets a
 lifetime, and pb tunnel extend moves it later.
 
 ` + waitNote,
@@ -283,6 +285,20 @@ routes are not affected.`,
 		Example: `
   pb tunnel policy revoke pol_abc
   pb tunnel policy revoke pol_abc --generation 3`},
+	"pb tunnel access": {
+		Long: `Without anything else, show who can open this tunnel. Name public (anyone with the link), private
+(only you and the people you add) or team (teammates you grant access) to change it. The address stays
+the same, and people a stricter choice shuts out are signed out at once.
+
+--allow and --remove add and take off people by email address or *@domain; they sign in with that
+email. On a private tunnel they are the only ones who get in besides you. On a public one the list decides
+who can open it in a browser; APIs, webhooks and other programs keep passing without signing in. A tunnel with several HTTP
+routes has a list per route: name one with --route.`,
+		Example: `
+  pb tunnel access web
+  pb tunnel access web private --allow ana@example.com
+  pb tunnel access web --allow '*@example.com' --remove ana@example.com
+  pb tunnel access web public`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
   pb tunnel ip-rules web --allow 203.0.113.0/24 --deny 203.0.113.7
@@ -293,8 +309,10 @@ means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https def
 80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written
 unix:///path).
 
-A preview is public by default. --private limits it to your account and --team requires an
-explicit team grant (they cannot be combined). --ttl limits its lifetime to at most 24h; 0
+A preview is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+preview, --allow adds people by email, and pb preview access changes it later. --ttl limits its lifetime to at most 24h; 0
 keeps it until stopped. --host-header sends a different Host to the origin, for servers that
 allow-list one (a bare name without a port). --domain attaches a verified custom domain
 and waits up to 15 minutes for its DNS and certificate.
@@ -304,7 +322,7 @@ computer's background service and returns once it is ready; it runs until pb pre
 restarts. Use a tunnel (pb tunnel) for something permanent.
 
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
-on this computer, and Enter makes a private link and copies it.`,
+on this computer, and Enter makes a link and copies it.`,
 		Example: `
   pb preview
   pb preview 3000
@@ -357,6 +375,19 @@ unlike pb tunnel replay there is no --route.`,
 		Example: `
   pb preview replay preview_abc123 cap_456
   pb preview replay preview_abc123 cap_456 --idempotency-key order-42`},
+	"pb preview access": {
+		Long: `Without anything else, show who can open this preview. Name public (anyone with the link), private
+(only you and the people you add) or team (teammates you grant access) to change it. The address stays
+the same, and people a stricter choice shuts out are signed out at once.
+
+--allow and --remove add and take off people by email address or *@domain; they sign in with that
+email. On a private preview they are the only ones who get in besides you. On a public one the list decides
+who can open it in a browser; APIs, webhooks and other programs keep passing without signing in.`,
+		Example: `
+  pb preview access preview_abc123
+  pb preview access preview_abc123 private --allow ana@example.com
+  pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
+  pb preview access preview_abc123 public`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123
   pb preview ip-rules preview_abc123 --allow 203.0.113.0/24

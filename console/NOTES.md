@@ -329,11 +329,10 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
   the CLI's own hostd lease; the console must send `foreground`.
-- **Tunnels are created with `pb tunnel create` on the machine.** The control plane requires the
-  machine's signed identity and local connector, so New tunnel builds the exact command (name, port,
-  `--private`, `--workspace` for a team) with a copy button instead of a form; the tunnel then appears
-  in the list. Previews are created from the console (`owner_session_kind: "foreground"`, a fresh
-  `console_<random>` session ID).
+- **Tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the
+  person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
+  makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
+  listed as "Not yours".
 - **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
@@ -445,8 +444,8 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Services at `/network`, Domains at `/network/domains` (`default-domains` and
-the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
+`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
+the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
 and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
@@ -478,7 +477,7 @@ panel lists nodes. Gaps:
 
 ## Services
 
-`components/services/` (`services-view.tsx` is the list on Network and on a machine's Services tab; `service-panel.tsx` what a row
+`components/services/` (`services-view.tsx` is the list on the Machines page's Services tab, `/?tab=services`, and on a machine's Services tab; `service-panel.tsx` what a row
 opens; `discovery.tsx` the scan; `publish-dialog.tsx`), `lib/services.ts` on `/v1/services`. The model every text teaches: a published
 host has a 127.100.128.x address that works in every app, shown first; `https://<name>.<machine>.<domain>` is the same in the browser;
 the LAN address is information and is never offered to copy. The ready commands (`lib/service-commands.ts`) are the CLI's
@@ -548,6 +547,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `machine_paired` | console | the server reports the enrollment `ready` with a machine | `workspace_kind`, `via` |
 | `cli_approved` | console | the server accepted the approval on `/cli/authorize` | `enroll` |
 | `preview_created` | console | the server accepted a preview from the console | `workspace_kind`, `access`, `own_address` |
+| `tunnel_created` | console | the server answered a tunnel created from the console | `workspace_kind`, `access` |
 | `invitation_accepted` | console | the server accepted a team invitation | `role` |
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |

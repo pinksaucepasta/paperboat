@@ -168,7 +168,7 @@ func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {
 		return ""
 	}
-	line := "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro"
+	line := "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro"
 	if upgrade := httpURL(upgradeURL); upgrade != "" {
 		return line + ": " + upgrade
 	}

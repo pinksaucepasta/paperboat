@@ -138,9 +138,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
           <ToggleGroup
             value={[source]}
             onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
-            variant="outline"
-            spacing={0}
-            className="self-start"
+            variant="segmented"
           >
             <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
             <ToggleGroupItem value="git">Git URL</ToggleGroupItem>

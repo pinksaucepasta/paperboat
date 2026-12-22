@@ -174,6 +174,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   Live / Ended) with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
+  In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
+  controls (a section's heading, a player, a row of inputs) it is `variant="outline" spacing={0}`.
 - **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
@@ -208,7 +210,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
-  (IP, role), and the current item in bold instead of a check.
+  (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
+  a field (`<MachinePicker field>`): full width, bordered, the inputs' height.
 
 ## Motion
 

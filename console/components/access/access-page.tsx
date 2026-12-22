@@ -1,7 +1,8 @@
 "use client"
 
 import { ShieldCheckIcon } from "@phosphor-icons/react"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { useQueryClient } from "@tanstack/react-query"
+import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
 import { PolicyEditor } from "@/components/access/policy-editor"
@@ -25,6 +26,7 @@ export type AccessTab = (typeof tabs)[number]["id"]
 /** Workspace → Access: one policy per workspace: the file, a tester and its history. */
 export function AccessPage() {
   const workspace = useWorkspace()
+  const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
   const tab: AccessTab = tabs.find((entry) => entry.id === wanted)?.id ?? "file"
@@ -75,7 +77,11 @@ export function AccessPage() {
             // Back to the saved file, the link is done with: following it again adds its rule again.
             onChange={(next) => (next === data.policy ? settle() : setDraft({ workspace: workspace.id, base: data.version, text: next, allow }))}
             added={text === proposed}
-            onSaved={settle}
+            onSaved={() => {
+              settle()
+              // The create forms start from the workspace's default access.
+              void queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
+            }}
           />
         ) : tab === "test" ? (
           <PolicyTest workspace={workspace.id} policy={data} draft={text !== data.policy ? text : undefined} />

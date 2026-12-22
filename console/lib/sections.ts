@@ -58,9 +58,8 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
 ]
 
-/** Network tabs: each is a route under /network (Services is /network itself). */
+/** Network tabs: each is a route under /network, which shows the first. */
 export const networkTabs = [
-  { slug: "", title: "Services" },
   { slug: "domains", title: "Domains" },
   { slug: "regions", title: "Regions" },
 ] as const

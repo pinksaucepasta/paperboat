@@ -39,7 +39,8 @@ pb exec Studio --cwd /src -- make test
 pb config path|show          # inspect the local config
 pb preview 3000              # publish a local port (pb 3000 does the same)
 pb preview unix:///tmp/app.sock # publish a local Unix socket
-pb preview 3000 --private    # limit the preview to this account
+pb preview 3000 --private    # only you can open it (--allow EMAIL adds people)
+pb preview access PREVIEW --allow ana@example.com # add or remove people later (pb tunnel access does the same)
 ```
 
 Flags may appear before or after the environment name.
@@ -64,7 +65,7 @@ From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a por
 Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
 
 `pb preview` or `pb tunnel` without a target opens the same Share a port screen: it lists the ports something
-listens on here and the links you already have. Enter makes a private link and copies it; Tab sets who can open it,
+listens on here and the links you already have. Enter makes a link and copies it; Tab sets who can open it,
 how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
 copies it, `b` hands the preview to the daemon, `t` creates a durable tunnel, and `s` or Ctrl+C stops it. A handoff
 keeps the URL. A durable tunnel gets a new URL and is ready before the preview ends. Custom domains cannot be moved

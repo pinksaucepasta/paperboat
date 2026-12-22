@@ -68,15 +68,9 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 			return
 		}
 		r = bound
-		result, err := service.CreateTunnel(r.Context(), request, tunnelv1.CreateTunnelRequest{
-			Name: document.Name, AccessMode: document.AccessMode,
-			Origin: tunnelv1.OriginRequest{
-				Scheme: document.Origin.Scheme, Address: document.Origin.Address,
-				PreserveHost: document.Origin.PreserveHost, HostOverride: document.Origin.HostOverride, AcknowledgeAbuseRisk: document.Origin.Acknowledge,
-			},
-			ExpiresAt:     document.ExpiresAt,
-			MutationInput: tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash},
-		})
+		input := document.request()
+		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
+		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -355,6 +349,12 @@ type tunnelCreateDocument struct {
 	AccessMode string               `json:"access_mode"`
 	Origin     tunnelOriginDocument `json:"origin"`
 	ExpiresAt  *time.Time           `json:"expires_at"`
+}
+
+func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
+	return tunnelv1.CreateTunnelRequest{Name: d.Name, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Origin: tunnelv1.OriginRequest{
+		Scheme: d.Origin.Scheme, Address: d.Origin.Address, PreserveHost: d.Origin.PreserveHost, HostOverride: d.Origin.HostOverride, AcknowledgeAbuseRisk: d.Origin.Acknowledge,
+	}}
 }
 
 type tunnelOriginDocument struct {

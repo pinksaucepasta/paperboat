@@ -346,6 +346,7 @@ github.com/pinksaucepasta/paperboat/server/internal/testtopology
 github.com/pinksaucepasta/paperboat/server/internal/testutil
 github.com/pinksaucepasta/paperboat/server/internal/transactionalmail
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
+github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
 github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
 github.com/pinksaucepasta/paperboat/server/internal/usermachines
