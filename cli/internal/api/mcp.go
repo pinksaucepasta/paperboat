@@ -16,6 +16,9 @@ type MCPToolCall struct {
 	ClientName string `json:"client_name,omitempty"`
 	Outcome    string `json:"outcome"`
 	DurationMS int64  `json:"duration_ms"`
+	// MachineID and TerminalSessionID say which terminal the call read or typed into, if one.
+	MachineID         string `json:"machine_id,omitempty"`
+	TerminalSessionID string `json:"terminal_session_id,omitempty"`
 }
 
 // ReportMCPToolCall records a local MCP tool call in the person's activity log, next to the calls the hosted MCP
