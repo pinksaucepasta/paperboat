@@ -32,8 +32,8 @@ They are not given the commands of `pb exec` in readable form, terminal output, 
 machines' private keys. The edges read public previews and tunnels, and an Inbox file passes through the edge and
 the server while the console downloads it.
 
-Your machines accept access that the control plane signs. Someone who controlled it could open a terminal as you
-and read what that terminal can read, or list a false key for a person or a machine and be let in the next time a
+Your machines accept access that the control plane signs. Someone who controlled it could open a terminal as you,
+run commands and read what your account can read there, move files through the Inbox, add a device, or list a false key for a person or a machine and be let in the next time a
 connection is made or ENV values or recordings are shared.
 
 A relay or a network observer can still see that two addresses are talking, when, and roughly how much.

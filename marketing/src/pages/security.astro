@@ -132,11 +132,18 @@ const unseen = [
 const threats = [
   {
     who: "Our control plane is compromised",
-    can: "Read everything in the list above. Sign access, which your machines accept: that is how the web console works. So it could open a terminal on a machine as you, read what that terminal can read, and fetch files from its Inbox. Sign network configuration, so it could add a WireGuard peer to your network, change access rules, revoke machines or steer traffic to a relay it controls. List a false public key for a person or a machine, and so stand in the middle of a new connection, or be let in the next time ENV values or recordings are shared.",
+    can: "Open a terminal on your connected machines as you, and so run commands and read everything that account can read there, ENV values included. Read files from a machine's Inbox and send files to it. Add a device to your network, change access rules, revoke machines or steer traffic to a relay it controls. List a false public key for a person or a machine, and so stand in the middle of a new connection, or be let in the next time ENV values or recordings are shared. Read everything in the list above. Your machines accept access that our server signs, which is also what makes the web console work and lets you back in by signing in.",
     cannot:
-      "Open stored ENV values or recordings on its own: it holds no key to them, and needs one of the steps above. Push a software update, because updates are signed with a key our servers do not have.",
+      "Send your machines a false update, because updates are signed with a key our servers do not have. Open stored ENV values or recordings from its own copy: it holds no key to them and needs one of the steps above.",
     reduce:
       "Network configuration is signed with EdDSA and the keys rotate through a published JWKS. There is no check yet, signed by your own devices, that our server lists the right keys (Tailscale has one, Tailnet Lock). Until there is, review your machine list and audit events.",
+  },
+  {
+    who: "Someone gets a copy of our database",
+    can: "See who our customers are and what they did: email addresses, machine names, network addresses, who connected to what and when, access rules, tunnel settings and the contents of recipes. With very large computing power, guess the share code of a terminal that is being shared at that moment.",
+    cannot:
+      "Sign in or open a machine with it. Sign-in tokens and API tokens are stored as hashes. The access we hold to GitHub and to your bucket is encrypted with a key kept outside the database. ENV values and recordings are encrypted with keys we do not hold.",
+    reduce: "Keep secrets in ENV, not in a recipe or a tunnel's header settings, which we store as you wrote them.",
   },
   {
     who: "A relay operator (us, or you if you self-host)",
@@ -197,7 +204,7 @@ const faq = [
   },
   {
     q: "What if your servers are hacked?",
-    a: "An attacker would get the information listed under What our servers see. They could also sign access that your machines accept: open a terminal as you and read what it can read, fetch Inbox files, add a WireGuard peer, change access rules, revoke machines or steer traffic to a relay they control. They could also list a false key for a person or a machine, and so get into a new connection, or be let in the next time ENV values or recordings are shared. Stored ENV values and recordings stay encrypted with keys our servers do not hold. They could not push a software update.",
+    a: "Someone in full control of our running servers could open a terminal on your connected machines as you, run commands there and read what your account can read. They could also move files through the Inbox, add a device to your network, change access rules, and list a false key to get into a new connection or be let in the next time ENV values or recordings are shared. They could not send your machines a false update: updates are signed with a key our servers do not have. Someone with only a copy of our database would hold no sign-in that works. They would see the information listed under What our servers see, but not ENV values or recordings, which are encrypted with keys we do not hold.",
   },
   {
     q: "What if your servers are down?",
