@@ -361,7 +361,6 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			var progress *transferProgress
 			if acceptance.Status == "approved" && acceptance.RequestID != "" {
 				progress = newTransferProgress(client, acceptance.RequestID, declared.Mode)
-				progress.set("sending", "")
 			}
 			output := newSendTransferOutput(cobraCommand.ErrOrStderr(), jsonOutput, declared.Bytes)
 			nativeClient.Committed = func(id string, offset int64) {
@@ -396,11 +395,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			})
 			stopOutput(err == nil)
 			if progress != nil {
-				if err != nil {
-					progress.finish("failed", 0)
-				} else {
-					progress.finish("done", declared.Bytes)
-				}
+				progress.end(err)
 			}
 			err = folderChanged(destinationBusy(destination.Alias, destinationFileTooLarge(destination.Alias, destinationStorageFull(destination.Alias, destinationGone(destination.Alias, err)))))
 			if closeErr := nativeClient.Close(); closeErr != nil {

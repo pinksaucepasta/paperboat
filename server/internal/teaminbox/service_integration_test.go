@@ -207,6 +207,9 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 		t.Fatalf("pre-completion status=%q error=%v", consumed.Status, err)
 	}
 	completed, err := service.Complete(ctx, recipient, request.RequestID, request.ManifestDigest)
+	if err == nil && (completed.TransferState != "done" || completed.CommittedBytes != completed.TotalBytes) { // the receipt is the last progress report
+		t.Fatalf("completed request shows progress %q, %d of %d bytes", completed.TransferState, completed.CommittedBytes, completed.TotalBytes)
+	}
 	if err != nil || completed.Status != "completed" || completed.DecisionGeneration != consumed.DecisionGeneration+1 {
 		t.Fatalf("completion response status=%q generation=%d want=%d error=%v", completed.Status, completed.DecisionGeneration, consumed.DecisionGeneration+1, err)
 	}
