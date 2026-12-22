@@ -33,11 +33,11 @@ void main() {
   testWidgets('a dot sits on the middle of the letters beside it', (
     tester,
   ) async {
-    final text = buildTheme(brandScheme(Brightness.light)).textTheme;
-    final styles = {
-      'title': text.titleMedium!,
-      'body': text.bodyMedium!,
-      'small': text.bodySmall!,
+    // Sizes and line heights come with the theme in the tree, not with the theme alone.
+    final styles = <String, TextStyle? Function(TextTheme)>{
+      'title': (text) => text.titleMedium,
+      'body': (text) => text.bodyMedium,
+      'small': (text) => text.bodySmall,
     };
     final wrong = <String>[];
     for (final MapEntry(key: name, value: style) in styles.entries) {
@@ -47,10 +47,12 @@ void main() {
             final key = GlobalKey();
             await tester.pumpWidget(
               MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: buildTheme(brandScheme(Brightness.light)),
                 home: Center(
                   child: RepaintBoundary(
                     key: key,
-                    child: ColoredBox(
+                    child: Material(
                       color: Colors.white,
                       child: SizedBox(
                         width: 48,
@@ -59,9 +61,13 @@ void main() {
                           children: [
                             SizedBox(
                               width: 24,
-                              child: Text(
-                                letter,
-                                style: style.copyWith(color: Colors.black),
+                              child: Builder(
+                                builder: (context) => Text(
+                                  letter,
+                                  style: style(
+                                    Theme.of(context).textTheme,
+                                  )!.copyWith(color: Colors.black),
+                                ),
                               ),
                             ),
                             StatusDot(
@@ -101,7 +107,9 @@ void main() {
           debugPrint(
             '$name ${letters.name} ${ratio}x: ${off.toStringAsFixed(2)}',
           );
-          if (off.abs() > 0.5) wrong.add('$name ${letters.name} ${ratio}x $off');
+          if (off.abs() > 0.5) {
+            wrong.add('$name ${letters.name} ${ratio}x $off');
+          }
         }
       }
     }

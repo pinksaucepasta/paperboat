@@ -26,11 +26,7 @@ enum MachineAction {
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
 class MachineName extends StatelessWidget {
-  const MachineName(
-    this.machine, {
-    super.key,
-    this.letters = DotLetters.small,
-  });
+  const MachineName(this.machine, {super.key, this.letters = DotLetters.small});
 
   final Machine machine;
 
