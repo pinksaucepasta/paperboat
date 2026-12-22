@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -169,25 +170,42 @@ func TestWindowsOpenSSHConfigAnswersEveryEnding(t *testing.T) {
 	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, threeEndings); err != nil {
 		t.Fatal(err)
 	}
-	executable, err := exec.LookPath("ssh.exe")
-	if err != nil {
-		t.Skip("no OpenSSH client")
-	}
 	absolute := filepath.Join(home, "config")
-	fragment := filepath.ToSlash(filepath.Join(home, ".ssh", "paperboat_config"))
-	if err := os.WriteFile(absolute, []byte(strings.Replace(string(main), "~/.ssh/paperboat_config", `"`+fragment+`"`, 1)), 0o600); err != nil {
+	// ssh finds ~ from the account, not this test's home, and Git's ssh skips an Include with a drive path: the fragment
+	// stands where its Include line, the file's first, was.
+	fragment, err := os.ReadFile(filepath.Join(home, ".ssh", "paperboat_config"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"hn", "nas.hn", "192.168.1.50.hn"} {
-		for _, host := range threeEndings.Hosts(name) {
-			output, err := exec.CommandContext(t.Context(), executable, "-F", absolute, "-G", "root@"+host).CombinedOutput()
-			if err != nil {
-				t.Fatalf("ssh -G %s: %v\n%s", host, err, output)
-			}
-			text := string(output)
-			if !strings.Contains(text, "__ssh-proxy --host %h") || strings.Contains(text, "--key %K") != (name != "hn") ||
-				strings.HasSuffix(host, ".exampleboat") != strings.Contains(text, "serveraliveinterval 37") {
-				t.Errorf("%s:\n%s", host, text)
+	_, rest, found := strings.Cut(string(main), openSSHIncludeMarker+"\n")
+	if !found {
+		t.Fatalf("no Include line: %q", main)
+	}
+	if err := os.WriteFile(absolute, []byte(string(fragment)+rest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The built-in OpenSSH and Git's, whichever this computer has.
+	var executables []string
+	for _, name := range []string{filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH", "ssh.exe"), "ssh.exe"} {
+		if path, err := exec.LookPath(name); err == nil && !slices.Contains(executables, path) {
+			executables = append(executables, path)
+		}
+	}
+	if len(executables) == 0 {
+		t.Skip("no OpenSSH client")
+	}
+	for _, executable := range executables {
+		for _, name := range []string{"hn", "nas.hn", "192.168.1.50.hn"} {
+			for _, host := range threeEndings.Hosts(name) {
+				output, err := exec.CommandContext(t.Context(), executable, "-F", absolute, "-G", "root@"+host).CombinedOutput()
+				if err != nil {
+					t.Fatalf("ssh -G %s: %v\n%s", host, err, output)
+				}
+				text := string(output)
+				if !strings.Contains(text, "__ssh-proxy --host %h") || strings.Contains(text, "--key %K") != (name != "hn") ||
+					strings.HasSuffix(host, ".exampleboat") != strings.Contains(text, "serveraliveinterval 37") {
+					t.Errorf("%s %s:\n%s", executable, host, text)
+				}
 			}
 		}
 	}

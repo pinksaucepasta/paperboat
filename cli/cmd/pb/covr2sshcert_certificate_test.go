@@ -182,7 +182,7 @@ func TestCovR2SSHCertActionSSHCertificateFailsOpenWithExplanation(t *testing.T) 
 	if err := actionSSHCertificate(cmd2, nil); err != nil {
 		t.Fatalf("actionSSHCertificate err=%v, want nil so OpenSSH proceeds", err)
 	}
-	if want := "pb: could not get an SSH certificate for box.machines.example.test:"; !strings.Contains(stderr2.String(), want) {
+	if want := "pb: could not get an SSH certificate for box.box.test:"; !strings.Contains(stderr2.String(), want) {
 		t.Fatalf("stderr=%q, want it to contain %q", stderr2.String(), want)
 	}
 	if !strings.Contains(stderr2.String(), "rerun `pb login`") {
