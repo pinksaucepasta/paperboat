@@ -39,7 +39,7 @@ import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
 import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
-import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
+import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
 
 /**
  * The browser terminal's connection: an end-to-end encrypted channel to the machine (run by the
@@ -255,7 +255,7 @@ export function useTerminalConnection({
   useEffect(() => {
     themeRef.current = theme
     // Recolours what's already on screen too: the core re-resolves its cells.
-    terminalRef.current?.write(paletteSequence(theme))
+    terminalRef.current?.setThemeColors(terminalThemeColors(theme))
   }, [theme])
 
   // The machine sizes the shell to the typing window that was last active; focusing counts, typing
@@ -614,7 +614,7 @@ export function useTerminalConnection({
 
     void (async () => {
       try {
-        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.5.1.wasm")
+        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
         const newCore = () =>
           cores({
             scrollbackLimit: 65536,
@@ -666,7 +666,7 @@ export function useTerminalConnection({
           },
         })
         await terminal.init()
-        terminal.write(paletteSequence(themeRef.current))
+        terminal.setThemeColors(terminalThemeColors(themeRef.current))
         if (disposed) {
           terminal.destroy()
           core.dispose()
@@ -882,7 +882,7 @@ export function useTerminalConnection({
             // makes it rebuild every row (the terminal is empty here).
             terminal.resize(columns, rows)
             hostSizeRef.current = { columns, rows }
-            writeTerminal(paletteSequence(themeRef.current))
+            terminal.setThemeColors(terminalThemeColors(themeRef.current))
             writeTerminal(screen)
             displaySequenceRef.current = screenSequence
             ackSequenceRef.current = screenSequence
