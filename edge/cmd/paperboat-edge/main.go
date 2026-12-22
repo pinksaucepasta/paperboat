@@ -561,11 +561,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return false
 	}
 	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
-		if ingressAuthority.PreviewSignIn(host) && !ingressAuthority.Withheld(host) {
-			// A listed public preview has no public decision; its live public carrier route owns the name, and
-			// every request then signs in.
-			return previewHTTPSMatcher.AuthorizeSignInHTTPS(host)
-		}
 		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)
 	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval})
 	if err != nil {
@@ -751,7 +746,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, PreviewBaseDomain: deployment.PreviewBaseDomain, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: previewReadiness{Canonical: previewRoutes, Fallback: routes}, PreviewPending: func(host string) bool {
 		now := time.Now()
 		return runtimeExpected.Expects(host, now)
-	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, PreviewSignIn: ingressAuthority.PreviewSignIn, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)
+	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)
 	if err != nil {
 		return nil, fmt.Errorf("create edge gateway: %w", err)
 	}

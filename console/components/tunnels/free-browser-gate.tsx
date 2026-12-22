@@ -22,8 +22,8 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 
 export type Audience = "public" | "private"
-/** `team` is set from pb; the console shows it and can change it to one of the other two. */
-type Mode = Audience | "team"
+/** `team` is set from pb or by the workspace's policy; the console shows it and can change it to one of the other two. */
+export type Mode = Audience | "team"
 
 const anyone = { label: "Anyone with the link", detail: "Nobody signs in. Only the app’s own login protects it." }
 
@@ -41,6 +41,16 @@ export const audiences = (gated: boolean): Record<Mode, { label: string; detail:
   },
   team: { label: "Your team", detail: "Team members sign in to open it." },
 })
+
+/** Who can open a link that has just been made, said plainly. */
+export const whoCanOpen = (link: { access_mode: string; effective_access?: string }) =>
+  isGated(link)
+    ? "Only you can open it in a browser, until you add people on its page. APIs and webhooks pass."
+    : link.access_mode === "private"
+      ? "Only you can open it, until you add people on its page."
+      : link.access_mode === "team"
+        ? "Team members you give access can open it."
+        : "Anyone with the link can open it."
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
@@ -60,14 +70,17 @@ export function AudienceChoice({
   onChange,
   disabled,
   upgradeUrl,
+  team = value === "team",
 }: {
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
   name: string
   value: Mode
   gated: boolean
-  onChange: (value: Audience) => void
+  onChange: (value: Mode) => void
   disabled?: boolean
   upgradeUrl?: string
+  /** Offers the team as well: a form that starts on it keeps it to go back to. */
+  team?: boolean
 }) {
   const [open, setOpen] = useShellState(`free-browser-gate.tsx:open:${name}`, false)
   const options = audiences(gated)
@@ -88,8 +101,8 @@ export function AudienceChoice({
             <span className="shrink-0 font-medium text-foreground">Upgrade</span>
           </DropdownMenuItem>
         )}
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as Audience)}>
-          {(["public", "private"] as const).map((entry) => (
+        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as Mode)}>
+          {(["public", "private", ...(team ? ["team" as const] : [])] as const).map((entry) => (
             <DropdownMenuRadioItem key={entry} value={entry} closeOnClick>
               <Option {...options[entry]} />
             </DropdownMenuRadioItem>

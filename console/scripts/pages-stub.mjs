@@ -413,7 +413,7 @@ function answer(path, url, scenario, wrote) {
     case "me/preferences":
       return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
     case "workspaces":
-      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner" }])] }
+      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }])] }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
@@ -534,6 +534,15 @@ function change(method, path, body) {
     const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
     state.previews = [created, ...state.previews]
     state.lastPreview = body
+    return created
+  }
+  if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
+    return Object.assign(state.previews.find((row) => row.id === m[1]), body)
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
+    if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
+    tunnels.unshift(created)
+    setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
   if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))

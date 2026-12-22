@@ -56,7 +56,7 @@ func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error)
 		}
 		writeErrorDetails(w, r, http.StatusConflict, "browser_public_needs_pro", BrowserPublicNeedsPro, details)
 	case err == browseraccess.ErrPolicyEdgeTransition:
-		writeError(w, r, http.StatusConflict, "edge_policy_transition_required", "No viewer policy change was saved. A public preview takes a list of emails or domains as it runs; to make it private or team-only, publish it again.")
+		writeError(w, r, http.StatusConflict, "edge_policy_transition_required", "No viewer policy change was saved. A public preview takes a list of emails or domains as it runs; to make it private or team-only, change its access first.")
 	case err == browseraccess.ErrNotAuthorized:
 		writeError(w, r, http.StatusNotFound, "not_found", "Resource not found.")
 	default:

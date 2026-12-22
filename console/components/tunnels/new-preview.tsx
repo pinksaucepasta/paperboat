@@ -1,28 +1,22 @@
 "use client"
 
-import {
-  ArrowSquareOutIcon,
-  CheckCircleIcon,
-  CircleNotchIcon,
-  PlusIcon,
-  WarningCircleIcon,
-} from "@phosphor-icons/react"
+import { CircleNotchIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { createPreview, hostOf, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
+import { createPreview, isRouting, previewPoll, previewQuery } from "@/lib/tunnels"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { Choice } from "@/components/choice"
-import { CopyRow } from "@/components/copy-button"
 import { HostnameInput } from "@/components/domains/hostname-input"
 import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
+import { LinkLive } from "@/components/tunnels/link-live"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, useBrowserGated, whoCanOpen, type Mode } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -64,7 +58,9 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
   const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
   const target = chosen ?? machines.data?.find(canPreview)
   const port = usePort()
-  const [access, setAccess] = useShellState<Audience>("tunnels/new-preview.tsx:access", "public")
+  const [chosenAccess, setAccess] = useShellState<Mode | undefined>("tunnels/new-preview.tsx:access", undefined)
+  const defaultAccess = workspace?.default_access.previews ?? "private"
+  const access = chosenAccess ?? defaultAccess
   const [hours, setHours] = useShellState("tunnels/new-preview.tsx:hours", 1)
   // "Generated" (a random address) or a name on one of your domains.
   const [ownAddress, setOwnAddress] = useShellState("tunnels/new-preview.tsx:ownAddress", false)
@@ -103,7 +99,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
       return queryClient.invalidateQueries({ queryKey: ["previews"] })
     },
   })
-  const ready = Boolean(target && canPreview(target) && port.value && (!ownAddress || (hostname && !hostnameProblem)))
+  const ready = Boolean(workspace && target && canPreview(target) && port.value && (!ownAddress || (hostname && !hostnameProblem)))
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -143,7 +139,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
             {/* The defaults, each changeable in place; the port is the only thing to check. */}
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} />
+                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
                 <Choice
                   name="preview-lifetime"
                   label={lifetimes.find((entry) => entry.hours === hours)!.label}
@@ -227,28 +223,18 @@ export function Starting({
 
   if (data && isRouting(data)) {
     return (
-      <div className="flex flex-col items-center gap-3 py-4 text-center">
-        <CheckCircleIcon weight="fill" className="size-10 text-success" />
-        <p className="font-medium">{label} is live</p>
-        <CopyRow value={data.endpoint} className="max-w-full font-mono text-code">
-          {hostOf(data.endpoint)}
-        </CopyRow>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
-        {port !== undefined && data.origin_state === "unavailable" && (
-          <p className="text-xs text-muted-foreground">
-            Nothing answers on port {port} on {machineName} yet. Start your app and reload.
-          </p>
-        )}
-        <div className="mt-1 flex gap-2">
-          <Button variant="secondary" size="lg" onClick={onDone}>
-            Done
-          </Button>
-          <Button size="lg" render={<a href={data.endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
-            <ArrowSquareOutIcon data-icon="inline-start" />
-            Open
-          </Button>
-        </div>
-      </div>
+      <LinkLive
+        label={label}
+        endpoint={data.endpoint}
+        who={whoCanOpen(data)}
+        note={note}
+        waiting={
+          port !== undefined && data.origin_state === "unavailable"
+            ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
+            : undefined
+        }
+        onDone={onDone}
+      />
     )
   }
 

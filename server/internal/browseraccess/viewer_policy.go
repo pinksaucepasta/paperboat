@@ -165,9 +165,9 @@ func setViewerPolicyServingState(ctx context.Context, tx *db.Tx, policy *ViewerP
 	err := tx.QueryRow(ctx, `
 SELECT current.effective_access_mode,current.viewer_policy_generation,
        count(x.route_id) FILTER (WHERE x.desired='active' AND x.observed_ready),
-       -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s,
-       -- so a served route made private or team is fenced for 10 s after the change.
-       count(x.route_id) FILTER (WHERE x.desired='active' AND current.effective_access_mode IN ('private','team')
+       -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
+       -- made private or team, or whose page loads a saved list limits, is fenced for 10 s after the change.
+       count(x.route_id) FILTER (WHERE x.desired='active' AND (current.effective_access_mode IN ('private','team') OR viewer.audience<>'public')
          AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $4)
 FROM tunnels t
 JOIN tunnel_routes r ON r.tunnel_id=t.id
@@ -317,8 +317,7 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 		return ErrInvalid
 	}
 	if kind == "preview" && nativeMode == "public" {
-		// A live public preview takes, changes and clears a list in place: while a list is saved the server stops
-		// publishing its public decision and the edge asks every visitor to sign in (publicPreviewSignIn).
+		// A live public preview takes, changes and clears a list in place: while a list is saved its page loads sign in.
 		if !publicPreviewAudience(audience) {
 			return ErrPolicyEdgeTransition
 		}
@@ -331,8 +330,7 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 }
 
 // audienceWithinNativeMode reports whether a viewer policy audience may be configured on, and admit viewers to, a
-// resource of this native access mode. A public HTTP tunnel route takes every audience (the route assignment worker
-// carries the exact policy generation and waits for its fenced replacement). A private resource takes its owner, or a
+// resource of this native access mode. A public HTTP tunnel route takes every audience, for its page loads. A private resource takes its owner, or a
 // list of the people who may sign in; it is never made public or opened to a team. A team resource takes only its
 // owner: nothing intersects a browser selector with its team grants. A public preview is not restricted by a policy.
 // publicPreviewAudience reports whether a public preview may carry this audience: everyone, or a list of the
@@ -428,17 +426,12 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 	if p.OwnerAccountID != a.owner {
 		return a, ErrNotAuthorized
 	}
-	if a.gated && a.kind == "tunnel" && p.Audience != AudiencePublic {
-		// A saved list or owner-only policy restricts a tunnel route fully (current_tunnel_route_viewer_policy says
-		// private): its grant is a restricted one, not the Free plan's page-load gate.
-		a.gated, a.mode = false, "private"
-	} else if a.gated {
-		// Free plan (applyNavigationGate): a grant is a sign-in for page loads. A "public" policy left from before the
-		// gate means the owner only. A listed preview is fully restricted at the edge by its sign-in mark (P3b).
-		if p.Audience == AudiencePublic {
-			p.Audience = AudienceOwner
+	if a.gated {
+		// A sign-in for the page loads of a public link (applyNavigationGate). A "public" policy left from before the Free
+		// gate means the owner only, and so does a team audience a preview kept from Free: a public preview takes none.
+		if p.Audience == AudiencePublic || a.kind == "preview" && p.Audience == AudienceTeam && !a.planGated {
+			p.Audience, p.TeamID = AudienceOwner, ""
 		}
-		a.mode = "private"
 	} else if a.kind == "tunnel" || a.kind == "preview" {
 		if a.nativeMode == "" {
 			a.nativeMode = a.mode
@@ -448,18 +441,9 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		if a.nativeMode != "public" && !audienceWithinNativeMode(a.nativeMode, p.Audience) {
 			p.Audience, p.AllowedEmails, p.EmailDomain, p.TeamID = AudienceOwner, nil, "", ""
 		}
-		// An owner-only or team policy saved on a public preview while the Free plan gated it (any sign-in audience is
-		// allowed there) outlives an upgrade: it admits the owner alone, as a private preview, until changed.
-		if a.kind == "preview" && a.nativeMode == "public" && !publicPreviewAudience(p.Audience) && (p.Audience == AudienceOwner || p.Audience == AudienceTeam) {
-			p.Audience, p.AllowedEmails, p.EmailDomain, p.TeamID = AudienceOwner, nil, "", ""
-		}
 		// Rows written before these rules, or a native mode that changed since, fail closed.
-		if !audienceWithinNativeMode(a.nativeMode, p.Audience) || a.kind == "preview" && a.nativeMode == "public" && !publicPreviewAudience(p.Audience) && p.Audience != AudienceOwner {
+		if !audienceWithinNativeMode(a.nativeMode, p.Audience) {
 			return a, ErrNotAuthorized
-		}
-		if a.kind == "preview" && a.nativeMode == "public" && p.Audience != AudiencePublic {
-			// A listed public preview is served only to signed-in viewers, as a private one is.
-			a.mode = "private"
 		}
 		if a.kind == "tunnel" {
 			// The audience is enforced here as a browser grant. The edge only needs

@@ -102,7 +102,7 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="who-title" title="Public, private or team" flip points={["Anyone with the link, by default", "Only you, once you sign in", "Teammates you give access to"]}>
-    <p>Decide who can open it when you start it. A private preview never answers a stranger.</p>
+    <p>Decide who can open it when you start it, or change it later. On Free, browser visitors of a public link sign in: you, and the people you add. APIs and webhooks pass. A private preview never answers a stranger.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -110,6 +110,7 @@ const commands: [string, string][] = [
           <ul class="kv access">
             <li><span>Anyone with the link</span><code>default</code></li>
             <li><span>Only you, signed in</span><code>--private</code></li>
+            <li><span>People you name</span><code>--allow</code></li>
             <li><span>Teammates you choose</span><code>--team</code></li>
           </ul>
         </div>

@@ -1,7 +1,7 @@
 // Browser check for F8-08. Paste into the console of a signed-in tab on /tunnels (Personal
 // workspace) after creating a tunnel on a machine with its local service up:
 //   pb tunnel create test-f808 --port 18088     (any name/port; set window.__tunnel / __port)
-// Lists the tunnel and compares the page with `GET /v1/tunnels`, shows the "New tunnel" command,
+// Lists the tunnel and compares the page with `GET /v1/tunnels`, opens the "New tunnel" form,
 // opens the tunnel page (status, address, machine), renames and restores it, pauses and resumes
 // it, adds a public hostname route with a path, edits its service, turns it off, removes it, and
 // checks the server after every step. Leaves the tunnel as it found it. Prints the steps.
@@ -67,14 +67,21 @@
   const host = new URL(mine.stable_endpoint).hostname
   pass("row shows its address", listed.includes(host))
 
-  // New tunnel: the exact command, nothing created.
+  // New tunnel: machine, port, name and access; Create waits for a name. Nothing is created.
   button("New tunnel")?.click()
   const create = await until(() => dialog())
+  const submit = create && button("Create tunnel", create)
   pass(
-    "New tunnel shows the pb tunnel create command",
-    Boolean(create) && /pb tunnel create \S+ --port \d+/.test(create.innerText),
+    "New tunnel asks for a name, a machine, a port and who can open it",
+    Boolean(
+      create?.querySelector("#tunnel-name") &&
+        create.querySelector("#tunnel-port") &&
+        /Machine/.test(create.innerText) &&
+        create.querySelector('[aria-label^="Who can open it"]'),
+    ),
     create?.innerText.replace(/\s+/g, " ").slice(0, 120) ?? "",
   )
+  pass("Create tunnel waits for a name", Boolean(submit?.disabled))
   await closeDialog()
   pass("nothing was created", (await tunnels()).length === known.length)
 

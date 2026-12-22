@@ -131,6 +131,9 @@ type DispatchManagerConfig struct {
 	// Background lets previews owned by a background local lease outlive a
 	// restart of this host runtime. Nil keeps every preview tied to the process.
 	Background *BackgroundResume
+	// Changed wakes when a preview of this machine changed on the server (its access mode); every running preview then
+	// renews at once instead of at its next interval. Nil waits for the interval.
+	Changed <-chan struct{}
 }
 
 // DispatchManager owns dashboard-created previews in memory for the lifetime
@@ -161,15 +164,7 @@ func (m *DispatchManager) ValidateNativePrivateTarget(binding nativeprivate.Bind
 	if m == nil || binding.ValidateShape() != nil || binding.ResourceKind != "preview" || binding.OwnerEndpointID != m.config.MachineID || binding.ResourceID != binding.RouteID || binding.ResourceGeneration != binding.RouteGeneration || binding.RouteGeneration != binding.TargetGeneration {
 		return ErrDispatchUnavailable
 	}
-	m.mu.Lock()
-	sessions := make([]*Session, 0, len(m.operations))
-	for _, operation := range m.operations {
-		if operation.session != nil {
-			sessions = append(sessions, operation.session)
-		}
-	}
-	m.mu.Unlock()
-	for _, session := range sessions {
+	for _, session := range m.sessions() {
 		select {
 		case <-session.done:
 			continue
@@ -209,7 +204,37 @@ func NewDispatchManager(config DispatchManagerConfig) (*DispatchManager, error) 
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &DispatchManager{config: config, ctx: ctx, cancel: cancel, operations: make(map[string]dispatchOperation)}, nil
+	manager := &DispatchManager{config: config, ctx: ctx, cancel: cancel, operations: make(map[string]dispatchOperation)}
+	if config.Changed != nil {
+		go manager.renewOnChange()
+	}
+	return manager, nil
+}
+
+func (m *DispatchManager) renewOnChange() {
+	defer safego.Report()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-m.config.Changed:
+		}
+		for _, session := range m.sessions() {
+			session.renewSoon()
+		}
+	}
+}
+
+func (m *DispatchManager) sessions() []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sessions := make([]*Session, 0, len(m.operations))
+	for _, operation := range m.operations {
+		if operation.session != nil {
+			sessions = append(sessions, operation.session)
+		}
+	}
+	return sessions
 }
 
 // Dispatch validates and accepts one server-created lease. It returns before
@@ -765,8 +790,9 @@ func isPublishedLease(lease Lease) bool {
 	return lease.State == "origin_unavailable" && lease.AllocationState == "ready" && lease.EdgeState == "ready" && (lease.OriginState == "unavailable" || lease.OriginState == "down") && lease.EndpointState == "ready" && validPreviewHTTPSURL(lease.Endpoint)
 }
 
+// sameLeaseIdentity ignores the access mode: its owner may change who can open a running preview.
 func sameLeaseIdentity(left, right Lease) bool {
-	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.AccessMode == left.AccessMode && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && equalOptionalTime(right.UserDeadline, left.UserDeadline)
+	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && equalOptionalTime(right.UserDeadline, left.UserDeadline)
 }
 
 func equalOptionalTime(left, right *time.Time) bool {

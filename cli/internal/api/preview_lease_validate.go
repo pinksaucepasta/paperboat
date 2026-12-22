@@ -307,11 +307,12 @@ func validPreviewHTTPSURL(value string) bool {
 	return err == nil && endpoint.Scheme == "https" && endpoint.Hostname() != "" && endpoint.User == nil && endpoint.Opaque == "" && endpoint.RawQuery == "" && endpoint.Fragment == "" && (endpoint.Path == "" || endpoint.Path == "/") && (endpoint.RawPath == "" || endpoint.RawPath == "/")
 }
 
+// samePreviewLeaseIdentity ignores the access mode: its owner may change who can open a running preview.
 func samePreviewLeaseIdentity(left, right PreviewLease) bool {
 	return left.Schema == right.Schema && left.Kind == right.Kind && left.ID == right.ID &&
 		left.AccountID == right.AccountID && left.ActorID == right.ActorID &&
 		left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.OwnerSessionKind == right.OwnerSessionKind &&
-		left.Target == right.Target && left.AccessMode == right.AccessMode && left.Persistent == right.Persistent &&
+		left.Target == right.Target && left.Persistent == right.Persistent &&
 		left.CreatedAt.Equal(right.CreatedAt) && equalPreviewOptionalTime(left.UserDeadline, right.UserDeadline)
 }
 
