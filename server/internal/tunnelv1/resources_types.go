@@ -107,7 +107,7 @@ type RouteOriginRequest struct {
 	PreserveHost bool
 	HostOverride *string
 	TLS          *RouteTLSRequest
-	// AcknowledgeAbuseRisk confirms a target udpflow.AbusedService warns about.
+	// AcknowledgeAbuseRisk confirms a target tunnelrouterules.AbusedService warns about.
 	AcknowledgeAbuseRisk bool
 }
 

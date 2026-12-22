@@ -1,4 +1,4 @@
-package udpflow
+package tunnelrouterules
 
 import (
 	"fmt"

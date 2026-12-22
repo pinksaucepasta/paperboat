@@ -42,7 +42,7 @@ type TunnelOriginInput struct {
 	Address      string  `json:"address"`
 	PreserveHost *bool   `json:"preserve_host,omitempty"`
 	HostOverride *string `json:"host_override,omitempty"`
-	// AcknowledgeAbuseRisk: the owner confirmed sharing a UDP service that is often abused (udpflow.AbusedService).
+	// AcknowledgeAbuseRisk: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
 	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 

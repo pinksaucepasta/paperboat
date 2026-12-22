@@ -28,7 +28,7 @@ type OriginRequest struct {
 	Address      string  `json:"address"`
 	PreserveHost *bool   `json:"preserve_host,omitempty"`
 	HostOverride *string `json:"host_override,omitempty"`
-	// AcknowledgeAbuseRisk confirms a target udpflow.AbusedService warns about.
+	// AcknowledgeAbuseRisk confirms a target tunnelrouterules.AbusedService warns about.
 	AcknowledgeAbuseRisk bool `json:"-"`
 }
 
