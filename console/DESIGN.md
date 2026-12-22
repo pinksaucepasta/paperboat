@@ -110,6 +110,8 @@ line box's spacing differs by font and browser (Safari sits about 1px off Chrome
   height and baseline), and keep `items-center` on the row.
 - A trimmed text that can overflow uses `truncate-x`, not `truncate`; `overflow: hidden` would cut
   off descenders that now hang outside its box.
+- A status dot beside a name takes `dot-beside-text` (`StatusDot` has it): it sits on the middle of the lowercase
+  letters; on the middle of the capitals it reads as too high. Set it in the text's own font size.
 - A row holding trimmed text gets a fixed height, `h-[1lh]`, and every text in it is trimmed.
   Otherwise an optional extra (a status word, a badge) changes the row's height, and the same
   row no longer lines up across cards or list items that lack it.
@@ -204,6 +206,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Navigation
 
+- Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
 - Pickers that can grow (machines) show a short smart list and search the server when typing.

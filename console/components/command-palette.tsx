@@ -48,9 +48,10 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { navigationGroups } from "@/lib/sections"
+import { apiTokensPage, navigationGroups } from "@/lib/sections"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
+import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
 import { useSignOut } from "@/components/sign-out"
@@ -114,6 +115,7 @@ const widest = 50
 
 const pages = [
   ...navigationGroups.flatMap((group) => group.items),
+  apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]
 
@@ -265,6 +267,13 @@ function Palette({
     onDialog(next)
   }
 
+  const help: Action[] = useHelp().map(({ href, page, ...entry }) => ({
+    ...entry,
+    run: () => {
+      onClose()
+      window.open(href, page ? "_blank" : "_self", "noopener")
+    },
+  }))
   const actions: Action[] = [
     { id: "terminal", title: "Open a terminal", words: "shell new ssh", icon: TerminalWindowIcon, mode: "terminal" },
     {
@@ -304,6 +313,7 @@ function Palette({
           } as const,
         ]
       : []),
+    ...help,
     {
       id: "sign-out",
       title: "Sign out",
