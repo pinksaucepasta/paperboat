@@ -10,6 +10,7 @@ import { appQuery, appSystem, renameApp, waitingFiles } from "@/lib/apps"
 import { signOutCliSession } from "@/lib/cli-sessions"
 import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { useShellState } from "@/lib/use-shell-state"
 import { DeviceIcon, appIconType } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
@@ -28,7 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
  * a machine offers a terminal, then what a machine's menu has that applies to a phone.
  */
 function useAppMenu(app: App) {
-  const [dialog, setDialog] = useState<"send" | "rename" | "signOut" | null>(null)
+  const [dialog, setDialog] = useShellState<"send" | "rename" | "signOut" | null>(`app-rows.tsx:${app.id}`, null)
   const close = () => setDialog(null)
   const send = app.capabilities.includes("file_receive")
     ? { label: "Send files…", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }

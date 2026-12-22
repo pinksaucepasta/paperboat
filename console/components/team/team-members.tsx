@@ -378,7 +378,10 @@ function MemberRow({
   you: boolean
   actor: TeamRole
 }) {
-  const [confirm, setConfirm] = useState<"remove" | "transfer" | "leave" | null>(null)
+  const [confirm, setConfirm] = useShellState<"remove" | "transfer" | "leave" | null>(
+    `team/team-members.tsx:confirm:${member.account_id}`,
+    null,
+  )
   const refresh = useRefreshTeam(team.team_id)
   const can = permissions(actor, member, you)
   const role = useMutation({

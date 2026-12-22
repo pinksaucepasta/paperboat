@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Suspense } from "react"
 import { prefetchMachinesPage } from "@/lib/server/prefetch"
 import { parseMachineTab } from "@/lib/machine-tab"
+import { ShellScope } from "@/lib/use-shell-state"
 import { MachineQueryProvider, type MachineUrl } from "@/components/machine-query"
 import { MachineTable } from "@/components/machine-table"
 import { Crumb, PageHeader } from "@/components/page-header"
@@ -39,7 +40,13 @@ async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">
 export default function HomePage({ searchParams }: PageProps<"/">) {
   // The shell renders at once; the prefetched page streams into the same response.
   return (
-    <Suspense fallback={<MachinesPage />}>
+    <Suspense
+      fallback={
+        <ShellScope>
+          <MachinesPage />
+        </ShellScope>
+      }
+    >
       <Prefetched searchParams={searchParams} />
     </Suspense>
   )

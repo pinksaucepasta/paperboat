@@ -143,8 +143,8 @@ const appliesTo = (name: PortName) =>
 function NameRow({ name, domain, wide }: { name: PortName; domain: string; wide: boolean }) {
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
-  const [removing, setRemoving] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useShellState(`network/port-names.tsx:removing:${name.id}`, false)
+  const [editing, setEditing] = useShellState(`network/port-names.tsx:editing:${name.id}`, false)
   const address = portNameAddress(name, domain)
   const machineScoped = name.scope === "machine"
   // Machine names are managed by whoever manages that machine; wide names by owners and admins.
