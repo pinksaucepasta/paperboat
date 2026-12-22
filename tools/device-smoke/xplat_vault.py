@@ -132,7 +132,7 @@ def t_persist(dev, other):
     assert unlock(dev, password).rc == 0 and unlock(other, password).rc == 0
     assert dev.pb('env', 'lock').rc == 0 and other.pb('env', 'list').rc == 0, 'locking %s locked %s' % (dev.name, other.name)
     assert unlock(dev, password).rc == 0
-    assert dev.pb('service', 'restart', timeout=180).rc == 0, 'service restart failed'
+    assert dev.pb('daemon', 'restart', timeout=180).rc == 0, 'service restart failed'
     deadline, readable = time.time() + 90, False
     while time.time() < deadline and not readable:
         time.sleep(5)

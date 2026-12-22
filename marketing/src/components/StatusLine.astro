@@ -1,0 +1,88 @@
+---
+/**
+ * "All systems afloat": the status page's own answer, as a link to it. The built page claims nothing ("System status",
+ * grey); the script asks only while the footer is on screen, and again every minute.
+ */
+import { linkTarget, statusUrl } from "../site"
+---
+
+{
+  statusUrl && (
+    <a class="status-line" href={statusUrl} {...linkTarget(statusUrl)} data-status={new URL("/api/v2/summary.json", statusUrl).href}>
+      <span><i aria-hidden="true" /><span data-status-text>System status</span></span>
+    </a>
+  )
+}
+
+<script>
+  import { STALE_MS, statusLine, type StatusLine } from "../status"
+
+  const link = document.querySelector<HTMLElement>("[data-status]")
+  if (link) {
+    const text = link.querySelector<HTMLElement>("[data-status-text]")!
+    let onScreen = false
+    let shownAt = 0
+    const show = (line: StatusLine) => {
+      link.dataset.tone = line.tone
+      text.textContent = line.text
+      shownAt = Date.now()
+    }
+    const refresh = async () => {
+      if (!onScreen || document.hidden) return
+      // Back on a page left open: the old answer goes before the new one is asked for.
+      if (shownAt && Date.now() - shownAt > STALE_MS) show({ tone: "unknown", text: "System status" })
+      const body = await fetch(link.dataset.status!, { signal: AbortSignal.timeout(8000) })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null)
+      show(statusLine(body, Date.now()))
+    }
+    new IntersectionObserver(([entry]) => {
+      const entered = entry.isIntersecting && !onScreen
+      onScreen = entry.isIntersecting
+      if (entered) void refresh()
+    }, { rootMargin: "200px" }).observe(link)
+    document.addEventListener("visibilitychange", refresh)
+    setInterval(refresh, 60_000)
+  }
+</script>
+
+<style>
+  .status-line {
+    --dot: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    min-height: 32px;
+    font-size: var(--text-small);
+    color: rgb(255 255 255 / 0.6);
+    white-space: nowrap;
+    transition: color 0.15s ease;
+  }
+
+  .status-line:hover {
+    color: #fff;
+  }
+
+  /* An empty inline-block sits on the baseline. The text beside it starts with a capital, so it is centred on capitals (Geist: 0.1em above the middle of the lowercase letters). */
+  i {
+    display: inline-block;
+    width: var(--dot);
+    height: var(--dot);
+    margin-right: 8px;
+    border-radius: 50%;
+    vertical-align: calc(0.5ex + 0.1em - var(--dot) / 2);
+    background: rgb(255 255 255 / 0.4);
+  }
+
+  [data-tone="ok"] i {
+    background: #35c98a;
+  }
+
+  [data-tone="warn"] i {
+    background: #f2b04a;
+  }
+
+  [data-tone="down"] i {
+    background: #f4716c;
+  }
+</style>

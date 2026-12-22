@@ -13,17 +13,21 @@ import (
 type Icon int
 
 const (
-	IconConnected  Icon = iota // solid boat
-	IconOff                    // whole boat dimmed: turned off, signed out or no service
-	IconConnecting             // solid hull, dimmed sail: the daemon is starting or reconnecting
-	IconAttention              // "!" badge: sign in again, an error, a rolled-back update
-	IconUpdate                 // "↑" badge: an update is available or installing
-	IconInbox                  // dot badge: files wait in the Inbox
+	IconConnected   Icon = iota // solid boat
+	IconOff                     // whole boat dimmed: turned off, signed out or no service
+	IconConnecting              // solid hull, dimmed sail: the daemon is starting or reconnecting
+	IconAttention               // "!" badge: sign in again, an error, a rolled-back update
+	IconUpdate                  // "↑" badge: an update is available or installing
+	IconInbox                   // dot badge: files wait in the Inbox
+	IconExit                    // "→" badge: web browsing goes through an exit node
+	IconExitBlocked             // "×" badge on a dimmed boat: the exit node carries nothing, web browsing is blocked
 )
 
 func (i Icon) String() string {
-	return [...]string{"connected", "off", "connecting", "attention", "update", "inbox"}[i]
+	return [...]string{"connected", "off", "connecting", "attention", "update", "inbox", "exit", "exit-blocked"}[i]
 }
+
+func (i Icon) badged() bool { return i >= IconAttention }
 
 // dim is the alpha of a dimmed part (Tailscale's grey dots; a macOS template keeps alpha).
 const dim = 0.35
@@ -64,13 +68,17 @@ func RenderMenuBar(state Icon) *image.NRGBA {
 		b.segments = [][4]float64{{0, -0.52, 0, 0.55}, {0, -0.52, -0.36, -0.16}, {0, -0.52, 0.36, -0.16}}
 	case IconAttention: // a bar and a dot
 		b.segments = [][4]float64{{0, -0.5, 0, 0.12}, {0, 0.45, 0, 0.45}}
+	case IconExit: // the update arrow, pointing out
+		b.segments = [][4]float64{{-0.55, 0, 0.52, 0}, {0.52, 0, 0.16, -0.36}, {0.52, 0, 0.16, 0.36}}
+	case IconExitBlocked:
+		b.segments = [][4]float64{{-0.38, -0.38, 0.38, 0.38}, {-0.38, 0.38, 0.38, -0.38}}
 	case IconInbox:
 		b = badgeShape{cx: 41, cy: 8, r: 6, ring: 8}
 	}
 	// The boat is 40 px of the 48 px image; the other 8 are the badge's. Without a badge the boat sits in the middle,
 	// otherwise the boat and badge together fill the image and are centred as one.
 	ox := float64(MenuBarWidth-40) / 2
-	if state == IconAttention || state == IconUpdate || state == IconInbox {
+	if state.badged() {
 		ox = 0
 	}
 	return draw(state, MenuBarWidth, MenuBarHeight, 4, ox, 6, b, color.NRGBA{A: 255})
@@ -89,12 +97,12 @@ func draw(state Icon, w, h int, step, ox, oy float64, b badgeShape, ink color.NR
 	}
 	sailAlpha, hullAlpha := 1.0, 1.0
 	switch state {
-	case IconOff:
+	case IconOff, IconExitBlocked:
 		sailAlpha, hullAlpha = dim, dim
 	case IconConnecting:
 		sailAlpha = dim
 	}
-	badge := state == IconAttention || state == IconUpdate || state == IconInbox
+	badge := state.badged()
 
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	const ss = 8 // supersamples per axis
@@ -181,6 +189,16 @@ func newBadge(state Icon, size int) badgeShape {
 			y++
 		}
 		b.cut = append(b.cut, [4]float64{left, y, left + w, top + math.Round(fd*0.82)})
+	case IconExit: // the update arrow turned a quarter to the right about the disc's centre
+		b.cut = newBadge(IconUpdate, size).cut
+		for i, r := range b.cut {
+			b.cut[i] = [4]float64{b.cx + b.cy - r[3], b.cy + r[0] - b.cx, b.cx + b.cy - r[1], b.cy + r[2] - b.cx}
+		}
+	case IconExitBlocked: // two diagonals of w x w squares
+		for k := -math.Floor(fd * 0.24); k <= math.Floor(fd*0.24); k++ {
+			b.cut = append(b.cut, [4]float64{left + k, b.cy - w/2 + k, left + k + w, b.cy + w/2 + k},
+				[4]float64{left + k, b.cy - w/2 - k, left + k + w, b.cy + w/2 - k})
+		}
 	}
 	return b
 }
@@ -214,9 +232,24 @@ func coverage(x, y float64, sailPx, hullPx [][4]float64, sailAlpha, hullAlpha fl
 }
 
 // PNG encodes Render's image.
-func PNG(state Icon, size int, ink color.NRGBA) []byte {
+func PNG(state Icon, size int, ink color.NRGBA) []byte { return encodePNG(Render(state, size, ink)) }
+
+// PanelPNG is PNG for a Linux panel. fyne.io/systray sends the pixmap with the colour already multiplied by alpha
+// (argbForImage) and panels multiply it again, which hid a dimmed white boat on a dark panel: the root makes the two
+// give the drawn alpha. Black has no colour to multiply.
+func PanelPNG(state Icon, size int, ink color.NRGBA) []byte {
+	img := Render(state, size, ink)
+	if ink.R > 127 {
+		for i := 3; i < len(img.Pix); i += 4 {
+			img.Pix[i] = uint8(math.Round(math.Sqrt(float64(img.Pix[i]) * 255)))
+		}
+	}
+	return encodePNG(img)
+}
+
+func encodePNG(img image.Image) []byte {
 	var out bytes.Buffer
-	_ = png.Encode(&out, Render(state, size, ink)) // writing to a bytes.Buffer cannot fail
+	_ = png.Encode(&out, img) // writing to a bytes.Buffer cannot fail
 	return out.Bytes()
 }
 

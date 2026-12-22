@@ -76,7 +76,7 @@ block; sleep 10 # bytes in flight drain
 a=$(tx); p0=($(proto)); sleep 30; leaked=$(( $(tx) - a )); p1=($(proto))
 leak_by="tcp$(( ${p1[0]:-0} - ${p0[0]:-0} ))B_udp$(( ${p1[1]:-0} - ${p0[1]:-0} ))dg"
 [ $leaked -lt 3000000 ] && [ -z "$(exited loss)" ] && ! arrived x-unl.bin "$sha" && R+=(LOSS_STOPPED) || R+=(LOSS_LEAKED_${leaked}_$leak_by)
-M "/usr/local/bin/pb service restart >/dev/null 2>&1" # the paused send must survive its daemon restarting
+M "/usr/local/bin/pb daemon restart >/dev/null 2>&1" # the paused send must survive its daemon restarting
 unblock
 for i in $(seq 1 900); do [ -n "$(exited loss)" ] && break; sleep 1; done
 [ "$(exited loss)" = EXIT=0 ] && arrived x-unl.bin "$sha" && R+=(LOSS_RESUMED) || R+=(LOSS_FAILED)

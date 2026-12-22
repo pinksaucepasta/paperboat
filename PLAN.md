@@ -316,7 +316,7 @@ Prerequisite: the user has formatted deployment-host and said so.
 **What:** get Paperboat onto a machine, enrolled, and off it again.
 **Surfaces:** console "Add machine" one-liners from `get.pprbt.dev` (POSIX `curl … | bash`,
 Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `pb reset`,
-`pb uninstall`, `pb service …`; console install-command dialog for every platform.
+`pb uninstall`, `pb daemon …`; console install-command dialog for every platform.
 **Start:** `cli/cmd/pb/install_command.go`, `cli/internal/hostruntimecmd/bootstrap_unix.go`,
 `bootstrap_windows.go`, `one_shot_resume.go`, `purge_unix.go`, `cli/internal/hostruntime/hostinstall/`,
 `cli/internal/machineguard/`, `cli/cmd/pb/uninstall_product_*.go`, `fresh_reset.go`.
@@ -331,7 +331,7 @@ Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `
 - F1-08: Pair with no ENV assigned and with ENV pending: pair succeeds; pending is explained.
 - F1-09: `pb uninstall` (prompts, and `--confirmation 'UNINSTALL PAPERBOAT' --hostname <h>`) removes **everything** (services, processes, files, accounts, CA trust, nft/PF/WFP rules, scheduled tasks, PATH entries, credentials); Inbox preserved; works on a broken or half-installed machine; the smoke suite's uninstall inventory check reports zero leftovers on L, M, W.
 - F1-10: `pb reset` + pair again on the same machine works; the old machine record is replaced.
-- F1-11: `pb service install/start/stop/restart/status/uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
+- F1-11: `pb install`, `pb daemon start/stop/restart/status` and `pb uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
 - F1-12: Console install dialog shows correct commands for every platform and live-updates when the machine connects.
 
 ### F2. Account and machines
@@ -695,7 +695,8 @@ parts (no per-role login lists, no conditions language).
   (terminal, exec, managed SSH, files: `usermachines.getMachineForCapability`) also checks the
   token's scope with one SQL function, `api_token_scope_allows`, over the scope's rows stored
   at token creation (machines by ID, tags and every-machine resolved per request, like policy
-  rules). Outside its scope a request is refused with `outside_token_scope`.
+  rules). A scoped token sees only what its scope covers (user decision 2026-12-22): anything else answers like a
+  thing that does not exist; an uncovered action on a machine it sees is refused with `outside_token_scope`.
 
 #### Evaluation (one function, server side)
 
@@ -811,7 +812,9 @@ JSON next to it. Unknown keys are errors. Full example and every field and error
 Owners and admins edit everything. A member who owns a personal machine shared into the team
 keeps today's right to set access for that machine: their save is accepted only if every rule
 it adds, removes or changes targets only their own machines and nothing else changes (the
-console's per-machine "Manage access" uses exactly this). Members read the policy and explain
+console's per-machine "Manage access" uses exactly this). Readers of the policy are owners, admins,
+auditors and those members; every other member sees only what they themselves can reach (user decision
+2026-12-22, as Tailscale's Member role), and explains
 their own access. In a personal workspace the owner edits everything.
 
 #### Versions, audit, rollback

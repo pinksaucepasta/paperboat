@@ -210,14 +210,14 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			}
 		})
 	}
-	// What a plain member's own lists leave out, search leaves out: another person's token, terminal and phone,
-	// and the previews and tunnels the policy keeps from them.
-	for _, kind := range []string{"api_token", "terminal", "phone", "preview", "tunnel"} {
+	// What a plain member's own lists leave out, search leaves out: another person's token, terminal, phone and
+	// recipe, and the previews, tunnels and service names the policy keeps from them.
+	for _, kind := range []string{"api_token", "terminal", "phone", "preview", "tunnel", "recipe", "port_name"} {
 		if others[kind] != nil {
 			t.Errorf("a member finds another person's %s: %v", kind, others[kind])
 		}
 	}
-	for _, kind := range []string{"recipe", "domain", "port_name"} {
+	for _, kind := range []string{"domain"} {
 		if !slices.Equal(others[kind], []string{shared[kind]}) {
 			t.Errorf("a member finds %v, want the team's %s", others[kind], kind)
 		}

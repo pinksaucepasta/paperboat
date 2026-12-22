@@ -131,8 +131,9 @@ type guardedNameClient interface {
 
 type CoordinatorConfig struct {
 	// ObserveServices sees every inventory and service list before it is applied: the LAN route table and the exit rule
-	// follow it at once, also when local names or listeners cannot be applied.
-	ObserveServices   func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string)
+	// follow it at once, also when local names or listeners cannot be applied. True refreshes the inventory: the exit
+	// nodes this account may use changed, and the menu bar app reads them from its snapshot.
+	ObserveServices   func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) bool
 	SocketAddress     string
 	NameClient        guardedNameClient
 	AccountID         string // the signed-in account this daemon serves; CLI requests must carry it

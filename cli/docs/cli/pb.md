@@ -56,7 +56,7 @@ pb [environment] [new] [flags]
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
 * [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb connect](pb_connect.md)	 - Open a terminal on a machine
-* [pb daemon](pb_daemon.md)	 - Paperboat endpoint daemon
+* [pb daemon](pb_daemon.md)	 - Take this machine online or offline and show Paperboat's state
 * [pb discover](pb_discover.md)	 - Find hosts on a machine's network to publish
 * [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
@@ -85,7 +85,7 @@ pb [environment] [new] [flags]
 * [pb rsync](pb_rsync.md)	 - Run rsync with Paperboat machine resolution
 * [pb scp](pb_scp.md)	 - Run scp with Paperboat machine resolution
 * [pb send](pb_send.md)	 - Send files or folders to a machine's Paperboat Inbox
-* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services: names for ports and LAN hosts of a machine
 * [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 * [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat

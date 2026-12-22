@@ -18,8 +18,11 @@ import (
 )
 
 // privateAccessPermission is the team machine capability that lets a member reach the machine's
-// private TCP services.
+// private TCP services, or one of its published services.
 const privateAccessPermission = "private_access"
+
+// exitNodePermission is the permission to use a machine offered as an exit node.
+const exitNodePermission = "exit_node"
 
 // managedSSHPermission is the team machine capability that lets a member open managed SSH to it.
 const managedSSHPermission = "managed_ssh"
@@ -49,8 +52,8 @@ type teamSharedMachines struct {
 const sharedMachinesMaxAge = 15 * time.Minute
 
 // join adds to the account's own machines every machine a team shared with this account together
-// with private access, so a permitted member reaches it by name and by its 127.100.x.y address
-// exactly like an own machine. A machine without that permission stays out of the topology: the
+// with private access or as an exit node, so a permitted member reaches it by name and by its 127.100.x.y address
+// exactly like an own machine. A machine without either permission stays out of the topology: the
 // server also refuses its flows, this keeps it from being offered at all. A failed lookup is
 // returned next to the machines still known, so own machines never go offline because of it.
 func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, scoped func(workspace string) (*api.Client, error)) ([]api.UserMachine, error) {
@@ -98,7 +101,9 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 			account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
 		}
 		var unavailable *api.WorkspaceAccessError
-		if err != nil && !errors.As(err, &unavailable) { // a team left since the lookup has no Inbox
+		var refused *api.APIError
+		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
+		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) {
 			return nil, fmt.Errorf("count Team Inbox requests of %q: %w", account.Workspaces[index].ID, err)
 		}
 	}
@@ -150,7 +155,7 @@ func mergeSharedMachines(own, shared []api.UserMachine) []api.UserMachine {
 	}
 	machines := slices.Clone(own)
 	for _, machine := range shared {
-		if known[machine.ID] || !slices.Contains(machine.Permissions, privateAccessPermission) {
+		if known[machine.ID] || !slices.Contains(machine.Permissions, privateAccessPermission) && !slices.Contains(machine.Permissions, exitNodePermission) {
 			continue
 		}
 		known[machine.ID] = true

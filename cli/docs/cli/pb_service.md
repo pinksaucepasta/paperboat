@@ -1,10 +1,12 @@
 ## pb service
 
-Publish Services, or take this machine online or offline and show the Paperboat service's state
+Publish Services: names for ports and LAN hosts of a machine
 
 ### Synopsis
 
-Publish and manage Services (names for ports and LAN hosts of a machine) with publish, ls, rename and unpublish. start, stop, restart and status ask the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status.
+Publish Services: names for ports and LAN hosts of a machine
+
+Publish and manage Services: names for ports and LAN hosts of a machine. Use publish, ls, rename and unpublish; ports adds or removes ports, and hosts lists what a published network contains.
 
 With --json, this command group lists its available commands.
 
@@ -36,9 +38,5 @@ pb service [flags]
 * [pb service ports](pb_service_ports.md)	 - Add or remove the ports of a published LAN service
 * [pb service publish](pb_service_publish.md)	 - Publish a port, a host or a subnet through a machine
 * [pb service rename](pb_service_rename.md)	 - Rename a published service
-* [pb service restart](pb_service_restart.md)	 - Restart Paperboat's connection and terminals host on this machine
-* [pb service start](pb_service_start.md)	 - Bring this machine online (undoes pb service stop)
-* [pb service status](pb_service_status.md)	 - Show whether Paperboat is running and online on this machine
-* [pb service stop](pb_service_stop.md)	 - Take this machine offline until pb service start; the service keeps running
 * [pb service unpublish](pb_service_unpublish.md)	 - Remove a published service
 

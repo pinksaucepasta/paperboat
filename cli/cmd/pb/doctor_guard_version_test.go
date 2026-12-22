@@ -67,7 +67,7 @@ func TestDoctorFailsWhileGuardProtectionIsMissing(t *testing.T) {
 	for _, reason := range []string{"protection rules missing, restore failed: pfctl failed", "restore failed:\npfctl output"} {
 		status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, TrustReady: true, DefaultBrowserDomain: "example.test", Protection: reason}
 		check := probeDoctorGuardVersion(withGuardStatus(status, nil))
-		if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "firewall rules are missing") || check.Fix != "pb service restart" || strings.Contains(check.Summary, "\n") {
+		if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "firewall rules are missing") || check.Fix != "pb daemon restart" || strings.Contains(check.Summary, "\n") {
 			t.Fatalf("missing protection %q: %+v", reason, check)
 		}
 		if !strings.Contains(reason, "\n") && !strings.Contains(check.Summary, reason) {

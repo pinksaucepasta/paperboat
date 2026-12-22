@@ -21,24 +21,17 @@ var (
 	adminCall = adminapi.Call
 )
 
-// ServiceCommand is `pb service`: start/stop take this machine online/offline (paperboatd starts or stops the host
-// child and remembers the choice; the service itself keeps running, like `tailscale down`), restart restarts the
-// host child, status asks paperboatd. The CLI no longer installs, starts or stops units: an administrator uses the
-// service manager for that, and the installer registers the one unit.
-func ServiceCommand() *cobra.Command { return serviceCommand() }
-func serviceCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "service", Short: "Publish Services, or take this machine online or offline and show the Paperboat service's state",
-		Long: "Publish and manage Services (names for ports and LAN hosts of a machine) with publish, ls, rename and unpublish. " +
-			"start, stop, restart and status ask the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its " +
-			"state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator " +
-			"runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status."}
-	cmd.AddCommand(
-		serviceOpCommand("start", "Bring this machine online (undoes pb service stop)", adminapi.OpOnline, "Paperboat started: this machine is online", true),
-		serviceOpCommand("stop", "Take this machine offline until pb service start; the service keeps running", adminapi.OpOffline, "Paperboat stopped: this machine is offline until `pb service start`", false),
+// lifecycleCommands are `pb daemon start|stop|restart|status`: start/stop take this machine online/offline (paperboatd
+// starts or stops the host child and remembers the choice; the service itself keeps running, like `tailscale down`),
+// restart restarts the host child, status asks paperboatd. The CLI does not install or stop units: an administrator
+// uses the service manager for that, and the installer registers the one unit.
+func lifecycleCommands() []*cobra.Command {
+	return []*cobra.Command{
+		daemonStartCommand(),
+		serviceOpCommand("stop", "Take this machine offline until pb daemon start; the service keeps running", adminapi.OpOffline, "Paperboat stopped: this machine is offline until `pb daemon start`", false),
 		serviceOpCommand("restart", "Restart Paperboat's connection and terminals host on this machine", adminapi.OpRestartHost, "Paperboat restarted", true),
 		serviceStatusCommand(),
-	)
-	return cmd
+	}
 }
 
 const serviceTimeout = 2*time.Minute + 30*time.Second
@@ -98,24 +91,26 @@ func waitHostReady(ctx context.Context) error {
 	}
 }
 
+// reportHostReady waits for the host; with --json a host that stays down is also reported as completed:false.
+func reportHostReady(ctx context.Context, cmd *cobra.Command, action string) error {
+	err := waitHostReady(ctx)
+	var degraded *ServiceDegraded
+	if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput && errors.As(err, &degraded) {
+		_ = writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": false, "degraded": degraded.Field}, "")
+	}
+	return err
+}
+
 func serviceOpCommand(action, short string, op adminapi.Op, message string, waitReady bool) *cobra.Command {
 	cmd := &cobra.Command{Use: action, Short: short, Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), serviceTimeout)
 		defer cancel()
-		do := adminDo
-		if op == adminapi.OpOnline {
-			do = AdminDoStarting // an administrator's systemctl/launchctl/SCM stop is undone too (P-14)
-		}
-		if _, err := do(ctx, adminapi.Request{Op: op}); err != nil {
+		if _, err := adminDo(ctx, adminapi.Request{Op: op}); err != nil {
 			return err
 		}
 		if waitReady {
-			if err := waitHostReady(ctx); err != nil {
-				var degraded *ServiceDegraded
-				if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput && errors.As(err, &degraded) {
-					_ = writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": false, "degraded": degraded.Field}, "")
-				}
+			if err := reportHostReady(ctx, cmd, action); err != nil {
 				return err
 			}
 		}
@@ -132,7 +127,7 @@ func serviceStatusCommand() *cobra.Command {
 		defer cancel()
 		status, err := AdminStatus(ctx)
 		if errors.Is(err, adminapi.ErrUnavailable) {
-			message := "the Paperboat service is not running on this computer; start it with `" + adminclient.StartCommand() + "`"
+			message := "the Paperboat service is not running on this computer; start it with `" + adminclient.StartCommand + "`"
 			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not-running", "running": false,
 				"message": message}, "Paperboat service status: not-running ("+message+")")
 		}
@@ -149,14 +144,14 @@ func serviceStatusCommand() *cobra.Command {
 	return cmd
 }
 
-// OwnerStoppedStatus is what `pb service status` and `pb doctor` print for a machine its owner took offline.
+// OwnerStoppedStatus is what `pb daemon status` and `pb doctor` print for a machine its owner took offline.
 const OwnerStoppedStatus = "offline (stopped by owner)"
 
 // StatusSentence is the one-line state of paperboatd's answer.
 func StatusSentence(status adminapi.Status) string {
 	switch {
 	case !status.Online:
-		return OwnerStoppedStatus + "; run `pb service start` to bring this machine back online"
+		return OwnerStoppedStatus + "; run `pb daemon start` to bring this machine back online"
 	case status.HostReady:
 		return "online and ready"
 	case status.HostRunning:

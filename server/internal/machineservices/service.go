@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
@@ -595,6 +596,13 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	if e != nil {
 		return nil, e
 	}
+	if token := auth.ScopedToken(ctx); token.Valid {
+		if granted, lan, e = tokenCoversTx(ctx, tx, token.String, candidates, granted, automaticPersonal, lan); e != nil {
+			return nil, e
+		}
+		// A scope covers no exit node (authorizeSDKService), and a deny names nothing to it.
+		automaticPersonal, exits, blocked = make([]bool, len(candidates)), nil, nil
+	}
 	out := []wire.Item{}
 	for index, i := range candidates {
 		allowed := []wire.PublishedPort{}
@@ -726,4 +734,32 @@ func NativeBrowserHostname(alias string, port int, baseDomain string) (string, e
 		return "", wire.ErrInvalid
 	}
 	return hostname, nil
+}
+
+// tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports and services.
+func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []wire.Item, granted map[machinePort]bool, automatic []bool, lan map[string][]wire.LANService) (map[machinePort]bool, map[string][]wire.LANService, error) {
+	covered, services := map[machinePort]bool{}, map[string][]wire.LANService{}
+	for index, i := range candidates {
+		for _, p := range i.Services {
+			key := machinePort{i.MachineID, int32(p.Port)}
+			if !granted[key] && !(automatic[index] && wire.AutomaticPort(p.Port)) {
+				continue
+			}
+			var yes bool
+			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows($1,$2,'private_access',$3)`, token, i.MachineID, p.Port).Scan(&yes); e != nil {
+				return nil, nil, e
+			}
+			covered[key] = yes
+		}
+		for _, l := range lan[i.MachineID] {
+			var yes bool
+			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows_service($1,$2,NULL)`, token, l.ID).Scan(&yes); e != nil {
+				return nil, nil, e
+			}
+			if yes {
+				services[i.MachineID] = append(services[i.MachineID], l)
+			}
+		}
+	}
+	return covered, services, nil
 }

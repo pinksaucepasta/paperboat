@@ -283,8 +283,9 @@ return `202` with a null descriptor (poll
 descriptor route). Stored sends return `202` with `stored:true` and a null
 descriptor. The `operation_id` idempotency key makes byte-identical retries
 return the same request. It needs the descriptor's `machines:connect` bearer
-scope and is refused for scoped API tokens and recipe sessions, like the inbox
-route it folds; error codes are the inbox and descriptor routes' own codes,
+scope and is refused for recipe sessions, like the inbox route it folds. A scoped
+API token may send from the machine it signed in on to its creator's own machines
+its scope gives `files` on, never to a teammate; error codes are the inbox and descriptor routes' own codes,
 except that an offline destination answers `409 machine_offline` (the send's
 offline grace waits on it) and the SDK limit answers `429 sdk_limit_reached`.
 

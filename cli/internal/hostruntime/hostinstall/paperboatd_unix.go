@@ -270,7 +270,7 @@ func hostReady(ctx context.Context) error {
 	return readyFrom(status)
 }
 
-// readyFrom: the host child answers, or the machine is switched off (`pb service stop`, signed out): paperboatd
+// readyFrom: the host child answers, or the machine is switched off (`pb daemon stop`, signed out): paperboatd
 // answering is then all an install can wait for, and installing over an offline machine must succeed.
 func readyFrom(status adminapi.Status) error {
 	if !status.HostReady && status.Online {

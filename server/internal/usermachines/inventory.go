@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -52,7 +53,7 @@ func (s *Service) ListInventory(ctx context.Context, account string, opts Invent
 			return nil, 0, false, err
 		}
 	}
-	items, total, err = s.inventoryFlights.do(ctx, inventoryKey{account: account, scoped: scoped, scope: scope, opts: opts.key()}, func(ctx context.Context) ([]UserMachine, int, error) {
+	items, total, err = s.inventoryFlights.do(ctx, inventoryKey{account: account, token: auth.ScopedToken(ctx).String, scoped: scoped, scope: scope, opts: opts.key()}, func(ctx context.Context) ([]UserMachine, int, error) {
 		return s.listInventory(ctx, account, opts)
 	})
 	if err != nil {
@@ -169,7 +170,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	// caller may not use for terminals (revoked, capability off) lists none instead of
 	// selecting ids it then cannot load (a revoked machine's daemon got 500s polling this).
 	var terminalAllowed bool
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'terminal')`, account, machineID).Scan(&terminalAllowed); err != nil {
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'terminal') AND ($3::text IS NULL OR paperboat.api_token_scope_sees($3,$2,ARRAY['terminal']))`, account, machineID, auth.ScopedToken(ctx)).Scan(&terminalAllowed); err != nil {
 		return nil, 0, err
 	}
 	if !terminalAllowed {
@@ -255,7 +256,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 // machines before any grant exists, so the machine they just added or moved can be found and given access.
 const teamManager = `EXISTS(SELECT 1 FROM teams mt JOIN team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))`
 
-// inventoryFilter is the machine list's authorization and filters ($1..$9) as a WITH clause and a FROM/WHERE
+// inventoryFilter is the machine list's authorization and filters ($1..$10) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
 	scoped, team := workspaceTeamArgument(ctx)
@@ -264,8 +265,8 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 		teamID = team.String
 	}
 	// The candidates are a set-based superset of every access rule below: own personal machines, machines owned by a
-	// team the account owns or administers (management), and team machines that a policy allow rule for one of the
-	// six capabilities may give the account (any role, account or group subject; denies left to the functions).
+	// team the account owns or administers (management), and team machines that a policy allow rule for a machine action
+	// or a service of the machine may give the account (any role, account or group subject; denies left to the functions).
 	// The access functions then decide each candidate. Without candidates they ran for every machine in the database
 	// (28 s at 5k machines); with all of a team's machines as candidates, the ones the account cannot use failed
 	// seven function calls each (1.5-4 s per list on production, the largest database load).
@@ -274,7 +275,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	with = `WITH rules AS (
  SELECT tm.team_id,r.policy_id,r.target_kind,r.target_id FROM team_members tm
  JOIN workspace_policies p ON p.team_id=tm.team_id
- JOIN workspace_policy_rules r ON r.policy_id=p.id AND NOT r.deny AND r.action IN ('terminal','exec','managed_ssh','files','preview_manage','tunnel_manage')
+ JOIN workspace_policy_rules r ON r.policy_id=p.id AND NOT r.deny AND r.action IN ('terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node','inspect','replay','recording_view')
  WHERE tm.account_id=$1 AND tm.active AND ($3::text IS NULL OR tm.team_id=$3) AND (r.subject_kind IN ('all','role') OR (r.subject_kind='account' AND r.subject_id=$1)
   OR (r.subject_kind='group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id=r.policy_id AND g.group_name=r.subject_id AND g.account_id=$1)))
 ), candidates AS (
@@ -284,10 +285,14 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
   JOIN user_machines m ON m.owner_team_id=t.team_id
  UNION SELECT b.resource_id FROM team_resource_bindings b WHERE $3::text IS NOT NULL AND b.team_id=$3 AND b.resource_kind='machine' AND b.active
   AND (b.owner_account=$1 OR ` + teamManager + `)
- UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=r.target_id WHERE r.target_kind='machine'
+ UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=r.target_id WHERE r.target_kind IN ('machine','machine_services')
  UNION SELECT b.resource_id FROM rules r JOIN workspace_policy_tags tg ON tg.policy_id=r.policy_id AND tg.tag=r.target_id
   JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=tg.machine_id WHERE r.target_kind='tag'
  UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active WHERE r.target_kind='all_machines'
+ UNION SELECT b.resource_id FROM rules r JOIN machine_port_names n ON n.id=r.target_id AND n.scope='machine'
+  JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active AND b.resource_id=n.machine_id WHERE r.target_kind='service'
+ UNION SELECT b.resource_id FROM rules r JOIN team_resource_bindings b ON b.team_id=r.team_id AND b.resource_kind='machine' AND b.active
+  WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND n.scope='machine')
 ) `
 	// The team branch is team_machine_capability_allowed's body: the binding once per machine, then the policy per
 	// capability (the private_access switch does not apply to these six). Nested in SQL functions, every call planned
@@ -296,20 +301,23 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	// the access functions on each before applying the candidate list (1 s per unscoped list on prod at ~300
 	// machines in total, 2026-11-12; the edges' and daemons' control calls queued behind it).
 	predicate = ` FROM (SELECT * FROM live_user_machines WHERE id IN (SELECT id FROM candidates) OFFSET 0) m WHERE (
- (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))))
+ (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))
+  OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($1,b.team_id,m.id))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM teams t JOIN team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
  AND ((m.owner_team_id=$3 AND machine_management_allowed($1,m.id)) OR (team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))
-  OR (team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR ` + teamManager + `)))))
+  OR (team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR ` + teamManager + `)) OR team_machine_reached($1,$3,m.id))))
  AND ($4='' OR position(lower($4) in lower(m.alias||' '||m.id||' '||coalesce((SELECT '127.100.'||(l.address_slot/256)||'.'||(l.address_slot%256)
   FROM control_sync_leases l WHERE l.account_id=$1 AND l.machine_id=m.id),'')))>0 OR lower(m.alias)=split_part(lower($4),'.',1))
  AND ($5='' OR m.state=$5)
  AND ($6='' OR ($6='mine' AND m.user_id=$1 AND m.owner_team_id IS NULL) OR ($6='shared' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL)) OR m.user_id=$6)
+ AND (($7='' AND $8='' AND $9='') OR machine_details_visible($1,m.id))
  AND ($7='' OR m.platform=$7)
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies p ON p.id=tg.policy_id
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
    OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
- AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source}
+ AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))
+ AND ($10::text IS NULL OR api_token_scope_sees($10,m.id,NULL))`
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source, auth.ScopedToken(ctx)}
 }

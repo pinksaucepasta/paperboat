@@ -2,10 +2,13 @@ package tray
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -128,10 +131,48 @@ func TestMenuRules(t *testing.T) {
 		"connected": IconConnected, "disconnected": IconOff, "connecting": IconConnecting, "reconnecting": IconConnecting,
 		"signed-out": IconAttention, "health-error": IconAttention, "update-rolled-back": IconAttention,
 		"update-available": IconUpdate, "updating": IconUpdate, "inbox": IconInbox, "not-running": IconOff,
+		// The demo's exit node has a request waiting in the Inbox too: the exit node is what the icon shows.
+		"exit-node": IconExit, "exit-node-offline": IconExitBlocked, "exit-node-withdrawn": IconExitBlocked,
+		"exit-node-unreadable": IconExitBlocked, "exit-node-other-proxy": IconAttention,
 	} {
 		if got := Build(states[name]).Icon; got != want {
 			t.Errorf("%s: icon %s, want %s", name, got, want)
 		}
+	}
+}
+
+// An exit node chosen while Paperboat does not carry traffic for this account is no exit node in use: the system proxy
+// is put back then. And the menu stays usable, and Windows' tooltip whole, with many machines and long names.
+func TestExitNodeMenuEdges(t *testing.T) {
+	for name, change := range map[string]func(*State){
+		"off": func(s *State) { s.Service = ServiceOff }, "starting": func(s *State) { s.Service = ServiceStarting },
+		"signed out": func(s *State) { s.SignedIn = false }, "another account": func(s *State) { s.Controls = false },
+	} {
+		s := DemoStates()["exit-node-offline"]
+		change(&s)
+		if menu := Build(s); menu.Icon == IconExit || menu.Icon == IconExitBlocked || strings.Contains(menu.Text(), "blocked") {
+			t.Errorf("%s: %s", name, menu.Text())
+		}
+	}
+	s := DemoStates()["exit-node"]
+	account := *s.Snapshot.Account
+	account.ExitNodes = nil
+	for i := range 40 {
+		account.ExitNodes = append(account.ExitNodes, localapi.ExitNode{ID: fmt.Sprintf("m_%02d", i), Name: fmt.Sprintf("%02d-", i) + strings.Repeat("x", 200), Online: true})
+	}
+	s.Snapshot.Account = &account
+	s.Exit.Selection.MachineID = "m_39"
+	menu := Build(s)
+	if item := exitNodeItem(s); len(item.Children) != 2+MaxMachines+2 || !item.Children[2+MaxMachines].Checked {
+		t.Errorf("%d rows, want None, %d machines, the chosen one and the rest counted:\n%s", len(item.Children), MaxMachines, menu.Text())
+	}
+	account.ExitNodes[39].Online = false
+	if tooltip := Build(s).Tooltip; len([]rune(tooltip)) > 127 {
+		t.Errorf("tooltip of %d characters", len([]rune(tooltip)))
+	}
+	s.Snapshot.Account, s.Exit = &localapi.AccountStatus{}, Exit{}
+	if text := Build(s).Text(); !strings.Contains(text, "No machine you may use is offered as an exit node") {
+		t.Errorf("no exit node to choose is not said:\n%s", text)
 	}
 }
 

@@ -153,7 +153,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 			} `json:"runtime_diagnostics"`
 			Update           *usermachines.UpdateObservation         `json:"update,omitempty"`
 			TerminalSessions []usermachines.TerminalStateObservation `json:"terminal_sessions,omitempty"`
-			// Offline is the machine's goodbye (`pb service stop`): it goes offline now, not after OfflineAfter.
+			// Offline is the machine's goodbye (`pb daemon stop`): it goes offline now, not after OfflineAfter.
 			Offline bool `json:"offline,omitempty"`
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))

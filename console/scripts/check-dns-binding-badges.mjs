@@ -101,7 +101,7 @@ let state = "healthy"
 const iso = new Date().toISOString()
 const workspaceDomain = () => make("WorkspaceDomain", {
   id: "wsd_000000000001", hostname: state === "notadded" ? "other.example.test" : HOST, workspace: "personal", state: "verified", observed_records: [], next_check_at: iso, last_checked_at: iso,
-  certificate: { state: "ready" }, used_by: [], created_at: iso, records: scenarios[state].records, dns_health: scenarios[state].health,
+  certificate: { state: "ready" }, used_by: [], used_by_others: 0, created_at: iso, records: scenarios[state].records, dns_health: scenarios[state].health,
 })
 const binding = { state: "ready", dns: { target: "t.example.test" }, certificate: { state: "ready" } }
 const answers = (path) => ({

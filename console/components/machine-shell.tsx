@@ -5,16 +5,18 @@ import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
 import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { reachLabel } from "@/lib/machine-reach"
 import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
 import { LoadError } from "@/components/load-error"
+import { MachineAddressStack } from "@/components/machine-address"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
+import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { PageTabs } from "@/components/page-tabs"
-import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -38,8 +40,8 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   const router = useRouter()
   const pathname = usePathname()
   const { data: machine, isPending, isError, error, refetch } = useMachine(machineId)
-  // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
+  const readTeams = useReadTeams()
   const me = useApiQuery(meQuery).data
   const personalOwner = useWorkspaceId() === "personal" && Boolean(me) && machine?.owner_account === me?.id
 
@@ -87,6 +89,32 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     )
   }
 
+  // Seen only through a rule for its ports, services or exit node: its name and those, and nothing else to open.
+  if (machine.reach) {
+    return (
+      <>
+        {header}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:pt-8">
+            <MachineTitle machine={machine} />
+            <dl className="flex flex-col gap-4 text-sm">
+              <div>
+                <dt className="text-muted-foreground">You may use</dt>
+                <dd>{reachLabel(machine.reach)}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Address</dt>
+                <dd>
+                  <MachineAddressStack machine={machine} />
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </>
+    )
+  }
+
   const content = (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
@@ -97,7 +125,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
           </div>
           <div className="flex gap-4">
             {personalOwner && (
-              <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
+              <Button variant="outline" size="lg" onPointerEnter={readTeams} onFocus={readTeams} onClick={() => setSharing(true)}>
                 <ShareNetworkIcon data-icon="inline-start" />
                 Share
               </Button>
@@ -115,7 +143,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     <MachineContext value={machine}>
       {header}
       <div className="min-h-0 flex-1">{content}</div>
-      <TeamsUpgradeDialog open={sharing} onOpenChange={setSharing} />
+      {personalOwner && <ShareMachineDialog machine={machine} open={sharing} onOpenChange={setSharing} />}
     </MachineContext>
   )
 }

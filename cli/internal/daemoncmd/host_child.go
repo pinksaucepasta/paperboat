@@ -382,7 +382,7 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 }
 
 // hostChildReady returns once the work socket listens, the machine is enrolled when an enrollment was offered, and
-// hostd serves when the machine is enrolled. The work socket alone is not ready: pb service restart returned while
+// hostd serves when the machine is enrolled. The work socket alone is not ready: pb daemon restart returned while
 // hostd still started (G-47 2026-12-17). Ready means serving from local state, never a control-plane answer, so a
 // restart in an outage is ready at once (systemd READY=1 once the service serves). A machine not yet paired has no
 // hostd until pb pair, so its work socket is all there is to wait for.

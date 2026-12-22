@@ -33,7 +33,7 @@ pb service ports [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services: names for ports and LAN hosts of a machine
 * [pb service ports add](pb_service_ports_add.md)	 - Make a published service open these ports
 * [pb service ports remove](pb_service_ports_remove.md)	 - Stop a published service opening these ports
 
