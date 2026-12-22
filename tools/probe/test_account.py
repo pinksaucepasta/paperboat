@@ -54,7 +54,7 @@ class Cleanup(unittest.TestCase):
 
         def pb(*args, **kwargs):
             calls.append(" ".join(args[:2]))
-            return (stop_rc, {}) if args[0] == "service" else (0, {"server_revocation": "complete"})
+            return (stop_rc, {}) if args[0] == "daemon" else (0, {"server_revocation": "complete"})
         def runner(*args, **kwargs):
             calls.append("sweep")
             return mock.Mock(returncode=0)

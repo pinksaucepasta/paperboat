@@ -220,7 +220,9 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := apiTokenPrincipal(r); ok {
-			next.ServeHTTP(w, r)
+			if hideOutOfScope(w, r, machines, "") {
+				next.ServeHTTP(w, r)
+			}
 			return
 		}
 		if token, ok := bearerToken(r); ok {
@@ -238,8 +240,10 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 				return
 			}
 			bindSupportOwner(r.Context(), client.User.ID)
-			ctx := clientContext(r.Context(), client)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			r = r.WithContext(clientContext(r.Context(), client))
+			if hideOutOfScope(w, r, machines, client.MachineID) {
+				next.ServeHTTP(w, r)
+			}
 			return
 		}
 		if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
@@ -271,8 +275,10 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 			return
 		}
 		bindSupportOwner(r.Context(), client.User.ID)
-		ctx := clientContext(r.Context(), client)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		r = r.WithContext(clientContext(r.Context(), client))
+		if hideOutOfScope(w, r, machines, client.MachineID) {
+			next.ServeHTTP(w, r)
+		}
 	})
 }
 
@@ -361,6 +367,9 @@ func unsafeMethod(method string) bool {
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
 		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
+		if client.APITokenScoped {
+			ctx = auth.WithScopedToken(ctx, client.APITokenID)
+		}
 	}
 	if client.RecipeID != "" {
 		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)

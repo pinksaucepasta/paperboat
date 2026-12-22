@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -41,7 +42,7 @@ func (s *Service) ListInventory(ctx context.Context, account string, opts Invent
 			return nil, 0, false, err
 		}
 	}
-	items, total, err = s.inventoryFlights.do(ctx, inventoryKey{account: account, scoped: scoped, scope: scope, opts: opts.key()}, func(ctx context.Context) ([]UserMachine, int, error) {
+	items, total, err = s.inventoryFlights.do(ctx, inventoryKey{account: account, token: auth.ScopedToken(ctx).String, scoped: scoped, scope: scope, opts: opts.key()}, func(ctx context.Context) ([]UserMachine, int, error) {
 		return s.listInventory(ctx, account, opts)
 	})
 	if err != nil {
@@ -158,7 +159,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	// caller may not use for terminals (revoked, capability off) lists none instead of
 	// selecting ids it then cannot load (a revoked machine's daemon got 500s polling this).
 	var terminalAllowed bool
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'terminal')`, account, machineID).Scan(&terminalAllowed); err != nil {
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'terminal') AND ($3::text IS NULL OR paperboat.api_token_scope_sees($3,$2,ARRAY['terminal']))`, account, machineID, auth.ScopedToken(ctx)).Scan(&terminalAllowed); err != nil {
 		return nil, 0, err
 	}
 	if !terminalAllowed {
@@ -244,7 +245,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 // machines before any grant exists, so the machine they just added or moved can be found and given access.
 const teamManager = `EXISTS(SELECT 1 FROM teams mt JOIN team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))`
 
-// inventoryFilter is the machine list's authorization and filters ($1..$9) as a WITH clause and a FROM/WHERE
+// inventoryFilter is the machine list's authorization and filters ($1..$10) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
 	scoped, team := workspaceTeamArgument(ctx)
@@ -305,6 +306,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
    OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
- AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source}
+ AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))
+ AND ($10::text IS NULL OR api_token_scope_sees($10,m.id,NULL))`
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source, auth.ScopedToken(ctx)}
 }

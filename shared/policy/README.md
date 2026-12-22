@@ -263,11 +263,18 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
-  it) reads as the creator, except search, which is refused; machine actions (terminal, exec,
-  managed SSH, files, the Inbox included) are checked against the scope (`outside_token_scope`);
-  other changes are refused, except the policy's
-  explain/validate, revoking API tokens and the connection plumbing pb needs (including the
-  session's own E2EE endpoint certificate). No request made
+  it) sees only what its scope covers. The lists of machines, terminals, previews, tunnels, services,
+  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
+  lists none. Anything outside the scope answers on every route like a thing that does not exist.
+  A machine is seen when any entry covers something on it (itself, a tag, a service of it); a
+  terminal with `terminal`, a recording with `recording_view`, a preview or tunnel when named or
+  with `preview_manage`/`tunnel_manage`, `inspect` or `replay` on its machine. On a machine it sees,
+  an action the scope leaves out is refused with `outside_token_scope`, and so is every read that a
+  scope cannot narrow: search, the policy, teams, recipes, activity, flows, usage, billing, domains,
+  favorites, on-demand policies, config sync and the counts over all machines. ENV needs an `env:`
+  entry. Changes other than machine actions are refused, except revoking API tokens and the
+  connection plumbing pb needs (including the session's own E2EE endpoint certificate). A pb session
+  always sees the machine it signed in on. No request made
   with an API token, directly or through its session, can create an API token (403 `forbidden`).
 - `POST /v1/auth/api-token-sessions` (bearer: the API token) `{"client_label", "device_type":
   "desktop|server|container", "os"}` returns a CLI token set for a session of the creator that

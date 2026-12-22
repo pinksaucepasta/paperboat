@@ -5,13 +5,41 @@ import (
 	"testing"
 )
 
-// A scoped API token reads as its creator, but changes only what its scope is checked on.
+// A scoped API token reads and changes only what its scope is checked on; a route nobody listed is refused.
 func TestScopedTokenRoute(t *testing.T) {
 	for _, c := range []struct {
 		method, path string
 		want         bool
 	}{
-		{"GET", "/v1/favorites", true},
+		{"GET", "/v1/favorites", false},
+		{"GET", "/v1/a-route-added-later", false},
+		{"GET", "/v1/machines/m1", true},
+		{"GET", "/v1/machines/running-counts", false},
+		{"GET", "/v1/machines/overview", false},
+		{"GET", "/v1/machines/update-summary", false},
+		{"GET", "/v1/terminal-sessions", true},
+		{"GET", "/v1/terminal-sessions/s1/browser-access-policy", false},
+		{"GET", "/v1/previews", true},
+		{"GET", "/v1/tunnels/t1/routes", true},
+		{"GET", "/v1/services", true},
+		{"GET", "/v1/machine-services", true},
+		{"GET", "/v1/apps", true},
+		{"GET", "/v1/teams/acme/recordings", true},
+		{"GET", "/v1/teams", false},
+		{"GET", "/v1/teams/acme", false},
+		{"GET", "/v1/teams/acme/machines", false},
+		{"GET", "/v1/workspaces/acme/policy", false},
+		{"GET", "/v1/workspaces/acme/tags", false},
+		{"GET", "/v1/workspaces/acme/recipes", false},
+		{"GET", "/v1/workspaces/acme/api-tokens", true},
+		{"GET", "/v1/activity", false},
+		{"GET", "/v1/flows", false},
+		{"GET", "/v1/usage", false},
+		{"GET", "/v1/domains", false},
+		{"GET", "/v1/lazy-policies", false},
+		{"GET", "/v1/app-deliveries", false},
+		{"GET", "/v1/team-inbox/requests", false},
+		{"GET", "/v1/auth/cli-client-sessions", false},
 		{"GET", "/v1/machines", true},
 		{"GET", "/v1/search", false},
 		{"HEAD", "/v1/search", false},
@@ -27,7 +55,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"POST", "/v1/machines/m1/ssh-certificate", true},
 		{"POST", "/v1/machines/m1/ssh-descriptor", true},
 		{"PUT", "/v1/ssh/client-keys/abc", false},
-		{"POST", "/v1/workspaces/acme/policy/explain", true},
+		{"POST", "/v1/workspaces/acme/policy/explain", false},
 		{"POST", "/v1/auth/api-token-sessions", true},
 		{"PUT", "/v1/workspaces/acme/policy", false},
 		{"PUT", "/v1/favorites", false},

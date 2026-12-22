@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -150,11 +151,11 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	}
 	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
 	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
- AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
+ AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND $6::text IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT `+appColumns+`,s.total FROM (
  SELECT *,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) s`+appWaiting+`
  WHERE $3::text IS NULL OR s.k COLLATE "C" < $3::text COLLATE "C" OR (s.k=$3::text AND s.id>$4::text)
- ORDER BY s.k COLLATE "C" DESC,s.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
+ ORDER BY s.k COLLATE "C" DESC,s.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1, auth.ScopedToken(ctx))
 	if err != nil {
 		return nil, 0, nil, err
 	}

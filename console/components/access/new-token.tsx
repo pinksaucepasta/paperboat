@@ -228,7 +228,7 @@ function Block({
 
 const modes = [
   { mode: "full", title: "Full access", detail: "Everything you can do in this workspace." },
-  { mode: "custom", title: "Custom", detail: "Only the machines and permissions you choose." },
+  { mode: "custom", title: "Custom", detail: "Sees and uses only the machines and permissions you choose." },
 ] as const
 
 function ModeChoice({ value, onChange }: { value: Mode | null; onChange: (mode: Mode) => void }) {

@@ -15,7 +15,7 @@ test("a policy the server saved itself (no updated_by) has no author instead of 
 })
 
 test("what a member can reach is one row per target, and the machines among them name a token's scope", () => {
-  const row = (target: string, action: string, ports?: string) => ({ subject: "user:a@b.c", target, action, ports, reason: "rule" })
+  const row = (target: string, action: string, ports?: string) => ({ subject: "user:a@b.c", target, action, ports, reason: "rule" as const })
   const access = [row("machine:db", "exec"), row("machine:db", "exec"), row("machine:db", "private_access", "80,443"), row("service:nas/files", "private_access"), row("env:team", "env_read")]
   expect(reachableTargets(access)).toEqual([
     { target: "db", actions: [{ action: "exec", ports: undefined }, { action: "private_access", ports: "80,443" }] },

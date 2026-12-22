@@ -695,7 +695,8 @@ parts (no per-role login lists, no conditions language).
   (terminal, exec, managed SSH, files: `usermachines.getMachineForCapability`) also checks the
   token's scope with one SQL function, `api_token_scope_allows`, over the scope's rows stored
   at token creation (machines by ID, tags and every-machine resolved per request, like policy
-  rules). Outside its scope a request is refused with `outside_token_scope`.
+  rules). A scoped token sees only what its scope covers (user decision 2026-12-22): anything else answers like a
+  thing that does not exist; an uncovered action on a machine it sees is refused with `outside_token_scope`.
 
 #### Evaluation (one function, server side)
 
