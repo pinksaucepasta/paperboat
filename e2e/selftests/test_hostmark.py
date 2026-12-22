@@ -259,14 +259,14 @@ class MacScripts(unittest.TestCase):
         (self.root / 'usr/local/bin').mkdir(parents=True)
         (self.root / 'usr/local/bin/pb').symlink_to('/nowhere')
         (self.root / 'Library/Application Support/Paperboat').mkdir(parents=True)
-        self.log.write_text('service state: com.pinksaucepasta.paperboat.hostd.x spawned\n')
+        self.log.write_text('service state: paperboatd spawned\n')
         found = hostmark.evidence(self.device())
         self.assertEqual(found, [f'{self.home}/Paperboat', f'{self.root}/usr/local/bin/pb',
                                  f'{self.root}/Library/Application Support/Paperboat',
                                  'launchd.log names a Paperboat service'])
 
     def test_a_rotated_service_log_counts(self):
-        Path(f'{self.log}.1').write_text('com.pinksaucepasta.paperboat.supervisor exited\n')
+        Path(f'{self.log}.1').write_text('paperboatd exited\n')
         self.assertEqual(hostmark.evidence(self.device()), ['launchd.log names a Paperboat service'])
 
     def test_a_sudo_that_fails_or_a_missing_service_log_is_unreadable_not_fresh(self):

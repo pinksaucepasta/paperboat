@@ -16,7 +16,8 @@ prints this help.`,
   pb machine revoke old-laptop`},
 	"pb machine list": {
 		Long: `List your machines, phones included, online ones first, one per line: name,
-state, operating system, owner (personal or team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
+machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 
@@ -27,7 +28,8 @@ With --json the output is {"version", "machines", "total"}.`,
   pb machine list --state offline --json`},
 	"pb ls": {
 		Long: `The same as pb machine list. List your machines, phones included, online ones first, one per line: name,
-state, operating system, owner (personal or team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
+machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 

@@ -21,15 +21,22 @@ func tunnelAddress(tunnel api.Tunnel) string {
 	return tunnel.StableEndpoint
 }
 
-func writeTunnelTable(writer io.Writer, items []api.Tunnel) error {
+// writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
+func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	if len(items) == 0 {
 		_, err := io.WriteString(writer, "No tunnels. Make one with pb tunnel create web 3000.\n")
 		return err
 	}
 	table := tabwriter.NewWriter(writer, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "NAME\tLINK\tACCESS\tSTATE\tID")
+	line := func(id string, cells ...string) {
+		if withID {
+			cells = append(cells, id)
+		}
+		fmt.Fprintln(table, strings.Join(cells, "\t"))
+	}
+	line("ID", "NAME", "LINK", "ACCESS", "STATE")
 	for _, item := range items {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState, item.ID)
+		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState)
 	}
 	return table.Flush()
 }
@@ -57,7 +64,7 @@ func tunnelListCommand() *cobra.Command {
 		if jsonOut, _ := command.Flags().GetBool("json"); jsonOut {
 			return tunnelOutput(command, out, "")
 		}
-		if err := writeTunnelTable(command.OutOrStdout(), out.Items); err != nil {
+		if err := writeTunnelTable(command.OutOrStdout(), out.Items, false); err != nil {
 			return err
 		}
 		writePageTotal(command.ErrOrStderr(), len(out.Items), out.Total, "tunnels")
@@ -89,7 +96,7 @@ func tunnelShowCommand() *cobra.Command {
 		if jsonOutputRequested(command) {
 			return tunnelOutput(command, out, "")
 		}
-		return writeTunnelTable(command.OutOrStdout(), []api.Tunnel{out})
+		return writeTunnelTable(command.OutOrStdout(), []api.Tunnel{out}, true)
 	})
 	tunnelJSONFlag(command)
 	return command

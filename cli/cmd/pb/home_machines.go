@@ -389,11 +389,7 @@ func machineStatusSummary(machine api.UserMachine) string {
 	if machine.CanManage {
 		return machineAvailabilityLabel(machine)
 	}
-	allowed := firstNonEmpty(strings.ReplaceAll(strings.Join(machine.Permissions, ", "), "_", " "), "nothing")
-	if machine.Reach != nil {
-		allowed = machine.Reach.String()
-	}
-	return machineAvailabilityLabel(machine) + " · you may use: " + allowed
+	return machineAvailabilityLabel(machine) + " · you may use: " + machineAccessLabel(machine, false)
 }
 
 func machineAvailabilityLabel(machine api.UserMachine) string {
@@ -408,17 +404,12 @@ func machineAvailabilityLabel(machine api.UserMachine) string {
 	}
 }
 
-// machineListState is the STATE column of the machine lists: an offline machine that is allowed to
-// sleep says so, because that is the likely reason it is unreachable.
+// machineListState is the STATE column of the machine lists.
 func machineListState(machine api.UserMachine) string {
 	if machine.Online {
 		return "online"
 	}
-	state := machine.State
-	if machine.Availability.DesiredMode == "allow_sleep" && machine.Phone == nil && state != "revoked" && state != "deleted" {
-		return "offline (allowed to sleep)"
-	}
-	return state
+	return machine.State
 }
 
 func machineDisplayTitle(machine api.UserMachine, currentMachineID string) string {

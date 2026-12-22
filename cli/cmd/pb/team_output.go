@@ -30,9 +30,9 @@ func writeTeamList(out io.Writer, teams []api.Team) error {
 		return err
 	}
 	return writeColumns(out, func(w io.Writer) {
-		fmt.Fprintln(w, "TEAM\tNAME\tYOUR ROLE\tMEMBERS\tMACHINES\tSTATE")
+		fmt.Fprintln(w, "NAME\tYOUR ROLE\tMEMBERS\tMACHINES\tSTATE\tID")
 		for _, team := range teams {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%s\n", team.TeamID, firstNonEmpty(team.Name, team.TeamID), firstNonEmpty(team.MyRole, "member"), team.MemberCount, team.MachineCount, teamState(team))
+			fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\t%s\n", firstNonEmpty(team.Name, team.TeamID), firstNonEmpty(team.MyRole, "member"), team.MemberCount, team.MachineCount, teamState(team), team.TeamID)
 		}
 	})
 }

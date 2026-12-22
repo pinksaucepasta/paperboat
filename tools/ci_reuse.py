@@ -74,8 +74,8 @@ PACKAGE_KEYS = {
              Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
     # tools/e2e/run.sh:51 builds pb, :54 the server's test binary
     "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
-    # test_ssh_mac_rows.py:142 reads cli/cmd/pb/ssh_command.go; the other smoke tests read no Go file
-    "smoke": ((), ("cli/cmd/pb/ssh_command.go",), None),
+    # test_ssh_mac_rows.py reads these; the other smoke tests read no Go file
+    "smoke": ((), ("cli/cmd/pb/ssh_command.go", "cli/internal/hostruntime/service/service.go", "cli/internal/hostruntime/hostinstall/tray_darwin.go"), None),
     # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
     "package": ((Build("cli", ("./cmd/pb",), ALL_PB), Build("cli", ("./tools/mkwinres",), (("linux", "amd64"), ("windows", "amd64")))), (), None),
     # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli

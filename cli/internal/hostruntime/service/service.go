@@ -9,12 +9,8 @@ import (
 )
 
 const (
-	Label         = "com.pinksaucepasta.paperboat.runtime-host"
-	ConfigLabel   = "com.pinksaucepasta.paperboat.runtime-config"
-	ConfigUnit    = "paperboat-runtime-config.service"
-	DaemonLabel   = "com.pinksaucepasta.paperboatd"
-	ConfigKind    = "config"
-	DaemonKind    = "daemon"
+	// DaemonLabel is the macOS LaunchDaemon label.
+	DaemonLabel   = "paperboatd"
 	UpgradeReload = "reload_only"
 )
 
@@ -29,7 +25,6 @@ type Controller interface {
 }
 type Config struct {
 	Platform    string
-	Kind        string
 	ConfigRoot  string
 	Executable  string
 	User        string
@@ -52,9 +47,6 @@ type Installer struct {
 }
 
 func New(config Config) (*Installer, error) {
-	if config.Kind != ConfigKind && config.Kind != DaemonKind {
-		return nil, ErrInvalidDefinition
-	}
 	if config.AccountReadableDefinition && config.Platform == "windows" {
 		return nil, ErrInvalidDefinition
 	}
@@ -73,21 +65,13 @@ func New(config Config) (*Installer, error) {
 	var path string
 	switch config.Platform {
 	case "darwin":
-		label := ConfigLabel
-		if config.Kind == DaemonKind {
-			label = DaemonLabel
-		}
-		path = filepath.Join(config.ConfigRoot, "Library", "LaunchDaemons", label+".plist")
+		path = filepath.Join(config.ConfigRoot, "Library", "LaunchDaemons", DaemonLabel+".plist")
 	case "linux":
-		unit := ConfigUnit
-		if config.Kind == DaemonKind {
-			unit = "paperboatd.service"
-		}
-		path = filepath.Join(config.ConfigRoot, "etc", "systemd", "system", unit)
+		path = filepath.Join(config.ConfigRoot, "etc", "systemd", "system", PaperboatdSystemdUnit)
 		// Without systemd (a container) the operator's own process runs the declaration (DetachedController), so it
 		// is written under that account's home, where the account can write it.
 		if _, detached := config.Controller.(interface{ detachedDeclaration() }); detached {
-			path = filepath.Join(config.ConfigRoot, ".config", "systemd", "user", unit)
+			path = filepath.Join(config.ConfigRoot, ".config", "systemd", "user", PaperboatdSystemdUnit)
 		}
 	default:
 		return nil, ErrUnsupportedPlatform

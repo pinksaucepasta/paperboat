@@ -4,7 +4,7 @@ List durable tunnels
 
 ### Synopsis
 
-List durable tunnels you can see: name, link, access, state and ID. Filter with --q
+List durable tunnels you can see: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
 --cursor and --limit (1-200, default 100). Previews are in pb preview list.
 

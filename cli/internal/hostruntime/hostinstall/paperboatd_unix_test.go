@@ -361,11 +361,11 @@ func TestFailedReinstallRestoresThePreviousFiles(t *testing.T) {
 
 func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	h, commands := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "/bin/launchctl bootout system/com.pinksaucepasta.paperboatd|/bin/launchctl enable system/com.pinksaucepasta.paperboatd|/bin/launchctl bootstrap system " + h.unitPath
+	want := "/bin/launchctl bootout system/paperboatd|/bin/launchctl enable system/paperboatd|/bin/launchctl bootstrap system " + h.unitPath
 	if strings.Join(*commands, "|") != want {
 		t.Fatalf("commands %q", *commands)
 	}
@@ -442,10 +442,10 @@ func TestReinstallKeepsTheOwnersDisable(t *testing.T) {
 		}
 		joined := strings.Join(*commands, "|")
 		restart := map[string]string{"linux": "systemctl restart paperboatd.service", "darwin": "/bin/launchctl bootstrap system " + h.unitPath}[test.platform]
-		enable := map[string]string{"linux": "systemctl enable paperboatd.service", "darwin": "/bin/launchctl enable system/com.pinksaucepasta.paperboatd"}[test.platform]
+		enable := map[string]string{"linux": "systemctl enable paperboatd.service", "darwin": "/bin/launchctl enable system/paperboatd"}[test.platform]
 		last := (*commands)[len(*commands)-1]
 		if strings.Contains(joined, enable) != test.enables || !strings.Contains(joined, restart) ||
-			(last == "/bin/launchctl disable system/com.pinksaucepasta.paperboatd") != test.redisable {
+			(last == "/bin/launchctl disable system/paperboatd") != test.redisable {
 			t.Fatalf("%+v: commands %q", test, *commands)
 		}
 	}
@@ -480,7 +480,7 @@ func TestUninstallRemovesExactlyTheOwnedPaths(t *testing.T) {
 	for platform, want := range map[string][]string{
 		"linux": {"systemctl is-enabled --quiet paperboatd.service", "systemctl disable paperboatd.service",
 			"systemctl stop paperboatd.service", "systemctl daemon-reload"},
-		"darwin": {"/bin/launchctl bootout system/com.pinksaucepasta.paperboatd"},
+		"darwin": {"/bin/launchctl bootout system/paperboatd"},
 	} {
 		t.Run(platform, func(t *testing.T) { uninstallRemovesExactlyTheOwnedPaths(t, platform, want) })
 	}
@@ -489,7 +489,7 @@ func TestUninstallRemovesExactlyTheOwnedPaths(t *testing.T) {
 func uninstallRemovesExactlyTheOwnedPaths(t *testing.T, platform string, want []string) {
 	h, commands := testHost(t, platform)
 	if platform == "darwin" {
-		h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+		h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	}
 	outside := installed(t, h)
 	*commands = nil
@@ -938,7 +938,7 @@ func TestInstallRefusesABinaryFolderOthersCanWrite(t *testing.T) {
 // folder is created; an older pb copied there is replaced; uninstall removes the link only while it is ours.
 func TestDarwinInstallLinksTheCommandToTheServiceBinary(t *testing.T) {
 	h, _ := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	h.binary = filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library", "Paperboat", "bin", "pb")
 	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
 	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
@@ -986,7 +986,7 @@ func TestDarwinInstallLinksTheCommandToTheServiceBinary(t *testing.T) {
 
 func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing.T) {
 	h, _ := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	top := filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library")
 	h.binary = filepath.Join(top, "Paperboat", "bin", "pb")
 	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")

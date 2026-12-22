@@ -4,6 +4,7 @@ import subprocess
 import unittest
 from unittest import mock
 
+import mac_names
 import ssh_mac_rows
 import ssh_windows_target
 
@@ -15,8 +16,15 @@ def mac(script, timeout=120):
     if 'pgrep' in script:
         return '555 888 999\n'
     if 'launchctl print' in script:
-        return 'system/com.pinksaucepasta.paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
+        return 'system/paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
     return ''
+
+
+class MacNames(unittest.TestCase):
+    def test_the_scripts_use_the_products_names(self):
+        host = pathlib.Path(__file__).resolve().parents[2] / 'cli/internal/hostruntime'
+        self.assertRegex((host / 'service/service.go').read_text(), rf'DaemonLabel\s+= "{mac_names.DAEMON}"')
+        self.assertRegex((host / 'hostinstall/tray_darwin.go').read_text(), rf'trayDarwinLabel\s+= "{mac_names.MENU}"')
 
 
 class DaemonSelection(unittest.TestCase):

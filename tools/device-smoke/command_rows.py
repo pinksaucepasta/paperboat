@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 
+import mac_names
 import winhost
 
 ACCESS_ROWS = {'C002', 'C124', 'C125', 'C126', 'C139', 'C141'}
@@ -83,7 +84,7 @@ def daemon_unit_text():
     if DEVICE:  # the daemon's service command line, e.g. "pb.exe daemon __runtime-local-daemon ..."
         return ' '.join(item['PathName'] or '' for item in DEVICE.service_paths('Paperboat'))
     if DARWIN:
-        return sh('sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd')[1]
+        return sh('sudo', '-n', 'launchctl', 'print', 'system/' + mac_names.DAEMON)[1]
     return sh('systemctl', 'cat', 'paperboatd')[1]
 
 
