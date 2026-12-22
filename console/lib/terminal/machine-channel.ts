@@ -62,13 +62,13 @@ export function machineChannels(steps: {
   }
 
   /** Runs `use` on the machine's connection, opening it when there is none. */
-  async function on<T>(machineId: string, workspace: string, use: (browser: BrowserTerminalAPI, connection: string) => Promise<T>): Promise<T> {
+  async function on<T>(machineId: string, workspace: string, run: (browser: BrowserTerminalAPI, connection: string) => Promise<T>): Promise<T> {
     const channel = await take(machineId, workspace)
     channel.users++
     clearTimeout(channel.idle)
     try {
       const connection = await channel.connection
-      return await use(await steps.load(), connection)
+      return await run(await steps.load(), connection)
     } catch (error) {
       if (error instanceof ChannelClosed) drop(machineId, channel)
       throw error

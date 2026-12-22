@@ -3,7 +3,7 @@
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
-// pages), "large" (1000 machines, terminals, files and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
+// pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
 // at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
@@ -742,7 +742,6 @@ const manyRecordings = spread(recordings, 72, (row, i) => ({
   id: `${row.id}_${i}`,
   machine_name: longName(row.machine_name, i),
 }))
-const manyFiles = spread(files, 60, (row, i) => ({ id: `${row.id}_${i}`, name: `${long}-${i}-${row.name}` }))
 
 // Rows for measuring: 1000 of everything a list can hold, with ordinary names.
 const thousand = (rows, change) => spread(rows, 1000, (row, i) => ({ id: `${row.id}_${i}`, ...change?.(row, i) }))
@@ -758,7 +757,6 @@ const large = {
   })),
   terminals: thousand(openTerminals, (row, i) => ({ name: `${row.name} ${i}` })),
   recordings: thousand(recordings),
-  files: thousand(files, (row, i) => ({ name: `${i}-${row.name}` })),
 }
 
 /** One page of rows by offset or by cursor, whichever the caller used. */

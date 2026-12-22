@@ -419,7 +419,7 @@ export function TerminalRoom({
             onLeave={{ label: "All terminals", action: () => router.push("/terminals") }}
             className="flex-1"
           />
-          <StatusLine session={session} connection={connection} theme={theme} />
+          <StatusLine connection={connection} theme={theme} />
         </div>
         {peopleOpen && (
           <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />
@@ -446,15 +446,7 @@ export function TerminalRoom({
  * One quiet line under the terminal, in its colours: where the shell is and what's running,
  * and the encryption. State and role appear only when they matter: a problem, or watch-only.
  */
-function StatusLine({
-  session,
-  connection,
-  theme,
-}: {
-  session: TerminalSession
-  connection: TerminalConnection
-  theme: TerminalTheme
-}) {
+function StatusLine({ connection, theme }: { connection: TerminalConnection; theme: TerminalTheme }) {
   const { phase, role, connectedEdge, title, details } = connection
   const live = phase === "attached"
   const problem =
