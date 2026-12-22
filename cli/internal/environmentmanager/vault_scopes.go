@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -47,7 +48,31 @@ func newVaultOperationID() (string, error) {
 	return "operation_" + id.String(), nil
 }
 func vaultEncoded(raw []byte) string { return base64.RawURLEncoding.EncodeToString(raw) }
-func (v PasswordVault) withVaultKeys(ctx context.Context, fn func(*config.PasswordVaultRecord, *environmente2ee.VaultKeys, VaultDataClient) error) (resultErr error) {
+
+// maximumTogether is how many requests one ENV operation has open at once.
+const maximumTogether = 8
+
+// together runs every function, at most maximumTogether at a time, and returns when all have ended.
+func together(runs []func()) {
+	var running sync.WaitGroup
+	slots := make(chan struct{}, maximumTogether)
+	for _, run := range runs {
+		slots <- struct{}{}
+		running.Go(func() {
+			defer func() { <-slots }()
+			run()
+		})
+	}
+	running.Wait()
+}
+
+func (v PasswordVault) withVaultKeys(ctx context.Context, fn func(*config.PasswordVaultRecord, *environmente2ee.VaultKeys, VaultDataClient) error) error {
+	return v.withVaultKeysBeside(ctx, nil, fn)
+}
+
+// withVaultKeysBeside makes the reads beside needs while the server is asked for the vault's head. fn runs after all of
+// them, and only when that head is the one held here: what was read is used for nothing otherwise.
+func (v PasswordVault) withVaultKeysBeside(ctx context.Context, beside func(VaultDataClient), fn func(*config.PasswordVaultRecord, *environmente2ee.VaultKeys, VaultDataClient) error) (resultErr error) {
 	unlock, err := v.lock()
 	if err != nil {
 		return err
@@ -73,7 +98,12 @@ func (v PasswordVault) withVaultKeys(ctx context.Context, fn func(*config.Passwo
 	if len(local.Payload) == 0 {
 		return ErrVaultLocked
 	}
-	head, _, err := v.current(ctx)
+	var head environmente2ee.VaultHead
+	reads := []func(){func() { head, _, err = v.current(ctx) }}
+	if beside != nil {
+		reads = append(reads, func() { beside(c) })
+	}
+	together(reads)
 	if err != nil {
 		return err
 	}

@@ -84,8 +84,8 @@ func (v PasswordVault) readScopeRecords(ctx context.Context, keys *env.VaultKeys
 	return values, result.Records, nil
 }
 
-func (v PasswordVault) ensureRecordAnchor(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient, kind, owner, machine string) (env.VaultScope, error) {
-	state, err := readScopedVaultSource(ctx, c, v.scopeWorkspace(kind, owner), kind, owner, machine)
+// ensureRecordAnchor checks the scope the server answered (state, err), or creates it when the server has none.
+func (v PasswordVault) ensureRecordAnchor(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, state api.VaultScopeState, err error, kind, owner, machine string) (env.VaultScope, error) {
 	if err == nil {
 		scope, err := api.DecodeVaultScope(state)
 		if err != nil {
@@ -134,17 +134,37 @@ func (v PasswordVault) SetScopeVariable(ctx context.Context, kind, owner, machin
 
 // SetScopeVariables sets every name in one write: all of them or none.
 func (v PasswordVault) SetScopeVariables(ctx context.Context, kind, owner, machine string, values map[string][]byte) error {
-	if len(values) == 0 {
-		return env.ErrInvalid
-	}
-	return v.mutateScopeRecords(ctx, kind, owner, machine, values, false)
+	_, _, err := v.changeScopeRecords(ctx, kind, owner, machine, values, false, false)
+	return err
 }
 func (v PasswordVault) RemoveScopeVariable(ctx context.Context, kind, owner, machine, name string) error {
-	return v.mutateScopeRecords(ctx, kind, owner, machine, map[string][]byte{name: nil}, true)
+	_, _, err := v.changeScopeRecords(ctx, kind, owner, machine, map[string][]byte{name: nil}, true, false)
+	return err
 }
 
-func (v PasswordVault) mutateScopeRecords(ctx context.Context, kind, owner, machine string, values map[string][]byte, deleted bool) error {
-	return v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
+// ChangeAndDeliver sets the names (or, deleted, removes them) and gives the scope's key to every machine that still
+// lacks it, as SetScopeVariables and RefreshSource do, reading the vault and the scope once for both. saved says the
+// change itself is committed, whatever the error; delivered counts the machines given the key.
+func (v PasswordVault) ChangeAndDeliver(ctx context.Context, kind, owner, machine string, values map[string][]byte, deleted bool) (saved bool, delivered int, err error) {
+	return v.changeScopeRecords(ctx, kind, owner, machine, values, deleted, true)
+}
+
+func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, machine string, values map[string][]byte, deleted, deliver bool) (saved bool, delivered int, err error) {
+	if len(values) == 0 {
+		return false, 0, env.ErrInvalid
+	}
+	var state api.VaultScopeState
+	var stateErr, windowsErr error
+	windows := false
+	err = v.withVaultKeysBeside(ctx, func(c VaultDataClient) {
+		reads := []func(){func() {
+			state, stateErr = readScopedVaultSource(ctx, c, v.scopeWorkspace(kind, owner), kind, owner, machine)
+		}}
+		if v.WindowsNames != nil && !deleted {
+			reads = append(reads, func() { windows, windowsErr = v.WindowsNames(ctx) })
+		}
+		together(reads)
+	}, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
 		records, ok := v.Client.(VaultRecordClient)
 		if !ok {
 			return env.ErrInvalid
@@ -153,7 +173,10 @@ func (v PasswordVault) mutateScopeRecords(ctx context.Context, kind, owner, mach
 		if len(values) > env.MaximumVariables {
 			return &api.APIError{Status: 409, Code: "record_capacity_exceeded"}
 		}
-		anchor, err := v.ensureRecordAnchor(ctx, local, keys, c, kind, owner, machine)
+		if windowsErr != nil {
+			return windowsErr
+		}
+		anchor, err := v.ensureRecordAnchor(ctx, local, keys, state, stateErr, kind, owner, machine)
 		if err != nil {
 			return err
 		}
@@ -167,25 +190,42 @@ func (v PasswordVault) mutateScopeRecords(ctx context.Context, kind, owner, mach
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		if v.WindowsNames && !deleted {
-			if err := v.refuseWindowsNameCollision(ctx, keys, anchor, names); err != nil {
-				return err
-			}
+		mutations := make([]api.VaultRecordMutation, len(names))
+		failures := make([]error, len(names)+1)
+		reads := make([]func(), 0, len(names)+2)
+		if windows {
+			reads = append(reads, func() { failures[0] = v.refuseWindowsNameCollision(ctx, keys, anchor, names) })
 		}
-		mutations := make([]api.VaultRecordMutation, 0, len(names))
-		for _, name := range names {
-			mutation, err := v.sealRecordMutation(ctx, local, keys, records, anchor, key, name, values[name], deleted)
+		for i, name := range names {
+			reads = append(reads, func() {
+				mutations[i], failures[i+1] = v.sealRecordMutation(ctx, local, keys, records, anchor, key, name, values[name], deleted)
+			})
+		}
+		var recipients sourceRecipients
+		if deliver {
+			reads = append(reads, func() { recipients = v.readSourceRecipients(ctx, c, kind, owner, machine) })
+		}
+		together(reads)
+		for _, err := range failures {
 			if err != nil {
 				return err
 			}
-			mutations = append(mutations, mutation)
 		}
 		op, err := newVaultOperationID()
 		if err != nil {
 			return err
 		}
-		return v.stageOperation(ctx, local, "records-put", kind, owner, machine, api.VaultRecordsPut{OperationID: op, Records: mutations})
+		if err := v.stageOperation(ctx, local, "records-put", kind, owner, machine, api.VaultRecordsPut{OperationID: op, Records: mutations}); err != nil {
+			return err
+		}
+		saved = true
+		if !deliver {
+			return nil
+		}
+		delivered, err = v.deliverSource(ctx, local, keys, anchor, recipients)
+		return err
 	})
+	return saved, delivered, err
 }
 
 // sealRecordMutation seals one name's next revision against the server's current one.

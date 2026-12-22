@@ -235,13 +235,7 @@ func setEnvironmentVariables(command *cobra.Command, team, requestedMachine stri
 			clear(value)
 		}
 	}()
-	if manager.WindowsNames, err = scopeReachesWindows(command.Context(), client, target); err != nil {
-		return target, err
-	}
-	if err := manager.SetScopeVariables(command.Context(), target.kind, target.owner, target.machine, values); err != nil {
-		return target, safeEnvironmentVariableCommandError(command.Context(), err)
-	}
-	return target, refreshENVRecordScope(command, manager, target.kind, target.owner, target.machine)
+	return target, changeENVRecordScope(command.Context(), client, manager, target, values, false)
 }
 
 func unsetEnvironmentVariableForScope(command *cobra.Command, team, requestedMachine, name string) error {
@@ -266,10 +260,7 @@ func unsetEnvironmentVariableForScope(command *cobra.Command, team, requestedMac
 	if err := confirmMutation(command, "env-unset:"+target.kind+":"+target.owner+":"+target.machine+":"+name, fmt.Sprintf("Remove %s set for %s? New commands and terminals stop getting this value.", name, target.label)); err != nil {
 		return err
 	}
-	if err := manager.RemoveScopeVariable(command.Context(), target.kind, target.owner, target.machine, name); err != nil {
-		return safeEnvironmentVariableCommandError(command.Context(), err)
-	}
-	if err := refreshENVRecordScope(command, manager, target.kind, target.owner, target.machine); err != nil {
+	if err := changeENVRecordScope(command.Context(), client, manager, target, map[string][]byte{name: nil}, true); err != nil {
 		return err
 	}
 	if jsonOutputRequested(command) {
