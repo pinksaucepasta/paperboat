@@ -59,7 +59,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
- * managed by the company directory changes role or leaves only through the directory.
+ * managed by the company directory changes role only through the directory, and can always leave.
  */
 function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
   const owner = actor === "owner"
@@ -69,7 +69,7 @@ function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
     roles,
     transfer: owner && !you && !managed,
     remove: !you && !managed && target.role !== "owner" && (owner || (actor === "admin" && target.role !== "admin")),
-    leave: you && actor !== "owner" && !managed,
+    leave: you && actor !== "owner",
   }
 }
 

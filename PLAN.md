@@ -973,13 +973,14 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   and group counts, and the **group → role** mapping (owners/admins edit it; precedence admin >
   billing > auditor > member when someone is in several mapped groups; unmapped users get
   `member` unless the setting "Only provision mapped groups" is on).
-- **Provisioning:** an active directory user whose email matches a Paperboat account becomes a
-  member with the mapped role; without an account, a directory invitation is held (seat
+- **Provisioning:** an active directory user whose email is in a domain the team verified and matches a
+  Paperboat account becomes a member with the mapped role (anyone else gets an invitation they accept
+  or decline); without an account, a directory invitation is held (seat
   reserved, a welcome email sent) and turns into membership at their first sign-in with that
   email. Seats are added automatically when needed (charged as a normal seat change, F13).
 - Members provisioned by the directory are marked **managed by directory**: their role and
   membership change only through the directory (console and CLI refuse with
-  `directory_managed`). The owner is never removed or demoted by the directory (logged).
+  `directory_managed`), except that they can always leave themselves. The owner is never removed or demoted by the directory (logged).
 - **Deprovisioning:** a directory user deleted, suspended or (with "Only provision mapped
   groups") removed from every mapped group is removed from the team within one event poll,
   exactly like `pb team remove`: the membership generation advances so active sessions end
