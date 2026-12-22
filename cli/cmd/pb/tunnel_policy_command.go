@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -49,20 +48,20 @@ func tunnelPolicyAllowCommand() *cobra.Command {
 	command := &cobra.Command{Use: "allow <machine> <port|url>", Short: "Allow on-demand access to an exact machine port", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(command *cobra.Command, args []string) error {
 		target, err := parsePreviewTarget(args[1])
 		if err != nil || target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "h2c" || target.Path != "" || !lazyLoopbackAddress(target.Address) {
-			return invocationError(errors.New("target must be an exact loopback HTTP, HTTPS, or h2c port"))
+			return localArgumentError("target must be an exact loopback HTTP, HTTPS, or h2c port")
 		}
 		access, _ := command.Flags().GetString("access")
 		if access != "private" && access != "team" {
-			return invocationError(errors.New("access must be private or team"))
+			return localArgumentError("access must be private or team")
 		}
 		lifetime, _ := command.Flags().GetDuration("expires")
 		if lifetime <= 0 {
-			return invocationError(errors.New("expires must be a positive duration"))
+			return localArgumentError("expires must be a positive duration")
 		}
 		policyID, _ := command.Flags().GetString("id")
 		expected, _ := command.Flags().GetInt64("generation")
 		if (policyID == "") != (expected == 0) || expected < 0 {
-			return invocationError(errors.New("id and generation must be provided together when updating a policy"))
+			return localArgumentError("id and generation must be provided together when updating a policy")
 		}
 		machineID, err := tunnelDependenciesOf(command.Context()).policyMachine(command, args[0])
 		if err != nil {
@@ -138,7 +137,7 @@ func tunnelPolicyRevokeCommand() *cobra.Command {
 		}
 		expected, _ := command.Flags().GetInt64("generation")
 		if expected < 0 {
-			return invocationError(errors.New("generation must be positive"))
+			return localArgumentError("generation must be positive")
 		}
 		if expected == 0 {
 			current, err := client.GetLazyPolicy(command.Context(), args[0])

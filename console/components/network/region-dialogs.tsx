@@ -58,7 +58,6 @@ export function RegionNameDialog({ scope, region, onClose }: { scope: Scope; reg
               autoComplete="off"
               spellCheck={false}
             />
-            <p className="text-xs text-muted-foreground">Machines you add to a region back each other up.</p>
           </Field>
           {save.isError && (
             <p className="text-sm text-destructive">

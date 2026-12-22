@@ -90,10 +90,40 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 
 // The name is optional: a terminal is asked (with a generated name ready), a script gets a generated name, as ngrok does.
 func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
-	if len(args) <= 1 {
+	if len(args) <= 2 {
 		return nil
 	}
-	return invocationError(errors.New("tunnel create takes at most one name; use `pb tunnel create [NAME] --port PORT`"))
+	return localArgumentError("tunnel create takes a name and what to share: `pb tunnel create web 3000`")
+}
+
+// tunnelCreateTarget takes what to share from the arguments (web 3000, or 3000 alone) into --from, and returns the name.
+func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error) {
+	if command.Flags().Changed("from") || command.Flags().Changed("port") {
+		if len(args) == 2 {
+			return nil, localArgumentError("name what to share once: as an argument, or with --port or --from")
+		}
+		return args, nil
+	}
+	if len(args) == 0 {
+		return args, nil
+	}
+	target, err := parsePreviewTarget(args[len(args)-1])
+	if err != nil && len(args) == 1 {
+		return args, nil // a name on its own
+	}
+	if err != nil {
+		return nil, err
+	}
+	if target.Path != "" {
+		return nil, localArgumentError("a tunnel serves the whole app; leave the path out")
+	}
+	if err := command.Flags().Set("from", formatPreviewTarget(target)); err != nil {
+		return nil, err
+	}
+	if len(args) == 1 {
+		return []string{generatedTunnelName()}, nil
+	}
+	return args[:1], nil
 }
 
 // generatedTunnelName is "tunnel-" and six random lowercase letters and digits.
@@ -118,7 +148,14 @@ func validateTunnelCreateName(name string) error {
 }
 
 func tunnelCreateCommand() *cobra.Command {
-	command := tunnelCommand("create [name]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
+	command := tunnelCommand("create [name] [port|url]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
+		args, err := tunnelCreateTarget(command, args)
+		if err != nil {
+			return err
+		}
+		if interactive := previewDependenciesOf(command).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") {
+			return runShareScreen(command)
+		}
 		if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
 			args = []string{generatedTunnelName()}
 		}
@@ -140,7 +177,7 @@ func tunnelCreateCommand() *cobra.Command {
 		origin, _ := command.Flags().GetString("from")
 		port, _ := command.Flags().GetInt("port")
 		if (origin == "") == (port == 0) {
-			return localArgumentError("exactly one of --port or --from is required")
+			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port and --from)")
 		}
 		if port != 0 {
 			if port < 1 || port > 65535 {
@@ -187,10 +224,10 @@ func tunnelCreateCommand() *cobra.Command {
 		for i, hostname := range domains {
 			hostname = strings.ToLower(strings.TrimSpace(hostname))
 			if !validTunnelCLIHostname(hostname) {
-				return invocationError(fmt.Errorf("custom domain %q is invalid", hostname))
+				return localArgumentError("--domain takes a full host name, such as app.example.com")
 			}
 			if _, exists := seenDomains[hostname]; exists {
-				return invocationError(fmt.Errorf("custom domain %q was repeated", hostname))
+				return localArgumentError("--domain names the same host twice")
 			}
 			seenDomains[hostname] = struct{}{}
 			domains[i] = hostname
@@ -370,6 +407,7 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		return nil
 	})
+	command.Args = commandArgs(tunnelCreateNameArgs) // the second argument may be a URL, which other tunnel commands refuse as a name
 	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp or unix (instead of --port)")
 	command.Flags().StringSlice("domain", nil, "custom domain to add after creation (repeatable)")

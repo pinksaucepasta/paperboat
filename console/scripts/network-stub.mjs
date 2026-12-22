@@ -124,7 +124,11 @@ export async function startNetworkStub() {
       can_manage: true,
       assigned_ip: "100.64.0.9",
       last_seen_at: iso(5_000),
+      runtime_versions: { paperboatd: "1.4.0" },
+      platform: "linux",
+      architecture: "arm64",
     })
+  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online }))
   const regions = () =>
     state.noRegions
       ? []
@@ -199,7 +203,7 @@ export async function startNetworkStub() {
       if (path === "selfhost/regions") return ok(response, regions())
       if (path === "selfhost/installations") {
         const capability = url.searchParams.get("capability")
-        const items = state.noRegions ? [] : state.installs.filter((i) => !capability || i.capability === capability)
+        const items = state.noRegions ? [] : state.installs.filter((i) => (!capability || i.capability === capability) && (!url.searchParams.get("region") || i.region === url.searchParams.get("region")))
         return ok(response, {
           installations: items,
           pagination: page(items.length),
@@ -223,14 +227,24 @@ export async function startNetworkStub() {
               shadowed: n.scope === "top_level" && n.name === state.alias,
             })),
         })
-      if (path === "machines")
-        return ok(response, { items: [machine()], pagination: page(1), total: 1, next_cursor: "" })
+      if (path === "machines") {
+        // No recipe machines, so that tab is not there.
+        const items = url.searchParams.get("source") === "recipe" ? [] : [machine(), ...others()]
+        return ok(response, { items, pagination: page(items.length), total: items.length, next_cursor: "" })
+      }
+      if (path === "machines/summary")
+        return ok(response, { total: 3, by_state: { online: 2, offline: 1, pending: 0 }, by_platform: { linux: 3, macos: 0, windows: 0 } })
+      if (path === "usage") {
+        const by_path = [{ mode: "relay", hosting: "managed", upload_bytes: 40e6, download_bytes: 60e6 }, { mode: "direct", hosting: "peer", upload_bytes: 5e6, download_bytes: 9e6 }]
+        return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
+      }
       if (path === "machines/m1") return ok(response, machine())
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
       if (path === "machines/m1/network-latency")
         return ok(response, {
           items: [
-            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false },
+            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false, placement: "primary" },
+            { region: "hel1", role: "edge", name: "Helsinki", rtt_ms: 34, self_hosted: false, placement: "backup" },
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })

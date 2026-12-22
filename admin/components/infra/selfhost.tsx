@@ -6,12 +6,13 @@ import { CommandBlock } from "@/components/command-block"
 import { Panel } from "@/components/page"
 import { RowMenu, type DialogControl, type RowAction } from "@/components/row-menu"
 import { ErrorBlock } from "@/components/error-block"
-import { StatusBadge } from "@/components/filters"
+import { StatusBadge } from "@/components/values"
 import { SelectField, TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
-import { PagerBar } from "@/components/data-table"
+import { DataTable } from "@/components/data-table"
+import { ListToolbar } from "@/components/list-toolbar"
+import { useUrlParam } from "@/lib/url-state"
 import { useCursorList } from "@/lib/paging"
 import { operatorAction, useApiQuery, useOperator, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
@@ -89,7 +90,7 @@ function EnrolFlow() {
   const claim = (path: string) => (h: ActionHeaders) => operatorAction<{ checks: PortCheck[] }>("POST", path, h, { address, code })
   return (
     <Panel title="Enrol a node">
-      <div className="flex flex-col gap-4" data-enrol-node>
+      <div className="surface flex flex-col gap-4 p-4" data-enrol-node>
         <div className="grid gap-3 md:grid-cols-3">
           <SelectField label="Runs" value={kind} onChange={setKind} options={kinds} />
           <TextField label="Region" value={region} onChange={(v) => setRegion(v.trim())} placeholder="europe" />
@@ -149,13 +150,13 @@ const updateSteps: Record<string, string> = {
 }
 
 /** The node's release, how its last update went (live while it runs), and whether it is outdated or below the floor. */
-function VersionCell({ i }: { i: Installation }) {
+function Version({ i }: { i: Installation }) {
   const update = i.update
   const now = useNow()
   const recent = update && now - Date.parse(update.updated_at) < 86_400_000
   const failure = update && (update.state === "failed" || update.state === "rolled_back")
   return (
-    <td data-node-version={i.version ?? ""}>
+    <div data-node-version={i.version ?? ""}>
       <div className="tabular-nums">{i.version || "—"}</div>
       {update && recent ? (
         <div className={failure ? "text-xs text-destructive" : "text-xs text-muted-foreground"} title={failure ? `${update.detail ?? ""} ${update.support_reference ?? ""}`.trim() : undefined} data-node-update={update.state}>
@@ -167,101 +168,112 @@ function VersionCell({ i }: { i: Installation }) {
       ) : i.update_available ? (
         <div className="text-xs text-muted-foreground">Outdated: {i.update_available} published</div>
       ) : null}
-    </td>
+    </div>
   )
 }
 
-function Row({ i, admin }: { i: Installation; admin: boolean }) {
+/** What can be done to an installation: update it to the published release, or remove it. */
+function InstallationActions({ i }: { i: Installation }) {
   const running = i.update && !["succeeded", "rolled_back", "failed"].includes(i.update.state)
   const target = i.update_available
   return (
-    <tr className="[&>td]:h-14 [&>td]:px-3" data-installation={i.installation_id}>
-      <td><div className="font-medium">{i.name || i.node_id}</div><div className="text-xs text-muted-foreground">{i.endpoint_host || "Address pending"}</div></td>
-      <td className="first-letter:uppercase">{i.capability}</td>
-      <td><StatusBadge state={i.enrollment_state === "pending" ? "waiting" : i.ready ? "ready" : "stale"} /></td>
-      <td className="first-letter:uppercase">{i.scope_kind}</td>
-      <VersionCell i={i} />
-      <td>{i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Waiting"}</td>
-      <td>
-        {admin && (
-          <RowMenu
-            label={i.name || i.node_id}
-            data-installation-actions={i.installation_id}
-            actions={[
-              ...(target && !running
-                ? ([
-                    {
-                      key: "update",
-                      label: `Update to ${target}`,
-                      dialog: (c: DialogControl) => (
-                        <ActionDialog
-                          {...c}
-                          title={`Update ${i.name || i.node_id} to ${target}`}
-                          description="The node checks in within a minute, verifies the signed release, keeps the current version, and rolls back on its own if the new one fails its health check. Progress shows in this row."
-                          target={i.installation_id}
-                          confirmWord={i.installation_id}
-                          submitLabel="Update"
-                          run={(h) => operatorAction("POST", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}/update`, h)}
-                        />
-                      ),
-                    },
-                  ] satisfies RowAction[])
-                : []),
+    <RowMenu
+      label={i.name || i.node_id}
+      data-installation-actions={i.installation_id}
+      actions={[
+        ...(target && !running
+          ? ([
               {
-                key: "remove",
-                label: "Remove",
-                destructive: true,
-                dialog: (c) => (
+                key: "update",
+                label: `Update to ${target}`,
+                dialog: (c: DialogControl) => (
                   <ActionDialog
                     {...c}
-                    title={`Remove ${i.name || i.node_id}`}
-                    description="It stops serving and its credentials are revoked. Uninstall it on the host afterwards."
+                    title={`Update ${i.name || i.node_id} to ${target}`}
+                    description="The node checks in within a minute, verifies the signed release, keeps the current version, and rolls back on its own if the new one fails its health check. Progress shows in this row."
                     target={i.installation_id}
-                    destructive
                     confirmWord={i.installation_id}
-                    submitLabel="Remove installation"
-                    run={(h) => operatorAction("DELETE", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}`, h)}
+                    submitLabel="Update"
+                    run={(h) => operatorAction("POST", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}/update`, h)}
                   />
                 ),
               },
-            ]}
-          />
-        )}
-      </td>
-    </tr>
+            ] satisfies RowAction[])
+          : []),
+        {
+          key: "remove",
+          label: "Remove",
+          destructive: true,
+          dialog: (c) => (
+            <ActionDialog
+              {...c}
+              title={`Remove ${i.name || i.node_id}`}
+              description="It stops serving and its credentials are revoked. Uninstall it on the host afterwards."
+              target={i.installation_id}
+              destructive
+              confirmWord={i.installation_id}
+              submitLabel="Remove installation"
+              run={(h) => operatorAction("DELETE", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}`, h)}
+            />
+          ),
+        },
+      ]}
+    />
   )
 }
 
 export function SelfhostTab() {
   const admin = useOperator()?.role === "admin"
-  const filters = useMemo(() => ({ sort: "newest" }), [])
-  const q = useCursorList<Inventory>("/v1/admin/selfhost/installations", filters, "cursor", 5000)
+  const [q, setQ] = useUrlParam("q")
+  const [capability, setCapability] = useUrlParam("capability")
+  const [enrollment, setEnrollment] = useUrlParam("enrollment_state")
+  const [ready, setReady] = useUrlParam("ready")
+  const [enrolling, setEnrolling] = useState(false)
+  const filters = useMemo(() => ({ sort: "newest", q, capability, enrollment_state: enrollment, ready }), [q, capability, enrollment, ready])
+  // Fast while something is changing (an enrolment or an update), slower otherwise.
+  const list = useCursorList<Inventory>("/v1/admin/selfhost/installations", filters, "cursor", (d) =>
+    enrolling || d?.installations.some((i) => i.enrollment_state === "pending" || (i.update && !["succeeded", "rolled_back", "failed"].includes(i.update.state))) ? 5000 : 15_000,
+  )
+  const counts = list.data?.counts
   return (
-    <div className="flex flex-col gap-8">
-      {admin && <EnrolFlow />}
-      {q.isError ? (
-        <ErrorBlock what="installed nodes" error={q.error} retry={() => q.refetch()} />
-      ) : !q.data ? (
-        <Skeleton className="h-32 w-full" />
-      ) : (
-        <div data-table="installed nodes" data-state={q.data.installations.length === 0 ? "empty" : "ready"}>
-          <div className="mb-3 flex gap-4 text-sm text-muted-foreground tabular-nums" data-installation-counts>
-            <span>{q.data.counts.pending} waiting</span><span>{q.data.counts.enrolled} enrolled</span><span>{q.data.counts.ready} ready</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                  {["Node", "Runs", "State", "Scope", "Version", "Seen", ""].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>)}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider">{q.data.installations.map((i) => <Row key={i.installation_id} i={i} admin={admin} />)}</tbody>
-            </table>
-          </div>
-          {q.data.installations.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No nodes yet.</p>}
-          <PagerBar page={q.page} count={q.data.installations.length} total={q.data.pagination.total} hasNext={q.hasNext} go={q.go} />
+    <div className="flex flex-col gap-3">
+      <ListToolbar
+        search={{ label: "Search nodes", placeholder: "Name, host or id", value: q, onChange: setQ }}
+        filters={[
+          { label: "Runs", value: capability, onChange: setCapability, options: [["relay", "Relay"], ["tunnel", "Edge"], ["both", "Relay and edge"]] },
+          { label: "Enrolment", value: enrollment, onChange: setEnrollment, options: [["pending", "Waiting"], ["enrolled", "Enrolled"]] },
+          { label: "Ready", value: ready, onChange: setReady, options: [["true", "Ready"], ["false", "Not ready"]] },
+        ]}
+      >
+        {admin && (
+          <Button size="lg" variant={enrolling ? "outline" : "default"} aria-expanded={enrolling} onClick={() => setEnrolling(!enrolling)}>
+            {enrolling ? "Close" : "Enrol a node"}
+          </Button>
+        )}
+      </ListToolbar>
+      {enrolling && <EnrolFlow />}
+      {counts && (
+        <div className="flex flex-wrap gap-4 text-sm text-muted-foreground tabular-nums" data-installation-counts>
+          <span>{counts.pending} waiting</span><span>{counts.enrolled} enrolled</span><span>{counts.ready} ready</span>
         </div>
       )}
+      <DataTable
+        what="installed nodes"
+        list={list}
+        rows={(d) => d.installations}
+        rowKey={(i) => i.installation_id}
+        rowProps={(i) => ({ "data-installation": i.installation_id })}
+        empty={q || capability || enrollment || ready ? "No nodes match." : "No nodes yet."}
+        columns={[
+          { header: "Node", cell: (i) => <span className="flex flex-col"><span className="font-medium">{i.name || i.node_id}</span><span className="text-xs text-muted-foreground">{i.endpoint_host || "Address pending"}</span></span> },
+          { header: "Runs", className: "hidden sm:table-cell", cell: (i) => <span className="inline-block first-letter:uppercase">{i.capability}</span> },
+          { header: "State", cell: (i) => <StatusBadge state={i.enrollment_state === "pending" ? "waiting" : i.ready ? "ready" : "stale"} /> },
+          { header: "Scope", className: "hidden lg:table-cell", cell: (i) => <span className="inline-block first-letter:uppercase">{i.scope_kind}</span> },
+          { header: "Version", className: "hidden sm:table-cell", cell: (i) => <Version i={i} /> },
+          { header: "Seen", className: "hidden md:table-cell", cell: (i) => (i.last_heartbeat_at ? <Time iso={i.last_heartbeat_at} relative /> : "Waiting") },
+          { header: "", className: "w-12", cell: (i) => (admin ? <InstallationActions i={i} /> : null) },
+        ]}
+      />
     </div>
   )
 }

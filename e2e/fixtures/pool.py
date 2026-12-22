@@ -8,14 +8,14 @@ Besides the pool runners, our own machines can serve as golden devices: the `sta
 STATIC_HOSTS, `name ssh-alias linux|macos|windows` (spaces or tabs, # comments). `name` is what `runner take` locks
 and `runner board` lists; a linux one serves what linuxpool serves, and so on. They are tried before pool runners and
 have no lease end. A machine the runner tool does not list cannot be locked, so it is never used. Without the file
-nothing changes. When no free host will do for a macOS or Windows claim, fixtures/blacksmith.py can start a paid VM.
+nothing changes.
 
 Only pool runners and az-* machines are ever claimed (platforms/guard.py): any other entry in the list, or an az-
 entry that leads to a lane host, is refused by name and never locked.
 
 A fourth field `reboot` marks a static host that comes back after a reboot (an Azure VM; a pool runner's job ends when
 it reboots). A cell whose row reboots its hosts (plan.Row.reboot, E2E_REBOOT_HOSTS=1) is offered only those of the pool
-it claims from, nothing else (no pool runner, warm host or paid VM); every other cell leaves them alone. A pool with
+it claims from, nothing else (no pool runner or warm host); every other cell leaves them alone. A pool with
 no reboot host (macOS today) is claimed as usual, and the row's reboot step reports what happened.
 """
 import os
@@ -401,7 +401,6 @@ def free_machines(pool, text=None):
 
 # Runners on demand. No keeper and no warm pool (a kept-up pool got an account banned): the run starts what its cells
 # need with the pool's own `<pool>.sh start` and ends them when it is over (fixtures/poolwatch.py); a cell only claims.
-# Free runners only: Blacksmith (fixtures/blacksmith.py) stays the last resort.
 POOL_DIR = Path(os.environ.get('RUNNER_POOL_DIR')  # where ~/bin/runner finds linuxpool.sh, macpool.sh and winpool.sh
                 or Path.home() / 'pb-wt-pools-keep' / 'tools' / 'device-smoke')
 POOL_OWNER = os.environ.get('E2E_POOL_OWNER') or str(Path.home() / 'paperboat')  # what `runner take` records as owner
@@ -573,17 +572,14 @@ def free_candidates(pool, need, rejected, log=lambda text: None, text=None):
             + order(offered(free_machines(pool, text), rejected, log), need))
 
 
-def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None, on_demand=None,
-                   among=None):
+def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: None, patience=None, among=None):
     """(claim, value): a free runner of `pool` whose lease covers `need` seconds and which prepare(name) accepts.
     prepare raises SetupError to reject a machine. Waits up to `wait` seconds for one to become free, or, with
     `patience` (the cell's context.RunnerWait), as long as the budget all its claims share still lasts.
 
     `among` limits the claim to these machine names (a row whose host must be in a given place).
 
-    `on_demand` (fixtures/blacksmith.OnDemand) is asked for a paid VM only after every free machine was tried and
-    none was usable; that VM passes the same prepare, and is destroyed when prepare does not accept it. Free runners
-    are started by the run (fixtures/poolwatch.py), never here."""
+    Free runners are started by the run (fixtures/poolwatch.py), never here."""
     deadline, rejected, last = time.monotonic() + wait, {}, 'no free machine on the board'
 
     def prepared(claim):
@@ -609,18 +605,12 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             accepted, value = prepared(claim)
             if accepted:
                 return claim, value
-        claim = on_demand.take() if on_demand and not reboot_only(pool) else None  # a paid VM does not survive a reboot
-        if claim:
-            accepted, value = prepared(claim)
-            if accepted:
-                return claim, value
         if patience.left <= 0 if patience else time.monotonic() >= deadline:
             spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
             unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
-            paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
             only = f' among {", ".join(sorted(among))}' if among is not None else ''
             raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
-                               f'rejected {len(rejected)}{unlisted}{paid}{start_problem(pool)}')
+                               f'rejected {len(rejected)}{unlisted}{start_problem(pool)}')
         if patience:
             patience.idle(30)
         else:

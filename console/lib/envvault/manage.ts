@@ -66,7 +66,7 @@ async function commitReplacement(staged: string, send: () => Promise<unknown>): 
   const state = await readVault()
   if (state?.envelope !== staged) {
     lockVault()
-    throw new Error("The vault changed on another device. Unlock it again and retry.")
+    throw new Error("Your variables changed on another device. Unlock them again and retry.")
   }
   await vaultCrypto({ action: "commit", vault: state })
 }
@@ -88,7 +88,7 @@ async function uncreatedTeam(team: string, owner: string): Promise<VaultTeam> {
     api<{ items: Schemas["TeamMember"][] }>(`${base}/members?limit=200`),
   ])
   const own = members.items.find((member) => member.account_id === owner && member.active && member.role === "owner")
-  if (summary.owner_account !== owner || !own) throw new Error("Only the team's owner can create its vault.")
+  if (summary.owner_account !== owner || !own) throw new Error("Only the team’s owner can turn on its variables.")
   return {
     team_id: team,
     owner_account: owner,
@@ -129,7 +129,7 @@ export async function grantTeamKey(team: string, account: string): Promise<void>
     readTeamVault(team),
     api<Sharing>(`environment/users/${encodeURIComponent(account)}/sharing?workspace=personal`),
   ])
-  if (!state) throw new Error("This team has no vault yet.")
+  if (!state) throw new Error("This team’s variables aren’t turned on yet.")
   const sealed = await vaultCrypto<Record<string, unknown>>({
     action: "team-grant",
     vault,
@@ -142,14 +142,15 @@ export async function grantTeamKey(team: string, account: string): Promise<void>
   await post(`environment/teams/${encodeURIComponent(team)}/members?${inTeam(team)}`, sealed)
 }
 
-/**
- * Takes the keys other members granted this account: each is added to the vault, then acknowledged.
- * Returns how many were accepted.
- */
-export async function acceptTeamKeys(): Promise<number> {
-  let accepted = 0
-  const { grants } = await api<Data<"/v1/environment/grants">>("environment/grants?workspace=personal")
-  for (const grant of grants.filter((entry) => !entry.acknowledged)) {
+/** The team keys other members gave this account that its vault has not taken in yet. */
+export const newTeamKeys = async (signal?: AbortSignal): Promise<Grant[]> =>
+  (await api<Data<"/v1/environment/grants">>("environment/grants?workspace=personal", { signal })).grants.filter(
+    (grant) => !grant.acknowledged,
+  )
+
+/** Adds each key to the vault, then acknowledges it, as the CLI does on every unlock. */
+export async function acceptTeamKeys(grants: Grant[]): Promise<void> {
+  for (const grant of grants) {
     const [vault, state] = await Promise.all([currentVault(), readTeamVault(grant.team_id)])
     if (!state) continue
     const result = await vaultCrypto<{ envelope?: string; already_current?: boolean }>({
@@ -172,9 +173,7 @@ export async function acceptTeamKeys(): Promise<number> {
     await post(`environment/grants/${encodeURIComponent(grant.document_id)}/ack?workspace=personal`, {
       vault_document_id: (await currentVault()).document_id,
     })
-    accepted++
   }
-  return accepted
 }
 
 /**
@@ -184,7 +183,7 @@ export async function acceptTeamKeys(): Promise<number> {
 export async function rotateTeamVault(team: string, options: { remove?: string[]; lostKey?: boolean } = {}) {
   const remove = options.remove ?? []
   const [vault, state] = await Promise.all([currentVault(), readTeamVault(team)])
-  if (!state) throw new Error("This team has no vault yet.")
+  if (!state) throw new Error("This team’s variables aren’t turned on yet.")
   const removed = new Set(remove)
   const recipients = state.members.filter(
     (member) => member.active && !removed.has(member.account_id) && ["read", "write"].includes(member.env_permission),
@@ -239,7 +238,7 @@ export async function rotatePersonalKey(): Promise<void> {
       const { records, sequence } = await readRecords(scope)
       // The inventory's heads carry no envelope; the engine opens the scope's own anchor.
       const anchor = await readScope(scope)
-      if (!anchor) throw new Error("A scope of your vault could not be read.")
+      if (!anchor) throw new Error("Some of your variables could not be read.")
       const next = await vaultCrypto<{ envelope: string; document_id: string; records: unknown }>({
         action: "personal-rotate-scope",
         vault,
@@ -284,7 +283,7 @@ export async function rotatePersonalKey(): Promise<void> {
  */
 export async function resetVault(password: string): Promise<void> {
   const vault = await readVault()
-  if (!vault) throw new Error("There is no vault to reset.")
+  if (!vault) throw new Error("There is nothing to reset.")
   const inventory = await readInventory()
   const sealed = await vaultCrypto<{ envelope: string; scope_envelopes: string[] }>({
     action: "reset-vault",

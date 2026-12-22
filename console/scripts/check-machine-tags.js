@@ -20,7 +20,7 @@
   }
   const get = async (path) => (await (await fetch(`/api/v1/${path}`)).json()).data
   const dialog = () => document.querySelector("[role=dialog]")
-  const button = (root, label) => [...(root?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === label)
+  const button = (root, label) => [...(root?.querySelectorAll("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === label)
   const machineTags = async (id) => (await get(`machines/${id}`))?.tags ?? []
 
   const tags = await get("workspaces/personal/tags")
@@ -34,7 +34,8 @@
     window.next.router.push(`/machines/${id}`)
     // a machine without tags offers "Add tags"
     const open = await until(() => {
-      const line = document.querySelector("[data-machine-tags]")
+      // a page left earlier stays in the document, hidden
+      const line = [...document.querySelectorAll("[data-machine-tags]")].find((l) => l.offsetParent)
       return line && (button(line, "Edit tags") ?? button(line, "Add tags"))
     })
     open?.click()

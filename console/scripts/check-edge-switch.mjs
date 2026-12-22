@@ -83,7 +83,7 @@ await context.route("**/api/v1/**", async (route) => {
   if (path === "selfhost/regions" && method === "GET") return ok(route, regions())
   if (path === "selfhost/installations") {
     const tunnels = [own("s1", "Server A", "home"), own("s2", "Server B", "lab")]
-    const items = url.searchParams.get("capability") === "relay" ? [] : tunnels
+    const items = url.searchParams.get("capability") === "relay" ? [] : tunnels.filter((i) => !url.searchParams.get("region") || i.region === url.searchParams.get("region"))
     return ok(route, { installations: items, pagination: { limit: 50, offset: 0, total: items.length, next_offset: null }, counts: { ready: items.length, enrolled: items.length, pending: 0 } })
   }
   if (path.startsWith("selfhost/pools/")) return ok(route, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
@@ -99,7 +99,7 @@ await context.route("**/api/v1/**", async (route) => {
 })
 
 try {
-  await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
+  await page.goto(`${origin}/network/regions`, { waitUntil: "networkidle" })
   await page.getByRole("button", { name: "Change" }).first().click()
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("heading", { name: "Tunnels and previews" }).waitFor()
@@ -109,12 +109,11 @@ try {
   log((await page.getByText("fsn1.example.test").count()) === 0, "no Paperboat endpoint host on the page")
 
   // Pick two of the workspace's own servers.
-  const pick = async (id, label) => {
-    await dialog.locator(`#${id}`).click()
-    await page.getByRole("option", { name: new RegExp(label) }).first().click()
-  }
-  await pick("serve-primary", "Main site")
-  await pick("serve-backup", "Backup site")
+  const save = dialog.getByRole("button", { name: "Save" })
+  await dialog.getByRole("checkbox", { name: /Main site/ }).click()
+  log(await save.isDisabled(), "one region is not enough to save")
+  await dialog.getByRole("checkbox", { name: /Backup site/ }).click()
+  log((await dialog.getByText(/Primary|Backup region/).count()) === 0, "no region is called primary or backup: both serve")
   await dialog.getByRole("button", { name: "Save" }).click()
 
   await dialog.getByText("have to stop before you switch").waitFor()

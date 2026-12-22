@@ -2,7 +2,7 @@
 .TH "PB-ENV-HOST-SHOW" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-host-show - Show published ENV delivery and observed application on a host
+pb-env-host-show - Show whether a machine has received its variables
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-host-show - Show published ENV delivery and observed application on a hos
 
 
 .SH DESCRIPTION
-Show published ENV delivery and observed application on a host
+Show whether a machine has received its variables
 
 .PP
-Inspect the current published encrypted delivery separately from the host's observed application. Use --machine or this enrolled machine by default. JSON includes delivery metadata and observation only, without ciphertext or values; stale or absent observations do not mean applied.
+PUBLISHED means the variables were sent, encrypted for this machine; APPLIED means the machine reported using them. Use --machine for another of your machines.
 
 .PP
-ENV sync is automatic for authorized devices. Personal global values have device overrides. Team launches combine Team global values, the actor's member global values, and their device overrides. Values remain isolated by workspace.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 JSON output is supported with --json.

@@ -42,29 +42,25 @@ def delete_tunnel(i):
 
 
 def pages(state=None):
-    """Every page of `pb preview list` (200 each), following the printed cursor; yields (rows, server total)."""
+    """Every page of `pb preview list` (200 each); yields (previews, server total)."""
     cursor = None
     while True:
-        args = ["preview", "list", "--limit", "200"] + (["--state", state] if state else []) + (["--cursor", cursor] if cursor else [])
-        done = run(args, timeout=300)
-        lines = (done.stdout + done.stderr).splitlines()  # the paging footer goes to stderr
-        rows = [line.split("\t") for line in lines if "\t" in line]
-        total = next((int(line.split(" of ")[1].split()[0]) for line in lines if line.startswith("Showing ")), len(rows))
-        yield rows, total
-        cursor = next((line.split("--cursor ")[1].split()[0] for line in lines if line.startswith("Next page:")), None)
+        args = ["preview", "list", "--json", "--limit", "200"] + (["--state", state] if state else []) + (["--cursor", cursor] if cursor else [])
+        page = json.loads(run(args, timeout=300).stdout)
+        rows = page.get("items") or []
+        yield rows, page.get("total", len(rows))
+        cursor = page.get("next_cursor")
         if not cursor:
             return
 
 
 def live_ids():
-    return [row[0] for rows, _ in pages() for row in rows if row[3] not in ("stopped", "expired")]
+    return [row["id"] for rows, _ in pages() for row in rows if row["state"] not in ("stopped", "expired")]
 
 
 def total():
-    """The server's count of previews in one request (`pb preview list --limit 1` prints 'Showing 1 of N')."""
-    done = run(["preview", "list", "--limit", "1"])
-    lines = (done.stdout + done.stderr).splitlines()
-    return next((int(line.split(" of ")[1].split()[0]) for line in lines if line.startswith("Showing ")), None)
+    """The server's count of previews in one request."""
+    return json.loads(run(["preview", "list", "--json", "--limit", "1"]).stdout).get("total")
 
 
 def main():

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useApiQuery } from "@/lib/api"
 import { disconnectGitHub, githubLive, githubStatusQuery, useGitHubConnect } from "@/lib/github"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -45,11 +46,7 @@ export function GitHubConnection() {
       </Section>
     )
   if (status.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={status.error} />
-      </p>
-    )
+    return <LoadError what="your GitHub account" error={status.error} retry={() => status.refetch()} />
   const data = status.data
   return (
     <Section

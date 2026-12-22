@@ -30,7 +30,7 @@ pb team sso [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb team sso enforce](pb_team_sso_enforce.md)	 - Turn Require SSO on or off (shows who loses access first)
 * [pb team sso exempt](pb_team_sso_exempt.md)	 - Mark or unmark a member as SSO exempt (break-glass)
 * [pb team sso setup](pb_team_sso_setup.md)	 - Open the WorkOS Admin Portal to verify a domain and connect your identity provider

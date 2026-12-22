@@ -323,7 +323,7 @@ void main() {
     });
     test('not allowed: an owner or admin changes the access rules', () {
       final t = blockedText(m, Blocked.notAllowed, what: 'files');
-      expect(t.title, contains('receive files'));
+      expect(t.title, contains('send files'));
       expect(t.fix, contains('owner or admin'));
       expect(t.fix, contains('access rules'));
       expect(
@@ -360,7 +360,7 @@ void main() {
           workspace: mine,
         );
         expect(t.title, contains('access rules'));
-        expect(t.title, contains('receive files on desk'));
+        expect(t.title, contains('send files to desk'));
         expect(t.fix, contains('under Access'));
         expect(t.fix, contains('policy file'));
       },

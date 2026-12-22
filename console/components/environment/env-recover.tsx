@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * Forgot the vault password: the recovery code opens the vault in this browser, a new password and a
+ * Forgot the environment password: the recovery code opens the vault in this browser, a new password and a
  * new recovery code replace both, and the old code stops working. Nothing is published until the new
  * code is saved.
  */

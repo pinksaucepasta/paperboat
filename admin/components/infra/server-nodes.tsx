@@ -5,13 +5,12 @@ import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
 import { Panel } from "@/components/page"
 import { RowMenu, type RowAction } from "@/components/row-menu"
-import { ErrorBlock } from "@/components/error-block"
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
 import { TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
-import { PagerBar } from "@/components/data-table"
+import { DataTable } from "@/components/data-table"
+import { ListToolbar } from "@/components/list-toolbar"
 import { useCursorList } from "@/lib/paging"
 import { operatorAction, useOperator, type Data } from "@/lib/api"
 
@@ -33,7 +32,7 @@ function Enrol() {
   const command = ready ? enrollNodeCommand(region, instance, host) : ""
   return (
     <Panel title="Enrol a server node">
-      <div className="flex flex-col gap-4" data-enrol-server-node>
+      <div className="surface flex flex-col gap-4 p-4" data-enrol-server-node>
         <div className="grid gap-3 md:grid-cols-3">
           <TextField label="Region" value={region} onChange={setRegion} placeholder="hel" />
           <TextField label="Instance" value={instance} onChange={setInstance} placeholder="slot-01" />
@@ -122,39 +121,35 @@ function Actions({ n }: { n: ServerNode }) {
 export function ServerNodesTab() {
   const admin = useOperator()?.role === "admin"
   const filters = useMemo(() => ({}), [])
-  const q = useCursorList<Nodes>("/v1/admin/server-nodes", filters, "after", 5000)
+  const [enrolling, setEnrolling] = useState(false)
+  // Fast while a node is joining or draining, slower otherwise.
+  const list = useCursorList<Nodes>("/v1/admin/server-nodes", filters, "after", (d) => (enrolling || d?.nodes.some((n) => n.state !== "active") ? 5000 : 15_000))
   return (
-    <div className="flex flex-col gap-8">
-      {admin && <Enrol />}
-      {q.isError ? (
-        <ErrorBlock what="server nodes" error={q.error} retry={() => q.refetch()} />
-      ) : !q.data ? (
-        <Skeleton className="h-32 w-full" />
-      ) : (
-        <div data-table="server nodes" data-state={q.data.nodes.length === 0 ? "empty" : "ready"} className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                {["Node", "Region", "State", "Version", "Seen", ""].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>)}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider">
-              {q.data.nodes.map((n) => (
-                <tr key={n.id} className="[&>td]:h-14 [&>td]:px-3" data-server-node={n.id}>
-                  <td><div className="font-medium">{n.id}</div><div className="text-xs text-muted-foreground">{n.public_address}</div></td>
-                  <td>{n.region}</td>
-                  <td><StatusBadge state={n.state === "active" ? (n.healthy ? "ready" : "unhealthy") : n.state} /></td>
-                  <td><Mono>{n.version}</Mono></td>
-                  <td>{n.last_seen_at ? <Time iso={n.last_seen_at} relative /> : "Waiting"}</td>
-                  <td className="w-12">{admin && <Actions n={n} />}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {q.data.nodes.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No server nodes yet.</p>}
-          <PagerBar page={q.page} count={q.data.nodes.length} total={q.data.total} hasNext={q.hasNext} go={q.go} />
-        </div>
+    <div className="flex flex-col gap-3">
+      {admin && (
+        <ListToolbar>
+          <Button size="lg" variant={enrolling ? "outline" : "default"} aria-expanded={enrolling} onClick={() => setEnrolling(!enrolling)}>
+            {enrolling ? "Close" : "Enrol a server node"}
+          </Button>
+        </ListToolbar>
       )}
+      {enrolling && <Enrol />}
+      <DataTable
+        what="server nodes"
+        list={list}
+        rows={(d) => d.nodes}
+        rowKey={(n) => n.id}
+        rowProps={(n) => ({ "data-server-node": n.id })}
+        empty="No server nodes yet."
+        columns={[
+          { header: "Node", cell: (n) => <span className="flex flex-col"><span className="font-medium">{n.id}</span><span className="text-xs text-muted-foreground">{n.public_address}</span></span> },
+          { header: "Region", className: "hidden sm:table-cell", cell: (n) => n.region },
+          { header: "State", cell: (n) => <StatusBadge state={n.state === "active" ? (n.healthy ? "ready" : "unhealthy") : n.state} /> },
+          { header: "Version", className: "hidden md:table-cell", cell: (n) => <Mono>{n.version}</Mono> },
+          { header: "Seen", className: "hidden md:table-cell", cell: (n) => (n.last_seen_at ? <Time iso={n.last_seen_at} relative /> : "Waiting") },
+          { header: "", className: "w-12", cell: (n) => (admin ? <Actions n={n} /> : null) },
+        ]}
+      />
     </div>
   )
 }

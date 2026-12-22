@@ -4,13 +4,15 @@ import { useMemo, useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { RowMenu, type RowAction } from "@/components/row-menu"
 import { DataTable } from "@/components/data-table"
-import { Filters, Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
+import { ListToolbar } from "@/components/list-toolbar"
 import { TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { operatorAction, useCanOperate, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
 
 type Infrastructure = Data<"/v1/admin/infrastructure">
 type Item = Infrastructure["items"][number]
@@ -132,15 +134,14 @@ export function Publications() {
 }
 
 function PublicationList() {
-  const [blocked, setBlocked] = useState("")
+  const [blocked, setBlocked] = useUrlParam("blocked")
   const filters = useMemo(() => ({ blocked }), [blocked])
   const list = useCursorList<Blocks>("/v1/admin/publications", filters)
   return (
     <div className="flex flex-col gap-3" data-publications>
-      <div className="flex flex-wrap items-center gap-2">
-        <Filters items={[{ label: "State", value: blocked, onChange: setBlocked, options: [["true", "Blocked"], ["false", "Unblocked"]] }]} />
-        <div className="ml-auto"><BlockHostname /></div>
-      </div>
+      <ListToolbar filters={[{ label: "State", value: blocked, onChange: setBlocked, options: [["true", "Blocked"], ["false", "Unblocked"]] }]}>
+        <BlockHostname />
+      </ListToolbar>
       <DataTable
         what="hostname blocks"
         list={list}
@@ -164,12 +165,13 @@ type Operations = Data<"/v1/admin/control-operations">
 /** Control operations; a dead-lettered one can be put back in the queue. */
 export function ControlOperations() {
   const can = useCanOperate()
-  const [state, setState] = useState("")
+  const [state, setState] = useUrlParam("state")
   const filters = useMemo(() => ({ state }), [state])
   const list = useCursorList<Operations>("/v1/admin/control-operations", filters)
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2"><Filters items={[{ label: "Operation state", value: state, onChange: setState, options: [["pending", "Pending"], ["running", "Running"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["uncertain", "Uncertain"], ["dead_letter", "Dead-lettered"]] }]} /></div>
+      <h2 className="text-sm font-medium">Control operations</h2>
+      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["pending", "Pending"], ["running", "Running"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["uncertain", "Uncertain"], ["dead_letter", "Dead-lettered"]] }]} />
       <DataTable
         what="control operations"
         list={list}

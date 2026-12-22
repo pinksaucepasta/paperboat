@@ -14,7 +14,7 @@ import (
 
 // `sudo pb uninstall` keeps the login user's HOME on macOS: the product step checked that home's .ssh for euid 0,
 // which does not own it, and reported "remove installed Paperboat product" failed after everything was removed
-// (Blacksmith macOS 26.3 runner). Root leaves the home alone; the login user's CleanUserHome removes the locks.
+// (macOS 26.3 runner). Root leaves the home alone; the login user's CleanUserHome removes the locks.
 func TestRootProductRemovalLeavesTheLoginUsersHomeAlone(t *testing.T) {
 	home := shorttemp.Dir(t)
 	t.Setenv("HOME", home)

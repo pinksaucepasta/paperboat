@@ -117,6 +117,8 @@ export type PageRead = {
   infinite?: boolean
   /** Shapes the response as the browser query's queryFn does, when that's more than one field. */
   select?: (data: Record<string, unknown>) => unknown
+  /** Lists the browser query reads with it, by the field each fills (a team's members). A list longer than one page is left to the browser. */
+  lists?: Record<string, string>
 }
 
 /** The session data, plus a page's own reads (see `WithSession`), for every console page. */
@@ -125,10 +127,16 @@ export async function prefetchSession(
 ): Promise<{ state: DehydratedState; workspace: string; viewer?: Viewer; ended: boolean }> {
   const { workspace, get, viewer, state: auth } = await request()
   const list = reads?.(workspace) ?? []
-  const [data, ...results] = await Promise.all([
-    session(),
-    ...list.map((read) => get<Record<string, unknown>>(read.path)),
-  ])
+  const whole = async ({ path, lists }: PageRead) => {
+    if (!lists) return get<Record<string, unknown>>(path) // as it is: some answers are plain lists
+    const [result, ...pages] = await Promise.all([
+      get<Record<string, unknown>>(path),
+      ...Object.values(lists).map((each) => get<{ items: unknown[]; next_cursor?: string }>(each)),
+    ])
+    if (!result || pages.some((page) => !page || page.next_cursor)) return
+    return { ...result, ...Object.fromEntries(Object.keys(lists).map((field, index) => [field, pages[index]!.items])) }
+  }
+  const [data, ...results] = await Promise.all([session(), ...list.map(whole)])
   const queryClient = new QueryClient()
   seed(queryClient, workspace, data)
   list.forEach((read, index) => {
@@ -149,10 +157,15 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   const queryClient = new QueryClient()
 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
-  const [data, machines, overview, summary] = await Promise.all([
+  const page = (path: string, params: Record<string, string>) =>
+    get<{ items: unknown[]; total: number }>(`${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`)
+  const [data, direct, recipe, apps, tags, overview, summary] = await Promise.all([
     session(),
-    // The Machines tab's first page (lib/machine-list.ts), not every machine.
-    get<{ items: unknown[]; total: number }>(`machines?${new URLSearchParams({ workspace, source: "direct", limit: "50" })}`),
+    // Each tab's first page (lib/machine-list.ts) and the phones under them, not every machine.
+    page("machines", { source: "direct" }),
+    page("machines", { source: "recipe" }),
+    workspace === "personal" ? page("apps", {}) : undefined,
+    get(`workspaces/${encodeURIComponent(workspace)}/tags`),
     get("machines/overview"),
     get(`machines/summary?${new URLSearchParams({ workspace })}`),
   ])
@@ -161,11 +174,11 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   seed(queryClient, workspace, data)
   if (overview) queryClient.setQueryData(queryKeys.machineOverview, overview)
   if (summary) queryClient.setQueryData(queryKeys.machineSummary(workspace), summary)
-  if (machines)
-    queryClient.setQueryData(queryKeys.machineList(workspace, "", {}, 1, "direct"), {
-      items: machines.items,
-      total: machines.total,
-      page: 1,
-    })
+  if (tags) queryClient.setQueryData(queryKeys.tags(workspace), tags)
+  const first = (key: readonly unknown[], list?: { items: unknown[]; total: number }) =>
+    list && queryClient.setQueryData(key, { items: list.items, total: list.total, page: 1 })
+  first(queryKeys.machineList(workspace, "", {}, 1, "direct"), direct)
+  first(queryKeys.machineList(workspace, "", {}, 1, "recipe"), recipe)
+  first(queryKeys.appList(workspace, ""), apps)
   return { state: dehydrate(queryClient), workspace }
 }

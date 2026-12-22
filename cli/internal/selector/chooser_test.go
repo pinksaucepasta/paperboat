@@ -1,0 +1,232 @@
+package selector
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func press(t *testing.T, model chooserModel, keys ...tea.KeyPressMsg) (chooserModel, tea.Cmd) {
+	t.Helper()
+	var command tea.Cmd
+	for _, key := range keys {
+		var next tea.Model
+		next, command = model.Update(key)
+		model = next.(chooserModel)
+	}
+	return model, command
+}
+
+func plainLines(model chooserModel) []string {
+	return strings.Split(ansi.Strip(model.render()), "\n")
+}
+
+func TestGroupsShowHeadingsUntilSomethingIsTyped(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	model := newChooser(Options{Title: "Home", Items: []Item{
+		{ID: "a", Title: "api", Group: "Sessions"}, {ID: "b", Title: "build", Group: "Machines"}, {ID: "c", Title: "cache", Group: "Machines"}}})
+	lines := plainLines(model)
+	want := []string{"Home", "", " Sessions", " │ api", "", " Machines", "   build", "   cache"}
+	for index, line := range want {
+		if strings.TrimRight(lines[index], " ") != line {
+			t.Fatalf("line %d = %q, want %q", index, lines[index], line)
+		}
+	}
+	// Mouse rows follow the headings.
+	for row, id := range map[int]string{3: "a", 6: "b", 7: "c"} {
+		position, ok := model.itemAtRow(row)
+		if !ok || model.choices.at(position).ID != id {
+			t.Errorf("row %d hit %d %v, want %s", row, position, ok, id)
+		}
+	}
+	for _, row := range []int{1, 2, 4, 5, 8} {
+		if _, ok := model.itemAtRow(row); ok {
+			t.Errorf("row %d is a heading or blank but was clickable", row)
+		}
+	}
+	model, _ = press(t, model, tea.KeyPressMsg{Code: 'c', Text: "c"})
+	if view := strings.Join(plainLines(model), "\n"); strings.Contains(view, "Machines") || !strings.Contains(view, "cache") {
+		t.Fatalf("filtered view keeps headings: %q", view)
+	}
+}
+
+func TestSelectionStaysOnScreenInAGroupedList(t *testing.T) {
+	var items []Item
+	for index := range 40 {
+		items = append(items, Item{ID: string(rune('A' + index)), Title: "row", Group: string(rune('a' + index/3))})
+	}
+	for _, height := range []int{5, 7, 10, 24} {
+		model := newChooser(Options{Title: "Home", Items: items})
+		model.resize(40, height)
+		for range 2 * len(items) {
+			model, _ = press(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
+			if model.choices.selected < model.choices.offset || model.choices.selected >= model.choices.end() {
+				t.Fatalf("height %d: selection %d outside %d..%d", height, model.choices.selected, model.choices.offset, model.choices.end())
+			}
+			lines := plainLines(model)
+			if len(lines) != height || (height > 5 && !strings.Contains(strings.Join(lines, "\n"), "row")) {
+				t.Fatalf("height %d drew %d lines", height, len(lines))
+			}
+		}
+	}
+}
+
+func TestEscClearsTheFilterBeforeItLeaves(t *testing.T) {
+	model := newChooser(Options{Title: "Home", Items: []Item{{ID: "a", Title: "api"}, {ID: "b", Title: "build"}}})
+	model, command := press(t, model, tea.KeyPressMsg{Code: 'b', Text: "b"}, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if command != nil || model.canceled || model.input.Value() != "" || len(model.choices.visible) != 2 {
+		t.Fatalf("first Esc: canceled=%v filter=%q", model.canceled, model.input.Value())
+	}
+	if model, command = press(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}); command == nil || !model.canceled {
+		t.Fatal("second Esc did not leave")
+	}
+}
+
+func TestQuestionMarkListsEveryKeyAndSlashFilters(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	model := newChooser(Options{Title: "Home", Select: "connect", Back: "quit", Keys: []Key{{Key: "tab", Action: "more", Desc: "actions"}, {Key: "ctrl+e", Action: "email", Desc: "show email"}}, Items: []Item{{ID: "a", Title: "api"}, {ID: "b", Title: "build"}}})
+	model, _ = press(t, model, tea.KeyPressMsg{Code: '?', Text: "?"})
+	view := strings.Join(plainLines(model), "\n")
+	for _, want := range []string{"Enter", "connect", "Tab", "actions", "Ctrl+E", "show email", "↑/↓", "Esc", "quit", "Ctrl+C"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("key list misses %q:\n%s", want, view)
+		}
+	}
+	model, command := press(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if command != nil || model.help || model.confirmed {
+		t.Fatal("a key in the key list must only close it")
+	}
+	model, _ = press(t, model, tea.KeyPressMsg{Code: '/', Text: "/"}, tea.KeyPressMsg{Code: 'b', Text: "b"})
+	if item, _ := model.choices.Selected(); item.ID != "b" || len(model.choices.visible) != 1 {
+		t.Fatalf("/b selected %q of %d", item.ID, len(model.choices.visible))
+	}
+	if model, _ = press(t, model, tea.KeyPressMsg{Code: '?', Text: "?"}); model.help {
+		t.Fatal("? inside a filter must be typed, not open the key list")
+	}
+}
+
+func TestValueRowsChangeInPlace(t *testing.T) {
+	values, at := []string{"Only you", "Your team", "Anyone"}, 0
+	rows := func() []Item {
+		return []Item{{ID: "access", Title: "Who can open it", Description: values[at], Cycles: true}, {ID: "share", Title: "Share"}}
+	}
+	model := newChooser(Options{Title: "Share", Items: rows(), Cycle: func(id string, delta int) []Item {
+		if id == "access" {
+			at = (at + delta + len(values)) % len(values)
+		}
+		return rows()
+	}})
+	for _, step := range []struct {
+		key  tea.KeyPressMsg
+		want string
+	}{{tea.KeyPressMsg{Code: tea.KeyEnter}, "Your team"}, {tea.KeyPressMsg{Code: tea.KeyRight}, "Anyone"}, {tea.KeyPressMsg{Code: tea.KeyRight}, "Only you"}, {tea.KeyPressMsg{Code: tea.KeyLeft}, "Anyone"}} {
+		var command tea.Cmd
+		model, command = press(t, model, step.key)
+		item, _ := model.choices.Selected()
+		if command != nil || model.confirmed || item.ID != "access" || item.Description != step.want {
+			t.Fatalf("%v: %+v confirmed=%v, want %q", step.key, item, model.confirmed, step.want)
+		}
+	}
+	if model, command := press(t, model, tea.KeyPressMsg{Code: tea.KeyDown}, tea.KeyPressMsg{Code: tea.KeyEnter}); command == nil || model.selected.ID != "share" {
+		t.Fatal("Enter on an ordinary row must choose it")
+	}
+}
+
+func TestRefreshKeepsTheFirstRowUntilTheUserMoves(t *testing.T) {
+	model := newChooser(Options{Title: "Home", Items: []Item{{ID: "loading", Title: "Loading machines"}, {ID: "share", Title: "Share"}}})
+	loaded := choicesRefreshed{items: []Item{{ID: "m1", Title: "studio"}, {ID: "share", Title: "Share"}}}
+	next, _ := model.Update(loaded)
+	if item, _ := next.(chooserModel).choices.Selected(); item.ID != "m1" {
+		t.Fatalf("untouched cursor on %q, want the first row", item.ID)
+	}
+	model, _ = press(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
+	next, _ = model.Update(loaded)
+	if item, _ := next.(chooserModel).choices.Selected(); item.ID != "share" {
+		t.Fatalf("moved cursor jumped to %q", item.ID)
+	}
+}
+
+func TestFooterKeepsEnterHelpAndEscAtEveryWidth(t *testing.T) {
+	keys := []Key{{Key: "tab", Action: "more", Desc: "actions"}, {Key: "ctrl+s", Action: "share", Desc: "share a port"}, {Key: "ctrl+t", Action: "send", Desc: "send files"}}
+	for _, width := range []int{minWidth, 40, 60, 80, 120} {
+		model := newChooser(Options{Title: "Home", Select: "open", Back: "quit", Keys: keys, Items: []Item{{ID: "a", Title: "api"}}})
+		model.resize(width, 24)
+		footer := ansi.Strip(model.footer())
+		if ansi.StringWidth(footer) > width {
+			t.Errorf("width %d: footer is %d wide", width, ansi.StringWidth(footer))
+		}
+		for _, want := range []string{"Enter open", "?", "Esc"} {
+			if !strings.Contains(footer, want) {
+				t.Errorf("width %d: footer %q misses %q", width, footer, want)
+			}
+		}
+	}
+}
+
+func TestLongTextIsReadableInFullBelowTheList(t *testing.T) {
+	long := strings.Repeat("long-name-", 7) + "end"
+	model := newChooser(Options{Title: "Machines", Items: []Item{{ID: "a", Title: long, Description: "Online"}, {ID: "b", Title: "short", Description: "Offline"}}})
+	model.resize(60, 24)
+	joined := strings.Join(plainLines(model), "")
+	if !strings.Contains(joined, "end") || !strings.Contains(joined, "Online") {
+		t.Fatalf("the cut name is nowhere in full: %q", joined)
+	}
+	for index, line := range plainLines(model) {
+		if ansi.StringWidth(line) > 60 {
+			t.Errorf("line %d is %d wide", index, ansi.StringWidth(line))
+		}
+	}
+}
+
+func TestLongTitleWrapsInsteadOfCutting(t *testing.T) {
+	link := "https://quiet-river-7." + strings.Repeat("a", 40) + ".preview.example.test"
+	model := newChooser(Options{Title: link, Items: []Item{{ID: "a", Title: "Copy link"}}})
+	model.resize(40, 24)
+	if joined := strings.ReplaceAll(strings.Join(plainLines(model), ""), " ", ""); !strings.Contains(joined, link) {
+		t.Fatalf("link cut: %q", joined)
+	}
+	if position, ok := model.itemAtRow(len(model.top()) + 1); !ok || position != 0 {
+		t.Fatal("mouse rows ignore the wrapped title")
+	}
+}
+
+func TestReopenedMenuStartsOnTheRowItRan(t *testing.T) {
+	end := BeginScreen(io.Discard)
+	defer end()
+	items := []Item{{ID: "a", Title: "a"}, {ID: "b", Title: "b"}}
+	rememberSelection("Menu", "b")
+	if item, _ := newChooser(Options{Title: "Menu", Items: items}).choices.Selected(); item.ID != "b" {
+		t.Fatalf("reopened on %q", item.ID)
+	}
+	rememberSelection("Menu", "")
+	if item, _ := newChooser(Options{Title: "Menu", Items: items}).choices.Selected(); item.ID != "a" {
+		t.Fatalf("after Esc the menu opened on %q", item.ID)
+	}
+}
+
+func TestQuickWorkShowsNoLoadingScreen(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	var drawn strings.Builder
+	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { return nil }); err != nil || drawn.Len() != 0 {
+		t.Fatalf("quick work drew %q, err=%v", drawn.String(), err)
+	}
+	failed := errors.New("no")
+	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { return failed }); !errors.Is(err, failed) {
+		t.Fatalf("quick failure lost: %v", err)
+	}
+	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { time.Sleep(3 * loadingGrace); return nil }); err != nil || drawn.Len() == 0 {
+		t.Fatalf("slow work drew nothing, err=%v", err)
+	}
+}

@@ -1,14 +1,22 @@
 import type { Metadata } from "next"
+import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { SectionPage } from "@/components/section-page"
 import { NetworkPage } from "@/components/network/network-page"
+import { WithSession } from "@/components/with-session"
 
 export const metadata: Metadata = { title: sections.network.title }
 
+const reads = (workspace: string) => [
+  { key: queryKeys.portNames(workspace), path: `port-names?${new URLSearchParams({ workspace })}`, field: "items" },
+]
+
 export default function Page() {
   return (
-    <SectionPage id="network">
-      <NetworkPage tab="" />
-    </SectionPage>
+    <WithSession reads={reads}>
+      <SectionPage id="network">
+        <NetworkPage tab="" />
+      </SectionPage>
+    </WithSession>
   )
 }

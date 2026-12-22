@@ -11,7 +11,7 @@ import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
-import 'harness.dart' show FakeTerminalController;
+import 'harness.dart' show FakeTerminalController, machineNamed, reach;
 
 /// Every redesigned screen, in the order a person meets them, on the fake core. [capture] stores one picture; the same
 /// flow feeds the emulator screenshots (integration_test/screens_test.dart) and the fast widget renders
@@ -72,7 +72,7 @@ Future<List<String>> screensFlow(
 
   Future<void> tap(Finder finder) async {
     // Scrollable tab bars keep some tabs off screen until a swipe: bring the target into view first.
-    await tester.ensureVisible(finder.first);
+    await reach(tester, finder);
     await tester.tap(finder.first);
     await settle();
   }
@@ -96,7 +96,7 @@ Future<List<String>> screensFlow(
         name: 'work',
         machineId: 'm1',
         machine: 'nas',
-        state: 'running',
+        state: 'attached',
         folder: '/home/ada/projects',
         running: 'vim notes.md',
         lastActiveAt: DateTime.now().subtract(const Duration(minutes: 4)),
@@ -106,7 +106,7 @@ Future<List<String>> screensFlow(
         name: 'logs',
         machineId: 'm1',
         machine: 'nas',
-        state: 'running',
+        state: 'detached',
         folder: '/var/log',
       ),
       TerminalRow(
@@ -134,7 +134,7 @@ Future<List<String>> screensFlow(
         name: 'api',
         url: 'https://api.tunnel.example.test',
         state: 'active',
-        status: 'healthy',
+        status: 'ready',
       ),
       const TunnelLink(
         id: 't2',
@@ -176,6 +176,8 @@ Future<List<String>> screensFlow(
     await boot(core);
     await tap(find.text('Sign in'));
     await shot('04-sign-in-code');
+    await tap(find.text('Use another device'));
+    await shot('04b-sign-in-other-device');
   });
 
   await step(() async {
@@ -250,33 +252,33 @@ Future<List<String>> screensFlow(
   await step(() async {
     core = home();
     await boot(core);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('nas'));
     await shot('13-details-terminals');
     await tap(find.textContaining('Previews').first);
     await shot('13b-details-previews');
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
-    await tap(find.text('Connected'));
+    await tap(find.byTooltip('Details'));
     await shot('13d-machine-info-addresses-vpn-off');
     core.emit(vpnOn);
     await shot('13f-machine-info-addresses-vpn-on');
+    await tester.tapAt(const Offset(10, 10)); // the scrim closes it
+    await settle();
     await tap(find.textContaining('Files').first);
     await shot('13e-details-files');
     await tester.pageBack();
     await settle();
-    await tap(find.text('desk'));
+    await tap(machineNamed('desk'));
     await shot('14-details-not-allowed');
     await tester.pageBack();
     await settle();
-    await tap(find.byTooltip('Actions for pi'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('pi'));
     await shot('15-details-not-set-up');
     await tap(find.textContaining('Previews').first);
     await shot('15b-details-previews-empty');
     await tester.pageBack();
     await settle();
-    await tap(find.text('laptop'));
+    await tap(machineNamed('laptop'));
     await shot('16-details-offline');
   });
 
@@ -287,8 +289,7 @@ Future<List<String>> screensFlow(
         'Paperboat could not list your previews. Check the connection. Support reference: support_ab12.',
       );
     await boot(core);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('nas'));
     await tap(find.textContaining('Previews').first);
     await shot('16b-details-previews-error');
   });
@@ -302,12 +303,11 @@ Future<List<String>> screensFlow(
             name: 'service-$i',
             url: 'https://service-$i.tunnel.example.test',
             state: i % 3 == 0 ? 'paused' : 'active',
-            status: i % 3 == 0 ? 'paused' : 'healthy',
+            status: i % 3 == 0 ? 'paused' : 'ready',
           ),
       ];
     await boot(core);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('nas'));
     await tap(find.textContaining('Tunnels').first);
     await shot('16c-details-tunnels-many');
     await tester.enterText(find.byType(TextField), 'service-11');
@@ -325,14 +325,13 @@ Future<List<String>> screensFlow(
             name: 'session-$i',
             machineId: 'm1',
             machine: 'nas',
-            state: 'running',
+            state: 'detached',
             folder: '/home/ada/project-$i',
             lastActiveAt: DateTime.now().subtract(Duration(minutes: i)),
           ),
       ];
     await boot(core);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('nas'));
     await shot('16e-details-terminals-50');
 
     // Files.
@@ -372,7 +371,7 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('18-files-sending');
-    await tap(find.byTooltip('Send files'));
+    await tap(find.text('Send files'));
     await shot('19-files-choose-machine');
   });
 
@@ -440,6 +439,10 @@ Future<List<String>> screensFlow(
     await boot(core);
     await goTo('Terminals');
     await shot('25-terminals');
+    await tap(find.text('New terminal'));
+    await shot('25c-terminals-choose-machine');
+    await tester.tapAt(const Offset(10, 10)); // the scrim closes it
+    await settle();
     await tap(find.widgetWithText(ChoiceChip, 'Closed'));
     await shot('25b-terminals-closed');
     await goTo('Previews');
@@ -457,7 +460,7 @@ Future<List<String>> screensFlow(
             name: 'session-$i',
             machineId: 'm1',
             machine: 'nas',
-            state: 'running',
+            state: 'detached',
             folder: '/home/ada/project-$i',
           ),
       ];
@@ -469,10 +472,21 @@ Future<List<String>> screensFlow(
   await step(() async {
     core = home();
     await boot(core);
-    await tap(find.byTooltip('Actions for nas'));
-    await tap(find.text('Details'));
+    await tap(machineNamed('nas'));
     await tap(find.text('New terminal'));
     await shot('29-new-terminal');
+    void phase(TerminalPhase phase, [String? message]) =>
+        core.emit(TerminalEvent(handle: 'h1', phase: phase, message: message));
+    phase(TerminalPhase.attached);
+    await tap(find.byTooltip('More'));
+    await shot('29b-terminal-menu');
+    await tap(find.text('Close terminal'));
+    await shot('29c-terminal-close');
+    await tap(find.text('Cancel'));
+    phase(TerminalPhase.reconnecting, 'timeout');
+    await shot('29d-terminal-reconnecting');
+    phase(TerminalPhase.failed, 'The machine stopped answering.');
+    await shot('29e-terminal-lost');
   });
 
   // The app-polish batch: Private DNS, the account sheet, the terminal theme, a remote file's share link.
@@ -535,7 +549,7 @@ Future<List<String>> screensFlow(
       ];
     await boot(core);
     await goTo('Files');
-    await tap(find.text('Inbox of This device'));
+    await tap(find.byTooltip('Show another Inbox'));
     await tap(
       find.descendant(of: find.byType(BottomSheet), matching: find.text('nas')),
     );

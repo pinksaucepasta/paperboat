@@ -173,8 +173,10 @@
   text-box: trim-both cap alphabetic;
 }
 
-/* `truncate` that clips sideways only, so trimmed text keeps its descenders. */
+/* `truncate` that clips sideways only, so trimmed text keeps its descenders. overflow: clip, unlike hidden, leaves a
+   flex item's minimum width at its content's, so a long name would run into what follows it: min-width lets it shrink. */
 @utility truncate-x {
+  min-width: 0;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;

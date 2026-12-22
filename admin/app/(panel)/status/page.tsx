@@ -1,5 +1,6 @@
 "use client"
 
+import { CaretRightIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ErrorBlock } from "@/components/error-block"
@@ -56,7 +57,10 @@ function Loaded({ s, refresh }: { s: Snapshot; refresh: () => void }) {
           {s.public.components.map((c) => (
             <div key={c.id} className="py-2 text-sm" data-status-component={c.id}>
               <button type="button" className="flex w-full items-center justify-between gap-3 py-1 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
-                <span className="font-medium">{c.name}</span>
+                <span className="flex items-center gap-2 font-medium">
+                  <CaretRightIcon className={`size-3.5 text-muted-foreground transition-transform ${open === c.id ? "rotate-90" : ""}`} />
+                  {c.name}
+                </span>
                 <StateWord state={c.state} />
               </button>
               {open === c.id && (

@@ -3059,7 +3059,7 @@ export interface paths {
         };
         /**
          * List the account's signed-in Paperboat apps as devices
-         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
+         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.
          */
         get: operations["list_apps"];
         put?: never;
@@ -3081,7 +3081,7 @@ export interface paths {
         put?: never;
         /**
          * Send files to an app through this machine
-         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
+         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.
          */
         post: operations["create_app_send_descriptor"];
         delete?: never;
@@ -3101,9 +3101,49 @@ export interface paths {
         put?: never;
         /**
          * Hold files for an app that the console uploads through a terminal session
-         * @description The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's and online (409 app_offline). Repeating the call for the same terminal session renews the delivery.
+         * @description The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's; it may be closed. Repeating the call for the same terminal session renews the delivery.
          */
         post: operations["create_app_browser_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/deliveries/{delivery_id}/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say the machine has every file of a delivery
+         * @description Called once the upload is complete: the files then wait on the machine until the app collects them, for as long as machines keep transfers (the file-transfer policy's retention). Without it the delivery is forgotten after 30 minutes. Answers 204 for a delivery already collected.
+         */
+        post: operations["hold_app_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Report what the calling app runs on
+         * @description The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.
+         */
+        put: operations["set_app_device"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7069,6 +7109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live encrypted ENV records this account may read in a workspace
+         * @description The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.
+         */
+        get: operations["list_environment_workspace_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {
         parameters: {
             query?: never;
@@ -7590,6 +7650,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/inbox/{file_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one Paperboat Inbox file to an app
+         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
+         */
+        post: operations["send_inbox_file_to_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/inbox/{file_id}": {
         parameters: {
             query?: never;
@@ -7701,7 +7784,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/policy/schema": {
+    "/v1/schemas/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -7709,10 +7792,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Workspace policy JSON Schema
-         * @description Public; the policy file schema of this server's release, the same as pb policy schema prints.
+         * JSON Schema of a file users write
+         * @description Public, for editors and AI agents; the policy, recipe or config sync file schema of this server's release, the same as pb policy schema, pb recipe schema and pb config sync schema print.
          */
-        get: operations["get_v1_policy_schema"];
+        get: operations["get_v1_file_schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search everything the reader can open in a workspace
+         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         */
+        get: operations["get_v1_search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10934,7 +11037,7 @@ export interface components {
             owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
             target: components["schemas"]["PreviewTunnelTarget"];
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** @constant */
             persistent: false;
             /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
@@ -10962,6 +11065,8 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -11026,7 +11131,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;
@@ -11043,6 +11148,8 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -13889,6 +13996,13 @@ export interface components {
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
         };
+        VaultWorkspaceRecords: {
+            records: components["schemas"]["VaultRecordState"][];
+            next_cursor?: string;
+        };
+        VaultWorkspaceRecordsResponse: {
+            data: components["schemas"]["VaultWorkspaceRecords"];
+        };
         EnvironmentVaultRecordReplacement: {
             expected_sequence: number;
             document_ids: string[];
@@ -15919,6 +16033,20 @@ export interface components {
             /** Format: date-time */
             last_seen_at: string | null;
             capabilities: "file_receive"[];
+            /** Format: date-time */
+            signed_in_at: string;
+            /** @description Files held on the account's machines until this app collects them. */
+            waiting_files: number;
+            /** Format: int64 */
+            waiting_bytes: number;
+            /** @description The device's model as the app reported it ("Google Pixel 6a"); absent until it has. */
+            model?: string;
+            /** @description The version of platform ("16"); absent until the app reported it. */
+            os_version?: string;
+            /** @description The Paperboat app's version; absent until the app reported it. */
+            app_version?: string;
+            /** @description Names of the machines that hold them; each must be online for the app to collect. */
+            waiting_on: string[];
         };
     };
     responses: {
@@ -16480,6 +16608,8 @@ export interface operations {
                 offset?: number;
                 /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
                 q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
                 capability?: "relay" | "tunnel";
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
@@ -22695,19 +22825,7 @@ export interface operations {
                             total: number;
                             /** @description Present when more apps follow this page. */
                             next_cursor?: string;
-                            items: {
-                                /** @description The app's signed-in session id: the send destination. */
-                                id: string;
-                                label: string;
-                                /** @description The app's operating system as it signed in ("android"); empty when unknown. */
-                                platform: string;
-                                /** @description Seen in the last three minutes: Paperboat is open on it. */
-                                online: boolean;
-                                /** Format: date-time */
-                                last_seen_at: string | null;
-                                /** @description What the device supports, as a machine's capabilities: file_receive means files can be sent to its Inbox. */
-                                capabilities: "file_receive"[];
-                            }[];
+                            items: components["schemas"]["PaperboatApp"][];
                         };
                     };
                 };
@@ -22811,6 +22929,66 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
+        };
+    };
+    hold_app_delivery: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kept. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    set_app_device: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model?: string;
+                    os_version?: string;
+                    app_version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     list_app_deliveries: {
@@ -31992,6 +32170,8 @@ export interface operations {
                 offset?: number;
                 /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
                 q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
                 capability?: "relay" | "tunnel";
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
@@ -32991,6 +33171,36 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
+        };
+    };
+    list_environment_workspace_records: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live encrypted records, a page at a time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultWorkspaceRecordsResponse"];
+                };
+            };
+            /** @description Not a member of this workspace. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_environment_vault_records: {
@@ -34286,6 +34496,50 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    send_inbox_file_to_app: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    app_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The delivery the app will collect. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            machine_id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     delete_v1_user_machines_machine_id_inbox_file_id: {
         parameters: {
             query?: {
@@ -34529,22 +34783,84 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_policy_schema: {
+    get_v1_file_schema: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                name: "policy" | "recipe" | "config-sync";
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description JSON Schema 2020-12 of the policy file (application/schema+json). */
+            /** @description The JSON Schema 2020-12 document itself (application/json), without the data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            404: components["responses"]["Error"];
+        };
+    };
+    get_v1_search: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes, ignoring case. Required unless type is given. */
+                q?: string;
+                /** @description Only these types, comma-separated. */
+                type?: string;
+                /** @description Items of each type. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matches, grouped by type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            groups: {
+                                /** @enum {string} */
+                                type: "machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                items: {
+                                    id: string;
+                                    name: string;
+                                    /** @description What tells namesakes apart: a terminal's machine, a preview's target, a member's email. */
+                                    detail?: string;
+                                    machine_id?: string;
+                                    /** @description What a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host. */
+                                    address?: string;
+                                    online?: boolean;
+                                    /**
+                                     * Format: date-time
+                                     * @description When a recording started.
+                                     */
+                                    at?: string;
+                                }[];
+                                /** @description More of this type match. */
+                                more: boolean;
+                            }[];
+                            /** @description Types that could not be searched this time. */
+                            failed: ("machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     get_v1_workspace_policy: {
@@ -34820,6 +35136,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Only live tokens (active) or only revoked and expired ones (ended). Omitted lists every token. A cursor works only with the state it came from. */
                 state?: "active" | "ended";
+                /** @description Search text, at most 160 UTF-8 bytes. Matches the token's name, ignoring case; the totals count matches. */
+                q?: string;
             };
             header?: never;
             path: {

@@ -2,7 +2,7 @@
 .TH "PB-ENV-ROTATE-CANCEL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-rotate-cancel - Cancel an uncommitted personal ENV key rotation
+pb-env-rotate-cancel - Cancel an unfinished key replacement
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-rotate-cancel - Cancel an uncommitted personal ENV key rotation
 
 
 .SH DESCRIPTION
-Cancel an uncommitted personal ENV key rotation
+Cancel an unfinished key replacement
 
 .PP
-Cancel an uncommitted personal key rotation using the exact confirmation. A completed rotation cannot be undone by this command.
+Drops a key replacement that was interrupted before it finished, so you can start again. A finished one cannot be undone.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 JSON output is supported with --json.

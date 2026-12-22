@@ -379,8 +379,7 @@ class Placed(unittest.TestCase):
     def setUp(self):
         own_state(self)
         self.world = fake.World(self)
-        budget = mock.patch.dict('os.environ', {'E2E_HOST_BUDGET': str(self.world.directory / 'budget.json'),
-                                                'E2E_BLACKSMITH_MAX': '0'})
+        budget = mock.patch.dict('os.environ', {'E2E_HOST_BUDGET': str(self.world.directory / 'budget.json')})
         budget.start()
         self.addCleanup(budget.stop)
         self.t = self.world.cell(meta.load('G-32'), P.LINUX)

@@ -104,7 +104,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		return err
 	}
 	if c.Bool("reauth") && c.Bool("change-account") {
-		return invocationError(errors.New("choose either --reauth or --change-account"))
+		return localArgumentError("choose either --reauth or --change-account")
 	}
 	// G-33: the install command showed nothing for 18 s between "Installed pb" and the sign-in link. A live step
 	// covers getting the link; it ends before any question and before the link is printed.

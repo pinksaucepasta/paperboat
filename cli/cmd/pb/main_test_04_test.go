@@ -73,19 +73,24 @@ func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
 		want    string
 	}{
 		{
+			name:    "own machine",
+			machine: api.UserMachine{Online: true, CanManage: true, Permissions: []string{"terminal"}},
+			want:    "Online",
+		},
+		{
 			name:    "online defaults",
 			machine: api.UserMachine{Online: true, Permissions: []string{"terminal", "exec", "managed_ssh", "files"}},
-			want:    "Online  ·  4 services allowed",
+			want:    "Online · you may use: terminal, exec, managed ssh, files",
 		},
 		{
 			name:    "offline disabled",
 			machine: api.UserMachine{},
-			want:    "Offline  ·  0 services allowed",
+			want:    "Offline · you may use: nothing",
 		},
 		{
 			name:    "partial services",
 			machine: api.UserMachine{Permissions: []string{"terminal", "files"}},
-			want:    "Offline  ·  2 services allowed",
+			want:    "Offline · you may use: terminal, files",
 		},
 	}
 	for _, test := range tests {
@@ -94,33 +99,6 @@ func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
 				t.Fatalf("summary=%q want=%q", got, test.want)
 			}
 		})
-	}
-}
-
-func TestAsyncHomeValueStartsImmediatelyAndTracksFreshness(t *testing.T) {
-	started := make(chan struct{})
-	release := make(chan struct{})
-	value := startAsyncHomeValue(context.Background(), func(context.Context) (string, error) {
-		close(started)
-		<-release
-		return "ready", nil
-	})
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("background load did not start")
-	}
-	if value.ready() {
-		t.Fatal("blocked load reported ready")
-	}
-	close(release)
-	got, err := value.await(context.Background())
-	if err != nil || got != "ready" || !value.fresh() {
-		t.Fatalf("value=%q err=%v fresh=%t", got, err, value.fresh())
-	}
-	value.fetchedAt = time.Now().Add(-homePrefetchFreshness - time.Second)
-	if value.fresh() {
-		t.Fatal("expired prefetch remained fresh")
 	}
 }
 

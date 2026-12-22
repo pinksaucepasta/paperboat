@@ -6,14 +6,15 @@ pb-tunnel-create - Create a durable tunnel
 
 
 .SH SYNOPSIS
-\fBpb tunnel create [name] [flags]\fP
+\fBpb tunnel create [name] [port|url] [flags]\fP
 
 
 .SH DESCRIPTION
 Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
-not starting with punctuation, and its origin with --port (a local TCP port) or --from (an
-origin URL: http, https, h2c, tcp or unix).
+not starting with punctuation, then what it serves: a local port, or an origin URL (http,
+https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
+up; without anything, a terminal opens the share screen.
 
 .PP
 Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
@@ -97,10 +98,10 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb tunnel create web --port 8080
-  pb tunnel create api --from http://127.0.0.1:9000 --private
-  pb tunnel create docs --port 3000 --domain docs.example.com --wait
-  pb tunnel create temp --port 8080 --duration 24h
+  pb tunnel create web 8080
+  pb tunnel create api http://127.0.0.1:9000 --private
+  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create temp 8080 --duration 24h
 .EE
 
 

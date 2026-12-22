@@ -34,12 +34,14 @@ import { TeamSecurity } from "@/components/team/team-security"
 import { RecordingSettings } from "@/components/recordings/recording-settings"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { ConfirmAction, SearchField, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
 import { DangerZone as DangerZonePanel, Section, SettingRow } from "@/components/section"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -82,6 +84,38 @@ function useRefreshTeam(teamId: string) {
     ])
 }
 
+type TeamTab = "members" | "security" | "recordings" | "storage"
+const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+
+/**
+ * The tabs a role sees. Security (SSO, directory) and recording settings are for the owner and admins to change and
+ * auditors to see; the team's bucket is for the owner and admins only.
+ */
+function teamTabs(role: TeamRole): TeamTab[] {
+  if (role === "owner" || role === "admin")
+    return teamLive.security ? ["members", "security", "recordings", "storage"] : ["members", "recordings", "storage"]
+  if (role === "auditor") return teamLive.security ? ["members", "security", "recordings"] : ["members", "recordings"]
+  return ["members"]
+}
+
+function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: TeamTab }) {
+  const tabs = teamTabs(role)
+  if (tabs.length < 2) return null
+  return (
+    <div className="-mb-4">
+      <PageTabs
+        label="Team"
+        value={tab}
+        tabs={tabs.map((id) => ({
+          id,
+          title: tabTitles[id],
+          href: id === "members" ? "/team" : `/team?team=${encodeURIComponent(team)}&tab=${id}`,
+        }))}
+      />
+    </div>
+  )
+}
+
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
@@ -90,16 +124,19 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const [view, setView] = useShellState<"members" | "invitations">("team/team-members.tsx:view", "members")
   const [search, setSearch] = useShellState("team/team-members.tsx:search", "")
   const [inviting, setInviting] = useShellState("team/team-members.tsx:inviting", false)
-  const tabParam = useSearchParams().get("tab")
+  const params = useSearchParams()
+  const tabParam = params.get("tab")
+  // `?q=` (a person found in search) starts the search; typing takes over.
+  const linked = params.get("q") ?? ""
+  const [seenLink, setSeenLink] = useState("")
+  if (linked !== seenLink) {
+    setSeenLink(linked)
+    setSearch(linked)
+  }
   const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
 
-  if (team.isPending || me.isPending) return <TeamSkeleton />
-  if (team.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={team.error} />
-      </p>
-    )
+  if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
+  if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
 
   const emails = memberEmails(team.data, invitations.data)
@@ -124,41 +161,28 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
-  // Security (SSO, directory) is for the owner and admins to change and auditors to see.
-  const securityTab = teamLive.security && ["owner", "admin", "auditor"].includes(actor)
-  // Recording settings: owners and admins change them, auditors see them.
-  const recordingsTab = ["owner", "admin", "auditor"].includes(actor)
-  // The team's bucket: owners and admins connect and change it.
-  const storageTab = admin
-  const tabs = (["members", "security", "recordings", "storage"] as const).filter(
-    (value) =>
-      value === "members" || (value === "security" ? securityTab : value === "recordings" ? recordingsTab : storageTab),
-  )
-  const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+  const tabs = teamTabs(actor)
+  const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-4">
-        <Avatar className="size-12 rounded-lg">
-          <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary">
-            {name.slice(0, 1).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
+        <TeamAvatar name={name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{name}</h1>
+          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span>
               {members.length} {members.length === 1 ? "member" : "members"}
             </span>
             {seats ? (
               <>
-                <span aria-hidden>·</span>
+                <span aria-hidden className="max-sm:hidden">·</span>
                 <Link href="/billing" className="hover:text-foreground hover:underline">
                   {seatsUsedLabel(usedSeats, seats)}
                 </Link>
               </>
             ) : null}
-            <span aria-hidden>·</span>
+            <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[actor]}</span>
           </p>
         </div>
@@ -171,61 +195,41 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
       {team.data.suspended && <SuspendedNotice owner={actor === "owner"} />}
 
-      {tabs.length > 1 && (
-        <nav className="-mb-4 flex gap-1 border-b border-divider" aria-label="Team">
-          {tabs.map((value) => (
-            <Link
-              key={value}
-              href={value === "members" ? "/team" : `/team?team=${encodeURIComponent(team.data.team_id)}&tab=${value}`}
-              scroll={false}
-              className={cn(
-                "-mb-px border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground hover:text-foreground",
-                tab === value && "border-foreground text-foreground",
-              )}
-            >
-              {tabTitles[value]}
-            </Link>
-          ))}
-        </nav>
-      )}
-      {securityTab && tab === "security" ? (
+      <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
+      {shows("security") ? (
         <TeamSecurity team={team.data} emails={emails} />
-      ) : recordingsTab && tab === "recordings" ? (
+      ) : shows("recordings") ? (
         <RecordingSettings team={team.data} emails={emails} admin={admin} owner={actor === "owner"} />
-      ) : storageTab && tab === "storage" ? (
+      ) : shows("storage") ? (
         <TeamStorage team={team.data.team_id} admin={admin} />
       ) : (
         <>
           <MachineRequests team={team.data} admin={admin} me={me.data} />
-          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
 
-          <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <ViewToggle
-                value={view}
-                onChange={setView}
-                views={[
-                  { value: "members", label: "Members", count: members.length },
-                  ...(admin ? [{ value: "invitations" as const, label: "Invitations", count: pending.length }] : []),
-                ]}
-              />
-              <div className="ml-auto w-full max-w-sm">
-                <SearchField value={search} onChange={setSearch} placeholder="Search by name or email" />
-              </div>
+          <section className="flex flex-col gap-6">
+            <PageTabs
+              id="people"
+              label="People"
+              value={view}
+              onChange={setView}
+              tabs={[
+                { id: "members", title: "Members", count: members.length },
+                ...(admin ? [{ id: "invitations" as const, title: "Invitations", count: pending.length }] : []),
+              ]}
+            />
+            <div {...tabPanelProps(view, "people")} className="flex flex-col gap-3">
+              <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search by name or email" }} />
+              {view === "members" ? (
+                <MembersTable team={team.data} members={shownMembers} emails={emails} me={me.data} actor={actor} />
+              ) : invitations.isError ? (
+                <LoadError what="invitations" error={invitations.error} retry={() => invitations.refetch()} />
+              ) : (
+                <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
+              )}
             </div>
-            {view === "members" ? (
-              <MembersTable team={team.data} members={shownMembers} emails={emails} me={me.data} actor={actor} />
-            ) : invitations.isError ? (
-              <div className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
-                Couldn’t load invitations.
-                <Button variant="outline" size="sm" onClick={() => invitations.refetch()}>
-                  Retry
-                </Button>
-              </div>
-            ) : (
-              <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
-            )}
           </section>
+
+          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
 
           {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
           {admin && <TeamConfigDefault team={team.data.team_id} />}
@@ -261,40 +265,58 @@ function SuspendedNotice({ owner }: { owner: boolean }) {
   )
 }
 
-/**
- * The team header (avatar, name and detail line at their sizes; Invite members, which owners and
- * admins have) over the members toolbar as it is and member rows as placeholders.
- */
-function TeamSkeleton() {
+/** The team's name, your role and its tabs, which the workspace already says, over placeholders for the rest. */
+function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }) {
+  const role = workspace.role as TeamRole
+  const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-4">
-        <Skeleton className="size-12 rounded-lg" />
+        <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <Skeleton className="my-1 h-6 w-48" />
-          <Skeleton className="my-0.5 h-4 w-64" />
+          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+            <Skeleton className="my-1 h-3 w-48" />
+            <span aria-hidden className="max-sm:hidden">·</span>
+            <span>Your role: {roleLabels[role]}</span>
+          </p>
         </div>
-        <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-          Invite members
-        </Button>
+        {admin && (
+          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            Invite members
+          </Button>
+        )}
       </header>
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <ViewToggle
+      <TeamTabs team={workspace.id} role={role} tab={tab} />
+      {tab === "members" ? (
+        <section className="flex flex-col gap-6">
+          <PageTabs
+            label="People"
             value="members"
-            onChange={() => {}}
-            views={[
-              { value: "members", label: "Members" },
-              { value: "invitations", label: "Invitations" },
+            tabs={[
+              { id: "members", title: "Members", count: undefined },
+              ...(admin ? [{ id: "invitations", title: "Invitations", count: undefined }] : []),
             ]}
           />
-          <div className="ml-auto w-full max-w-sm">
-            <SearchField value="" onChange={() => {}} placeholder="Search by name or email" />
+          <div className="flex flex-col gap-3">
+            <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
+            <ListSkeleton rows={4} />
           </div>
-        </div>
+        </section>
+      ) : (
         <ListSkeleton rows={4} />
-      </section>
+      )}
     </div>
+  )
+}
+
+function TeamAvatar({ name }: { name: string }) {
+  return (
+    <Avatar className="size-12 rounded-lg">
+      <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary dark:text-foreground">
+        {name.slice(0, 1).toUpperCase()}
+      </AvatarFallback>
+    </Avatar>
   )
 }
 
@@ -302,7 +324,7 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
   const label = name || email || "Pending sign-in"
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar className="size-8">
+      <Avatar className="size-8 max-sm:hidden">
         <AvatarFallback className="bg-muted text-xs font-medium">
           {(name || email || "?").slice(0, 2).toUpperCase()}
         </AvatarFallback>
@@ -339,7 +361,7 @@ function MembersTable({
     <table className="w-full table-fixed text-sm">
       <colgroup>
         <col />
-        <col className="w-36" />
+        <col className="w-32 sm:w-36" />
         <col className="hidden w-36 md:table-column" />
         <col className="w-12" />
       </colgroup>
@@ -383,7 +405,10 @@ function MemberRow({
   you: boolean
   actor: TeamRole
 }) {
-  const [confirm, setConfirm] = useState<"remove" | "transfer" | "leave" | null>(null)
+  const [confirm, setConfirm] = useShellState<"remove" | "transfer" | "leave" | null>(
+    `team/team-members.tsx:confirm:${member.account_id}`,
+    null,
+  )
   const refresh = useRefreshTeam(team.team_id)
   const can = permissions(actor, member, you)
   const role = useMutation({
@@ -432,7 +457,7 @@ function MemberRow({
         open={confirm === "remove"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={`Remove ${who}?`}
-        description={`${who} loses access to the team's machines, ENV and config now. The seat stays in the plan until its end date and can be reused.`}
+        description={`${who} loses access to the team’s machines, environment and config now. The seat stays in the plan until its end date and can be reused.`}
         action="Remove"
         pending="Removing…"
         mutation={{
@@ -463,7 +488,7 @@ function MemberRow({
       <td>
         {can.roles.length ? (
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
               {roleLabels[member.role]}
               <CaretDownIcon className="size-3" />
             </DropdownMenuTrigger>
@@ -530,7 +555,7 @@ function InvitationsTable({
     <table className="w-full table-fixed text-sm">
       <colgroup>
         <col />
-        <col className="w-28" />
+        <col className="hidden w-28 sm:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="w-40" />
@@ -538,7 +563,7 @@ function InvitationsTable({
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
           <th>Email</th>
-          <th>Role</th>
+          <th className="hidden sm:table-cell">Role</th>
           <th className="hidden md:table-cell">Invited by</th>
           <th className="hidden md:table-cell">Expires</th>
           <th aria-label="Actions" />
@@ -551,12 +576,17 @@ function InvitationsTable({
               ? "You"
               : (invitation.created_by_email ?? emails.get(invitation.created_by) ?? "—")
           return (
-            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3">
+            <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
               <td>
                 <Person email={invitation.email} />
+                <span className="block text-xs text-muted-foreground sm:hidden">
+                  {roleLabels[invitation.role] ?? invitation.role}
+                </span>
                 {teamLive.mail && <Delivery invitation={invitation} />}
               </td>
-              <td className="text-muted-foreground">{roleLabels[invitation.role] ?? invitation.role}</td>
+              <td className="hidden text-muted-foreground sm:table-cell">
+                {roleLabels[invitation.role] ?? invitation.role}
+              </td>
               <td className="hidden truncate text-muted-foreground md:table-cell">{by}</td>
               <td className="hidden text-muted-foreground md:table-cell">
                 <Time iso={invitation.expires_at} relative />
@@ -585,11 +615,6 @@ function InvitationsTable({
       {invitations.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
       )}
-      {(revoke.error ?? resend.error) && (
-        <caption className="caption-bottom py-2 text-sm text-destructive">
-          {(revoke.error ?? resend.error)!.message}
-        </caption>
-      )}
     </table>
   )
 }
@@ -607,7 +632,7 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
   return (
     <span
       className={cn(
-        "block pl-11 text-xs",
+        "block text-xs sm:pl-11",
         invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
       )}
     >
@@ -641,7 +666,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
   if (!requests.length) return null
   return (
     <Section title="Machines waiting">
-      <ul className="flex flex-col">
+      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
         {requests.map((request) => {
           const mine = request.requested_by === me?.id
           return (
@@ -773,7 +798,7 @@ function TeamSettings({ team, owner }: { team: Team; owner: boolean }) {
           >
             <Input
               id="team-name"
-              className="w-56"
+              className="w-40 sm:w-56"
               value={name}
               disabled={!teamLive.rename}
               onChange={(event) => setName(event.target.value)}
@@ -831,7 +856,7 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
       description={
         owner
           ? "Members lose access, team ENV and config are deleted, and machines return to their owners. Cancel the plan in Billing first."
-          : "You lose access to the team's machines, ENV and config."
+          : "You lose access to the team’s machines, environment and config."
       }
       action={owner ? "Delete team" : "Leave team"}
       onAction={() => setOpen(true)}
@@ -842,7 +867,7 @@ function DangerZone({ team, owner }: { team: Team; owner: boolean }) {
           open={open}
           onOpenChange={setOpen}
           title={`Delete ${team.display_name || team.team_id}?`}
-          description="This can't be undone."
+          description="This can’t be undone."
           action="Delete team"
           pending="Deleting…"
           confirmName={team.team_id}

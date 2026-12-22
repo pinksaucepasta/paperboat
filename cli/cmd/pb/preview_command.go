@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"text/tabwriter"
 	"time"
 
 	"github.com/google/uuid"
@@ -94,8 +95,11 @@ func previewTargetArgs(command *cobra.Command, args []string) error {
 	if len(args) == 0 && !jsonOutput && previewDependenciesOf(command).isTerminal(command) {
 		return nil
 	}
+	if len(args) == 0 {
+		return localArgumentError("Name the port, address or folder to share. For example: `" + command.CommandPath() + " 3000`")
+	}
 	if len(args) != 1 {
-		return fmt.Errorf("accepts 1 arg(s), received %d; usage: pb preview <port|url|path>", len(args))
+		return localArgumentError("Share one port, address or folder at a time. For example: `" + command.CommandPath() + " 3000`")
 	}
 	_, err := parsePreviewTarget(args[0])
 	return err
@@ -108,7 +112,7 @@ func previewInvalid(kind error, message string) error {
 
 func runPreviewCobra(command *cobra.Command, args []string) error {
 	if len(args) == 0 {
-		return actionHomePreviewLaunch(command)
+		return runShareScreen(command)
 	}
 	target, err := parsePreviewTarget(args[0])
 	if err != nil {
@@ -780,17 +784,19 @@ func encodePreviewLeasePage(writer io.Writer, page api.PreviewLeasePage) error {
 
 func writePreviewLeaseTable(writer io.Writer, items []api.PreviewLease) error {
 	if len(items) == 0 {
-		_, err := io.WriteString(writer, "No active previews.\n")
+		_, err := io.WriteString(writer, "No active previews. Share a port with pb preview 3000.\n")
 		return err
 	}
+	table := tabwriter.NewWriter(writer, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "LINK\tACCESS\tAPP\tSTATE\tENDS\tID")
 	for _, item := range items {
-		deadline := item.LeaseDeadline.UTC().Format(time.RFC3339)
-		_, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", item.ID, item.AccessMode, formatPreviewTarget(preview.LeaseTarget{Scheme: item.Target.Scheme, Address: item.Target.Address, HostHeader: item.Target.HostHeader}), item.State, deadline)
-		if err != nil {
-			return err
+		ends := "when stopped"
+		if link := previewShareLink(item, ""); link.deadline != nil {
+			ends = relativeTime(link.deadline)
 		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", item.Endpoint, item.AccessMode, formatPreviewTarget(preview.LeaseTarget{Scheme: item.Target.Scheme, Address: item.Target.Address, HostHeader: item.Target.HostHeader}), item.State, ends, item.ID)
 	}
-	return nil
+	return table.Flush()
 }
 
 // writePreviewOriginDown names the app address the owner reported down and, from one local dial,

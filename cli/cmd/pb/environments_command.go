@@ -18,7 +18,7 @@ func environmentsCobraCommand() *cobra.Command {
 	environments := &cobra.Command{Use: "environments", Short: "List enrolled machines available to this account", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		jsonOutput, _ := command.Flags().GetBool("json")
 		if !jsonOutput && term.IsTerminal(int(os.Stdin.Fd())) {
-			return actionEnvironmentsList(command)
+			return machinesMenu(command, newHomeData(command, inventoryFilters(command), true))
 		}
 		return actionRun(environmentsList)(command, args)
 	}}

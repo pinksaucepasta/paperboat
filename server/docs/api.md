@@ -232,6 +232,7 @@ attachment uses a new browser key and ticket.
 
 - `GET /.well-known/jwks.json`
 - `GET /v1/client-configuration` returns server-owned URLs used by unauthenticated clients.
+- `GET /v1/schemas/{name}` returns the JSON Schema of the `policy`, `recipe` or `config-sync` file, for editors and agents.
 - `POST /v1/auth/device/authorize`
 - `POST /v1/auth/device/token`
 - `POST /v1/auth/token/refresh`

@@ -22,11 +22,14 @@ class RemoteInboxModel extends ChangeNotifier {
   String? error;
   String errorCode = '';
   String query = '';
+
+  /// The files picked for a delete.
+  final selected = <String>{};
   int _load = 0;
   bool _busy = false;
 
   Future<void> load({String? query}) async {
-    // The screen's 30 s poll or a Retry while a load is out would only restart that load's clock, and a call that never
+    // The screen's poll or a Retry while a load is out would only restart that load's clock, and a call that never
     // returns would then never reach loadTimeout.
     if (query == null && _busy) return;
     if (query != null) this.query = query;
@@ -38,6 +41,7 @@ class RemoteInboxModel extends ChangeNotifier {
           .timeout(loadTimeout);
       if (mine != _load) return;
       inbox = list;
+      selected.retainAll({for (final f in list.items) f.id});
       state = LoadState.ready;
       error = null;
       errorCode = '';
@@ -53,9 +57,20 @@ class RemoteInboxModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggle(String id) {
+    if (!selected.remove(id)) selected.add(id);
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    selected.clear();
+    notifyListeners();
+  }
+
   Future<DeleteResult> delete(List<String> ids) async {
     final result = await _core.machineInboxDelete(machineId, ids);
     final gone = result.deleted.toSet();
+    selected.removeAll(gone);
     inbox = RemoteInbox(
       [
         for (final f in inbox.items)

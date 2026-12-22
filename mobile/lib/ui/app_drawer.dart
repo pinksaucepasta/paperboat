@@ -67,8 +67,11 @@ class AppDrawer extends StatelessWidget {
     required this.onSelect,
     required this.onWeb,
     required this.onSettings,
+    this.pinned = false,
   });
 
+  /// Always beside the page (a tablet), not over it: no shadow, no rounded end.
+  final bool pinned;
   final Destination current;
   final void Function(Destination) onSelect;
   final void Function(WebPage) onWeb;
@@ -116,8 +119,9 @@ class AppDrawer extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([models.files, models.session]),
       builder: (context, _) {
-        final waiting = models.files.inbox.length;
+        final waiting = models.files.waiting;
         return NavigationDrawer(
+          backgroundColor: pinned ? cs.surfaceContainerLow : null,
           selectedIndex: current.index,
           onDestinationSelected: (i) => onSelect(Destination.values[i]),
           children: [

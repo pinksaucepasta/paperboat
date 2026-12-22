@@ -30,7 +30,7 @@ pb team scim [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb team scim map](pb_team_scim_map.md)	 - Map a directory group to a team role
 * [pb team scim setup](pb_team_scim_setup.md)	 - Open the WorkOS Admin Portal to connect your directory
 * [pb team scim status](pb_team_scim_status.md)	 - Show directory sync state, last sync and group roles

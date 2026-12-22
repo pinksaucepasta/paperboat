@@ -149,8 +149,8 @@ export function ActionDialog<R>(props: Props<R>) {
               {props.children}
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={`${id}-reason`}>Reference</Label>
-                <Input id={`${id}-reason`} aria-describedby={`${id}-reason-hint`} placeholder="Ticket or note id" value={reason} onChange={(e) => setReason(e.target.value.trim())} maxLength={128} required />
-                <span id={`${id}-reason-hint`} className="text-xs text-muted-foreground">For the audit log. Letters, digits and _ . : -</span>
+                <Input id={`${id}-reason`} aria-describedby={`${id}-reason-hint`} aria-invalid={reason !== "" && !reasonOk} placeholder="Ticket or note id" value={reason} onChange={(e) => setReason(e.target.value.trim())} maxLength={128} required />
+                <span id={`${id}-reason-hint`} className={reason !== "" && !reasonOk ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>For the audit log. No spaces: letters, digits and _ . : -</span>
               </div>
               {props.confirmWord && (
                 <div className="flex flex-col gap-1.5">

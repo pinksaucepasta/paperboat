@@ -21,14 +21,14 @@ export function LoadError({
   retry: () => void
   className?: string
 }) {
-  const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground", className)
+  const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center", className)
   if (!error) return <div className={layout}>Retrying…</div>
   return (
     <div className={layout}>
       {isFinalRefusal(error) ? (
         <span className="text-center">{error.message}</span>
       ) : (
-        <span className="flex items-center gap-3">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           Couldn’t load {what}.
           <Button variant="outline" size="sm" onClick={retry}>
             Retry

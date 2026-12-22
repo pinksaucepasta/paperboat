@@ -111,7 +111,7 @@ try {
   if (recording && process.env.VAULT_PASSWORD_FILE) {
     await page.goto(`${origin}/recordings/${encodeURIComponent(recording)}`, { waitUntil: "networkidle", timeout: 120000 })
     log((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) === "locked", "a locked vault asks to unlock first")
-    await page.getByLabel("Vault password").fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await page.getByRole("button", { name: "Unlock" }).click()
     const ready = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
     log(ready, "the recording loads and decrypts", (ready ? "" : await page.locator("[data-recording-error]").first().getAttribute("data-recording-error", { timeout: 2000 }).catch(() => "")))
@@ -140,7 +140,7 @@ try {
     // A recording of a few keystrokes lasts under a second: it still has a length, plays out and ends at its end.
     if (process.env.TINY_RECORDING) {
       await page.goto(`${origin}/recordings/${encodeURIComponent(process.env.TINY_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-      await page.getByLabel("Vault password").fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
       const tinyReady = await page.locator("main[data-recording-phase=ready]").waitFor({ timeout: 120000 }).then(() => true, () => false)
       log(tinyReady, "a very short recording loads and decrypts")
@@ -160,7 +160,7 @@ try {
     // A full navigation locks the vault again: unlock before the error states, which sit behind it.
     const unlock = async () => {
       if ((await page.locator("main[data-recording-phase]").getAttribute("data-recording-phase")) !== "locked") return
-      await page.getByLabel("Vault password").fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+      await page.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
       await page.getByRole("button", { name: "Unlock" }).click()
     }
     await page.goto(`${origin}/recordings/rec_00000000-0000-4000-8000-000000000000`, { waitUntil: "networkidle", timeout: 120000 })
@@ -212,7 +212,7 @@ try {
     const removed = await ruleCount()
     const viewer = await ctx.newPage()
     await viewer.goto(`${origin}/recordings/${encodeURIComponent(process.env.LONG_RECORDING)}`, { waitUntil: "networkidle", timeout: 120000 })
-    await viewer.getByLabel("Vault password").fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
+    await viewer.getByLabel("Environment password").filter({ visible: true }).fill(readFileSync(process.env.VAULT_PASSWORD_FILE, "utf8").trim())
     await viewer.getByRole("button", { name: "Unlock" }).click()
     const downloading = await viewer.locator("[data-recording-loading]").waitFor({ timeout: 60000 }).then(() => true, () => false)
     log(downloading, "the long recording is downloading")

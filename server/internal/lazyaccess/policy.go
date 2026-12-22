@@ -141,10 +141,10 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	return policy, nil
 }
 
-// publishMachineServices wakes the host: it reads its explicit ports from the response to its next observation, which
-// otherwise comes with the 4-minute heartbeat (2-6 min after a policy change).
+// publishMachineServices wakes the host: it reads its explicit ports from the response to its next observation, which its
+// config topic sends at once and which otherwise comes with the 4-minute heartbeat (2-6 min after a policy change).
 func publishMachineServices(ctx context.Context, tx *sql.Tx, machine string) error {
-	if _, err := tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'machine_services')`, machine); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],topic) FROM unnest(ARRAY['config','machine_services']) topic`, machine); err != nil {
 		return fmt.Errorf("wake the machine for a lazy policy change: %w", err)
 	}
 	return nil

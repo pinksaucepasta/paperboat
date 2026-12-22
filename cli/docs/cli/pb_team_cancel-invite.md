@@ -6,8 +6,8 @@ Cancel an outstanding invitation
 
 Cancel an invitation that has not been accepted yet, so it can no longer be used. Team
 administrators can cancel invitations of their team; find the ID with pb team invitations <team>.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -19,13 +19,13 @@ pb team cancel-invite <team> <invitation> [flags]
 
 ```
   pb team invitations acme
-  pb team cancel-invite acme inv_abc123 --generation 8
+  pb team cancel-invite acme inv_abc123
 ```
 
 ### Options
 
 ```
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for cancel-invite
       --json              print canonical JSON
 ```
@@ -41,5 +41,5 @@ pb team cancel-invite <team> <invitation> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

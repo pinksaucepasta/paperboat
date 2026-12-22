@@ -57,7 +57,7 @@ func TestVaultJSONInitUsesPasswordStdinWithoutPromptOrSecretOutput(t *testing.T)
 	if err == nil {
 		t.Fatal("missing stdin password unexpectedly succeeded")
 	}
-	if !strings.Contains(err.Error(), "master password cannot be empty") {
+	if !strings.Contains(err.Error(), "the environment password cannot be empty") {
 		t.Fatalf("missing stdin password error=%v", err)
 	}
 	if strings.Contains(stdout, string(password)) || strings.Contains(stderr, string(password)) {

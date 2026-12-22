@@ -13,7 +13,7 @@ describe("app list", () => {
     const asked: URL[] = []
     globalThis.fetch = (async (input: string) => {
       asked.push(new URL(input, "http://console.test"))
-      return Response.json({ data: sampleFor("GET /v1/apps", { items: [{ id: "app_1", label: "Pixel", platform: "android", online: true, last_seen_at: null, capabilities: ["file_receive"] }], total: 120 }) })
+      return Response.json({ data: sampleFor("GET /v1/apps", { items: [{ id: "app_1", label: "Pixel", platform: "android", online: true, last_seen_at: null, signed_in_at: "2026-12-01T00:00:00Z", waiting_files: 0, waiting_bytes: 0, waiting_on: [], capabilities: ["file_receive"] }], total: 120 }) })
     }) as unknown as typeof fetch
     const page = await appListQuery("personal", "pix").queryFn!({ signal: new AbortController().signal } as never)
     expect(asked.map((url) => url.pathname.replace(/^\/api/, ""))).toEqual(["/v1/apps"])

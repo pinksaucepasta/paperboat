@@ -1,9 +1,12 @@
 // Browser check of two console details against a stub control plane (no real server, nothing is changed):
 // 1. a signed-in phone app is a first-class row of the machines list: its own device icon, "Connected" or its last-seen time,
 //    its platform, and no "Paperboat app" placeholder;
-// 2. a machine's Network section shows only the two edges it uses, labelled Primary and Backup (its stored placement);
+// 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
+// 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
+//    and phone in one list; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
-//    and an Address that is plain text with a copy button when there is one address.
+//    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
+// 4. a page below a single item (a preview's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
 import { createServer } from "node:http"
@@ -33,24 +36,28 @@ const synth = (schema) => {
 }
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
+const hosting = { ...synth({ $ref: "#/components/schemas/MachineCapabilities" }), ...Object.fromEntries(["terminal_host", "file_receive"].map((name) => [name, { configured: true, observed: true }])) }
 const machines = [
-  make("Machine", { id: "mach_0", alias: "apple", state: "active", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", tags: ["tag:prod"] }),
-  make("Machine", { id: "mach_1", alias: "victus", state: "active", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64" }),
+  make("Machine", { id: "mach_0", alias: "apple", owner_account: "usr_1", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
+  make("Machine", { id: "mach_1", alias: "victus", permissions: ["terminal"], state: "online", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64", capabilities: hosting }),
+  make("Machine", { id: "mach_2", alias: "old-laptop", state: "offline", online: false, last_seen_at: new Date(Date.now() - 5 * 86400_000).toISOString(), can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "linux", architecture: "amd64" }),
 ]
-const apps = [{ id: "app_1", label: "Pixel 6a", platform: "android", online: false, last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), capabilities: ["file_receive"] }]
+const apps = [{ id: "app_1", label: "Pixel 6a", platform: "android", online: false, last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), signed_in_at: new Date(Date.now() - 9 * 86400_000).toISOString(), model: "Google Pixel 6a", os_version: "16", app_version: "1.4.0", waiting_files: 2, waiting_bytes: 3_400_000, waiting_on: ["apple"], capabilities: ["file_receive"] }]
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
 const fromSpec = (path) => {
   const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
-  const body = schema && synth(schema)
-  return body && "data" in body ? body.data : body
+  const envelope = schema?.$ref ? doc.components.schemas[schema.$ref.split("/").pop()] : schema
+  return envelope && synth(envelope.properties?.data ?? envelope)
 }
-// What the machine measured: india is its primary, us its backup; europe is not in its workspace pair, so it was never probed.
+// What the machine measured to the two regions it is connected to; europe is not in its workspace pair, so it was never probed.
 const latency = [
   { region: "india", name: "India", role: "edge", rtt_ms: 38, placement: "primary" },
   { region: "us", name: "US", role: "edge", rtt_ms: 340, placement: "backup" },
   { region: "india", name: "India", role: "relay", rtt_ms: 35 },
 ]
 const renames = []
+const sends = []
+const inboxFile = { id: "0123456789abcdef", name: "build-log.txt", size: 4096, received_at: new Date(Date.now() - 3600_000).toISOString() }
 const answers = (path, method, body) => {
   if (path === "apps/app_1") {
     if (method === "PATCH") {
@@ -58,6 +65,10 @@ const answers = (path, method, body) => {
       apps[0].label = JSON.parse(body).label.trim()
     }
     return apps[0]
+  }
+  if (path === `machines/mach_0/inbox/${inboxFile.id}/send`) {
+    sends.push(JSON.parse(body).app_id)
+    return { delivery_id: "delivery_1", machine_id: "mach_0" }
   }
   const found = machines.find((m) => path === `machines/${m.id}`)
   return found ?? ({
@@ -69,6 +80,8 @@ const answers = (path, method, body) => {
     apps: { items: apps, total: apps.length },
     edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
     "machines/mach_0/network-latency": { items: latency },
+    "previews/preview_1": make("PreviewLease", { id: "preview_1", owner_machine_id: "mach_0", endpoint: "https://a-long-preview-name-41.preview.example.test" }),
+    "machines/mach_0/inbox": { items: [inboxFile], total: 1 },
     "machines/mach_0/front-desk": { port: 8080, scheme: "http" },
   })[path] ?? fromSpec(path)
 }
@@ -113,6 +126,8 @@ try {
         await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
         const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" })
         await phone.waitFor()
+        // Times are written in UTC until the browser takes over.
+        if (size === "desktop") await phone.getByText(/ago/).first().waitFor({ timeout: 30_000 }).catch(() => {})
         const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
         const text = (await phone.innerText()).replace(/\s+/g, " ")
         check(`${tag}: the phone row has the Android icon`, icon === "android", icon)
@@ -120,11 +135,29 @@ try {
         if (size === "desktop") check(`${tag}: the phone row says Android and when it was last seen`, text.includes("Android") && /hour/.test(text), text)
         if (shots) await page.screenshot({ path: `${shots}/machines-list-${tag}.png`, fullPage: true })
 
+        // Send files on the phone's row: the shared dialog with the phone chosen.
+        await phone.getByRole("button", { name: "Send files to Pixel 6a" }).click()
+        const send = page.getByRole("dialog")
+        await send.locator("[data-destination=app_1]").waitFor()
+        const words = async () => (await send.innerText()).replace(/\s+/g, " ")
+        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
+        await send.getByRole("button", { name: "Add device" }).click()
+        const option = (name) => page.getByRole("option", { name: new RegExp(name) })
+        await option("victus").waitFor()
+        check(`${tag}: every machine is in the same list, an offline one with when it was seen and not choosable`, (await option("old-laptop").getAttribute("aria-disabled")) === "true" && /Last seen/.test(await option("old-laptop").innerText()) && (await option("victus").getAttribute("aria-disabled")) !== "true")
+        if (shots) await page.screenshot({ path: `${shots}/send-destinations-${tag}.png` })
+        await option("victus").click()
+        check(`${tag}: a machine and a phone are sent to together`, (await send.locator("[data-destination]").count()) === 2)
+        if (shots) await page.screenshot({ path: `${shots}/send-files-${tag}.png` })
+        await page.keyboard.press("Escape")
+        await send.waitFor({ state: "detached" })
+        check(`${tag}: a machine's row has New terminal in the same place, off while it is offline`, (await page.getByRole("button", { name: "New terminal on apple" }).isEnabled()) && (await page.getByRole("button", { name: "New terminal on old-laptop" }).isDisabled()))
+
         await phone.getByRole("link", { name: "Pixel 6a" }).click()
         await page.waitForURL(/\/apps\/app_1/)
         await page.locator("main:visible").last().getByRole("heading", { name: "Pixel 6a" }).waitFor()
         const deviceText = (await page.locator("main:visible").last().innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the phone page has its Details and sign out, and nothing a phone does not have`, /Platform Android/.test(deviceText) && /Sign out/.test(deviceText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(deviceText), deviceText)
+        check(`${tag}: the phone page has its Details and sign out, and nothing a phone does not have`, /Model Google Pixel 6a/.test(deviceText) && /OS Android 16/.test(deviceText) && /App version 1\.4\.0/.test(deviceText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(deviceText) && /Sign out/.test(deviceText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(deviceText), deviceText)
         if (shots) await page.screenshot({ path: `${shots}/phone-page-${tag}.png` })
         await page.getByRole("button", { name: "Rename" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
@@ -133,6 +166,21 @@ try {
         await page.getByRole("heading", { name: "Kitchen phone" }).waitFor()
         check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
         apps[0].label = "Pixel 6a"
+
+        // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
+        await page.goto(origin + "/files?machine=mach_0", { timeout: 120_000 })
+        await page.getByRole("button", { name: `Actions for ${inboxFile.name}` }).click()
+        await page.getByRole("menuitem", { name: "Send to…" }).click()
+        const sendTo = page.getByRole("dialog")
+        await sendTo.getByRole("button", { name: "Choose device" }).click()
+        check(`${tag}: Send to… does not offer the machine the file is on`, (await page.getByRole("option", { name: /apple/ }).count()) === 0)
+        await page.getByRole("option", { name: /Pixel 6a/ }).click()
+        if (shots) await page.screenshot({ path: `${shots}/send-inbox-file-${tag}.png` })
+        await sendTo.getByRole("button", { name: "Send", exact: true }).click()
+        await sendTo.getByText("1 file waiting on apple. Open Paperboat on Pixel 6a to receive it.").waitFor()
+        check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "app_1")
+        if (shots) await page.screenshot({ path: `${shots}/send-inbox-done-${tag}.png` })
+        await sendTo.getByRole("button", { name: "Done" }).click()
 
         await page.goto(origin + "/machines/mach_0", { timeout: 120_000 })
         await page.waitForURL(/\/machines\/mach_0/)
@@ -146,16 +194,30 @@ try {
         const address = page.locator("dt", { hasText: "Address" }).locator("xpath=following-sibling::dd[1]")
         check(`${tag}: one address is plain text with a copy button, not a menu`, (await address.locator("button[aria-haspopup]").count()) === 0 && (await address.getByRole("button").count()) >= 1, "")
         const tiles = page.locator("h3:has-text('Edge regions') + div > div")
-        await page.locator("h3:has-text('Edge regions') + div", { hasText: "Primary" }).waitFor()
+        await page.locator("h3:has-text('Edge regions') + div", { hasText: "38 ms" }).waitFor()
         await page.getByText("http on 8080").first().waitFor().catch(() => {})
         await page.evaluate(() => window.scrollTo(0, 0))
         if (shots) await page.screenshot({ path: `${shots}/machine-top-${tag}.png` })
-        const words = await tiles.evaluateAll((nodes) => nodes.map((node) => node.innerText.replace(/\s+/g, " ")))
-        check(`${tag}: only the two edges in use, primary then backup`, words.length === 2 && /India.*Primary.*38 ms/.test(words[0]) && /US.*Backup.*340 ms/.test(words[1]) && !words.join().includes("Europe"), words.join(" | "))
+        const tileWords = await tiles.evaluateAll((nodes) => nodes.map((node) => node.innerText.replace(/\s+/g, " ")))
+        check(`${tag}: only the two edges in use, fastest first, neither primary nor backup`, tileWords.length === 2 && /India.*38 ms/.test(tileWords[0]) && /US.*340 ms/.test(tileWords[1]) && !/primary|backup/i.test(tileWords.join()) && !tileWords.join().includes("Europe"), tileWords.join(" | "))
         if (shots) {
           await page.getByRole("heading", { name: "Network" }).scrollIntoViewIfNeeded()
           await page.screenshot({ path: `${shots}/machine-network-${tag}.png` })
         }
+        const [share, terminal] = await Promise.all(["Share", "New terminal"].map((name) => page.locator("main:visible, body").last().getByRole("button", { name, exact: true }).first().boundingBox()))
+        check(`${tag}: Share and New terminal stay together on one line`, Boolean(share && terminal) && share.y === terminal.y, `${share?.y} ${terminal?.y}`)
+
+        await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
+        const bar = page.locator("header:visible").first()
+        await bar.getByRole("link", { name: /a-long-preview/ }).waitFor()
+        // Measured in one go on the header that shows: the server's page may replace it between two reads.
+        const [width, end, bell] = await page.waitForFunction(() => {
+          const path = [...document.querySelectorAll("header nav[aria-label=breadcrumb]")].find((each) => each.checkVisibility({ visibilityProperty: true }))
+          const last = [...(path?.querySelectorAll("[data-slot=breadcrumb-page]") ?? [])].at(-1)?.getBoundingClientRect()
+          return last?.width && path.querySelector("a[href*='/previews/preview_1']") && [last.width, last.right, path.nextElementSibling.getBoundingClientRect().x]
+        }).then((measured) => measured.jsonValue())
+        check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, width > 55 && end <= bell, `${end} ${bell}`)
+        if (shots) await page.screenshot({ path: `${shots}/requests-${tag}.png` })
       } catch (error) {
         check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])
         if (shots) await page.screenshot({ path: `${shots}/failed-${tag}.png` }).catch(() => {})

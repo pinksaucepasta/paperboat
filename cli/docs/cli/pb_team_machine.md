@@ -15,8 +15,8 @@ pb team machine [flags]
 ### Examples
 
 ```
-  pb team machine share acme m_abc123 --generation 9
-  pb team machine grant acme m_abc123 --all-members --capability terminal --generation 10
+  pb team machine share acme m_abc123
+  pb team machine grant acme m_abc123 --all-members --capability terminal
   pb team machine requests acme
 ```
 
@@ -38,7 +38,7 @@ pb team machine [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb team machine approval](pb_team_machine_approval.md)	 - Set whether machines members add wait for an owner or admin
 * [pb team machine approve](pb_team_machine_approve.md)	 - Accept a machine a member asked to add to the team
 * [pb team machine decline](pb_team_machine_decline.md)	 - Decline a machine a member asked to add to the team

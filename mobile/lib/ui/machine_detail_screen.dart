@@ -5,17 +5,16 @@ import '../state/app_models.dart';
 import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/device_icon.dart';
-import '../widgets/reason_card.dart';
+import '../widgets/status_dot.dart';
 import 'browser_sheet.dart';
 import 'files/machine_files.dart';
-import 'files/transfer_row.dart';
 import 'format.dart';
 import 'lists.dart';
 import 'machine_actions.dart';
 import 'machine_info.dart';
 
-/// One machine's page, as the console's: its status and details on top, send file and browser as app-bar icons,
-/// and its terminals, previews, tunnels and Files (the Inbox) as tabs, each a list that scales.
+/// One machine's page, as the console's: its name and status on top; send files, browser and details as app-bar icons;
+/// and its terminals, previews, tunnels and Files (transfers and the Inbox) as tabs, each a list that scales.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
 
@@ -23,11 +22,11 @@ class MachineDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final models = AppScope.of(context);
+    final machines = AppScope.of(context).machines;
     return ListenableBuilder(
-      listenable: Listenable.merge([models.machines, models.vpn, models.files]),
+      listenable: machines,
       builder: (context, _) {
-        final machine = models.machines.byId(machineId);
+        final machine = machines.byId(machineId);
         if (machine == null) {
           return Scaffold(
             appBar: AppBar(),
@@ -51,17 +50,18 @@ class _Detail extends StatefulWidget {
   State<_Detail> createState() => _DetailState();
 }
 
+const _filesTab = 3;
+
 class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 4, vsync: this)
     ..addListener(() => setState(() {}));
 
-  // The tab counts, from the server's totals (the console reads them with limit=1); null until known.
+  /// The tab counts, from the server's totals (the console reads them with limit=1); null until known. The terminals'
+  /// comes with their list, which is the tab this page opens on.
   int? _terminals, _previews, _tunnels;
-  var _terminalsRev = 0;
+  late final PageCache _pages;
 
   Machine get _m => widget.machine;
-
-  bool get _canTerminal => _m.online && _m.terminalWhy == Blocked.none;
 
   @override
   void initState() {
@@ -70,16 +70,8 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     final core = models.core;
     _pages = models.pages;
     // The counts seen last show at once, and are read again behind them.
-    _terminals = _canTerminal ? _seen('terminals') : 0;
     _previews = _seen('previews');
     _tunnels = _seen('tunnels');
-    if (_canTerminal) {
-      _count(
-        'terminals',
-        core.terminalsList(machineId: _m.id, limit: 1),
-        (n) => _terminals = n,
-      );
-    }
     _count(
       'previews',
       core.previewsList(machineId: _m.id, limit: 1),
@@ -91,8 +83,6 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       (n) => _tunnels = n,
     );
   }
-
-  late final PageCache _pages;
 
   int? _seen(String kind) =>
       _pages.read<Object?>('count:$kind:${_m.id}')?.total;
@@ -116,50 +106,37 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  Future<void> _newTerminal() async {
-    await openTerminal(context, _m, newSession: true);
-    if (mounted) setState(() => _terminalsRev++);
+  Future<void> _send() async {
+    // The transfer's progress is on the Files tab.
+    if (await sendFilesTo(context, _m) && mounted) _tabs.animateTo(_filesTab);
   }
 
   String _n(int? n) => n == null ? '' : ' · $n';
 
   @override
   Widget build(BuildContext context) {
-    final models = AppScope.of(context);
     final m = _m;
-    final transfers = [
-      for (final tr in models.files.transfers)
-        if (tr.machineId == m.id) tr,
-    ];
-    final canTerminal = _canTerminal;
+    final canTerminal = m.terminalReady;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            DeviceIcon(
-              m.deviceType,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: Space.x2),
-            Flexible(
-              child: Text(
-                m.alias,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+        toolbarHeight: 64,
+        titleSpacing: 0,
+        title: _Title(machine: m),
         actions: [
           IconButton(
             tooltip: 'Send files',
-            onPressed: () => sendFilesTo(context, m),
+            onPressed: _send,
             icon: const Icon(Icons.send),
           ),
           IconButton(
             tooltip: 'Open in browser',
             onPressed: () => showBrowserSheet(context, m),
             icon: const Icon(Icons.public),
+          ),
+          IconButton(
+            tooltip: 'Details',
+            onPressed: () => showMachineDetails(context, m),
+            icon: const Icon(Icons.info_outline),
           ),
         ],
         bottom: TabBar(
@@ -168,7 +145,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
-            Tab(text: 'Terminals${_n(_terminals)}'),
+            Tab(text: 'Terminals${_n(canTerminal ? _terminals : null)}'),
             Tab(text: 'Previews${_n(_previews)}'),
             Tab(text: 'Tunnels${_n(_tunnels)}'),
             const Tab(text: 'Files'),
@@ -177,119 +154,92 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
       ),
       floatingActionButton: canTerminal && _tabs.index == 0
           ? FloatingActionButton.extended(
-              onPressed: _newTerminal,
+              onPressed: () => openTerminal(context, m, newSession: true),
               icon: const Icon(Icons.add),
               label: const Text('New terminal'),
             )
           : null,
-      body: FocusTraversalGroup(
-        child: Column(
-          children: [
-            // Opened, the details scroll inside this height, so the tabs below keep their room.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-              ),
-              child: SingleChildScrollView(child: MachineInfo(machine: m)),
-            ),
-            if (!m.online)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  0,
-                  Space.x4,
-                  Space.x2,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: Space.page),
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              if (canTerminal)
+                TerminalsList(
+                  machine: m,
+                  onTotal: (n) => setState(() => _terminals = n),
+                )
+              else
+                ListView(
+                  padding: const EdgeInsets.all(Space.x4),
+                  children: [WhyBlocked(machine: m, files: false)],
                 ),
-                child: _Why(machine: m, why: Blocked.offline, files: false),
-              )
-            else if (m.terminalWhy != Blocked.none)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Space.x4,
-                  0,
-                  Space.x4,
-                  Space.x2,
-                ),
-                child: _Why(machine: m, why: m.terminalWhy, files: false),
+              PreviewsList(
+                machine: m,
+                onTotal: (n) => setState(() => _previews = n),
               ),
-            for (final tr in transfers)
-              TransferRow(
-                transfer: tr,
-                machineName: m.alias,
-                download: models.files.isDownload(tr.id),
+              TunnelsList(
+                machine: m,
+                onTotal: (n) => setState(() => _tunnels = n),
               ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: [
-                  if (canTerminal)
-                    TerminalsList(
-                      key: ValueKey(_terminalsRev),
-                      machine: m,
-                      onTotal: (n) => setState(() => _terminals = n),
-                      onOpened: () => setState(() => _terminalsRev++),
-                    )
-                  else
-                    _Unavailable(
-                      m.online
-                          ? 'Terminals are not available on this machine.'
-                          : 'Unavailable while offline.',
-                    ),
-                  PreviewsList(
-                    machine: m,
-                    onTotal: (n) => setState(() => _previews = n),
-                  ),
-                  TunnelsList(
-                    machine: m,
-                    onTotal: (n) => setState(() => _tunnels = n),
-                  ),
-                  MachineFiles(machine: m),
-                ],
-              ),
-            ),
-          ],
+              MachineFiles(machine: m),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Unavailable extends StatelessWidget {
-  const _Unavailable(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(Space.x4),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.bodyMedium
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-    ),
-  );
-}
-
-/// A [ReasonCard] for a blocked feature, in the console's words.
-class _Why extends StatelessWidget {
-  const _Why({required this.machine, required this.why, required this.files});
+/// The machine's icon and name, and under it whether it is connected and what it runs.
+class _Title extends StatelessWidget {
+  const _Title({required this.machine});
 
   final Machine machine;
-  final Blocked why;
-  final bool files;
 
   @override
   Widget build(BuildContext context) {
-    final text = blockedText(
-      machine,
-      why,
-      what: files ? 'files' : 'terminal',
-      workspace: AppScope.of(context).workspace.current,
-    );
-    return ReasonCard(
-      icon: why == Blocked.offline ? Icons.cloud_off : Icons.lock_outline,
-      title: text.title,
-      fix: text.fix,
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final m = machine;
+    return Row(
+      children: [
+        DeviceIcon(m.deviceType, color: cs.onSurfaceVariant),
+        const SizedBox(width: Space.x3),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                m.alias,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium,
+              ),
+              Row(
+                children: [
+                  StatusDot(on: m.online),
+                  const SizedBox(width: Space.x2),
+                  Expanded(
+                    child: Text(
+                      [
+                        machineStatus(m, DateTime.now()),
+                        if (m.platform.isNotEmpty) platformName(m.platform),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

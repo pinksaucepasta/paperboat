@@ -1,6 +1,6 @@
 ## pb doctor
 
-Check Paperboat connectivity and readiness
+Find out what is wrong and repair it
 
 ### Synopsis
 
@@ -59,5 +59,5 @@ pb doctor [machine] [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 

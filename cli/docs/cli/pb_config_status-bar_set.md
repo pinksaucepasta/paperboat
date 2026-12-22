@@ -16,6 +16,13 @@ JSON output is supported with --json.
 pb config status-bar set <key> <value> [flags]
 ```
 
+### Examples
+
+```
+  pb config status-bar set mode auto
+  pb config status-bar set theme dark
+```
+
 ### Options
 
 ```

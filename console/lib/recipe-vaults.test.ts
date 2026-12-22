@@ -80,7 +80,7 @@ class FakeWorker {
         : body.action === "named-vault-wraps"
           ? { wraps: [{ recipient_kind: "account", recipient_id: "a1", wrapped: "bmV3" }] }
           : body.action === "named-vault-values"
-            ? { names: ["API_KEY"], ...(body.variable ? { envelope: "c2VhbGVk" } : {}) }
+            ? { names: ["API_KEY"], ...(body.values ? { envelope: "c2VhbGVk" } : {}) }
             : {}
     queueMicrotask(() => this.onmessage?.({ data: { id, reply: JSON.stringify({ data }) } }))
   }
@@ -195,19 +195,18 @@ test("a vault's variable names are read by the engine and no value is sent to th
     name: "canary-env",
     vault_wraps: [{ recipient_id: "a1" }],
   })
-  expect(requests.at(-1)).not.toHaveProperty("variable")
+  expect(requests.at(-1)).not.toHaveProperty("values")
   expect(fetched.map((f) => f.method)).toEqual(["GET"])
 })
 
 test("setting or removing a variable sends the engine's sealed values at the revision it read", async () => {
   await vaultCrypto({ action: "unlock" })
-  await namedVaultNames("personal", "canary-env", { variable: "API_KEY", value: "s3cret" })
+  await namedVaultNames("personal", "canary-env", { values: [{ name: "API_KEY", value: "s3cret" }] })
   expect(requests.at(-1)).toMatchObject({
     action: "named-vault-values",
-    variable: "API_KEY",
-    value: "s3cret",
-    delete: false,
+    values: [{ name: "API_KEY", value: "s3cret" }],
   })
+  expect(requests.at(-1)).not.toHaveProperty("deleted")
   const put = fetched.at(-1)!
   expect(put).toMatchObject({ url: "/api/v1/workspaces/personal/env-vaults/canary-env/values", method: "PUT" })
   expect(put.body).toEqual({
@@ -216,8 +215,8 @@ test("setting or removing a variable sends the engine's sealed values at the rev
     envelope: "c2VhbGVk",
   })
   expect(JSON.stringify(put.body)).not.toContain("s3cret")
-  await namedVaultNames("personal", "canary-env", { variable: "API_KEY", value: null })
-  expect(requests.at(-1)).toMatchObject({ variable: "API_KEY", value: "", delete: true })
+  await namedVaultNames("personal", "canary-env", { remove: ["API_KEY"] })
+  expect(requests.at(-1)).toMatchObject({ values: [{ name: "API_KEY", value: "" }], deleted: true })
 })
 
 test("vaults are listed and deleted by name in the workspace", async () => {

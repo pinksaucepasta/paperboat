@@ -2,15 +2,14 @@
 
 import { useMemo, useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
-import { DataTable } from "@/components/data-table"
+import { DataTable, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { TextField } from "@/components/fields"
-import { StatusBadge } from "@/components/filters"
+import { StatusBadge } from "@/components/values"
 import { Panel } from "@/components/page"
 import { RowMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, useOperator, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
 import { useNow } from "@/lib/use-now"
@@ -119,40 +118,26 @@ function KeyLists() {
         {signing.isError ? (
           <ErrorBlock what="signing keys" error={signing.error} retry={() => signing.refetch()} />
         ) : (
-          <table className="w-full border-collapse text-sm" data-table="signing keys">
-            <thead>
-              <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                {["Key", "State", "Revoked", ""].map((h) => (
-                  <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider">
-              {!signing.data
-                ? Array.from({ length: 2 }, (_, i) => (
-                    <tr key={i} className="[&>td]:h-14 [&>td]:px-3">
-                      <td><Skeleton className="h-3 w-24" /></td>
-                      <td><Skeleton className="h-3 w-16" /></td>
-                      <td><Skeleton className="h-3 w-20" /></td>
-                      <td />
-                    </tr>
-                  ))
-                : signing.data.items.map((k) => (
-                    <tr key={k.key_id} className="[&>td]:h-14 [&>td]:px-3">
-                      <td className="font-medium">{k.key_id}</td>
-                      <td><StatusBadge state={signingState(k)} /></td>
-                      <td className="text-muted-foreground">{k.revoked_at ? <><Time iso={k.revoked_at} relative />{k.reason && ` · ${k.reason}`}</> : "—"}</td>
-                      <td className="w-12">
-                        {!k.active && !k.revoked_at && (
-                          <RevokeMenu id={k.key_id} path={`/v1/admin/mint/signing-keys/${encodeURIComponent(k.key_id)}/revoke`} title={`Revoke signing key ${k.key_id}`} description="Every credential it signed stops working everywhere. Can’t be undone." attr={{ "data-signing-key-actions": k.key_id }} />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
+          <Table
+            what="signing keys"
+            items={signing.data?.items}
+            rowKey={(k) => k.key_id}
+            empty="No signing keys."
+            columns={[
+              { header: "Key", cell: (k) => <span className="font-medium">{k.key_id}</span> },
+              { header: "State", cell: (k) => <StatusBadge state={signingState(k)} /> },
+              { header: "Revoked", className: "hidden sm:table-cell", cell: (k) => <span className="text-muted-foreground">{k.revoked_at ? <><Time iso={k.revoked_at} relative />{k.reason && ` · ${k.reason}`}</> : "—"}</span> },
+              {
+                header: "",
+                className: "w-12",
+                cell: (k) =>
+                  !k.active && !k.revoked_at ? (
+                    <RevokeMenu id={k.key_id} path={`/v1/admin/mint/signing-keys/${encodeURIComponent(k.key_id)}/revoke`} title={`Revoke signing key ${k.key_id}`} description="Every credential it signed stops working everywhere. Can’t be undone." attr={{ "data-signing-key-actions": k.key_id }} />
+                  ) : null,
+              },
+            ]}
+          />
         )}
-        {signing.data?.items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No signing keys.</p>}
       </Panel>
     </div>
   )

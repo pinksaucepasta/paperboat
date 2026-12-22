@@ -17,10 +17,11 @@ WHERE id = sqlc.arg(id)
 
 -- name: ListWorkspaceDomains :many
 SELECT * FROM workspace_domains
-WHERE (sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id))
-   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text)
+WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_id = sqlc.arg(account_id))
+   OR (sqlc.narg(team_id)::text IS NOT NULL AND owner_team_id = sqlc.narg(team_id)::text))
+  AND strpos(lower(hostname), lower(sqlc.arg(q)::text)) > 0
 ORDER BY hostname
-LIMIT 500;
+LIMIT sqlc.arg(row_limit);
 
 -- The workspace domain a tunnel or preview hostname lives under: the hostname itself, or its parent
 -- (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.

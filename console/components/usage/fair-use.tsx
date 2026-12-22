@@ -1,16 +1,15 @@
 "use client"
 
-import { InfoIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
-import { AllowanceBar, AllowanceLegend, useHostedSplit } from "@/components/usage/allowance"
+import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/info-tip"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
 
@@ -34,9 +33,9 @@ export function FairUse() {
   const billing = useApiQuery(billingQuery(workspace))
   const time = useTimeFormat()
   const split = useHostedSplit(billing.data, workspace?.id ?? "")
-  if (!workspace || loadState(billing) === "failed") return null
+  if (loadState(billing) === "failed") return null
   const data = billing.data
-  if (!data) return <Skeleton className="h-[3.625rem] w-full" />
+  if (!workspace || !data) return <FairUseSkeleton />
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
@@ -65,22 +64,10 @@ export function FairUse() {
               <span className="text-muted-foreground" data-fair-use-state>{`left of ${formatBytes(fair.amount)}`}</span>
             </>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className="inline-flex text-muted-foreground hover:text-foreground"
-                  aria-label="About hosted traffic"
-                />
-              }
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-80 flex-col items-start gap-1 py-2">
-              <span className="font-medium">What counts</span>
-              <span className="opacity-80">{explanation(fair)}</span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTip label="About hosted traffic">
+            <span className="font-medium">What counts</span>
+            <span className="text-muted-foreground">{explanation(fair)}</span>
+          </InfoTip>
         </span>
         {!fair.ownEdges && (
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -103,6 +90,24 @@ export function FairUse() {
         </div>
       )}
       {nearly && !canBuy && <p className="text-xs text-muted-foreground">Ask an owner or admin to add bandwidth.</p>}
+    </section>
+  )
+}
+
+/** The card with its fixed words, and placeholders for the figures. */
+function FairUseSkeleton() {
+  return (
+    <section aria-label="Hosted allowance" className="flex flex-col gap-2 surface px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+        <Skeleton className="my-1 h-3 w-36" />
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <AllowanceLegend split={allowanceLoading} />
+          <span className="flex items-center gap-1 whitespace-nowrap">
+            Resets <Skeleton className="h-2.5 w-9" />
+          </span>
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-muted" />
     </section>
   )
 }

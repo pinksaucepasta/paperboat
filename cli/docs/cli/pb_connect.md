@@ -1,6 +1,6 @@
 ## pb connect
 
-Create and attach to an environment terminal session
+Open a terminal on a machine
 
 ### Synopsis
 
@@ -9,7 +9,7 @@ it. Without --session it always creates a fresh session, optionally named with -
 session keeps running when you disconnect. Attach to an existing one with --session (its name
 or ID), or with pb session attach. --name and --session cannot be combined. A second argument
 new is accepted and means the same as leaving --session out; it cannot be combined with
---session.
+--session. In a terminal, pb connect without a machine asks which one.
 
 The status bar shows connection and recording state: --status-bar auto, on or off,
 --status-bar-fullscreen hide or show, --status-bar-theme terminal, dark, light or mono.
@@ -19,7 +19,7 @@ line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
 ```
-pb connect <environment> [new] [flags]
+pb connect <machine> [new] [flags]
 ```
 
 ### Examples
@@ -55,5 +55,5 @@ pb connect <environment> [new] [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 

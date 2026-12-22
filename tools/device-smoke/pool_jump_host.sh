@@ -57,7 +57,7 @@ render() {
   mkdir -p "$out"
   for p in $(ports); do listen+=" 127.0.0.1:$p"; done
   cat > "$out/61-pool-tunnel.conf" <<EOF
-# Test-runner reverse tunnels (GitHub/Blacksmith pool hosts). The account can only open the listed loopback listeners.
+# Test-runner reverse tunnels (GitHub and CircleCI pool hosts). The account can only open the listed loopback listeners.
 Match User winpool
     AuthenticationMethods publickey
     PubkeyAuthentication yes

@@ -23,11 +23,18 @@ def node(expression):
     return json.loads(done.stdout)
 
 
+def tab_slugs(text):
+    """The slugs of sections.ts as (Network's tabs, a machine's tabs)."""
+    network = re.search(r'networkTabs\b[^=]*=\s*\[(.*?)\]', text, re.S)
+    rest = text.replace(network.group(0), '') if network else text
+    return tuple(re.findall(r'\bslug:\s*"([^"]*)"', part) for part in (network.group(1) if network else '', rest))
+
+
 def section_routes(text):
-    """The sidebar hrefs and machine tab slugs of console/lib/sections.ts, as the console paths they open."""
+    """The sidebar hrefs and the Network and machine tab slugs of console/lib/sections.ts, as the console paths they open."""
     hrefs = re.findall(r'href:\s*"(/[^"]*)"', text)
-    tabs = re.findall(r'\{\s*slug:\s*"([^"]*)"', text)
-    return set(hrefs) | {'/machines/<machine>' + ('/' + tab if tab else '') for tab in tabs}
+    network, machine = tab_slugs(text)
+    return set(hrefs) | {base + ('/' + tab if tab else '') for base, tabs in (('/network', network), ('/machines/<machine>', machine)) for tab in tabs}
 
 
 def app_routes(root):
@@ -40,12 +47,12 @@ def app_routes(root):
 
 
 def refetch_files():
-    """console source files that poll: path relative to console/ -> every number in their refetchInterval lines."""
+    """console source files that poll: path relative to console/ -> their refetchInterval lines (`false` turns a poll off)."""
     found = {}
     for path in list(CONSOLE.glob('lib/**/*.ts*')) + list(CONSOLE.glob('components/**/*.ts*')):
         if path.name.endswith(('.test.ts', '.test.tsx')) or 'node_modules' in path.parts:
             continue
-        lines = [line for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'refetchInterval:|window\.setInterval|\bsetInterval\(', line)]
+        lines = [line for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'refetchInterval:(?!\s*false\b)|window\.setInterval|\bsetInterval\(', line)]
         if lines:
             found[str(path.relative_to(CONSOLE))] = lines
     return found
@@ -55,7 +62,7 @@ def not_real_pages(routes, pages, sections, restored):
     """Routes that are no console page. A restored route (Access, Recipes) is exempt while console/app lacks its page and
     sections.ts does not link it yet: the sweep then stays valid on a console from before the restore."""
     pages = {re.sub(r'\[[^/]+\]', '*', route) for route in pages}
-    slugs = re.findall(r'slug:\s*"([^"]*)"', sections)
+    slugs = tab_slugs(sections)[1]
     bad = []
     for route in routes:
         shaped = re.sub(r'<machine>', '*', route)
@@ -76,6 +83,12 @@ class Routes(unittest.TestCase):
         want = section_routes(text)
         self.assertGreaterEqual(len(want), 20, want)  # the parse found the sections
         self.assertEqual(sorted(want - routes), [], 'sections.ts has routes the sweep lacks: add them to ROUTES in sweep.mjs')
+
+    def test_network_tabs_are_pages_of_network(self):
+        text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
+        self.assertEqual(tab_slugs(text)[0], ['', 'domains', 'regions'])
+        self.assertTrue({'/network', '/network/domains', '/network/regions'} <= section_routes(text))
+        self.assertEqual(not_real_pages(['/machines/<machine>/regions'], set(), text, []), ['/machines/<machine>/regions'])
 
     def test_a_new_section_route_would_fail(self):
         text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
