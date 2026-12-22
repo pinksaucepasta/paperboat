@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -333,7 +334,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writePage(w, r, data)
 		return
 	}
-	if (!found && !machine) || (r.TLS != nil && !strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)) {
+	nameMatches := r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), host)
+	if !found && !machine && nameMatches && p.unpublishedNameSibling(host) != "" {
+		WriteError(w, http.StatusNotFound, "Nothing is published here", unpublishedNameMessage, false)
+		return
+	}
+	if (!found && !machine) || !nameMatches {
 		WriteError(w, http.StatusMisdirectedRequest, "This address doesn't match", unknownHostMessage, false)
 		return
 	}
@@ -422,6 +428,9 @@ var errOriginRedirectLoop = errors.New("service redirects to the URL it was aske
 
 const unknownHostMessage = "This is not an address Paperboat serves on this computer. Open the machine from the Paperboat console or `pb`."
 
+// One text for a name nobody published and one this person may not use: it does not tell which.
+const unpublishedNameMessage = "No service with this name is published on the machine, or you can't use it. `pb service ls` lists the ones you can open."
+
 const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat already serves it over HTTPS, so the browser would loop forever. " +
 	"Open it as 443.<machine> (or set the machine's front desk to https), or turn off the app's own HTTP-to-HTTPS redirect."
 
@@ -467,7 +476,9 @@ func gatewayFailureMessage(stage string) string {
 	}
 }
 
-// GetCertificate serves a locally trusted certificate only for an active route.
+// GetCertificate serves a locally trusted certificate only for an active route. For a name nobody published on a routed
+// machine it serves that machine's own, which covers it, so the browser shows that nothing is published there instead of a
+// TLS error; none is issued for the name.
 func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	serverName := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hello.ServerName)), ".")
 	permitted, machine := p.routedName(serverName)
@@ -480,7 +491,11 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		}
 		cancel()
 	}
+	issueFor := serverName
 	if !permitted && !machine {
+		issueFor = p.unpublishedNameSibling(serverName)
+	}
+	if issueFor == "" {
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayHandshake, "not_found", nil)
 		return nil, errors.New("TLS name has no active browser route")
 	}
@@ -488,7 +503,7 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "service_unavailable", nil)
 		return nil, errors.New("trusted browser certificate provider is unavailable")
 	}
-	cert, err := p.issueCertificate(hello.Context(), serverName)
+	cert, err := p.issueCertificate(hello.Context(), issueFor)
 	if err != nil {
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayCertificate, "", err)
 		return nil, err
@@ -522,6 +537,23 @@ func (p *Proxy) knownMachinePort(name string) bool {
 	defer p.certCacheMu.RUnlock()
 	_, known := p.machines[base]
 	return known
+}
+
+// unpublishedNameSibling is a routed name of the same machine when name is <service>.<machine> of a machine this gateway
+// routes and one a service can have (so not a port number), else "".
+func (p *Proxy) unpublishedNameSibling(name string) string {
+	label, base, _ := strings.Cut(name, ".")
+	if !wire.ValidPortName(label) {
+		return ""
+	}
+	p.certCacheMu.RLock()
+	defer p.certCacheMu.RUnlock()
+	for _, sibling := range p.machines[base] {
+		if _, routed := p.routes[sibling]; routed && !p.deniedHosts[sibling] {
+			return sibling
+		}
+	}
+	return ""
 }
 
 // servedPortKey carries a per-port server's published machine port in its request contexts.
