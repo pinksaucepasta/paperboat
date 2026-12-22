@@ -113,29 +113,31 @@ func TestPreviewDrainingEdgeKeepsServingUntilDeadlinePostgres(t *testing.T) {
 	}
 }
 
-// R7 c2: a Pro public preview with a saved list of viewers (P3b) issues its listed viewers and owner a restricted
-// ("private") grant while preview_leases.access_mode stays 'public'. The restricted edge decision must follow the
-// saved list, or every admitted viewer got 404 after a successful sign-in. With no list, or the list cleared back to
-// everyone, the restricted branch refuses (the public decision serves it); a private grant never reaches the gated one.
-func TestListedPublicPreviewServesRestrictedDecisionPostgres(t *testing.T) {
+// User decision 2026-12-22: a list on a public preview signs in its page loads only, on every plan. Its viewers' grants
+// are page-load grants (NavigationGated); a grant for every request exists only on a private or team preview. With no
+// list, or the list cleared back to everyone, a paid preview takes neither.
+func TestListOnAPublicPreviewServesPageLoadDecisionsOnlyPostgres(t *testing.T) {
 	f := newPreviewFixture(t, "public")
+	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,product_code,state,provider_subscription_id,period_start,period_end) VALUES('personal:'||$1,$1,'pro-monthly','active','sub_'||$1,now()-interval '1 day',now()+interval '1 day')`, f.owner)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE id='personal:'||$1`, f.owner)
+	})
 	svc := &Service{DB: f.store}
-	restricted := browseraccess.Authorization{OwnerAccountID: f.owner, ResourceKind: "preview", ResourceID: f.lease, RouteID: f.lease, IssuedAt: f.now}
-	serves := func() bool {
+	serves := func(pageLoad bool) bool {
 		t.Helper()
-		_, e := svc.preview(f.ctx, restricted, f.node, f.epoch)
+		_, e := svc.preview(f.ctx, browseraccess.Authorization{OwnerAccountID: f.owner, ResourceKind: "preview", ResourceID: f.lease, RouteID: f.lease, IssuedAt: f.now, NavigationGated: pageLoad}, f.node, f.epoch)
 		return e == nil
 	}
-	if serves() {
-		t.Fatal("a public preview with no list got a restricted decision")
+	if serves(true) || serves(false) {
+		t.Fatal("a paid public preview with no list got a browser decision")
 	}
 	f.exec(`INSERT INTO paperboat.browser_viewer_policies(resource_kind,resource_id,route_id,owner_account_id,audience,allowed_emails,generation,updated_by_account,created_at,updated_at) VALUES('preview',$1,$1,$2,'specific_emails','{guest@partner.test}',1,$2,$3,$3)`, f.lease, f.owner, f.now)
-	if !serves() {
-		t.Fatal("a listed public preview refused its restricted decision: listed viewers and the owner get 404")
+	if !serves(true) || serves(false) {
+		t.Fatalf("a listed public preview: page load %v (want true), every request %v (want false)", serves(true), serves(false))
 	}
 	f.exec(`UPDATE paperboat.browser_viewer_policies SET audience='public',allowed_emails='{}',generation=2 WHERE resource_kind='preview' AND resource_id=$1`, f.lease)
-	if serves() {
-		t.Fatal("a public preview cleared back to everyone kept a restricted decision")
+	if serves(true) || serves(false) {
+		t.Fatal("a public preview cleared back to everyone kept a browser decision")
 	}
 }
 

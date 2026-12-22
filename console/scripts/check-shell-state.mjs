@@ -41,7 +41,7 @@ const previewFixture = {"access_mode": "x", "account_id": "x", "actor_id": "x", 
 function route(url) {
   const p = url.pathname
   if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
-  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, { id: "team", name: "Team", kind: "team", role: "owner" }] }
+  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, { id: "team", name: "Team", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }
   // ---- a page that needs more fixture data: the Network search only shows past one page of servers --
   const installations = Array.from({ length: 51 }, (_, i) => ({
     installation_id: `i${i + 1}`,

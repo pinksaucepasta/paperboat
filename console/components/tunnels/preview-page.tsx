@@ -9,6 +9,7 @@ import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
+import { AccessValue } from "@/components/tunnels/access-value"
 import { ended, PreviewStatus, StopPreview } from "@/components/tunnels/preview-list"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
@@ -19,9 +20,8 @@ import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
-import { audiences, isGated } from "@/components/tunnels/free-browser-gate"
+import { isGated } from "@/components/tunnels/free-browser-gate"
 import {
-  AudienceRow,
   LinkActions,
   LinkAddress,
   LinkHeader,
@@ -163,7 +163,7 @@ function Loaded({ preview }: { preview: Preview }) {
 
       {!over && (
         <Section title="Who can open it">
-          <AudienceRow {...audiences(isGated(preview))[preview.access_mode]} />
+          <AccessValue link={preview} />
           {preview.route_id && isRouting(preview) && (
             <ViewerAccess
               target={{ kind: "preview", id: preview.id, routeId: preview.route_id }}

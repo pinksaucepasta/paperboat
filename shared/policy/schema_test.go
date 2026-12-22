@@ -23,6 +23,8 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 	valid := []string{
 		`{}`,
 		`{"$schema": "https://example.test/policy.schema.json", "allow_private_access": true}`,
+		`{"default_access": {"previews": "private", "tunnels": "team"}}`,
+		`{"default_access": {}}`,
 		`{"groups": {"group:ops": ["user:ana@example.test"]}, "tags": {"tag:db": ["machine:db1"]},
 		  "rules": [{"src": ["group:ops", "role:admin"], "dst": ["tag:db"], "allow": ["terminal", "exec"], "note": "x"},
 		            {"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"], "ports": [5432, "8000-8100"]},
@@ -50,6 +52,8 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": [70000]}]}`, "invalid_port"},
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": ["9-x"]}]}`, "invalid_port"},
 		{`{"groups": {"ops": []}}`, "invalid_name"},
+		{`{"default_access": {"previews": "everyone"}}`, "unknown_access"},
+		{`{"default_access": {"machines": "private"}}`, "unknown_field"},
 		{`{"tags": {"tag:db": ["machine:*"]}}`, "not_allowed_in_tag"},
 		{`{"tests": [{"src": "user:ana@example.test", "dst": "machine:db1"}]}`, "required"},
 		{`{"config_sync": [{"dst": ["tag:db"]}]}`, "required"},

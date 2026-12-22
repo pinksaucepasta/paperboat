@@ -311,7 +311,7 @@ var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "
 	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
-// are the same for everyone. TestScopedReadsNameOnlyKnownIDs fails for a parameter in neither list.
+// are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
 var scopedPathHarmless = []string{"generation", "domain_id", "route_id", "file_id", "name"}
 
 type scopeReader interface {

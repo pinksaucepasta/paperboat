@@ -238,8 +238,8 @@ export async function startNetworkStub() {
       if (path === "workspaces")
         return ok(response, {
           items: [
-            { id: "personal", name: "Personal", kind: "personal", role: "owner" },
-            { id: "acme", name: "Acme", kind: "team", role: "owner" },
+            { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })

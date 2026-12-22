@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -43,6 +44,7 @@ type productionPreviewAssembly struct {
 	runCtx        context.Context
 	runtimeDone   chan struct{}
 	once          sync.Once
+	createTunnel  server.TunnelCreator
 }
 
 type productionPreviewAssemblyConfig struct {
@@ -68,6 +70,8 @@ type productionPreviewAssemblyConfig struct {
 	InboxPath         func() (string, error)
 	// PrivateRoutesEvents wakes when the machine's private routes change (nil: poll only).
 	PrivateRoutesEvents *machineevents.Subscription
+	// PreviewsChanged wakes when one of the machine's previews changed on the server (nil: next renewal).
+	PreviewsChanged <-chan struct{}
 }
 
 func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*productionPreviewAssembly, error) {
@@ -192,6 +196,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		Owners:                 owners,
 		RunContext:             ctx,
 		Background:             background,
+		Changed:                config.PreviewsChanged,
 	})
 	if err != nil {
 		_ = ownerLeases.Close()
@@ -209,7 +214,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	return &productionPreviewAssembly{runtime: runtime, dispatcher: dispatcher, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runCtx: ctx, runtimeDone: runtimeDone}, nil
+	return &productionPreviewAssembly{runtime: runtime, dispatcher: dispatcher, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runCtx: ctx, runtimeDone: runtimeDone, createTunnel: apiClient.CreateTunnelV1}, nil
 }
 
 // daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the

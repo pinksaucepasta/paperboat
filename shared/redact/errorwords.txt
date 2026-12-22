@@ -397,6 +397,7 @@ as
 ascii
 aside
 ask
+ask_preview_owner
 asked
 asking
 asks
@@ -1654,6 +1655,7 @@ dedicated
 deep
 deeply
 default
+default_access
 default_branch
 default_browser_domain
 default_inbound_action
@@ -2113,6 +2115,7 @@ email_domain
 email_not_verified
 email_verified
 emailpolicy
+emails
 embedded
 emitted
 empty
@@ -4618,6 +4621,7 @@ operatorinfra
 operatorreporting
 option
 optional
+optionally
 options
 or
 order
@@ -5110,6 +5114,7 @@ pending_invites
 pending_requests
 pending_revocation
 pending_usage
+people
 per
 per-address
 per-process
@@ -5214,6 +5219,7 @@ policy_id
 policy_invalid
 policy_limit
 policy_read_forbidden
+policy_refuses
 policy_revision
 policy_unavailable
 policy_version
@@ -5357,6 +5363,7 @@ preview_operation_failed
 preview_origin
 preview_owner_lost
 preview_owner_offline
+preview_owner_required
 preview_pac
 preview_panels
 preview_private_https_wss
@@ -7492,6 +7499,7 @@ team_unban
 teambucket
 teamidentity
 teaminbox
+teammates
 teams
 teams_blocking
 teams_deleted
@@ -7832,6 +7840,7 @@ tunnel_config_generations
 tunnel_config_snapshot
 tunnel_conflict
 tunnel_create
+tunnel_create_failed
 tunnel_create_partial
 tunnel_created
 tunnel_deleted
@@ -7875,6 +7884,7 @@ tunnel_transport
 tunnel_unavailable
 tunnelcert
 tunnelcreatejournal
+tunneldispatch
 tunnelendpoint
 tunnelmanager
 tunnelrouterules
@@ -7957,6 +7967,7 @@ unit_amount
 unit_bytes
 unix
 unknown
+unknown_access
 unknown_action
 unknown_api_token
 unknown_env_scope
@@ -8114,6 +8125,7 @@ use_files
 use_target_local_owner
 used
 used_by
+used_by_others
 user
 user-machine
 user_action

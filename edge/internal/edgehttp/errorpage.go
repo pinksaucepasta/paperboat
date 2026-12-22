@@ -21,7 +21,9 @@ import (
 const (
 	signInMessage = "Sign in to Paperboat in your browser, then open this address again."
 	// freeSignInMessage answers a browser page load of a Free plan publication that has no sign-in yet.
-	freeSignInMessage = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Open this address in your browser to sign in. Upgrade to Pro for fully public."
+	// listedSignInMessage answers a page of a public link whose owner chose who can open it in a browser.
+	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in. APIs and webhooks pass without signing in."
+	freeSignInMessage   = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Open this address in your browser to sign in. Upgrade to Pro for fully public."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
 	freeNotListedMessage = "On the free plan, browser visitors must be the owner or a viewer the owner added. This account is not one of them. Ask the owner to add you, or use the address from an app or script: APIs and webhooks still pass."
 	// noAccessMessage answers a visitor a private address does not admit.

@@ -47,6 +47,8 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	fmt.Fprintf(&output, "%s tunnel %s (%s)\n", verb, result.Tunnel.Name, result.Tunnel.ID)
 	if len(result.AllowedViewers) > 0 {
 		fmt.Fprintln(&output, viewerAllowSentence(result.AllowedViewers))
+	} else {
+		fmt.Fprintln(&output, whoCanOpenLine("tunnel", result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
 	}
 	if result.Pending {
 		fmt.Fprintln(&output, "Serving is pending until the tunnel has a hostname under a verified domain")
@@ -189,9 +191,6 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		private, _ := command.Flags().GetBool("private")
-		// --allow starts from a private tunnel: until the list is saved, only the owner can open it.
-		private = private || len(allowed) > 0
 		expiry, _ := command.Flags().GetDuration("duration")
 		if command.Flags().Changed("duration") && expiry <= 0 {
 			return localArgumentError("duration must be greater than zero")
@@ -204,13 +203,7 @@ func tunnelCreateCommand() *cobra.Command {
 		if len(allowed) > 0 && scheme == "tcp" {
 			return localArgumentError("--allow is for HTTP tunnels; a private TCP tunnel is opened with pb access by its owner")
 		}
-		mode := "public"
-		if private {
-			mode = "private"
-		}
-		if team, _ := command.Flags().GetBool("team"); team {
-			mode = "team"
-		}
+		mode := chosenAccess(command, allowed)
 		if mode == "team" && scheme == "tcp" {
 			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
 		}
@@ -319,7 +312,7 @@ func tunnelCreateCommand() *cobra.Command {
 				return tunnelCreateDomainError(out.Tunnel.ID, strings.Join(domains, ","), "default", "route resolution", listErr)
 			}
 			result.Route = &routes.Items[0]
-			if scheme == "tcp" && (!private && (result.Route.Protocol != "tcp" || result.Route.PublicTCPPort == 0) || private && result.Route.Protocol != "tcp_private") {
+			if scheme == "tcp" && (out.Tunnel.AccessMode == "public" && (result.Route.Protocol != "tcp" || result.Route.PublicTCPPort == 0) || out.Tunnel.AccessMode == "private" && result.Route.Protocol != "tcp_private") {
 				return api.ErrUnsafeTunnelResponse
 			}
 			if len(allowed) > 0 {
@@ -411,11 +404,7 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp or unix (instead of --port)")
 	command.Flags().StringSlice("domain", nil, "custom domain to add after creation (repeatable)")
-	command.Flags().Bool("private", false, "require authenticated private access")
-	command.Flags().Bool("team", false, "require an explicit team grant for browser access")
-	command.MarkFlagsMutuallyExclusive("private", "team")
-	addViewerAllowFlag(command, "HTTP tunnel")
-	command.MarkFlagsMutuallyExclusive(viewerAllowFlag, "team")
+	addAccessFlags(command, "HTTP tunnel")
 	command.Flags().Duration("duration", 0, "tunnel lifetime (default: the tunnel does not expire)")
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)

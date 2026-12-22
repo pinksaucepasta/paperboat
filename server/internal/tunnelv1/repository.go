@@ -323,6 +323,13 @@ func (r *SQLRepository) listTunnelPage(ctx context.Context, params dbsqlc.ListPr
 	return items, nil
 }
 
+// DefaultTunnelAccess is who can open a new tunnel that names no access mode: the selected workspace's policy.
+func (r *SQLRepository) DefaultTunnelAccess(ctx context.Context, account string) (string, error) {
+	ws, _ := workspace.FromContext(ctx)
+	access, err := teams.DefaultAccess(ctx, r.db, teams.Workspace{TeamID: ws.TeamID, Owner: account})
+	return access.Tunnels, err
+}
+
 func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (MutationRecord, error) {
 	if err := validateCreateRecord(input); err != nil {
 		return MutationRecord{}, err

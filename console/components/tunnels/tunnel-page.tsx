@@ -7,16 +7,16 @@ import {
   ShieldWarningIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { useApiQuery } from "@/lib/api"
 import { toast } from "sonner"
-import { addressChangeReason, hostOf, patchTunnel, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import { addressChangeReason, hostOf, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
+import { AccessValue } from "@/components/tunnels/access-value"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
@@ -25,25 +25,12 @@ import { ShareWithTeam } from "@/components/tunnels/share-with-team"
 import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, Section, SectionHeading } from "@/components/section"
-import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
-import { useShellState } from "@/lib/use-shell-state"
-import { AudienceChoice, audiences, isGated, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
 import {
-  AudienceRow,
   LinkActions,
   LinkAddress,
   LinkHeader,
@@ -121,7 +108,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       <TunnelHostnames tunnel={tunnel} />
 
       <Section title="Who can open it">
-        <AccessValue tunnel={tunnel} />
+        <AccessValue link={tunnel} />
         <TunnelViewers tunnel={tunnel} />
       </Section>
 
@@ -238,62 +225,4 @@ function useAddressMoveDone(tunnel: Tunnel) {
     }
     before.current = { moving, host }
   }, [moving, host])
-}
-
-/** Who can open the tunnel; opening it up asks first. */
-function AccessValue({ tunnel }: { tunnel: Tunnel }) {
-  const queryClient = useQueryClient()
-  const workspaceGated = useBrowserGated()
-  // The server's own answer for this tunnel; for a private one, whether making it public would be gated.
-  const gated = isGated(tunnel) || (tunnel.access_mode !== "public" && !tunnel.owner_team_id && workspaceGated)
-  const [confirmPublic, setConfirmPublic] = useShellState("tunnels/tunnel-page.tsx:confirmPublic", false)
-  const save = useMutation({
-    mutationFn: (mode: Tunnel["access_mode"]) => patchTunnel(tunnel, { access_mode: mode }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["tunnel", tunnel.id] })
-      await queryClient.invalidateQueries({ queryKey: ["tunnels"] })
-    },
-    onError: (error) => errorToast("Couldn’t change who can open it", error),
-  })
-  const choose = (mode: Audience) => {
-    if (mode === tunnel.access_mode) return
-    if (mode === "public") setConfirmPublic(true)
-    else save.mutate("private")
-  }
-  const options = audiences(gated)
-  return (
-    <>
-      <AudienceRow
-        {...options[tunnel.access_mode]}
-        choice={
-          <AudienceChoice
-            name="tunnel"
-            value={tunnel.access_mode}
-            gated={gated}
-            onChange={choose}
-            disabled={save.isPending}
-            upgradeUrl={tunnel.upgrade_url}
-          />
-        }
-      />
-      <AlertDialog open={confirmPublic} onOpenChange={setConfirmPublic}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {gated ? `Open ${tunnel.name} to APIs and webhooks?` : `Make ${tunnel.name} public?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {gated
-                ? `APIs and webhooks reach ${hostOf(tunnel.stable_endpoint)} without signing in. In a browser, only you can open it.`
-                : `Anyone with ${hostOf(tunnel.stable_endpoint)} can reach this service without signing in. Only the app’s own login protects it.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => save.mutate("public")}>{gated ? "Open" : "Make public"}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
-  )
 }

@@ -7,7 +7,8 @@ import (
 )
 
 // A live public preview takes, changes and clears a list of viewers in place, on Free, Pro and Team: while a list
-// is saved only signed-in listed viewers (and the owner) get a browser grant, issued restricted ("private"), and
+// is saved only signed-in listed viewers (and the owner) get a browser grant, for its page loads (NavigationGated:
+// APIs and webhooks stay public, user decision 2026-12-22), and
 // clearing it back to everyone makes the address public again with no sign-in. Before P3b the first set was
 // refused with ErrPolicyEdgeTransition.
 func TestLivePublicPreviewTakesChangesAndClearsAListPostgres(t *testing.T) {
@@ -42,7 +43,7 @@ func TestLivePublicPreviewTakesChangesAndClearsAListPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id})
-		if err != nil || grant.AccessMode != "private" || grant.ViewerPolicyGeneration != 1 {
+		if err != nil || grant.AccessMode != "private" || !grant.NavigationGated || grant.ViewerPolicyGeneration != 1 {
 			t.Fatalf("%s: listed viewer's grant = %#v, %v (want a restricted grant at policy generation 1)", plan.name, grant, err)
 		}
 

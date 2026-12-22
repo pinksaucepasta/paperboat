@@ -64,6 +64,8 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"DELETE", "/v1/machines/m1", false},
 		{"POST", "/v1/machines/m1/terminal-sessions/s1/close", true},
 		{"POST", "/v1/terminal-sessions/s1/sharing", false},
+		{"PATCH", "/v1/previews/p1", false},
+		{"POST", "/v1/machines/m1/tunnels", false},
 	} {
 		if got := scopedTokenRoute(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
 			t.Errorf("%s %s: %v, want %v", c.method, c.path, got, c.want)

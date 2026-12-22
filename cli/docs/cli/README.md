@@ -166,6 +166,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
 | [pb preview](pb_preview.md) | Expose a local target through a temporary preview |
+| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
 | [pb preview delete](pb_preview_delete.md) | Delete a temporary preview |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
@@ -278,6 +279,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
 | [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
+| [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
 | [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |
 | [pb tunnel delete](pb_tunnel_delete.md) | Delete endpoints and routes while preserving user DNS records |

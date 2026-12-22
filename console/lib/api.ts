@@ -336,7 +336,14 @@ export type Workspace = Schemas["Workspace"]
 /** Whether a team waits for an SSO sign-in before it can be opened. */
 export const needsSso = (workspace: Workspace) => workspace.sso_required === true && workspace.sso_signed_in === false
 
-const personal: Workspace = { id: "personal", name: "Personal", kind: "personal", role: "owner" }
+const personal: Workspace = {
+  id: "personal",
+  name: "Personal",
+  kind: "personal",
+  role: "owner",
+  // Its real default access is unknown here, so new links start closed.
+  default_access: { previews: "private", tunnels: "private" },
+}
 
 export const workspacesQuery = queryOptions({
   queryKey: queryKeys.workspaces,
