@@ -286,8 +286,7 @@ plane too.
 separate `__runtime-config` service and starts only while the local machine has an
 assignment. Neither process initializes preview monitoring.
 
-`pb preview <port|url|path>` and `pb tunnel --ephemeral <port|url|path>` use the same
-handler and create one temporary server lease, then dispatch it to the
+`pb preview <port|url|path>` creates one temporary server lease and dispatches it to the
 stable host runtime. The host runtime owns the machine-wide authenticated carrier, origin
 probe, owner-session heartbeat, recovery, and cleanup. CLI processes observe the lease and
 never create competing carriers or per-preview operating-system services.
