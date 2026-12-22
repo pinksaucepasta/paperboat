@@ -3,6 +3,7 @@ import {
   accessText,
   agentHost,
   agentName,
+  agentWithHost,
   approvalStateText,
   argumentRows,
   argumentsText,
@@ -32,6 +33,8 @@ test("an agent is called by the name it gave, else by its client id's host", () 
   expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
   expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
   expect(agentName({ client_id: id })).toBe("claude.ai")
+  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe("Claude (evil.example.test)")
+  expect(agentWithHost({ client_id: id })).toBe("claude.ai")
 })
 
 test("the MCP address is the server's own base plus /v1/mcp, with no doubled slash", () => {

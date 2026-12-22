@@ -156,7 +156,8 @@ func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcat
 	case errors.Is(err, mcpauth.ErrTooManyApprovals):
 		return &refusal{code: "too_many_approvals", message: "Too many calls are already waiting for the person's approval. Ask them to approve or deny those at " + c.consoleOrigin + "/settings/agents, then call again."}
 	case err != nil:
-		return &refusal{code: "approval_unavailable", message: "Could not check the approval for this call: " + err.Error()}
+		supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "approval", "approval_unavailable", err)
+		return &refusal{code: "approval_unavailable", message: "Paperboat could not check the person's approval, so the call did not run. Try again in a moment."}
 	}
 	switch status {
 	case mcpauth.GateApproved:

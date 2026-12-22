@@ -330,6 +330,22 @@ func TestAccessSet(t *testing.T) {
 	}
 }
 
+// Each HTTP route keeps its own list, so all of them are looked at, also when the call names one route.
+func TestAccessSetChecksTheListOfEveryRoute(t *testing.T) {
+	for _, arguments := range []string{`{"link":"web","access":"private"}`, `{"link":"web","access":"private","route":"default"}`} {
+		f := linkAPI("team", row{"configured": false})
+		f.answers["GET /tunnels/tunnel_1/routes"] = always(row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}, {"id": "route_2", "name": "docs", "protocol": "http"}, {"id": "route_3", "name": "db", "protocol": "tcp"}}})
+		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": true, "audience": "specific_emails", "allowed_emails": []string{"old@example.test"}})
+		if _, err := run(t, f, "access_set", arguments); err == nil || !strings.Contains(err.Error(), "docs") || !strings.Contains(err.Error(), "old@example.test") || len(f.writes()) != 0 {
+			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
+		}
+		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": false})
+		if _, err := run(t, f, "access_set", arguments); err != nil {
+			t.Errorf("%s without lists: %v", arguments, err)
+		}
+	}
+}
+
 // A name an agent gives never reaches another route.
 func TestReferencesStayInTheirRoute(t *testing.T) {
 	for _, bad := range []string{"", "..", "a/b", `a\b`, " a", "a\n"} {

@@ -1,6 +1,7 @@
 package mcpcatalog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -29,6 +30,7 @@ type linkAccess struct {
 	kind, id, mode, route string
 	signIn                bool
 	tunnel                row
+	routes                []row // every HTTP route of a tunnel, also when the call names one
 	policy                struct {
 		Audience      string   `json:"audience"`
 		AllowedEmails []string `json:"allowed_emails"`
@@ -98,8 +100,9 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 	if err := c.get(ctx, &page, nil, "tunnels", a.id, "routes"); err != nil {
 		return a, err
 	}
-	routes := slices.DeleteFunc(page.Items, func(r row) bool {
-		return text(r, "protocol") != "http" || in.Route != "" && text(r, "id") != in.Route && text(r, "name") != in.Route
+	a.routes = slices.DeleteFunc(page.Items, func(r row) bool { return text(r, "protocol") != "http" })
+	routes := slices.DeleteFunc(slices.Clone(a.routes), func(r row) bool {
+		return in.Route != "" && text(r, "id") != in.Route && text(r, "name") != in.Route
 	})
 	if in.Route != "" && len(routes) != 1 {
 		return a, errors.New("the tunnel has no single HTTP route " + in.Route + "; tunnel_get shows its routes")
@@ -147,18 +150,9 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 	if people && a.route == "" {
 		return nil, errors.New("name one HTTP route with route: each has its own list of people")
 	}
-	if a.mode == "team" && in.Access == "private" && a.route != "" {
-		// A list kept from before the link was a team one counts again on a private link: that lets those people in, so
-		// they must be in the call the person approved.
-		kept := a
-		kept.mode = in.Access
-		if err := c.readPolicy(ctx, &kept); err != nil {
+	if a.mode == "team" && in.Access == "private" {
+		if err := c.refuseKeptPeople(ctx, a, add); err != nil {
 			return nil, err
-		}
-		for _, entry := range kept.people() {
-			if !slices.Contains(add, entry) {
-				return nil, errors.New("this link still has a list of people from before: " + strings.Join(kept.people(), ", ") + ". Making it private lets them in; put them in add_people if the person wants that")
-			}
 		}
 	}
 	if in.Access != "" && in.Access != a.mode {
@@ -185,6 +179,31 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 		}
 	}
 	return a.show(), nil
+}
+
+// refuseKeptPeople: a list kept from before the link was a team one counts again on a private link, on every HTTP route.
+// That lets those people in, so they must be in the call the person approved.
+func (c *Caller) refuseKeptPeople(ctx context.Context, a linkAccess, add []string) error {
+	routes := a.routes
+	if a.kind == "preview" && a.route != "" {
+		routes = []row{{"id": a.route}}
+	}
+	for _, route := range routes {
+		kept := a
+		kept.mode, kept.route = "private", text(route, "id")
+		if err := c.readPolicy(ctx, &kept); err != nil {
+			return err
+		}
+		people := strings.Join(kept.people(), ", ")
+		switch {
+		case people == "":
+		case kept.route != a.route: // add_people changes the one route named, so the call could not say this
+			return errors.New("the route " + cmp.Or(text(route, "name"), kept.route) + " of this tunnel still has a list of people from before: " + people + ". Making the tunnel private lets them in; ask the person to change it in the console")
+		case slices.ContainsFunc(kept.people(), func(entry string) bool { return !slices.Contains(add, entry) }):
+			return errors.New("this link still has a list of people from before: " + people + ". Making it private lets them in; put them in add_people if the person wants that")
+		}
+	}
+	return nil
 }
 
 func (c *Caller) savePolicy(ctx context.Context, a *linkAccess, body row) error {
