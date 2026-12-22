@@ -198,22 +198,13 @@ func runHomeResults(parent *cobra.Command, title string, commands ...[]string) e
 	return nil
 }
 
-// runHomeCapture runs one pb command and returns what it printed. It runs behind the menu's loading screen
+// runHomeCapture runs one pb command and returns what it printed. It runs behind the loading page
 // with no input, so it can never wait for an answer nobody sees; only a command run by
 // runConfirmingHomeResult keeps the terminal, to ask its question there.
 func runHomeCapture(parent *cobra.Command, args []string) (string, error) {
 	output := &homeOutput{}
 	run := func(ctx context.Context, input io.Reader, diagnostics io.Writer) error {
-		child := homeDependenciesOf(ctx).newRoot()
-		child.SetIn(input)
-		child.SetOut(output)
-		child.SetErr(diagnostics)
-		resolved, childCtx, err := preparePreferences(child, interactiveArgs(parent, args), ctx)
-		if err != nil {
-			return err
-		}
-		child.SetArgs(resolved)
-		return child.ExecuteContext(childCtx)
+		return runHomeChild(ctx, parent, args, input, output, diagnostics)
 	}
 	var err error
 	if parent.Context().Value(homeInteractiveConfirmation{}) == true {
@@ -226,15 +217,26 @@ func runHomeCapture(parent *cobra.Command, args []string) (string, error) {
 	return strings.TrimSpace(output.String()), err
 }
 
+// runHomeChild runs one pb command with the connection settings of the command that opened the menu.
+func runHomeChild(ctx context.Context, parent *cobra.Command, args []string, input io.Reader, output, diagnostics io.Writer) error {
+	child := homeDependenciesOf(ctx).newRoot()
+	child.SetIn(input)
+	child.SetOut(output)
+	child.SetErr(diagnostics)
+	resolved, childCtx, err := preparePreferences(child, interactiveArgs(parent, args), ctx)
+	if err != nil {
+		return err
+	}
+	child.SetArgs(resolved)
+	return child.ExecuteContext(childCtx)
+}
+
 // homeProgress names what a command run from a menu is doing, when it takes long enough to show.
 func homeProgress(args []string) string {
 	if args[0] == "preview" && !slices.Contains([]string{"stop", "status"}, args[1]) || args[0] == "tunnel" && args[1] == "create" {
 		return "Making the link"
 	}
-	if args[0] == "discover" {
-		return "Looking for hosts on its network"
-	}
-	return "Working"
+	return "Running pb " + strings.Join(args[:min(2, len(args))], " ")
 }
 
 // homeNotice reports a successful command's output as a one-line notice for the next
@@ -352,13 +354,12 @@ func renderHomeText(command *cobra.Command, title, content string) error {
 	content = sanitizeHomeText(content)
 	view := viewport.New(viewport.WithWidth(80), viewport.WithHeight(20))
 	view.SetContent(ansi.Hardwrap(content, 80, true))
-	options := append(selector.ProgramOptions(os.Stdin, command.ErrOrStderr()), tea.WithContext(command.Context()))
-	result, err := tea.NewProgram(homeTextModel{ctx: command.Context(), title: title, content: content, view: view, width: 80, height: 24, copy: func(text string) string {
+	result, err := selector.RunScreen(os.Stdin, command.ErrOrStderr(), homeTextModel{ctx: command.Context(), title: title, content: content, view: view, width: 80, height: 24, copy: func(text string) string {
 		if homeDependenciesOf(command.Context()).copy(command.ErrOrStderr(), text) {
 			return "Copied."
 		}
 		return "Sent to your terminal's clipboard."
-	}}, options...).Run()
+	}}, tea.WithContext(command.Context()))
 	if err != nil {
 		return homeProgramFailure(command.Context(), err)
 	}
@@ -378,12 +379,14 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 		details := map[string]string{}
 		next := ""
 		title := map[string]string{"route": "Routes", "domain": "Domains"}[kind]
-		err := homeLoading(command, title, "Loading "+strings.ToLower(title), func(ctx context.Context) error {
+		empty := map[string]string{"route": "No routes yet. Add one with pb tunnel route add.", "domain": "No domains yet. Add your own with pb tunnel domain add."}[kind]
+		_, err := homeLoad(command, title, "Loading "+strings.ToLower(title), func(ctx context.Context) (struct{}, error) {
+			items = items[:0]
 			switch kind {
 			case "route":
 				page, err := client.ListTunnelRoutesV1(ctx, tunnelID, cursor, 100)
 				if err != nil {
-					return err
+					return struct{}{}, err
 				}
 				next = page.NextCursor
 				for _, item := range page.Items {
@@ -394,7 +397,7 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 			case "domain":
 				page, err := client.ListTunnelDomainsV1(ctx, tunnelID, cursor, 100)
 				if err != nil {
-					return err
+					return struct{}{}, err
 				}
 				next = page.NextCursor
 				for _, item := range page.Items {
@@ -403,23 +406,26 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 					details[item.ID] = description + "\nDNS target: " + item.DNS.Target + "\nID: " + item.ID
 				}
 			}
-			return nil
+			return struct{}{}, nil
 		})
 		if err != nil {
 			return err
 		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		if len(history) > 0 {
-			items = append(items, selector.Item{ID: "previous", Title: "Previous page", Action: true})
-		}
+		keys := []selector.Key{{Key: "ctrl+r", Action: "refresh", Desc: "refresh"}}
 		if next != "" {
-			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
+			keys = append(keys, selector.Key{Key: "right", Action: "next", Desc: "next page"})
 		}
-		choice, err := chooseHomeAction(command, title, items)
+		if len(history) > 0 {
+			keys = append(keys, selector.Key{Key: "left", Action: "previous", Desc: "previous page"})
+		}
+		if len(items) == 1 && len(keys) == 1 { // the list would say no more than its only row's details
+			return showHomeText(command, items[0].Title, details[items[0].ID])
+		}
+		selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{Context: command.Context(), Title: title, Items: items, Empty: empty, Select: "details", Keys: keys, Stdin: os.Stdin, Output: command.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
-		switch choice.ID {
+		switch selection.Action {
 		case "refresh":
 			cursor = ""
 			history = nil
@@ -433,7 +439,7 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 			history = append(history, cursor)
 			cursor = next
 		default:
-			if err := showHomeText(command, choice.Title, details[choice.ID]); err != nil {
+			if err := showHomeText(command, selection.Item.Title, details[selection.Item.ID]); err != nil {
 				return err
 			}
 		}

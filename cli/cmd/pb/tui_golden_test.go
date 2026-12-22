@@ -29,7 +29,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	selector.ObserveBackground(tea.BackgroundColorMsg{Color: color.Black})
 	ctx := preferences.WithContext(context.Background(), preferences.Default())
 	draft := &preferenceDraft{original: preferences.Default(), doc: preferences.Default()}
-	machine := api.UserMachine{ID: "m1", Alias: "studio"}
+	machine := api.UserMachine{ID: "m1", Alias: "studio", CanManage: true}
 	machine.Capabilities.TerminalHost.Configured = true
 	machine.Capabilities.FileReceive.Configured = true
 	machine.Capabilities.EnvironmentInjection.Configured = true
@@ -47,7 +47,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	home := &homeData{command: root, view: view}
 	screens := map[string]selector.Options{
 		"home":          homeMenu(root, home, false, ""),
-		"home-new":      {Header: "Paperboat dev · Not signed in", Items: homeRows(ctx, homeView{loaded: true, err: config.ErrNoCredentials}), Select: "open", Back: "quit"},
+		"home-new":      {Header: brandDisplay("dev", "Not signed in"), Items: homeRows(ctx, homeView{loaded: true, err: config.ErrNoCredentials}), Select: "open", Back: "quit"},
 		"share":         {Title: "Share a port", Items: shares.items(), Select: "share"},
 		"share-options": {Title: "Share port 3000", Items: form.items()},
 		"link":          {Title: link.url, Subtitle: "Only you can open it", Items: linkItems(link)},

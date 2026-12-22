@@ -373,7 +373,7 @@ func connectConfigRepositoryInteractive(command *cobra.Command, client *api.Clie
 	for i, candidate := range candidates {
 		items = append(items, selector.Item{ID: fmt.Sprint(i), Title: candidate.DisplayName, Description: candidate.Provider + " · branch " + candidate.DefaultBranch})
 	}
-	choice, err := chooseHomeAction(command, "Add configuration repository", items)
+	choice, _, err := pickIn(command, selector.Options{Title: "Add configuration repository", Items: items})
 	if err != nil {
 		return api.ConfigRepository{}, err
 	}
@@ -423,7 +423,8 @@ func reviewConfigSyncInteractive(command *cobra.Command, client *api.Client, mac
 		}
 	}
 	if pending == nil || pending.RemoteRevision == "" || pending.RemoteRevision == pending.LastAppliedRevision || pending.AssignmentVersion < 1 {
-		return showHomeText(command, "Configuration updates", "No repository update is waiting for approval on this machine.")
+		selector.SetNotice("No update is waiting for your approval.")
+		return nil
 	}
 	var review strings.Builder
 	fmt.Fprintf(&review, "Revision %s\n", pending.RemoteRevision)
@@ -573,8 +574,10 @@ func connectCustomConfigRepositoryInteractive(command *cobra.Command, client *ap
 	if err != nil {
 		return api.ConfigRepository{}, err
 	}
-	repository, err := homeLoad(command, "Configuration", "Connecting repository", func(ctx context.Context) (api.ConfigRepository, error) {
-		return client.ConnectCustomConfigRepository(ctx, endpoint, name, branch)
+	var repository api.ConfigRepository
+	err = homeLoading(command, "Configuration", "Connecting repository", func(ctx context.Context) (err error) {
+		repository, err = client.ConnectCustomConfigRepository(ctx, endpoint, name, branch)
+		return err
 	})
 	if err != nil {
 		return api.ConfigRepository{}, friendlyCommandError(err)
@@ -601,15 +604,16 @@ func reviewConfigConflictsInteractive(command *cobra.Command, client *api.Client
 			}
 		}
 		if len(rows) == 0 {
-			return showHomeText(command, "Configuration conflicts", "This machine has no current configuration conflicts.")
+			selector.SetNotice("No conflicts on this machine.")
+			return nil
 		}
-		selected, err := chooseHomeAction(command, "Configuration conflicts", rows)
+		selected, only, err := pickIn(command, selector.Options{Title: "Configuration conflicts", Items: rows})
 		if err != nil {
 			return err
 		}
 		action, err := chooseHomeAction(command, selected.Title, []selector.Item{{ID: "compare", Title: "Compare versions", Description: "Read this machine and repository content without changing files"}, {ID: "machine", Title: "Keep this machine's version", Action: true}, {ID: "repository", Title: "Use repository version", Action: true}})
 		if err != nil {
-			if errors.Is(err, selector.ErrCanceled) {
+			if errors.Is(err, selector.ErrCanceled) && !only {
 				continue
 			}
 			return err
