@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
 
 const policy = `{
@@ -127,6 +127,16 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   try {
     await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("a team where nobody may replay says so, not that ENV is missing", async () => {
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async () => Response.json({ data: { viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
+  try {
+    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
   } finally {
     globalThis.fetch = realFetch
   }

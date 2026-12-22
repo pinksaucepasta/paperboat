@@ -192,6 +192,9 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 
 export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
 
+/** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
+export const recordingNeedsViewer = "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
+
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
   "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
@@ -204,6 +207,7 @@ export const recordingNeedsAdmin =
 export async function ensureRecordingKey(teamId: string): Promise<boolean> {
   const state = await api<RecordingKeyState>(`${team(teamId)}/recording-key`)
   if (state.key) return false
+  if (state.viewers.length === 0) throw new Error(recordingNeedsViewer)
   const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
   if (sealable.length === 0) throw new Error(recordingNeedsEnv)
   try {
@@ -218,7 +222,7 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
 /**
  * Starts a recording. A workspace with no recording key gets generation 1 here first (ensureRecordingKey), then the
  * start is retried while the machine picks the new key up from its policy (the server publishes it at once). Resolves
- * the refusal code, or nothing when the machine started it; rejects when the key cannot be made (recordingNeedsEnv).
+ * the refusal code, or nothing when the machine started it; rejects when the key cannot be made (recordingNeedsViewer, recordingNeedsEnv).
  */
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
