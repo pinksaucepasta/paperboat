@@ -114,7 +114,7 @@ function MachineLine({ machine, revision }: { machine: RecipeMachine; revision: 
           <Link href={`/machines/${machine.id}`} className="font-medium hover:underline">
             {machine.name}
           </Link>
-          <StatusDot online={machine.online} />
+          <StatusDot online={machine.online} letters="small" />
         </span>
         <span className="block truncate text-muted-foreground">
           {machine.applied_revision === 0

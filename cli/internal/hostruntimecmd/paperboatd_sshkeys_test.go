@@ -390,7 +390,7 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	start := func(t *testing.T) *paperboatd {
 		d, _ := sshKeysTestPaperboatd(t)
 		d.enrollment = pairing
-		// The owner stopped this machine (pb service stop) before it was revoked and paired again (S5).
+		// The owner stopped this machine (pb daemon stop) before it was revoked and paired again (S5).
 		if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

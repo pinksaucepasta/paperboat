@@ -20,7 +20,7 @@ type fakeRunningTerminals struct {
 }
 
 func (f fakeRunningTerminals) TerminalSessionInventory(_ context.Context, _ string, opts usermachines.InventoryOptions) ([]usermachines.SharedTerminalSession, int, error) {
-	if opts.State != "running" || !opts.WithoutLiveMetadata {
+	if opts.State != "running" {
 		return nil, 0, fmt.Errorf("unexpected terminal query %+v", opts)
 	}
 	end := min(opts.Offset+opts.Limit, len(f.sessions))

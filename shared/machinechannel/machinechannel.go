@@ -1,0 +1,70 @@
+// Package machinechannel names the console's end-to-end encrypted channel to one machine: what a browser reads from
+// the machine itself, so neither the server nor an edge ever sees it. The server decides who may open it and signs
+// what it may do; the machine checks that signature on every request.
+package machinechannel
+
+import "github.com/pinksaucepasta/paperboat/shared/terminaldetails"
+
+const (
+	// Role is the browser ticket role of the channel.
+	Role = "machine"
+	// CredentialClass is the machine credential the server mints when the edge admits the channel.
+	CredentialClass = "browser_machine_operation"
+	// Capability is the frame capability of every request on the channel.
+	Capability = "machine.v1"
+
+	// ScopeOpen opens the channel. ScopeInbox adds the machine's Inbox: list, read and delete.
+	ScopeOpen  = "machine:open"
+	ScopeInbox = "inbox:manage"
+)
+
+// Request actions. An Inbox read answers InboxRange and then streams exactly Length bytes from Offset, ended by the
+// event EventInboxRangeEnd.
+const (
+	ActionInboxList   = "inbox-list"
+	ActionInboxRead   = "inbox-read"
+	ActionInboxDelete = "inbox-delete"
+
+	EventInboxRangeEnd = "inbox_range_end"
+)
+
+// MaxInboxRange bounds one Inbox read, so a browser asks for the next range only as fast as it stores them.
+const MaxInboxRange = 1 << 20
+
+// Refusals of an Inbox request; the others are the protocol's own.
+const (
+	ErrorInboxFileNotFound = "inbox_file_not_found"
+	ErrorInboxFileChanged  = "inbox_file_changed" // the file is no longer the one Etag names
+	ErrorInboxUnavailable  = "inbox_unavailable"
+)
+
+// Request is the payload of a Capability request.
+type Request struct {
+	Action string `json:"action"`
+	FileID string `json:"file_id,omitempty"`
+	Offset int64  `json:"offset,omitempty"`
+	Length int64  `json:"length,omitempty"`
+	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
+	Etag string `json:"etag,omitempty"`
+	// SessionIDs or Lists, and Grant, ask what shared/terminaldetails answers (Action); any open channel may.
+	SessionIDs []string                     `json:"session_ids,omitempty"`
+	Lists      []terminaldetails.SealedList `json:"lists,omitempty"`
+	Grant      string                       `json:"grant,omitempty"`
+}
+
+// InboxRange answers ActionInboxRead.
+type InboxRange struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	Etag   string `json:"etag"`
+	Offset int64  `json:"offset"`
+	Length int64  `json:"length"`
+}
+
+// Scopes are the credential scopes of a channel.
+func Scopes(inbox bool) []string {
+	if inbox {
+		return []string{ScopeOpen, ScopeInbox}
+	}
+	return []string{ScopeOpen}
+}

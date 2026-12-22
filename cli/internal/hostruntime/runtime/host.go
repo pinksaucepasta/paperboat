@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,7 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -50,6 +53,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -85,9 +89,11 @@ type HostDependencies struct {
 	AuthorizationService      Service
 	Listener                  ListenerFactory
 	// NetworkMonitor watches the platform network and records its changes.
-	NetworkMonitor            Service
-	PreviewRoutesChanged      func()
-	PreviewDispatcher         server.PreviewDispatcher
+	NetworkMonitor       Service
+	PreviewRoutesChanged func()
+	PreviewDispatcher    server.PreviewDispatcher
+	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
+	CreateTunnel              server.TunnelCreator
 	PreviewRecovery           Service
 	PreviewOwnerSessions      *preview.OwnerSessionLeaseManager
 	RuntimeObservationService Service
@@ -343,6 +349,10 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, err
 		}
 	}
+	var openFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
+	if stored, ok := storedControl.(*storedFileControl); ok {
+		openFileLists = stored.openFileLists
+	}
 	var recordingControl *recordingcontrol.Controller
 	var recordingDecisions server.RecordingControl
 	if dependencies.RecordingControl != nil {
@@ -364,6 +374,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
+		InboxPath: config.InboxPath, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
 	})
 	if err != nil {
 		return nil, err
@@ -381,16 +392,21 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if err != nil {
 		return nil, err
 	}
-	// The Inbox is served on the control plane's route (through the edge, for the console) and on native file streams
-	// (for the app, which reaches its machines only directly or relayed).
+	// The Inbox is read only over end-to-end encrypted streams: a native file stream (the app) and the console's machine
+	// channel (the dispatcher). The control plane's route through the edge only has a file held or sized.
 	var nativeTransferHandler http.Handler = transferHandler
 	var inboxHandler http.Handler
 	if config.InboxPath != nil {
-		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities})
+		inboxConfig := server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities}
+		if inboxHandler, err = server.NewInboxHandler(inboxConfig); err != nil {
+			return nil, err
+		}
+		inboxConfig.Native = true
+		nativeInboxHandler, err := server.NewInboxHandler(inboxConfig)
 		if err != nil {
 			return nil, err
 		}
-		nativeTransferHandler = server.NativeFilesHandler(transferHandler, inboxHandler)
+		nativeTransferHandler = server.NativeFilesHandler(transferHandler, nativeInboxHandler)
 	}
 	providers := []protocol.CapabilityProvider{dispatcher}
 	available, err := protocol.AvailableCapabilities(providers...)
@@ -433,7 +449,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 	}
 	websocketHandler, err := server.NewWebSocketHandler(server.WebSocketHandlerConfig{
-		Server: protocolServer, Authorizer: dependencies.Authorizer,
+		Server: protocolServer, Authorizer: server.ControlPlaneAuthorizer(dependencies.Authorizer),
 		OriginPatterns: append([]string(nil), config.OriginPatterns...),
 		MaxConnections: resources.MaxAttachments * resources.MaxSessions,
 		Limiter:        connectionLimiter,
@@ -514,7 +530,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		dispatchConfig.ServeStream = func(streamCtx context.Context, header streamauth.Header, conn net.Conn) error {
 			switch header.Consumer {
-			case "terminal", "exec", "config_compare", "recording":
+			case "terminal", "exec", "config_compare", "recording", peerconsumer.TerminalDetails:
 				return nativeManager.Serve(conn)
 			case "file_transfer":
 				return server.ServeHTTPConnection(streamCtx, conn, nativeTransferHandler)
@@ -528,6 +544,8 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 					return server.ErrNativePrivateBinding
 				}
 				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, bindingTCPDial(header, dispatchConfig.DialPrivate))
+			case "private_udp":
+				return server.ServeNativePrivateUDP(streamCtx, header, conn, nil, dispatchConfig.Current, dispatchConfig.OpenPrivateUDP, nil)
 			default:
 				return ErrHostInvalid
 			}
@@ -580,8 +598,14 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
 	}
+	if dependencies.CreateTunnel != nil {
+		tunnelCreateHandler, createErr := server.NewTunnelCreateHandler(server.TunnelCreateHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, Create: dependencies.CreateTunnel})
+		if createErr != nil {
+			return nil, createErr
+		}
+		mux.Handle("/v1/tunnel-creates", adoptSupportReference(tunnelCreateHandler))
+	}
 	if inboxHandler != nil {
-		mux.Handle("/v1/inbox-files", inboxHandler)
 		mux.Handle("/v1/inbox-files/", inboxHandler)
 	}
 	registerHostLivenessAndDiagnostics(mux, healthSource, dependencies.HealthTracker, dependencies.Metrics, dependencies.EventLog, func() HostWorkloadCounts {
@@ -1142,7 +1166,17 @@ func transferCreateAllowed(machineID string, authorization server.Authorization,
 		request.SourceMachineID == authorization.SourceMachineID && request.InitiatingUserID == authorization.UserID &&
 		(request.DestinationMachineID == machineID || request.SessionID != "" && authorization.SessionID == request.SessionID) &&
 		(authorization.DeliveryClientID == "" || request.DestinationMachineID == authorization.DeliveryClientID) &&
-		(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == server.FileTransferManifestDigest(request.Files))
+		(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && approvedFiles(authorization, request))
+}
+
+// approvedFiles reports whether the batch is exactly the sealed list the recipient approved: the credential names the
+// list by its digest and says how many files of which total size were approved, and the sender hands over the key that
+// opens it.
+func approvedFiles(authorization server.Authorization, request server.CreateFileTransferRequest) bool {
+	approved, err := storedmanifest.OpenManifestWithKey(authorization.RequestID, authorization.RequestHash, request.SealedManifest, request.ManifestKey)
+	return err == nil && storedfiles.Declared(approved, authorization.ApprovedFiles, authorization.ApprovedBytes) && slices.EqualFunc(approved, request.Files, func(one storedfiles.File, file filetransfer.File) bool {
+		return one.Basename == file.Basename && one.Size == file.Size && one.SHA256 == file.SHA256
+	})
 }
 
 // deliveryClient is who collects a batch held here: nobody for this machine's own Inbox, the app the credential

@@ -86,6 +86,125 @@
       }
     },
     "schemas": {
+      "McpClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An AI agent (MCP client) connected to the hosted MCP endpoint: one WorkOS authorization (consent).",
+        "required": [
+          "id",
+          "client_id",
+          "connected_at",
+          "write_toolsets"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The authorization (WorkOS consent id, sid)."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The OAuth client id: a Client ID Metadata Document URL or a registered client id."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "write_toolsets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
+          },
+          "write_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the client gave (MCP clientInfo), when known."
+          }
+        }
+      },
+      "McpApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires.",
+        "required": [
+          "id",
+          "mcp_client_id",
+          "client_id",
+          "tool",
+          "question",
+          "arguments",
+          "created_at",
+          "expires_at",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mcp_client_id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string",
+            "description": "The MCP tool name (shared catalog)."
+          },
+          "question": {
+            "type": "string",
+            "description": "What the person decides, in words. Empty when the tool no longer exists."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The exact tool arguments the approval is for."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "expired",
+              "used"
+            ]
+          }
+        }
+      },
       "RecordingKey": {
         "type": "object",
         "additionalProperties": false,
@@ -1352,9 +1471,7 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
-          "started_in",
           "state",
           "target",
           "owner_account",
@@ -1362,8 +1479,6 @@
           "role",
           "browser_only",
           "sharing",
-          "participants",
-          "participants_available",
           "desired_state",
           "runtime_state"
         ],
@@ -1374,22 +1489,11 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Automatic OSC 0/2 application title; empty when unavailable. Use foreground_process as display fallback."
-          },
           "machine": {
             "type": "string"
           },
-          "started_in": {
-            "type": "string",
-            "description": "Launch directory; never relabeled as a current directory."
-          },
           "state": {
             "enum": [
-              "attached",
-              "detached",
               "running",
               "closed",
               "unavailable",
@@ -1540,72 +1644,6 @@
               }
             }
           },
-          "participants": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "attachment_id",
-                "account_id",
-                "client_id",
-                "role",
-                "connected_at",
-                "kind"
-              ],
-              "properties": {
-                "attachment_id": {
-                  "type": "string"
-                },
-                "account_id": {
-                  "type": "string"
-                },
-                "client_id": {
-                  "type": "string"
-                },
-                "role": {
-                  "enum": [
-                    "owner",
-                    "viewer",
-                    "interactive"
-                  ]
-                },
-                "connected_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "kind": {
-                  "enum": [
-                    "member",
-                    "guest"
-                  ],
-                  "description": "member is a signed-in account; guest joined with the terminal code."
-                },
-                "display_name": {
-                  "type": "string",
-                  "description": "The account's name, or what a guest typed. Present only for the session owner and for the participant themselves."
-                },
-                "email": {
-                  "type": "string",
-                  "description": "Present only when the viewer is the owner or the participant and may already know it: the participant's own, a shared team's, or an address the owner allowed for this terminal."
-                }
-              }
-            }
-          },
-          "participants_available": {
-            "type": "boolean"
-          },
-          "current_directory": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "Live directory observed by the terminal host; omitted when unavailable."
-          },
-          "foreground_process": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Observed foreground process name; omitted when unavailable."
-          },
           "owner_team_id": {
             "type": "string",
             "description": "Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account."
@@ -1638,8 +1676,40 @@
             "type": "string",
             "format": "date-time",
             "description": "When the session was closed; present only once it is closed."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 512,
+            "description": "For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "kind",
+                "display_name"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "member",
+                    "guest"
+                  ]
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "What the server knows of a terminal. What it shows and who is attached only its machine says, to the viewer itself (POST /v1/terminal-sessions/details)."
       },
       "SharedTerminalSessionResponse": {
         "type": "object",
@@ -1674,6 +1744,69 @@
               },
               "pagination": {
                 "$ref": "#/components/schemas/InventoryOffsetPagination"
+              }
+            }
+          }
+        }
+      },
+      "TerminalDetailGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "session_ids",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "session_ids": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           }
@@ -1742,8 +1875,7 @@
                 "required": [
                   "protocol",
                   "auth",
-                  "session_id",
-                  "cwd"
+                  "session_id"
                 ],
                 "properties": {
                   "protocol": {
@@ -1786,9 +1918,6 @@
                     }
                   },
                   "session_id": {
-                    "type": "string"
-                  },
-                  "cwd": {
                     "type": "string"
                   }
                 }
@@ -2686,6 +2815,7 @@
             "enum": [
               "connector_ready",
               "tcp_public",
+              "udp_public",
               "http_browser",
               "http",
               "https",
@@ -3121,6 +3251,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3160,6 +3291,31 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
+          },
+          "public_tcp_port": {
+            "type": "integer",
+            "minimum": 443,
+            "maximum": 65535,
+            "description": "The public port of a tcp route (443 for tls)."
+          },
+          "public_udp_port": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 65535,
+            "description": "The public port of a udp route. A tunnel's tcp and udp routes share one number, and no other tunnel gets it while either exists."
+          },
+          "public_tcp_listener_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128
           },
           "desired_state": {
             "enum": [
@@ -3407,7 +3563,8 @@
               "https",
               "h2c",
               "unix",
-              "tcp"
+              "tcp",
+              "udp"
             ]
           },
           "address": {
@@ -3427,6 +3584,10 @@
           },
           "tls": {
             "$ref": "#/components/schemas/TunnelRouteTLS"
+          },
+          "acknowledge_abuse_risk": {
+            "type": "boolean",
+            "description": "Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service."
           }
         },
         "allOf": [
@@ -3452,7 +3613,8 @@
                     "http",
                     "h2c",
                     "unix",
-                    "tcp"
+                    "tcp",
+                    "udp"
                   ]
                 }
               }
@@ -3529,6 +3691,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3568,6 +3731,14 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
           }
         }
       },
@@ -3585,6 +3756,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3624,6 +3796,14 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
           },
           "desired_state": {
             "enum": [
@@ -4263,6 +4443,10 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "tunnel_id": {
+            "type": "string",
+            "description": "The tunnel this preview was made permanent as. The preview is then in no list."
           }
         },
         "allOf": [
@@ -4419,9 +4603,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "expires_at": {
             "oneOf": [
@@ -4575,7 +4760,8 @@
           },
           "stable_endpoint": {
             "type": "string",
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
           },
           "created_by_host_id": {
             "type": "string",
@@ -4678,8 +4864,7 @@
                 "stable_endpoint": {
                   "type": "string",
                   "minLength": 1,
-                  "format": "uri",
-                  "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
+                  "pattern": "^(?:https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[1-9][0-9]{3,4})$"
                 }
               }
             }
@@ -4750,7 +4935,8 @@
               "https",
               "h2c",
               "unix",
-              "tcp"
+              "tcp",
+              "udp"
             ]
           },
           "address": {
@@ -4772,6 +4958,10 @@
                 "type": "null"
               }
             ]
+          },
+          "acknowledge_abuse_risk": {
+            "type": "boolean",
+            "description": "Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service."
           }
         }
       },
@@ -4793,9 +4983,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "origin": {
             "$ref": "#/components/schemas/TunnelOriginRequest"
@@ -5325,6 +5516,10 @@
           "cli_client_session_id": {
             "type": "string"
           },
+          "machine_id": {
+            "type": "string",
+            "description": "A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls."
+          },
           "enrollment": {
             "type": "object",
             "additionalProperties": false,
@@ -5627,8 +5822,7 @@
             "required": [
               "protocol",
               "auth",
-              "session_id",
-              "cwd"
+              "session_id"
             ],
             "properties": {
               "protocol": {
@@ -5638,10 +5832,6 @@
                 "$ref": "#/components/schemas/TerminalAuth"
               },
               "session_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "cwd": {
                 "type": "string",
                 "minLength": 1
               }
@@ -7670,6 +7860,7 @@
                 "machine_services",
                 "machine_access",
                 "previews",
+                "preview_routes",
                 "private_routes",
                 "tunnels",
                 "stored_files",
@@ -7699,6 +7890,7 @@
                 "machine_services",
                 "machine_access",
                 "previews",
+                "preview_routes",
                 "private_routes",
                 "tunnels",
                 "stored_files",
@@ -10127,12 +10319,13 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp"
+              "public_tcp",
+              "public_udp"
             ],
             "properties": {
               "machines": {
@@ -10252,6 +10445,38 @@
                       }
                     ],
                     "description": "Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
+                  },
+                  "granted": {
+                    "type": "boolean",
+                    "description": "The limit is an operator's override, not the plan's."
+                  },
+                  "self_hosted": {
+                    "type": "boolean",
+                    "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
+                  }
+                }
+              },
+              "public_udp": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
                   },
                   "granted": {
                     "type": "boolean",
@@ -10699,6 +10924,79 @@
             ],
             "minimum": 1,
             "description": "Configured integer purchase limit; default 100. Null for subscriptions."
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list.",
+            "required": [
+              "allowance_bytes",
+              "relay_mbit",
+              "throttle_mbit",
+              "limits"
+            ],
+            "properties": {
+              "allowance_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Traffic included each month, per seat for a team. Null when the catalog names none."
+              },
+              "relay_mbit": {
+                "type": "number",
+                "description": "Relay speed in Mbit/s."
+              },
+              "throttle_mbit": {
+                "type": "number",
+                "description": "Speed in Mbit/s once the included traffic is used up."
+              },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "machines",
+                  "publications",
+                  "browser_terminals",
+                  "public_tcp",
+                  "public_udp"
+                ],
+                "description": "Count limits; null is unlimited. public_tcp and public_udp are per seat for a team.",
+                "properties": {
+                  "machines": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "publications": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "browser_terminals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_udp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -10800,6 +11098,14 @@
             "items": {
               "$ref": "#/components/schemas/MachineServicePort"
             }
+          },
+          "udp_services": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The announced UDP ports; services are TCP.",
+            "items": {
+              "$ref": "#/components/schemas/MachineServicePort"
+            }
           }
         },
         "required": [
@@ -10808,7 +11114,8 @@
           "boot_id",
           "started_at",
           "generation",
-          "services"
+          "services",
+          "udp_services"
         ]
       },
       "MachineServiceRuntimePolicy": {
@@ -10877,6 +11184,14 @@
               "$ref": "#/components/schemas/MachineServicePublishedPort"
             }
           },
+          "udp_services": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The listed UDP ports, reached at the machine's address; services are TCP.",
+            "items": {
+              "$ref": "#/components/schemas/MachineServicePort"
+            }
+          },
           "port_names": {
             "type": "array",
             "items": {
@@ -10922,6 +11237,7 @@
           "announcement_generation",
           "expires_at",
           "services",
+          "udp_services",
           "port_names",
           "top_level_names",
           "front_desk",
@@ -12789,6 +13105,41 @@
           }
         }
       },
+      "IPRulesAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allow",
+          "deny",
+          "notes"
+        ],
+        "properties": {
+          "allow": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "deny": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "description": "What lists that name only IPv4 or only IPv6 addresses miss, as sentences for the owner. Links answer on both."
+          }
+        }
+      },
       "OperatorActionInput": {
         "type": "object",
         "additionalProperties": false,
@@ -14229,7 +14580,8 @@
           "id",
           "name",
           "kind",
-          "role"
+          "role",
+          "default_access"
         ],
         "properties": {
           "id": {
@@ -14267,6 +14619,33 @@
           "sso_signed_in": {
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
+          },
+          "default_access": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none.",
+            "required": [
+              "previews",
+              "tunnels"
+            ],
+            "properties": {
+              "previews": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              },
+              "tunnels": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              }
+            }
           }
         }
       },
@@ -14372,8 +14751,7 @@
                         "enum": [
                           "direct",
                           "relay",
-                          "edge",
-                          "unknown"
+                          "edge"
                         ]
                       },
                       "hosting": {
@@ -14520,6 +14898,7 @@
                     "file_transfer",
                     "private_http",
                     "private_tcp",
+                    "private_udp",
                     "inspector",
                     "config_compare",
                     "recording"
@@ -14530,8 +14909,7 @@
                   "enum": [
                     "direct",
                     "relay",
-                    "edge",
-                    "unknown"
+                    "edge"
                   ]
                 },
                 "node_id": {
@@ -15939,6 +16317,73 @@
           "exit_node_offered": {
             "type": "boolean",
             "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
+          },
+          "phone": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account.",
+            "required": [
+              "signed_in_at",
+              "waiting_files",
+              "waiting_bytes",
+              "waiting_on"
+            ],
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "os_version": {
+                "type": "string"
+              },
+              "app_version": {
+                "type": "string"
+              },
+              "signed_in_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "waiting_files": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Files held for it on the account's machines until Paperboat is opened on it."
+              },
+              "waiting_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "waiting_on": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Those machines' names."
+              }
+            }
+          },
+          "reach": {
+            "type": "object",
+            "description": "Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then.",
+            "required": [
+              "ports",
+              "exit_node",
+              "services"
+            ],
+            "properties": {
+              "ports": {
+                "type": "string",
+                "description": "The ports the caller may reach, such as 22,8000-8100; empty for none."
+              },
+              "exit_node": {
+                "type": "boolean"
+              },
+              "services": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -16082,6 +16527,7 @@
               "files",
               "environment",
               "team",
+              "agents",
               "billing",
               "support",
               "other"
@@ -16235,8 +16681,7 @@
             "enum": [
               "direct",
               "relay",
-              "edge",
-              "unknown"
+              "edge"
             ]
           },
           "hosting": {
@@ -16359,28 +16804,6 @@
           "received_at": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "MachineInbox": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "total",
-          "items"
-        ],
-        "properties": {
-          "total": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Files in the Inbox; may exceed items."
-          },
-          "items": {
-            "type": "array",
-            "maxItems": 200,
-            "items": {
-              "$ref": "#/components/schemas/InboxItem"
-            }
           }
         }
       },
@@ -17213,6 +17636,7 @@
           "next_check_at",
           "certificate",
           "used_by",
+          "used_by_others",
           "created_at"
         ],
         "properties": {
@@ -17286,6 +17710,13 @@
                     "type": "string"
                   },
                   "description": "What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>)."
+                },
+                "addresses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records."
                 }
               }
             }
@@ -17405,6 +17836,11 @@
                 }
               }
             }
+          },
+          "used_by_others": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Uses by tunnels and previews the caller cannot see"
           },
           "created_at": {
             "type": "string",
@@ -18753,7 +19189,9 @@
           "operation_id",
           "batch_id",
           "expires_at",
-          "declared_bytes"
+          "declared_bytes",
+          "file_count",
+          "total_bytes"
         ],
         "properties": {
           "destination_machine_id": {
@@ -18777,50 +19215,21 @@
           "batch_id": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 10,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ],
-              "properties": {
-                "basename": {
-                  "type": "string",
-                  "maxLength": 255
-                },
-                "size": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "sha256": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
-                }
-              }
-            }
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "maxLength": 21884,
-            "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+            "maxLength": 21928,
+            "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 10,
-            "description": "Stored sends only: number of files in the sealed list."
+            "description": "Number of files; at most 10 to a teammate."
           },
           "total_bytes": {
             "type": "integer",
             "minimum": 0,
-            "description": "Stored sends only: sum of the plaintext file sizes."
+            "description": "Sum of the file sizes."
           },
           "expires_at": {
             "type": "string",
@@ -18834,6 +19243,20 @@
             "type": "integer",
             "minimum": 0,
             "description": "Prepared batch total; must equal the accepted inbox request's total for team sends."
+          },
+          "sealed_keys": {
+            "type": "object",
+            "maxProperties": 2,
+            "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+            "additionalProperties": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "writer_public": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
           }
         }
       },
@@ -18923,38 +19346,14 @@
           "destination_machine_name": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "basename": {
-                  "type": "string"
-                },
-                "size": {
-                  "type": "integer"
-                },
-                "sha256": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ]
-            },
-            "description": "Plaintext file list of a live request; always empty for a stored request."
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery."
+            "description": "The sender-sealed file list; the caller's machine opens it (POST /v1/team-inbox/files). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
-            "description": "Stored requests only: number of files."
+            "description": "Number of files."
           },
           "decision_generation": {
             "type": "integer"
@@ -19010,11 +19409,11 @@
           "status",
           "source_machine_name",
           "destination_machine_name",
-          "files",
           "decision_generation",
           "expires_at",
           "total_bytes",
-          "committed_bytes"
+          "committed_bytes",
+          "file_count"
         ]
       },
       "TerminalSessionCreated": {
@@ -19027,13 +19426,7 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string"
-          },
           "machine": {
-            "type": "string"
-          },
-          "started_in": {
             "type": "string"
           },
           "is_default": {
@@ -19050,21 +19443,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "current_directory": {
-            "type": "string"
-          },
-          "foreground_process": {
-            "type": "string"
-          },
-          "attached_count": {
-            "type": "integer"
-          },
-          "columns": {
-            "type": "integer"
-          },
-          "rows": {
-            "type": "integer"
-          },
           "last_active_at": {
             "type": "string",
             "format": "date-time"
@@ -19077,9 +19455,7 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
-          "started_in",
           "is_default",
           "state",
           "created_at",
@@ -20837,6 +21213,7 @@
               "publications",
               "browser_terminals",
               "public_tcp",
+              "public_udp",
               "seats",
               "viewers_per_terminal",
               "sso",
@@ -22507,6 +22884,7 @@
               "ssh",
               "file_transfer",
               "private_tcp",
+              "private_udp",
               "private_http",
               "inspector",
               "recording",
@@ -22524,7 +22902,6 @@
                   "direct",
                   "relay",
                   "edge",
-                  "unknown",
                   "server"
                 ]
               },
@@ -22607,87 +22984,6 @@
           "dropped"
         ]
       },
-      "PaperboatApp": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "label",
-          "platform",
-          "online",
-          "last_seen_at",
-          "capabilities",
-          "signed_in_at",
-          "waiting_files",
-          "waiting_bytes",
-          "waiting_on"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The app's signed-in session id."
-          },
-          "label": {
-            "type": "string",
-            "description": "The name its person gave it."
-          },
-          "platform": {
-            "type": "string",
-            "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
-          },
-          "online": {
-            "type": "boolean",
-            "description": "Seen in the last three minutes: Paperboat is open on it."
-          },
-          "last_seen_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "file_receive"
-              ]
-            }
-          },
-          "signed_in_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "waiting_files": {
-            "type": "integer",
-            "description": "Files held on the account's machines until this app collects them."
-          },
-          "waiting_bytes": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "model": {
-            "type": "string",
-            "description": "The device's model as the app reported it (\"Google Pixel 6a\"); absent until it has."
-          },
-          "os_version": {
-            "type": "string",
-            "description": "The version of platform (\"16\"); absent until the app reported it."
-          },
-          "app_version": {
-            "type": "string",
-            "description": "The Paperboat app's version; absent until the app reported it."
-          },
-          "waiting_on": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Names of the machines that hold them; each must be online for the app to collect."
-          }
-        }
-      },
       "Service": {
         "type": "object",
         "additionalProperties": false,
@@ -22741,7 +23037,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "ports_checking": {
             "type": "boolean",
@@ -22822,7 +23118,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "name": {
             "type": "string",
@@ -22875,7 +23171,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked)."
+            "description": "host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked)."
           },
           "scope": {
             "type": "string",
@@ -22945,7 +23241,7 @@
           },
           "ports": {
             "type": "string",
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "address": {
             "type": "string",
@@ -23235,6 +23531,16 @@
                   "maximum": 65535
                 }
               },
+              "open_udp_ports": {
+                "type": "array",
+                "maxItems": 64,
+                "description": "UDP ports whose service answered a question in its own protocol (DNS, NTP).",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
               "error": {
                 "type": "string",
                 "maxLength": 512
@@ -23244,8 +23550,100 @@
               "service_id",
               "requested_at",
               "target",
-              "open_ports"
+              "open_ports",
+              "open_udp_ports"
             ]
+          }
+        }
+      },
+      "FileListGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "lists",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    },
+                    "lists": {
+                      "type": "array",
+                      "description": "The lists this grant opens, to send with it unchanged.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "request_id",
+                          "manifest_digest",
+                          "sealed_manifest",
+                          "sealed_key",
+                          "writer_public"
+                        ],
+                        "properties": {
+                          "request_id": {
+                            "type": "string"
+                          },
+                          "manifest_digest": {
+                            "type": "string"
+                          },
+                          "sealed_manifest": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "sealed_key": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "writer_public": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -23435,6 +23833,504 @@
     }
   ],
   "paths": {
+    "/v1/mcp-clients": {
+      "get": {
+        "operationId": "get_v1_mcp_clients",
+        "summary": "List your connected AI agents (hosted MCP)",
+        "description": "Active authorizations of the signed-in person, newest first.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "clients": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/McpClient"
+                          }
+                        }
+                      },
+                      "required": [
+                        "clients"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-clients/{id}": {
+      "patch": {
+        "operationId": "patch_v1_mcp_client",
+        "summary": "Choose which toolsets a connected AI agent may change",
+        "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "write_toolsets"
+                ],
+                "properties": {
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_mcp_client",
+        "summary": "Disconnect an AI agent",
+        "description": "Ends the authorization at once (next MCP call is refused) and revokes it at WorkOS.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}": {
+      "get": {
+        "operationId": "get_v1_mcp_approval",
+        "summary": "Show an AI agent's call waiting for approval",
+        "description": "Browser session only.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_approve",
+        "summary": "Approve an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/deny": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_deny",
+        "summary": "Deny an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-tool-calls": {
+      "post": {
+        "operationId": "post_v1_mcp_tool_call",
+        "summary": "Record one local MCP tool call (pb mcp) in the activity log",
+        "description": "pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool",
+                  "outcome",
+                  "duration_ms"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "client_name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "error",
+                      "denied",
+                      "timeout"
+                    ]
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400000
+                  },
+                  "machine_id": {
+                    "type": "string",
+                    "description": "The machine of the terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
+                  },
+                  "terminal_session_id": {
+                    "type": "string",
+                    "description": "The terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/recordings": {
       "get": {
         "operationId": "team_recordings",
@@ -24804,16 +25700,6 @@
             }
           },
           {
-            "name": "live",
-            "in": "query",
-            "required": false,
-            "description": "false returns the stored sessions without probing each host for live metadata (current directory, foreground process, participants). Authorization is unchanged.",
-            "schema": {
-              "type": "boolean",
-              "default": true
-            }
-          },
-          {
             "name": "machine_id",
             "in": "query",
             "required": false,
@@ -24822,6 +25708,86 @@
               "maxLength": 128
             },
             "description": "Only the sessions on this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Pagination totals count the filtered set."
+          }
+        ]
+      }
+    },
+    "/v1/terminal-sessions/details": {
+      "post": {
+        "summary": "Authorize asking machines what listed terminals show",
+        "description": "Signs one-minute grants for the caller's own client to ask the machines of these sessions for the title, current folder, foreground program, size and the people attached, end-to-end encrypted: pb and the app over a native stream, a browser over its machine channel. The server never receives the answers. Sessions the caller cannot see, closed sessions and sessions on offline machines are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "session_ids"
+                ],
+                "properties": {
+                  "session_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source_machine_id": {
+                    "type": "string",
+                    "description": "The machine pb runs on; the app and the console omit it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalDetailGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_terminal_session_details",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
       }
@@ -24838,8 +25804,8 @@
         }
       ],
       "get": {
-        "summary": "Get terminal sharing and live participants",
-        "description": "Current grantees can see runtime-derived participants. Owners also see all grants and exclusions.",
+        "summary": "Get a terminal session and its sharing",
+        "description": "Current grantees see the session and their own grants. Its owner also sees every grant and exclusion, and the names of the people who may be attached.",
         "security": [
           {
             "bearerAccess": []
@@ -24853,7 +25819,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Sharing state and participant snapshot.",
+            "description": "Session and sharing state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25252,7 +26218,7 @@
     "/v1/native-private-access/grants": {
       "post": {
         "summary": "Issue an exact native machine-service credential",
-        "description": "CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.",
+        "description": "CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.",
         "security": [
           {
             "bearerAccess": []
@@ -25291,7 +26257,8 @@
                   "protocol": {
                     "type": "string",
                     "enum": [
-                      "tcp"
+                      "tcp",
+                      "udp"
                     ]
                   }
                 }
@@ -26802,60 +27769,6 @@
         }
       }
     },
-    "/v1/environments/{environment_id}/helper-enrollments": {
-      "post": {
-        "summary": "Issue one-time helper enrollment",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Enrollment grant."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_helper_enrollments"
-      }
-    },
-    "/v1/environments/{environment_id}/helpers/{helper_id}/replace": {
-      "post": {
-        "summary": "Replace environment helper",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Replacement generation."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_helpers_helper_id_replace"
-      }
-    },
     "/v1/machines/{machine_id}/config-assignment": {
       "get": {
         "summary": "Read machine config assignment",
@@ -27617,6 +28530,91 @@
           }
         ]
       },
+      "patch": {
+        "summary": "Change who can open a running preview",
+        "description": "Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "access_mode"
+                ],
+                "properties": {
+                  "access_mode": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "private",
+                      "team"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview with its new access mode.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewLeaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "patch_v1_previews_preview_id"
+      },
       "delete": {
         "summary": "Stop a preview lease",
         "description": "Stops the temporary preview, releases its random endpoint, and is idempotent. The strong ETag prevents stopping a stale lease generation.",
@@ -27689,6 +28687,102 @@
           }
         },
         "operationId": "delete_v1_previews_preview_id"
+      }
+    },
+    "/v1/previews/{preview_id}/make-permanent": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/PreviewID"
+        }
+      ],
+      "post": {
+        "summary": "Make a preview permanent",
+        "description": "Turns the preview into a tunnel on the same machine that keeps its address, access mode, allowed people, IP rules, custom domains and team shares; only the time limit goes. People using the link are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared the preview can do it. The preview is then in no list, and a read of it names its tunnel_id.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write",
+          "tunnels:write"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "description": "The tunnel name. The first label of the address when absent."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tunnel, once it is serving (idempotent replay).",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The tunnel exists; the operation ends when it serves.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewTunnelOperationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_previews_preview_id_make_permanent"
       }
     },
     "/v1/previews/{preview_id}/lease/renew": {
@@ -28785,6 +29879,74 @@
         "operationId": "post_v1_tunnels"
       }
     },
+    "/v1/machines/{machine_id}/tunnels": {
+      "post": {
+        "summary": "Create a tunnel through one of your online machines",
+        "description": "For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunnelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The tunnel the machine created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machines_machine_id_tunnels"
+      }
+    },
     "/v1/tunnels/{tunnel_id}": {
       "parameters": [
         {
@@ -29295,7 +30457,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -29380,7 +30542,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -29477,7 +30639,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -29562,7 +30724,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/IPRules"
+                      "$ref": "#/components/schemas/IPRulesAnswer"
                     }
                   }
                 }
@@ -31044,50 +32206,6 @@
           }
         },
         "operationId": "put_v1_environment_vault"
-      }
-    },
-    "/v1/environments/{environment_id}/routes": {
-      "post": {
-        "summary": "Create revisioned route intent",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Route intent created."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_routes"
-      }
-    },
-    "/v1/routes/{route_id}": {
-      "patch": {
-        "summary": "Transition route intent",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Route intent transitioned."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "patch_v1_routes_route_id"
       }
     },
     "/v1/admin/mint/signing-keys": {
@@ -33309,14 +34427,14 @@
         "summary": "Complete GitHub OAuth from browser redirect",
         "responses": {
           "303": {
-            "description": "Redirect to the console's /github/done?result=connected&login=… or ?result=error&code=github_scope_denied|github_identity_conflict|github_oauth_failed|github_link_expired, plus return_to when set."
+            "description": "Redirect to the console's /github/callback with GitHub's code, state, error and setup_action. The console finishes with POST /v1/github/oauth/callback."
           },
           "401": {
             "$ref": "#/components/responses/Error"
           }
         },
         "operationId": "get_v1_github_oauth_callback",
-        "description": "Browser OAuth uses its existing authenticated session and state cookie. Native-prefixed state instead requires the matching one-use native operation and browser binding; completion revalidates its account and active CLI client."
+        "description": "Where GitHub returns the browser. It changes nothing: the connection is finished by POST /v1/github/oauth/callback, with the console session and state cookie of the browser that started or approved it."
       },
       "post": {
         "summary": "Complete GitHub OAuth",
@@ -33364,7 +34482,8 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "post_v1_github_oauth_callback"
+        "operationId": "post_v1_github_oauth_callback",
+        "description": "Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub."
       }
     },
     "/v1/github/config-repositories/provision": {
@@ -33917,7 +35036,7 @@
               "type": "string",
               "maxLength": 512
             },
-            "description": "Keyset position from next_cursor: the page after it in alias order. Not with offset."
+            "description": "Keyset position from next_cursor: the page after it, in the list's order. Not with offset."
           },
           {
             "name": "platform",
@@ -33928,7 +35047,8 @@
               "enum": [
                 "linux",
                 "macos",
-                "windows"
+                "windows",
+                "android"
               ]
             }
           },
@@ -33955,7 +35075,8 @@
             },
             "description": "recipe lists only machines paired from a recipe, direct only the others; omitted lists both."
           }
-        ]
+        ],
+        "description": "Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only."
       }
     },
     "/v1/machine-enrollments": {
@@ -34300,7 +35421,8 @@
                           "required": [
                             "linux",
                             "macos",
-                            "windows"
+                            "windows",
+                            "android"
                           ],
                           "properties": {
                             "linux": {
@@ -34312,6 +35434,10 @@
                               "minimum": 0
                             },
                             "windows": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "android": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -34665,7 +35791,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "A computer, or a phone of the account."
       },
       "patch": {
         "summary": "Rename machine or set its device type",
@@ -34691,8 +35818,8 @@
                   "alias": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 63,
-                    "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                    "maxLength": 120,
+                    "description": "A computer's name is its hostname: lower-case letters, digits and hyphens, at most 63 (^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)."
                   },
                   "device_type": {
                     "type": "string",
@@ -34752,7 +35879,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
       },
       "delete": {
         "summary": "Delete machine",
@@ -34784,7 +35912,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
       }
     },
     "/v1/machines/{machine_id}/update-status": {
@@ -35990,122 +37119,11 @@
         ]
       }
     },
-    "/v1/apps": {
-      "get": {
-        "operationId": "list_apps",
-        "summary": "List the account's signed-in Paperboat apps as devices",
-        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case."
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            },
-            "description": "Keyset position from next_cursor: the page after it."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of Paperboat apps.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "items",
-                        "total"
-                      ],
-                      "properties": {
-                        "total": {
-                          "type": "integer",
-                          "description": "Every app matching q, not only this page."
-                        },
-                        "next_cursor": {
-                          "type": "string",
-                          "description": "Present when more apps follow this page."
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/PaperboatApp"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/apps/{app_id}/file-transfer-descriptor": {
       "post": {
         "operationId": "create_app_send_descriptor",
         "summary": "Send files to an app through this machine",
-        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. An app may send to another app of the same account: source_machine_id is then a machine that account owns, never a team's, and the descriptor's source is the sending app. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
         "security": [
           {
             "bearerAccess": []
@@ -36405,8 +37423,8 @@
     "/v1/apps/{app_id}/device": {
       "put": {
         "operationId": "set_app_device",
-        "summary": "Report what the calling app runs on",
-        "description": "The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.",
+        "summary": "Report what the calling phone runs on",
+        "description": "The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.",
         "security": [
           {
             "bearerAccess": []
@@ -40779,8 +41797,8 @@
     "/v1/team-inbox/send-mode": {
       "get": {
         "operationId": "get_team_inbox_send_mode",
-        "summary": "Read whether a send to a machine is stored or live",
-        "description": "Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).",
+        "summary": "Read what a sender needs to seal a send",
+        "description": "Same authorization as POST /v1/team-inbox/requests. own is true for the sender's own machine: that send names only its number of files and total size. For a teammate the sender seals the file list, and its key to each machine in host_keys (the receiving and the sending one).",
         "responses": {
           "200": {
             "description": "Send mode.",
@@ -40796,11 +41814,25 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "stored"
+                        "own",
+                        "stored",
+                        "host_keys"
                       ],
                       "properties": {
-                        "stored": {
+                        "own": {
                           "type": "boolean"
+                        },
+                        "host_keys": {
+                          "type": "object",
+                          "description": "X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size.",
+                          "additionalProperties": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        },
+                        "stored": {
+                          "type": "boolean",
+                          "description": "The recipient's team keeps the files in its bucket until they are accepted."
                         }
                       }
                     }
@@ -40978,7 +42010,9 @@
                   "source_machine_id",
                   "destination_machine_id",
                   "batch_id",
-                  "expires_at"
+                  "expires_at",
+                  "file_count",
+                  "total_bytes"
                 ],
                 "properties": {
                   "request_id": {
@@ -40996,54 +42030,39 @@
                   "batch_id": {
                     "type": "string"
                   },
-                  "files": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 10,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "basename",
-                        "size",
-                        "sha256"
-                      ],
-                      "properties": {
-                        "basename": {
-                          "type": "string",
-                          "maxLength": 255
-                        },
-                        "size": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
-                        "sha256": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$"
-                        }
-                      }
-                    }
-                  },
                   "sealed_manifest": {
                     "type": "string",
                     "contentEncoding": "base64",
-                    "maxLength": 21884,
-                    "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+                    "maxLength": 21928,
+                    "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
                   },
                   "file_count": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 10,
-                    "description": "Stored sends only: number of files in the sealed list."
+                    "description": "Number of files; at most 10 to a teammate."
                   },
                   "total_bytes": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Stored sends only: sum of the plaintext file sizes."
+                    "description": "Sum of the file sizes."
                   },
                   "expires_at": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "sealed_keys": {
+                    "type": "object",
+                    "maxProperties": 2,
+                    "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+                    "additionalProperties": {
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    }
+                  },
+                  "writer_public": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
                   }
                 }
               }
@@ -41625,6 +42644,9 @@
           },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "description": "Current shared team authority. Roles do not grant resource use or decryption. Mutations require browser CSRF or scoped bearer authentication and exact operation IDs; generation conflicts require refresh.",
@@ -42093,6 +43115,9 @@
             }
           },
           "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -52452,7 +53477,7 @@
     "/v1/operator/setup": {
       "post": {
         "operationId": "operator_setup",
-        "summary": "Set an operator password (first operator, or an invited operator with their setup token)",
+        "summary": "Set an operator password (the first operator, or an invited one) with their setup token",
         "responses": {
           "200": {
             "description": "OK",
@@ -52511,7 +53536,8 @@
                 "additionalProperties": false,
                 "required": [
                   "email",
-                  "password"
+                  "password",
+                  "token"
                 ],
                 "properties": {
                   "email": {
@@ -52523,7 +53549,7 @@
                   },
                   "token": {
                     "type": "string",
-                    "description": "The single-use setup token from an admin's invitation. Without it this is the first operator's setup."
+                    "description": "The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server."
                   }
                 }
               }
@@ -54869,7 +55895,7 @@
       "get": {
         "operationId": "get_v1_workspaces",
         "summary": "List Personal and currently available team workspaces",
-        "description": "Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.",
+        "description": "Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.",
         "security": [
           {
             "cookieSession": []
@@ -54925,7 +55951,7 @@
       "get": {
         "operationId": "get_v1_usage",
         "summary": "Read workspace resource bandwidth history",
-        "description": "Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.",
+        "description": "Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.",
         "security": [
           {
             "cookieSession": []
@@ -54981,8 +56007,7 @@
               "enum": [
                 "direct",
                 "relay",
-                "edge",
-                "unknown"
+                "edge"
               ]
             }
           },
@@ -57693,6 +58718,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -57873,6 +58899,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -58053,6 +59080,7 @@
                 "ssh",
                 "file_transfer",
                 "private_tcp",
+                "private_udp",
                 "private_http",
                 "inspector",
                 "recording",
@@ -58209,6 +59237,7 @@
                 "ssh",
                 "file_transfer",
                 "private_tcp",
+                "private_udp",
                 "private_http",
                 "inspector",
                 "recording",
@@ -58739,7 +59768,7 @@
         "description": "Current team owner/admin required; admin-role invitations require owner, including operation replay. Refreshes expiry using mail.invitation_lifetime_seconds (default 30 days). Reuses the invitation and existing seat reservation; expired revival requires an available purchased seat. Body operation_id is retry-safe. Per-invitation cooldown is 60 seconds. No provider call occurs in the request transaction."
       }
     },
-    "/v1/machines/{machine_id}/inbox": {
+    "/v1/machines/{machine_id}/browser-ticket": {
       "parameters": [
         {
           "name": "machine_id",
@@ -58750,53 +59779,124 @@
           }
         }
       ],
-      "get": {
-        "summary": "List a machine's Paperboat Inbox, live",
+      "post": {
+        "summary": "Issue one-use ticket for the encrypted browser channel to a machine",
+        "description": "Authenticated, CSRF-protected. Opens the console's end-to-end encrypted channel to one machine, over which the browser lists, reads and deletes the machine's Paperboat Inbox: names and bytes never pass the server or an edge in the clear. Only the machine's owner, or an owner or admin of its team; access is checked again while the channel is open. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and machine. Errors: 404 user_machine_not_found, 409 machine_offline, 429 too_many_pending_tickets.",
         "security": [
           {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
+            "cookieSession": [],
+            "csrfHeader": []
           }
         ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "browser_public_key_sha256"
+                ],
+                "properties": {
+                  "browser_public_key_sha256": {
+                    "type": "string",
+                    "description": "Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI.",
+                    "minLength": 43,
+                    "maxLength": 43
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "The Inbox right now.",
+            "description": "One-use ticket and opaque WSS stream URL for the machine channel.",
             "content": {
               "application/json": {
                 "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    }
-                  ],
+                  "type": "object",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/MachineInbox"
+                      "type": "object",
+                      "required": [
+                        "stream_url",
+                        "subprotocols",
+                        "expires_at",
+                        "role",
+                        "machine_id",
+                        "owner_account_id",
+                        "root_key_id",
+                        "root_public_key",
+                        "root_fingerprint",
+                        "edge_node_id"
+                      ],
+                      "properties": {
+                        "stream_url": {
+                          "type": "string"
+                        },
+                        "subprotocols": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "machine"
+                          ]
+                        },
+                        "machine_id": {
+                          "type": "string"
+                        },
+                        "owner_account_id": {
+                          "type": "string"
+                        },
+                        "root_key_id": {
+                          "type": "string"
+                        },
+                        "root_public_key": {
+                          "type": "string"
+                        },
+                        "root_fingerprint": {
+                          "type": "string"
+                        },
+                        "edge_node_id": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
           "401": {
             "$ref": "#/components/responses/Error"
           },
-          "404": {
+          "503": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
             "$ref": "#/components/responses/Error"
           },
-          "503": {
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "get_v1_user_machines_machine_id_inbox",
+        "operationId": "machine_browser_ticket_issue",
         "parameters": [
           {
             "name": "workspace",
@@ -58808,85 +59908,7 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ],
-        "description": "The machine answers live and the server stores nothing: names and sizes exist only in this response. Newest first, at most 200 files. Only the machine's owner, or an owner or admin of its team, may list it. An offline machine answers 409 machine_offline."
-      }
-    },
-    "/v1/machines/{machine_id}/inbox/{file_id}/content": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "get": {
-        "summary": "Download one Paperboat Inbox file from the machine",
-        "description": "The machine answers live and the server stores no bytes: the file is streamed through with its exact size (Content-Length), as an attachment. Only the machine's owner, or an owner or admin of its team, may download. Files over 2 GiB are refused; a machine that stops sending ends the download after 30 seconds.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "operationId": "get_v1_user_machines_machine_id_inbox_file_id_content",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The file.",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "413": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
+        ]
       }
     },
     "/v1/machines/{machine_id}/inbox/{file_id}/share": {
@@ -58911,7 +59933,7 @@
       ],
       "post": {
         "summary": "Share one Paperboat Inbox file as a link",
-        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself, the server never carries its bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
+        "description": "Creates a preview whose origin is that Inbox file on that machine (target scheme file, address the file id): the machine serves the file itself; the server asks it only for the file's size, never its name or bytes. HTML, Markdown, PDF, images and text open in the browser (HTML and SVG under a sandboxing Content-Security-Policy); anything else downloads. The file stays in the Inbox when the link ends. Needs the Inbox authority and the preview authority of POST /v1/previews, counts toward the plan's concurrent previews, and answers like it. Errors: 404 inbox_file_not_found or user_machine_not_found, 409 machine_offline or a plan limit, 413 file_too_large (over preview.shared_file_max_bytes).",
         "security": [
           {
             "cookieSession": [],
@@ -59149,85 +60171,6 @@
         }
       }
     },
-    "/v1/machines/{machine_id}/inbox/{file_id}": {
-      "parameters": [
-        {
-          "name": "machine_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "file_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          }
-        }
-      ],
-      "delete": {
-        "summary": "Delete one Paperboat Inbox file on the machine",
-        "description": "The machine deletes the file live. Requires an Idempotency-Key and the CSRF token. Errors: 404 inbox_file_not_found, 409 machine_offline, 503 machine_unreachable.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "operationId": "delete_v1_user_machines_machine_id_inbox_file_id",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/machines/{machine_id}/inbox/native": {
       "parameters": [
         {
@@ -59242,7 +60185,7 @@
       "post": {
         "operationId": "create_machine_inbox_native_access",
         "summary": "Reach a machine's Paperboat Inbox over the app's native stream",
-        "description": "For an app session only. After the same Inbox authority the console's routes check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
+        "description": "For an app session only. After the Inbox authority check (the machine's owner, or an owner or admin of its team, with file access), returns a native stream grant on the machine (an app collection credential, transfer direction receive, for a session no files are held for) and one single-use Inbox credential per operation. The app opens the stream directly or relayed, never through an edge, and sends GET /v1/inbox-files (list), GET /v1/inbox-files/{file_id} (read) or DELETE /v1/inbox-files/{file_id} to the machine with the credential as bearer and its operation_id as X-Paperboat-Operation-Id. Credentials live 90 seconds; at most 20 per call.",
         "security": [
           {
             "bearerAccess": []
@@ -59596,6 +60539,9 @@
           },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "description": "Owners and admins, and the machine's owner, set what the whole team or one member may do on a team machine. Roles do not grant use by themselves.",
@@ -59624,7 +60570,7 @@
     "/v1/inspector/browser-ticket": {
       "post": {
         "summary": "Issue one-use encrypted browser inspector ticket",
-        "description": "Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to a preview's machine for one of the caller's own live inspector credentials (preview only). The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.",
+        "description": "Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a preview or tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.",
         "security": [
           {
             "cookieSession": [],
@@ -59787,7 +60733,7 @@
       "get": {
         "operationId": "get_v1_search",
         "summary": "Search everything the reader can open in a workspace",
-        "description": "One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
+        "description": "One search across machines (phones too), running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
         "security": [
           {
             "cookieSession": []
@@ -59874,7 +60820,6 @@
                                 "type": "string",
                                 "enum": [
                                   "machine",
-                                  "phone",
                                   "terminal",
                                   "preview",
                                   "tunnel",
@@ -59937,7 +60882,6 @@
                             "type": "string",
                             "enum": [
                               "machine",
-                              "phone",
                               "terminal",
                               "preview",
                               "tunnel",
@@ -60034,7 +60978,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version."
+        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members."
       },
       "put": {
         "operationId": "put_v1_workspace_policy",
@@ -60186,7 +61130,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version."
+        "description": "Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy."
       }
     },
     "/v1/workspaces/{ws}/policy/explain": {
@@ -60261,7 +61205,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {
@@ -60733,7 +61677,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -60825,7 +61769,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -62341,7 +63285,7 @@
     "/v1/github/native-links/{link_id}/approve": {
       "post": {
         "summary": "Approve a CLI's GitHub connection request",
-        "description": "One use; binds the OAuth state server-side.",
+        "description": "One use; sets this browser's OAuth state cookie, which the callback needs.",
         "operationId": "post_github_native_link_approve",
         "parameters": [
           {
@@ -63139,7 +64083,7 @@
       "get": {
         "operationId": "team_machines_list",
         "summary": "List machines shared into the team",
-        "description": "Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).",
+        "description": "Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).",
         "security": [
           {
             "cookieSession": []
@@ -64117,7 +65061,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64191,7 +65135,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only."
+        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}": {
@@ -64300,7 +65244,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64388,7 +65332,8 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}/rotate": {
@@ -64405,7 +65350,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64488,7 +65433,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Without the right confirm: 409 confirmation_required with {confirm, impact}."
+        "description": "Without the right confirm: 409 confirmation_required with {confirm, impact}. API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}/revoke": {
@@ -64505,7 +65450,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64691,7 +65636,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64866,7 +65811,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -64930,7 +65875,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65005,7 +65950,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -69605,156 +70550,6 @@
         }
       }
     },
-    "/v1/apps/{app_id}": {
-      "get": {
-        "operationId": "get_app",
-        "summary": "Read one signed-in Paperboat app",
-        "description": "One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The app.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PaperboatApp"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "patch": {
-        "operationId": "rename_app",
-        "summary": "Rename a signed-in Paperboat app",
-        "description": "Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "label"
-                ],
-                "properties": {
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The renamed app.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PaperboatApp"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/runtime-lan-requests": {
       "get": {
         "operationId": "get_v1_runtime_lan_requests",
@@ -70671,6 +71466,82 @@
             }
           }
         }
+      }
+    },
+    "/v1/team-inbox/files": {
+      "post": {
+        "summary": "Authorize asking machines for the file names of sends",
+        "description": "Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "request_ids"
+                ],
+                "properties": {
+                  "request_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_team_inbox_files",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
       }
     }
   }

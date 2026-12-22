@@ -11,6 +11,8 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-path-accounting
 	"tailscale.com/types/key"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-path-accounting
+	"tailscale.com/util/mak"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-path-accounting
 	"tailscale.com/wgengine/magicsock"
 
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
@@ -23,7 +25,16 @@ type relayUsageSample struct {
 	node RegionalNode
 	at   time.Time
 }
-type relayUsageObservation struct{ send, receive relayUsageSample }
+type relayUsageObservation struct {
+	send, receive relayUsageSample
+	// sent and received are the application bytes relays carried, by node, that no stream has claimed yet (PeerCarriage).
+	sent, received map[string]int64
+}
+
+// relayedOverhead is the least a WireGuard data packet of ours spends besides application bytes: WireGuard 32, inner
+// IPv6 and UDP 48, QUIC 18 (flags, packet number, tag). Taking less than the true overhead counts slightly too much as
+// relayed, never too little.
+const relayedOverhead = 98
 
 // updateUsagePeersLocked follows current admission instead of accumulating
 // every peer seen across configuration refreshes. relayAuthority.mu is held.
@@ -39,18 +50,6 @@ func (r *relayAuthority) updateUsagePeersLocked(peers []NetworkPeer) {
 			current[public] = &relayUsageObservation{}
 		}
 	}
-	for _, observations := range r.generationUsage {
-		for peer := range observations {
-			if current[peer] == nil {
-				delete(observations, peer)
-			}
-		}
-		for peer := range current {
-			if observations[peer] == nil {
-				observations[peer] = &relayUsageObservation{}
-			}
-		}
-	}
 	r.usagePeers = current
 }
 
@@ -61,7 +60,6 @@ type usageObservedCarrier struct {
 	magicsock.DERPCarrier
 	authority *relayAuthority
 	node      RegionalNode
-	namespace [32]byte
 	closed    atomic.Bool
 	// refresh asks for fresh relay authority after a refusal (Authority.relayRefused: on the refusal backoff);
 	// admitted ends that backoff once the relay delivers a message (a Connect may return a cached carrier).
@@ -129,7 +127,7 @@ func (c *usageObservedCarrier) Transport() string {
 func (c *usageObservedCarrier) Send(peer key.NodePublic, data []byte) error {
 	err := c.DERPCarrier.Send(peer, data)
 	if err == nil && wireGuardData(data) {
-		c.record(peer, false, time.Now())
+		c.record(peer, false, len(data), time.Now())
 	}
 	return err
 }
@@ -172,29 +170,28 @@ func (c *usageObservedCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 		c.admitted()
 	}
 	if packet, ok := message.(derp.ReceivedPacket); err == nil && ok && wireGuardData(packet.Data) {
-		c.record(packet.Source, true, time.Now())
+		c.record(packet.Source, true, len(packet.Data), time.Now())
 	}
 	return message, generation, err
 }
 func wireGuardData(data []byte) bool {
 	return len(data) >= 4 && data[0] == 4 && data[1] == 0 && data[2] == 0 && data[3] == 0
 }
-func (c *usageObservedCarrier) record(peer key.NodePublic, receive bool, at time.Time) {
+func (c *usageObservedCarrier) record(peer key.NodePublic, receive bool, size int, at time.Time) {
 	c.authority.mu.Lock()
 	defer c.authority.mu.Unlock()
-	observations := c.authority.usagePeers
-	if c.namespace != ([32]byte{}) {
-		observations = c.authority.generationUsage[c.namespace]
-	}
-	observation := observations[peer]
+	observation := c.authority.usagePeers[peer]
 	if observation == nil {
 		return
 	}
 	sample := relayUsageSample{node: c.node, at: at}
+	payload := int64(max(size-relayedOverhead, 0))
 	if receive {
 		observation.receive = sample
+		mak.Set(&observation.received, c.node.NodeID, observation.received[c.node.NodeID]+payload)
 	} else {
 		observation.send = sample
+		mak.Set(&observation.sent, c.node.NodeID, observation.sent[c.node.NodeID]+payload)
 	}
 	if signal, ok := c.authority.hostedData[peer]; ok && !c.node.SelfHosted() {
 		close(signal)

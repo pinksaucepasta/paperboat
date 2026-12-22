@@ -75,11 +75,11 @@ func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, s
 		return nil
 	}
 	var teamID, name string
-	var canonical []byte
+	var canonical, sealed []byte
 	var max, machines int
-	err := tx.QueryRow(ctx, `SELECT coalesce(r.team_id,''), r.name, r.canonical, coalesce(r.max_machines,0),
+	err := tx.QueryRow(ctx, `SELECT coalesce(r.team_id,''), r.name, r.canonical, r.sealed, coalesce(r.max_machines,0),
 	 (SELECT count(*) FROM recipe_machines rm JOIN live_user_machines m ON m.id=rm.machine_id WHERE rm.recipe_id=r.id AND rm.machine_id<>$3)
-	 FROM recipes r WHERE r.id=$1 AND r.account_id=$2 AND r.revoked_at IS NULL FOR UPDATE`, recipeID, account, machineID).Scan(&teamID, &name, &canonical, &max, &machines)
+	 FROM recipes r WHERE r.id=$1 AND r.account_id=$2 AND r.revoked_at IS NULL FOR UPDATE`, recipeID, account, machineID).Scan(&teamID, &name, &canonical, &sealed, &max, &machines)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrRecipeUnavailable
 	}
@@ -112,6 +112,9 @@ func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, s
 	}
 	var stored struct {
 		Tags []string `json:"tags"`
+	}
+	if _, canonical, err = tx.UnsealRecipe(sealed, "", canonical); err != nil {
+		return err
 	}
 	if err := json.Unmarshal(canonical, &stored); err != nil {
 		return err

@@ -83,8 +83,11 @@ export function ViewerAccess({
   if (!query.data)
     return (
       <div className="flex flex-col gap-3 border-b border-divider py-3">
-        <h3 className="text-sm">{title}</h3>
+        <div className="flex min-h-8 items-center">
+          <h3 className="text-sm">{title}</h3>
+        </div>
         <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-3 w-72 max-w-full max-sm:h-7" />
       </div>
     )
   // A saved policy remounts the form, so its draft starts from what the server holds.
@@ -159,7 +162,7 @@ function ViewerForm({
         {limited && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="min-w-0 flex-1 text-muted-foreground">
-              Only you and the people listed here can open it.
+              Only you and the people listed here can open it in a browser. APIs and webhooks pass.
             </p>
             {!gated && (
               <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
@@ -177,12 +180,14 @@ function ViewerForm({
           onChange={setDraft}
           hint={
             open && gated
-              ? "Add people to let them in too. APIs and webhooks then have to sign in as well."
+              ? "Add people to let them open it in a browser too. APIs and webhooks pass without signing in."
               : open
-              ? "Add people to limit it to you and them."
+              ? "Add people so only you and they can open it in a browser. APIs and webhooks keep passing."
               : teamOwned && !publicResource
                 ? "They sign in with a verified email, and also need the team’s access. You can always open it."
-                : "They sign in with a verified email. With nobody listed, only you can open it."
+                : publicResource
+                  ? "They sign in with a verified email."
+                  : "They sign in with a verified email. With nobody listed, only you can open it."
           }
         />
         {problem && <FieldError>{problem}</FieldError>}

@@ -367,12 +367,12 @@ def check_status(win, args):
 def check_service(win, args):
     """C013-C019: status, stop, start, restart, uninstall, install (each of the last two twice: both are idempotent), then doctor healthy."""
     def state():
-        return win.run('service', 'status')[1].strip().lower()
+        return win.run('daemon', 'status')[1].strip().lower()
     steps = (('stop', 'stopped'), ('start', 'running'), ('restart', 'running'), ('uninstall', 'not-installed'),
              ('uninstall', 'not-installed'), ('install', 'running'), ('install', 'running'))
     try:
         for action, expected in steps:
-            code, out = win.run('service', action)
+            code, out = win.run('daemon', action)
             assert code == 0, f'service {action} rc={code}: {out.strip()[:120]}'
             wait_for(lambda: expected in state(), 60, f'service {action} -> {expected} (now: {state()[:60]})')
             if expected == 'not-installed':

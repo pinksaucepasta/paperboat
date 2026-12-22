@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -30,6 +31,9 @@ const (
 	// TopicPrivateRoutes moves when the private-access routes a machine can open change (a route becoming
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
+	// TopicPreviewRoutes moves when the route of any preview of the account changes, a public one's too. Only the app's
+	// account wait has it: no machine opens a public preview through us (migration 733).
+	TopicPreviewRoutes = "preview_routes"
 	// TopicRecordingPolicy moves when a team machine's recording policy may have changed (shared/recording).
 	TopicRecordingPolicy = "recording_policy"
 	// TopicStoredFiles moves when a stored (offline) team file becomes deliverable to a machine.
@@ -56,8 +60,8 @@ const (
 	// MaxWait, so 25 s made 24 of an idle machine's ~60 requests per 10 minutes (PR-03; Tailscale holds its map
 	// stream open without limit, control/controlclient/map.go).
 	MaxWait = 55 * time.Second
-	// recheckInterval re-reads the generations while waiting, as the backstop for a missed notification. Every
-	// listener session wakes all waiters when it starts or fails (listen, ListenFor), so a gap in listening loses
+	// recheckInterval re-reads the generations while waiting, as the backstop for a missed notification. A new or
+	// failed LISTEN connection wakes all waiters (listen, ListenFor), so a gap in listening loses
 	// nothing and the backstop fires at most once in a MaxWait wait: it used to run every 5 s, ~5 queries per held
 	// request, N/5 queries per second for N idle daemons.
 	recheckInterval = 50 * time.Second
@@ -115,6 +119,9 @@ type Hub struct {
 	direct *pgxpool.Pool
 	mu     sync.Mutex
 	subs   map[string]map[chan struct{}]struct{}
+	// listenConn is the LISTEN connection kept between sessions; listening holds one session at a time and guards it.
+	listening  sync.Mutex
+	listenConn *pgx.Conn
 	// accountWaits counts the WaitAccount requests held per account (MaxAccountWaits), under mu.
 	accountWaits map[string]int
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
@@ -191,37 +198,65 @@ func (h *Hub) wakeAll() {
 }
 
 // ListenFor listens for notifications for up to d and then returns, so a supervising worker sees a
-// finished iteration every d. Waiters are woken at the start of each session and when a session
-// fails, so nothing published while no listener was attached is missed. A failed session is not an
-// error for the worker: it pauses briefly and the next session reconnects.
+// finished iteration every d. The LISTEN connection is kept across sessions (as peersessions ListenPolicy keeps its
+// own: a read timeout leaves a pgx connection usable and notifications queue on it meanwhile). Waiters are woken when a
+// connection starts listening and when it fails, so nothing published while no listener was attached is missed. A failed
+// session is not an error for the worker: it pauses briefly and the next session reconnects.
 func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
+	h.listening.Lock()
+	defer h.listening.Unlock()
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	if err := h.listen(session); err != nil && session.Err() == nil {
+	if _ = h.listen(session); session.Err() == nil { // it returned before the session's end: the connection failed
 		h.wakeAll()
 		select {
 		case <-session.Done():
 		case <-time.After(time.Second):
 		}
 	}
+	if ctx.Err() != nil && h.listenConn != nil {
+		h.closeListenConn()
+	}
 	return ctx.Err()
 }
 
+func (h *Hub) closeListenConn() {
+	_ = h.listenConn.Close(context.Background())
+	h.listenConn = nil
+}
+
 func (h *Hub) listen(ctx context.Context) error {
-	conn, err := h.direct.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
-		return err
-	}
-	h.wakeAll() // anything published before LISTEN took effect
-	for {
-		notification, err := conn.Conn().WaitForNotification(ctx)
+	if h.listenConn != nil {
+		// A connection that died without a word would stay silent for as long as TCP keepalive allows: ask once a session.
+		check, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := h.listenConn.Ping(check)
+		cancel()
 		if err != nil {
-			// A broken connection must not go back to the pool.
-			_ = conn.Conn().Close(context.Background())
+			h.closeListenConn()
+		}
+	}
+	if h.listenConn == nil {
+		pooled, err := h.direct.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		// Taken out of the pool: it outlives a session and must not hold up the pool's Close.
+		h.listenConn = pooled.Hijack()
+		if _, err := h.listenConn.Exec(ctx, "LISTEN "+channel); err != nil {
+			h.closeListenConn()
+			return err
+		}
+		h.wakeAll() // anything published before LISTEN took effect
+	}
+	for {
+		notification, err := h.listenConn.WaitForNotification(ctx)
+		if err != nil {
+			if h.listenConn.IsClosed() || !errors.Is(err, context.DeadlineExceeded) {
+				h.closeListenConn()
+				if ctx.Err() != nil {
+					h.wakeAll() // broken just as the session ended: ListenFor does not see it as a failure
+				}
+			}
 			return err
 		}
 		h.wake(notification.Payload)
@@ -289,7 +324,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -334,6 +369,7 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 		}
 	}
 	watch(accountKey(account))
+	watch("app:" + account) // publish_preview_routes
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	recheck := time.NewTicker(recheckInterval)

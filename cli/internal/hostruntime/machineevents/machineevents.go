@@ -112,8 +112,10 @@ type Hub struct {
 	// recovered gets one token each time the wait loop succeeds again after failing: the control plane is
 	// reachable again. One consumer: the offline audit uploader.
 	recovered chan struct{}
-	cancel    context.CancelFunc
-	done      chan struct{}
+	// broken gets one token when the healthy wait loop fails. One consumer: the daemon event forwarder.
+	broken chan struct{}
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // New builds a hub for a host that authenticates with its machine identity. The loop starts with Start.
@@ -164,7 +166,7 @@ func NewWithWaiter(wait WaitFunc, fallback time.Duration) (*Hub, error) {
 	if fallback == 0 {
 		fallback = DefaultFallbackInterval
 	}
-	return &Hub{wait: wait, fallback: fallback, subs: make(map[Topic][]*Subscription), known: make(map[Topic]int64), changed: make(chan struct{}), recovered: make(chan struct{}, 1)}, nil
+	return &Hub{wait: wait, fallback: fallback, subs: make(map[Topic][]*Subscription), known: make(map[Topic]int64), changed: make(chan struct{}), recovered: make(chan struct{}, 1), broken: make(chan struct{}, 1)}, nil
 }
 
 // Subscribe registers interest in one or more topics; the subscription wakes when any of them moves.
@@ -333,8 +335,15 @@ func (h *Hub) wakeAll() {
 
 func (h *Hub) setHealthy(value bool) {
 	h.mu.Lock()
+	broke := h.healthy && !value
 	h.healthy = value
 	h.mu.Unlock()
+	if broke {
+		select {
+		case h.broken <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // deliver records the new generations and wakes the topics' subscribers.
@@ -469,6 +478,9 @@ func (h *Hub) Recovered() <-chan struct{} {
 	}
 	return h.recovered
 }
+
+// Broken gets a token when the healthy wait loop fails: changes are not heard until it recovers. Meant for one consumer.
+func (h *Hub) Broken() <-chan struct{} { return h.broken }
 
 // Healthy reports whether the hub's wait loop is currently receiving changes; a nil Subscription never is.
 func (s *Subscription) Healthy() bool {

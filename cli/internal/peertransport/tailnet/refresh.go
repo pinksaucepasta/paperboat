@@ -245,6 +245,43 @@ func (a *Authority) inForce(generation uint64) bool {
 	return a.current != nil && a.current.Generation == generation
 }
 
+// catchUpTimeout bounds how long CatchUp holds a stream for Paperboat's answer.
+const catchUpTimeout = 2 * time.Second
+
+// CatchUp renews before a stream is dialed or admitted when the configuration held here may miss a revocation: the
+// server announced a change that is not applied yet (Run spaces and spreads those renewals over up to ~2.5 s), or
+// this machine hears no announcements (hearing false: its event stream broke and reconnects within seconds). A
+// refusal drops the configuration, so the caller's own checks then refuse the stream. Without an answer the held one
+// stays in force (offline until revoked, F21-01), and once a renewal failed nothing waits again while the event
+// stream is down too. Streams that wait together share one request.
+func (a *Authority) CatchUp(ctx context.Context, client NetworkAPI, hearing bool) {
+	since := time.Now()
+	if hearing {
+		announced := a.announced.Load()
+		if announced == nil {
+			return
+		}
+		since = *announced
+	} else if a.renewalFailing.Load() {
+		return
+	}
+	// Not the stream's own cancellation: a caller that gives up must not make Paperboat look unreachable.
+	request, cancel := context.WithTimeout(context.WithoutCancel(ctx), catchUpTimeout)
+	defer cancel()
+	if err := a.refresh(request, client, since); err != nil {
+		diagnosticlog.TryWarn("peer network was not brought up to date before a stream", "error", err)
+	}
+}
+
+// refreshedSince records an applied renewal that sent its request at started: the server signed it after every change
+// it had announced before. Callers hold refreshSlot.
+func (a *Authority) refreshedSince(started time.Time) {
+	a.refreshedFrom = started
+	if announced := a.announced.Load(); announced != nil && started.After(*announced) {
+		a.announced.CompareAndSwap(announced, nil)
+	}
+}
+
 // refresh renews the signed configuration. A non-zero since is satisfied without a request by a renewal
 // that sent its request after since: the server signed that configuration after anything committed before.
 func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.Time) error {
@@ -313,7 +350,7 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 			if a.options.OnAuthority != nil {
 				a.options.OnAuthority(nil)
 			}
-			a.refreshedFrom = started
+			a.refreshedSince(started)
 			return nil
 		}
 		token := result.Configuration
@@ -331,7 +368,7 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 		}
 		if err := a.Apply(ctx, token); err != nil {
 			if errors.Is(err, ErrStaleAuthority) {
-				a.refreshedFrom = started
+				a.refreshedSince(started)
 				return nil
 			}
 			if errors.Is(err, ErrAuthority) && result.ConfigurationDelta != nil && !full {
@@ -350,7 +387,7 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 	}
 	a.saveRelays(result.CandidateSet, result.RelayGrants)
 	if result.CandidateSet == "" {
-		a.refreshedFrom = started
+		a.refreshedSince(started)
 		a.relay.mu.Lock()
 		a.relay.tokens = nil
 		a.relay.grants = nil
@@ -365,7 +402,7 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 		return err
 	}
 	// Only a renewal whose candidate set was applied too is shared with the admissions that asked before it.
-	a.refreshedFrom = started
+	a.refreshedSince(started)
 	return a.ApplyRelayGrants(ctx, result.RelayGrants)
 }
 
@@ -442,8 +479,9 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 				reset(0)
 			}
 		case <-a.refreshNow:
-			if failures > 0 {
-				// The server is failing: the backoff schedule already decides when to retry.
+			if failures > 0 && a.announced.Load() == nil {
+				// The server is failing: the backoff schedule already decides when to retry. One that announces a
+				// change answers again: waiting out the backoff (up to 90 s) kept a revoked peer that long.
 				continue
 			}
 			earlier(max(0, onDemandRefreshSpacing-time.Since(lastRefresh)))
@@ -451,8 +489,8 @@ func (a *Authority) Run(ctx context.Context, client NetworkAPI) error {
 			// A server-announced change (revocation, peer change) is renewed at once while the budget can lend
 			// a burst (takeAnnounced), and spaced: a request inside the spacing is deferred to its end, and
 			// requests while one is pending coalesce into it. A storm then waits for tokens like any renewal.
-			// A failing server keeps its backoff.
-			if failures == 0 && !urgent {
+			// A failing server keeps its backoff until it announces a change.
+			if (failures == 0 || a.announced.Load() != nil) && !urgent {
 				// Every endpoint of an account hears one change at once; a random spread keeps their renewals
 				// (and the server's signing) from arriving as one burst, like NetBird's debounced peer updates.
 				wait := max(0, urgentRefreshSpacing-time.Since(lastUrgent)) + urgentSpread()

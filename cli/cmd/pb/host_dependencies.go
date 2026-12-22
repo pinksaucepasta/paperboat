@@ -6,8 +6,11 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"golang.org/x/term"
 )
 
@@ -22,18 +25,24 @@ type hostDependencies struct {
 	euid         func() int
 	goos         string
 	localProxy   func(context.Context) (browser, socks5 string) // the system proxy setting and the local proxy's address
+	// terminalDetails is what the machines say about sessions, read through the daemon.
+	terminalDetails func(context.Context, *api.Client, []string) map[string]terminaldetails.Session
+	// fileLists is the files of sealed requests, opened by this person's machines the same way.
+	fileLists func(context.Context, *api.Client, []string) map[string][]storedfiles.File
 }
 
 func defaultHostDependencies() hostDependencies {
 	return hostDependencies{
-		daemonPaths:  localdaemon.CurrentUserPaths,
-		readSnapshot: readSnapshotWithLookupTimeout,
-		warmSnapshot: readWarmSnapshot,
-		openBrowser:  platformOpenBrowser,
-		isTerminal:   func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
-		euid:         os.Geteuid,
-		goos:         runtime.GOOS,
-		localProxy:   readLocalProxy,
+		daemonPaths:     localdaemon.CurrentUserPaths,
+		readSnapshot:    readSnapshotWithLookupTimeout,
+		warmSnapshot:    readWarmSnapshot,
+		openBrowser:     platformOpenBrowser,
+		isTerminal:      func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
+		euid:            os.Geteuid,
+		goos:            runtime.GOOS,
+		localProxy:      readLocalProxy,
+		terminalDetails: readTerminalDetails,
+		fileLists:       readFileLists,
 	}
 }
 

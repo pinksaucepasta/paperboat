@@ -144,6 +144,8 @@ type Authority struct {
 	refreshSlot      chan struct{}
 	// refreshedFrom is when the last applied renewal sent its request (guarded by refreshSlot).
 	refreshedFrom time.Time
+	// announced is when the server last announced a change no applied renewal covers yet; nil when none is pending.
+	announced     atomic.Pointer[time.Time]
 	refreshWake   chan struct{}
 	refreshUrgent chan struct{}
 	refreshNow    chan struct{}
@@ -226,6 +228,13 @@ func (a *Authority) RequestUrgentRefresh() {
 	case a.refreshUrgent <- struct{}{}:
 	default:
 	}
+}
+
+// ChangeAnnounced records that the server announced a change (a machine event), so CatchUp applies it before the next
+// stream. The caller also asks Run to renew (RequestRefresh, RequestUrgentRefresh).
+func (a *Authority) ChangeAnnounced() {
+	now := time.Now()
+	a.announced.Store(&now)
 }
 
 func NewAuthority(options AuthorityOptions) (*Authority, error) {

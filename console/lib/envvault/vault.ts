@@ -23,7 +23,7 @@ type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
 type RecipientsPage = Data<"/v1/environment/layers">
 type Team = Data<"/v1/environment/teams/{team_id}">
 
-/** Some devices still need their key for this scope; the saved change reaches them after a retry. */
+/** Some machines still need their key for this scope; the saved change reaches them after a retry. */
 export class DeliveryPending extends Error {
   constructor(readonly failed: number) {
     super(
@@ -341,7 +341,7 @@ async function writeRecords(scope: EnvScope, change: Source & { deleted?: boolea
     })
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
-      throw new Error("This changed on another device. Reload and try again.")
+      throw new Error("This changed on another machine. Reload and try again.")
     }
     throw error
   }

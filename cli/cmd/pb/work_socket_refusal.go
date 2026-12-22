@@ -37,7 +37,7 @@ func workSocketRefusal() error {
 		return &adminclient.Refusal{Message: adminclient.OtherAccountMessage(status.LoginUser)}
 	}
 	if !status.Online {
-		return &adminclient.Refusal{Message: "Paperboat is offline: pb service start"}
+		return &adminclient.Refusal{Message: "Paperboat is offline: pb daemon start"}
 	}
 	return nil
 }

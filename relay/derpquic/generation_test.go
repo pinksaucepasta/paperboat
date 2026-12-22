@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"go4.org/mem"
 	"tailscale.com/types/key"
 )
 
@@ -233,4 +234,46 @@ func TestRelayGenerationAdmitsReissuedGrantOfSameAuthority(t *testing.T) {
 	widened.Memberships[1].ResourceID = "widened"
 	other, _ := dial(certB, widened, sha256.Sum256([]byte("conflicting-generation")))
 	eventually(t, func() bool { return other == nil || other.Send(ka, []byte("x")) != nil })
+}
+
+// The disco key of a generation comes from the client unsigned. A low-order one ends that connection only: the relay and
+// its other clients go on.
+func TestGenerationWithALowOrderDiscoKeyIsRefusedAlone(t *testing.T) {
+	f := newFixture(t)
+	_, address, _ := f.start("127.0.0.1:0")
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	ca, cb := certificate(t), certificate(t)
+	a, b := f.grant(ka, ca, "client"), f.grant(kb, cb, "machine")
+	pairScopes(&a, &b)
+	namespace := sha256.Sum256([]byte("low-order"))
+	open := func(cert tls.Certificate, grant Grant, disco key.DiscoPublic) *Client {
+		client := NewClient(ClientConfig{Address: address, Namespace: namespace, GenerationDisco: disco, TLS: &tls.Config{RootCAs: f.roots, ServerName: "localhost", Certificates: []tls.Certificate{cert}}, Credential: func(context.Context) (string, error) { return f.token(grant), nil }})
+		t.Cleanup(func() { client.Close() })
+		return client
+	}
+	good := open(cb, b, key.NewDisco().Public())
+	connect(t, good)
+	lowOrder := [32]byte{1}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := open(ca, a, key.DiscoPublicFromRaw32(mem.B(lowOrder[:]))).Connect(ctx); err == nil {
+		t.Fatal("a generation with a low-order disco key was admitted")
+	}
+	sender := open(ca, a, key.NewDisco().Public())
+	connect(t, sender)
+	if err := sender.Send(kb, []byte("after")); err != nil {
+		t.Fatal(err)
+	}
+	receive(t, good, ka, []byte("after"))
+}
+
+func TestParseKeyRefusesLowOrderKeys(t *testing.T) {
+	lowOrder := [32]byte{1}
+	if _, err := ParseKey(KeyString(key.NodePublicFromRaw32(mem.B(lowOrder[:])))); !errors.Is(err, ErrAdmission) {
+		t.Fatalf("ParseKey of a low-order key = %v, want ErrAdmission", err)
+	}
+	want := key.NewNode().Public()
+	if got, err := ParseKey(KeyString(want)); err != nil || got != want {
+		t.Fatalf("ParseKey = %v, %v; want %v", got, err, want)
+	}
 }

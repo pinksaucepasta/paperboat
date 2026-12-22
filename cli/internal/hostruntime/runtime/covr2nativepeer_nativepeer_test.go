@@ -36,8 +36,8 @@ var errCovR2NativePeerAuthorityRefused = errors.New("covr2nativepeer authority l
 // non-TCP target: nil context and every non-"tcp" network are refused with the
 // binding sentinel, while "tcp" really connects (and real dial failures are not
 // mis-labelled as binding refusals).
-func TestCovR2NativePeerPrivateDialRefusesNilContextAndNonTCP(t *testing.T) {
-	for _, network := range []string{"udp", "unix", ""} {
+func TestCovR2NativePeerPrivateDialRefusesNilContextAndOtherNetworks(t *testing.T) {
+	for _, network := range []string{"unix", "ip", ""} {
 		conn, err := productionNativePrivateDial(context.Background(), network, "127.0.0.1:9")
 		if conn != nil || !errors.Is(err, server.ErrNativePrivateBinding) {
 			t.Errorf("network %q: conn=%v err=%v, want binding refusal", network, conn != nil, err)

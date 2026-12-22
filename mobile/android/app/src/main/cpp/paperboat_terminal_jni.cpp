@@ -11,6 +11,8 @@
 
 #include <ghostty/vt.h>
 
+#include "conpty_resize.h"
+
 namespace {
 
 constexpr uint32_t kSnapshotMagic = 0x54564250;  // "PBVT" in little endian.
@@ -38,6 +40,7 @@ struct Session {
   GhosttyRenderStateRowIterator row_iterator = nullptr;
   GhosttyRenderStateRowCells row_cells = nullptr;
   std::vector<uint8_t> responses;
+  ConptyView conpty;
   jint bells = 0;  // BEL characters the terminal saw since the last nativeTakeBells; guarded by mutex.
   std::mutex mutex;
 };
@@ -255,6 +258,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeFeed(JNIEnv* env, jclass, 
   if (length > 0) {
     env->GetByteArrayRegion(data, 0, length, reinterpret_cast<jbyte*>(bytes.data()));
     ghostty_terminal_vt_write(session->terminal, bytes.data(), bytes.size());
+    ShowLifted(session->terminal, &session->conpty);
   }
   return ToJavaBytes(env, DrainResponses(session));
 }
@@ -276,11 +280,11 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeResize(
   auto* session = FromHandle(handle);
   if (session == nullptr) return env->NewByteArray(0);
   std::lock_guard<std::mutex> lock(session->mutex);
-  ghostty_terminal_resize(session->terminal,
-                          static_cast<uint16_t>(std::clamp(cols, 1, 65535)),
-                          static_cast<uint16_t>(std::clamp(rows, 1, 65535)),
-                          static_cast<uint32_t>(std::max(cell_width, 1)),
-                          static_cast<uint32_t>(std::max(cell_height, 1)));
+  ResizeTerminal(session->terminal, &session->conpty,
+                 static_cast<uint16_t>(std::clamp(cols, 1, 65535)),
+                 static_cast<uint16_t>(std::clamp(rows, 1, 65535)),
+                 static_cast<uint32_t>(std::max(cell_width, 1)),
+                 static_cast<uint32_t>(std::max(cell_height, 1)));
   return ToJavaBytes(env, DrainResponses(session));
 }
 
@@ -295,6 +299,16 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScroll(JNIEnv*, jclass, jl
       .value = {.delta = rows},
   };
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
+  NoteScroll(session->terminal, &session->conpty);
+}
+
+// The machine runs Windows: its ConPTY cannot take rows back out of scrollback (conpty_resize.h).
+extern "C" JNIEXPORT void JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSetConpty(JNIEnv*, jclass, jlong handle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  UseConpty(session->terminal, &session->conpty);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -492,7 +506,9 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
   writer.U8(cursor_visible && cursor_in_viewport ? 1 : 0);
   writer.U8(static_cast<uint8_t>(cursor_style));
   writer.U8(cursor_blinking ? 1 : 0);
-  writer.U8(0);
+  const auto bar =
+      TerminalData<GhosttyTerminalScrollbar>(session->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR);
+  writer.U8(bar.total - bar.len - bar.offset > static_cast<uint64_t>(session->conpty.shown) ? 1 : 0);
   writer.U32(ArgbFromRgb(colors.foreground));
   writer.U32(ArgbFromRgb(colors.background));
   writer.U32(ArgbFromRgb(cursor_color));
@@ -618,4 +634,5 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeScrollToBottom(JNIEnv*, jc
       .value = {.delta = 0},
   };
   ghostty_terminal_scroll_viewport(session->terminal, scroll);
+  NoteScroll(session->terminal, &session->conpty);
 }

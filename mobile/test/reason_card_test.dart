@@ -21,8 +21,33 @@ Future<ColorScheme> pumpCard(
 Color? cardColor(WidgetTester tester) =>
     tester.widget<Card>(find.byType(Card)).color;
 
+/// The style the button named [label] takes from the card around it; it sets none of its own.
+ButtonStyle outlined(WidgetTester tester, String label) {
+  final button = find.widgetWithText(OutlinedButton, label);
+  expect(tester.widget<OutlinedButton>(button).style, isNull);
+  return OutlinedButtonTheme.of(tester.element(button)).style!;
+}
+
 void main() {
   for (final brightness in Brightness.values) {
+    testWidgets('a plain card’s button has an outline that shows '
+        '($brightness)', (tester) async {
+      final cs = await pumpCard(
+        tester,
+        brightness,
+        ReasonCard(
+          icon: Icons.lock_outline,
+          title: 'Not allowed',
+          action: OutlinedButton(
+            onPressed: () {},
+            child: const Text('Open console'),
+          ),
+        ),
+      );
+      final button = outlined(tester, 'Open console');
+      expect(button.side!.resolve({})!.color, cs.onSurfaceVariant);
+    });
+
     // Pink wash, buttons in the error roles: a periwinkle tonal button on pink read as two unrelated colours.
     testWidgets(
       'an error card takes the error roles, buttons too ($brightness)',
@@ -37,11 +62,9 @@ void main() {
           ),
         );
         expect(cardColor(tester), cs.errorContainer);
-        final retry = tester.widget<OutlinedButton>(
-          find.widgetWithText(OutlinedButton, 'Retry'),
-        );
-        expect(retry.style!.foregroundColor!.resolve({}), cs.onErrorContainer);
-        expect(retry.style!.side!.resolve({})!.color, cs.onErrorContainer);
+        final retry = outlined(tester, 'Retry');
+        expect(retry.foregroundColor!.resolve({}), cs.onErrorContainer);
+        expect(retry.side!.resolve({})!.color, cs.onErrorContainer);
         final copy = tester.widget<TextButton>(
           find.ancestor(
             of: find.text('Copy details'),

@@ -8,7 +8,7 @@ import { queryKeys } from "@/lib/query-keys"
 /*
  * Connecting GitHub for config sync. `pb config` (or Config sync here) starts it; this console
  * reviews and approves the request, GitHub returns to the server, and the server sends the browser
- * to /github/done. The API answers JSON only. Contract: 2026-10-23 (PLAN Log).
+ * to /github/callback, which finishes it with this session. The API answers JSON only. Contract: 2026-10-23 (PLAN Log).
  */
 
 /** On: GitHub returns through the server's callback to /github/callback (server 2026.10.23.40, f69bcadb). */
@@ -49,7 +49,7 @@ export const approveLink = (id: string, token: string) =>
 export const cancelLink = (id: string, token: string) =>
   api<unknown>(`${linkPath(id)}/cancel`, { method: "POST", headers: json, body: JSON.stringify({ token }) })
 
-/** Connect from the console: GitHub returns to /github/done, then back to `returnTo`. */
+/** Connect from the console: GitHub returns to /github/callback, then back to `returnTo`. */
 /** `switchAccount` opens GitHub's account picker: connect another account, or replace one GitHub refuses. */
 export const startConnect = (returnTo: string, switchAccount = false) =>
   api<Data<"/v1/github/oauth/start", "post">>("github/oauth/start", {
@@ -72,14 +72,14 @@ export const useGitHubConnect = (returnTo: string) =>
 const refusedAccount = new Set(["github_scope_denied", "github_identity_conflict"])
 
 /**
- * Finishes a console-started connect. The code works once, so a repeated callback (a reload, or one whose first
+ * Finishes a connect started here or approved for `pb`; no code means it was declined on GitHub. The code works once, so a repeated callback (a reload, or one whose first
  * answer never arrived) is refused although GitHub is connected: the connection's status decides.
  */
 export async function finishConnect(code: string, state: string): Promise<GitHubStatus & { return_to?: string }> {
   try {
     return await exchangeCode(code, state)
   } catch (error) {
-    if (!(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
+    if (!code || !(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
     const status = await api<GitHubStatus>("github/status").catch(() => null)
     // A connection GitHub refuses is "connected" too: a failed reconnect must not read as success.
     if (status?.connected && !status.reconnect_required) return status
@@ -125,7 +125,7 @@ async function exchangeCode(code: string, state: string) {
 
 export const disconnectGitHub = () => api<GitHubStatus>("github/connection", { method: "DELETE" })
 
-/** What went wrong, for /github/done?result=error&code=… and the review errors. */
+/** What went wrong, for /github/callback and the review errors. */
 export const githubErrors: Record<string, string> = {
   github_scope_denied: "GitHub didn’t grant the access Paperboat needs to read and write your config repository.",
   github_identity_conflict: "This GitHub account is already connected to another Paperboat account.",

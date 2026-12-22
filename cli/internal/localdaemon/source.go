@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -40,13 +39,6 @@ type AuthenticatedMachineSource struct {
 	SSHLocalCode    string
 	HTTPClient      *http.Client
 	SourceMachineID string
-	// AutoApprovePeerEnrollments is invoked after the authenticated machine
-	// list is loaded. Production wires this to the account-root signer so a
-	// one-shot enrollment never requires a separate trust-approval command.
-	AutoApprovePeerEnrollments func(context.Context, *api.Client, []api.UserMachine) error
-	// ReportPeerApprovalSignerUnavailable observes the one non-fatal approval
-	// condition without making ordinary machine inventory unavailable.
-	ReportPeerApprovalSignerUnavailable func(PeerApprovalSignerUnavailableError)
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
 	// on a computer without the app.
 	Account func(context.Context) (*localapi.AccountStatus, error)
@@ -184,7 +176,7 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 	items = append(items, previews...)
 	// One catalog page for the caller's own sessions on every machine, stored rows only: listing
 	// each machine separately cost N requests per daemon per refresh (O(N²) across an account).
-	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "live": {"false"}, "closed": {"false"}})
+	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "closed": {"false"}})
 	if err != nil {
 		partial = errors.Join(partial, inventorySourceFailure("completion_list", err))
 	}
@@ -266,17 +258,6 @@ func (s AuthenticatedMachineSource) ListUserMachines(ctx context.Context) ([]api
 	if err != nil {
 		return nil, inventorySourceFailure("machine_list", err)
 	}
-	if s.AutoApprovePeerEnrollments != nil {
-		if err := s.AutoApprovePeerEnrollments(ctx, client, machines); err != nil {
-			var unavailable *PeerApprovalSignerUnavailableError
-			if !errors.As(err, &unavailable) {
-				return nil, inventorySourceFailure("peer_approval", err)
-			}
-			if s.ReportPeerApprovalSignerUnavailable != nil {
-				s.ReportPeerApprovalSignerUnavailable(*unavailable)
-			}
-		}
-	}
 	for index := range machines {
 		if err := managedssh.ValidateAlias(machines[index].Alias); err != nil {
 			return nil, inventorySourceFailure("machine_alias", err)
@@ -285,34 +266,6 @@ func (s AuthenticatedMachineSource) ListUserMachines(ctx context.Context) ([]api
 		machines[index].SSHLocalCode = s.SSHLocalCode
 	}
 	return applyListedSSH(machines), nil
-}
-
-// RateLimitedPeerApprovalReporter bounds repeated diagnostics from inventory
-// refreshes. The returned closure is concurrency-safe and reports immediately,
-// then at most once per interval.
-func RateLimitedPeerApprovalReporter(clock func() time.Time, interval time.Duration, report func(PeerApprovalSignerUnavailableError)) func(PeerApprovalSignerUnavailableError) {
-	if clock == nil {
-		clock = time.Now
-	}
-	if interval <= 0 {
-		interval = time.Minute
-	}
-	var mu sync.Mutex
-	var last time.Time
-	return func(issue PeerApprovalSignerUnavailableError) {
-		if report == nil {
-			return
-		}
-		now := clock()
-		mu.Lock()
-		if !last.IsZero() && now.Sub(last) < interval {
-			mu.Unlock()
-			return
-		}
-		last = now
-		mu.Unlock()
-		report(issue)
-	}
 }
 
 // applyListedSSH copies each online machine's listed SSH target into the fields the local

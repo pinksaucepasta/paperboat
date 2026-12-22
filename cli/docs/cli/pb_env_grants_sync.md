@@ -8,7 +8,7 @@ Accept team keys now (pb env unlock does it too)
 
 Takes the team keys waiting for this account, so the team's variables reach your machines. Your variables must be unlocked on this machine.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

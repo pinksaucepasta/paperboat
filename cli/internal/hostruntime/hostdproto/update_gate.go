@@ -3,9 +3,10 @@ package hostdproto
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -27,8 +28,8 @@ const (
 // bound its gate. Not a refusal: the caller asks again once the handover is done.
 var ErrUpdateGateNotReady = errors.New("the host's worker is not ready for the update gate yet")
 
-var updateGateIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
-var updateGateDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var updateGateIDPattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var updateGateDigestPattern = lazyre.New(`^[a-f0-9]{64}$`)
 
 // UpdateGateRequest contains only signed release policy and transaction
 // identity. Stable hostd resolves the live carrier, route, and generation

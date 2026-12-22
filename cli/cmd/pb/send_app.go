@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,40 +15,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-// Sending to an app (pb send <file> --to <app>). An app never listens, so the batch goes into this machine's own
+// Sending to a phone (pb send <file> --to <phone>). A phone never listens, so the batch goes into this machine's own
 // file-transfer spool, held for the app, and the app collects it while Paperboat is open on it. pb waits for its
 // receipt, bounded by the policy's delivery timeout, like a send to a terminal session's client.
 
-// errAppNotFound lets --to fall through from machines to apps without parsing messages.
-var errAppNotFound = errors.New("no app by that name")
-
-// resolveAppIn finds the one app a user named, by session id or by label (case-insensitive).
-func resolveAppIn(apps []api.App, requested string) (api.App, error) {
-	for _, app := range apps {
-		if app.ID == requested {
-			return app, nil
-		}
-	}
-	var matches []api.App
-	for _, app := range apps {
-		if strings.EqualFold(strings.TrimSpace(app.Label), strings.TrimSpace(requested)) {
-			matches = append(matches, app)
-		}
-	}
-	switch len(matches) {
-	case 0:
-		return api.App{}, errAppNotFound
-	case 1:
-		return matches[0], nil
-	}
-	ids := make([]string, 0, len(matches))
-	for _, app := range matches {
-		ids = append(ids, app.ID)
-	}
-	return api.App{}, localArgumentError(fmt.Sprintf("%q names more than one app (%s); name one by its id.", requested, strings.Join(ids, ", ")))
-}
-
-func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.App, paths []string, jsonOutput bool) error {
+func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.UserMachine, paths []string, jsonOutput bool) error {
 	preparedPaths := make([]string, len(paths))
 	for i, path := range paths {
 		var err error
@@ -65,7 +35,7 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	defer prepared.Close()
 	for _, source := range prepared.Sources {
 		if source.Folder != nil {
-			return localArgumentError("The Paperboat app receives files, not folders. Send the files inside the folder, or a .zip of it.")
+			return localArgumentError("A phone receives files, not folders. Send the files inside the folder, or a .zip of it.")
 		}
 	}
 	batchID, err := filetransfer.NewBatchID()
@@ -120,13 +90,13 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	if seconds := descriptor.Policy.DeliveryTimeoutSeconds; seconds > 0 {
 		native.DeliveryTimeout = time.Duration(seconds) * time.Second
 	}
-	native.DestinationName = app.Label
+	native.DestinationName = app.Alias
 	native.Held = true
 	output := newSendTransferOutput(command.ErrOrStderr(), jsonOutput, declared.Bytes)
 	native.Committed = output.committed
 	native.Waiting = output.waiting
 	if !jsonOutput {
-		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (Paperboat app)\n", app.Label)
+		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (phone)\n", app.Alias)
 	}
 	stop := output.start(ctx, nil)
 	// The session id is the delivery: the machine holds the batch for the app under it.
@@ -149,11 +119,11 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
 	}
 	if held {
-		fmt.Fprintf(command.OutOrStdout(), "Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Label)
+		fmt.Fprintf(command.OutOrStdout(), "Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Alias)
 		return nil
 	}
 	for _, item := range batch.Transfers {
-		fmt.Fprintf(command.OutOrStdout(), "%s: delivered to %s\n", item.Basename, app.Label)
+		fmt.Fprintf(command.OutOrStdout(), "%s: delivered to %s\n", item.Basename, app.Alias)
 	}
 	return nil
 }

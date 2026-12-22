@@ -1,0 +1,105 @@
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
+import { api, type Data } from "@/lib/api"
+import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
+import { terminalKeys } from "@/lib/terminal/queries"
+import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
+
+/**
+ * What a terminal shows (its title, folder and program) and who is attached. Only its machine knows: a list asks each
+ * machine over the page's encrypted channel, an open terminal is told on its own stream. The server signs which
+ * terminals a page may ask about and never sees the answer.
+ */
+export type TerminalDetails = {
+  title: string
+  /** Where the shell is now, else where it started. */
+  folder: string
+  foreground_process: string
+  /** Missing when this account may not know who is attached. */
+  participants?: HostParticipant[]
+}
+
+/** By terminal; `null` is a machine that did not answer. A terminal that is not in it has not been asked yet. */
+export type Told = Record<string, TerminalDetails | null>
+
+/** Programs choose these texts: no control or text-direction characters, and a bounded length. */
+export const clean = (value: unknown, max: number) =>
+  typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("") : ""
+
+export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
+  return {
+    title: clean(answer.title, 128),
+    folder: clean(answer.current_directory, 1024) || clean(answer.started_in, 1024),
+    foreground_process: clean(answer.foreground_process, 128),
+    ...(Array.isArray(answer.participants) && { participants: answer.participants as HostParticipant[] }),
+  }
+}
+
+type Grant = Data<"/v1/terminal-sessions/details", "post">["grants"][number]
+
+/** How long a row waits for its machine before it shows without its details; a later answer still fills it in. */
+const patienceMs = 5_000
+
+/** Asks the machines of `ids`, one connection each and a few at a time, and passes on each answer as it comes. */
+export async function readTerminalDetails(
+  ids: string[],
+  workspace: string,
+  tell: (told: Told) => void,
+  steps: { grants: (ids: string[]) => Promise<Grant[]>; request: MachineChannels["request"] } = {
+    grants: async (session_ids) =>
+      (
+        await api<{ grants: Grant[] }>("terminal-sessions/details", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ session_ids }),
+        })
+      ).grants,
+    request: machines.request,
+  },
+) {
+  const waiting = new Set(ids)
+  const giveUp = () => waiting.size && tell(Object.fromEntries([...waiting].map((id) => [id, null])))
+  const late = setTimeout(giveUp, patienceMs)
+  try {
+    await Promise.all(
+      (await steps.grants(ids)).map(async (grant) => {
+        const answer = await steps
+          .request<{ sessions?: Record<string, unknown>[] }>(grant.machine_id, workspace, {
+            action: "terminal-details",
+            session_ids: grant.session_ids,
+            grant: grant.credential,
+          })
+          .catch(() => undefined)
+        const told: Told = {}
+        for (const session of answer?.sessions ?? []) {
+          const id = String(session.session_id)
+          if (grant.session_ids.includes(id) && waiting.delete(id)) told[id] = detailsOf(session)
+        }
+        if (Object.keys(told).length) tell(told)
+      }),
+    )
+  } finally {
+    clearTimeout(late)
+    giveUp()
+  }
+}
+
+/** What the machines of a page of terminals say about them, kept fresh while the page is looked at. */
+export function useTerminalDetails(sessions: TerminalSession[], workspace: string): Told {
+  const queryClient = useQueryClient()
+  const open = sessions.filter((session) => session.state === "running" && session.desired_state === "open")
+  const ids = open.map((session) => session.id)
+  useQuery({
+    queryKey: [...terminalKeys.details, workspace, ids],
+    queryFn: async () => {
+      await readTerminalDetails(ids, workspace, (told) =>
+        queryClient.setQueryData<Told>(terminalKeys.details, (before) => ({ ...before, ...told })),
+      )
+      return null
+    },
+    enabled: ids.length > 0,
+    // Up to six machines keep their connection between refreshes (machine-channel.ts); more would open one each time.
+    refetchInterval: new Set(open.map((session) => session.target.machine_id)).size > 6 ? 60_000 : 15_000,
+  })
+  return useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+}
+const nothing: Told = {}

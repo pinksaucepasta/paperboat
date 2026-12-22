@@ -8,8 +8,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"regexp"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -26,7 +27,7 @@ var (
 	ErrNotCurrent = errors.New("endpoint certificate is not currently valid")
 	// ErrUnsupportedVersion: the certificate uses a layout newer than this build; update Paperboat.
 	ErrUnsupportedVersion = errors.New("endpoint certificate uses a newer format; update Paperboat on this machine")
-	identifierExpr        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	identifierExpr        = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 )
 
 type Role uint8

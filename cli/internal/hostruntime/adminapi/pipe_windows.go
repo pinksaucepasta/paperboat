@@ -77,24 +77,30 @@ type clientIdentity struct {
 	Administrator bool // CheckTokenMembership(Administrators): false for a token that is not elevated
 }
 
-func roleForClient(identity clientIdentity) Role {
-	if identity.SID == systemSID.String() || identity.Administrator {
-		return RoleAdmin
+// roleForClient also reports whether the client is the recorded login user itself, from the same read of the record.
+func roleForClient(identity clientIdentity) (role Role, loginUser bool) {
+	recorded, err := installSID()
+	loginUser = err == nil && recorded != "" && identity.SID == recorded
+	switch {
+	case identity.SID == systemSID.String() || identity.Administrator:
+		return RoleAdmin, loginUser
+	case loginUser:
+		return RoleUser, true
 	}
-	if recorded, err := installSID(); err == nil && recorded != "" && identity.SID == recorded {
-		return RoleUser
-	}
-	return RoleOther
+	return RoleOther, false
 }
+
+// writeWithFile: only a Mac hands sockets over.
+func writeWithFile(net.Conn, Response) error { return ErrNotRoot }
 
 func platformConnPeer(conn net.Conn) (peer, error) {
 	identity, err := pipeClientIdentity(conn)
 	if err != nil {
 		return nil, err
 	}
-	return func() (Role, bool) {
-		recorded, err := installSID()
-		return roleForClient(identity), err == nil && recorded != "" && identity.SID == recorded
+	return func() caller {
+		role, loginUser := roleForClient(identity)
+		return caller{role: role, loginUser: loginUser}
 	}, nil
 }
 

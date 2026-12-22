@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: sections.previews.title }
 
 export default function Page() {
   return (
-    <SectionPage id="previews">
+    <SectionPage id="tunnels">
       <UrlScope>
         <PreviewList />
       </UrlScope>

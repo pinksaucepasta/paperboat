@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 )
@@ -215,6 +216,11 @@ func pendingEndpoints(service pendingEndpointReader) http.HandlerFunc {
 		principal, ok := principalFromContext(r.Context())
 		if !ok || principal.Client == nil {
 			writeError(w, r, http.StatusUnauthorized, "authentication_required", "CLI authentication is required.")
+			return
+		}
+		// Approving an endpoint is no scope's to give. pb asks for the waiting ones with every refresh: a scoped token has none.
+		if auth.ScopedToken(r.Context()).Valid {
+			writeJSON(w, http.StatusOK, SuccessResponse{Data: []wire.EnrollmentDocument{}})
 			return
 		}
 		values, err := service.PendingEndpoints(r.Context(), principal.User.ID, time.Now().UTC())

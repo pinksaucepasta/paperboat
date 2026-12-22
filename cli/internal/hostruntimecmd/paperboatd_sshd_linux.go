@@ -12,11 +12,15 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -103,19 +107,21 @@ func startContainerSSHD(ctx context.Context, container bool, stderr io.Writer) m
 	return map[string]string{usermode.SSHHostKeyEnv: target.keyDir}
 }
 
-// sshServerInstallCommands is the non-interactive install of openssh-server for this distribution.
+// sshServerInstallCommands is the non-interactive install of openssh-server for this distribution. It waits for the
+// package manager's lock (dnf does by itself): at a first start the machine guard installs its certificate tools at the
+// same moment, and the container's own setup may be installing too.
 func sshServerInstallCommands(ids []string) ([][]string, []string, error) {
 	for _, id := range ids {
 		switch strings.ToLower(id) {
 		case "debian", "ubuntu", "linuxmint", "pop", "raspbian":
-			return [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "install", "-y", "-qq", "--no-install-recommends", "openssh-server"}},
+			return [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "-o", "DPkg::Lock::Timeout=120", "install", "-y", "-qq", "--no-install-recommends", "openssh-server"}},
 				[]string{"DEBIAN_FRONTEND=noninteractive"}, nil
 		case "alpine":
 			return [][]string{{"apk", "add", "--no-cache", "openssh-server", "openssh-keygen"}}, nil, nil
 		case "fedora", "rhel", "centos", "rocky", "almalinux", "amzn", "amazon":
 			return [][]string{{"dnf", "install", "-y", "-q", "openssh-server"}}, nil, nil
 		case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse":
-			return [][]string{{"zypper", "--non-interactive", "install", "openssh"}}, nil, nil
+			return [][]string{{"zypper", "--non-interactive", "install", "openssh"}}, []string{"ZYPP_LOCK_TIMEOUT=120"}, nil
 		case "arch", "archlinux", "manjaro":
 			return [][]string{{"pacman", "--noconfirm", "--needed", "-S", "openssh"}}, nil, nil
 		}
@@ -151,6 +157,9 @@ func osReleaseIDs(path string) []string {
 func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Writer) ([]string, error) {
 	if strings.EqualFold(os.Getenv("PAPERBOAT_SSHD"), "off") || foregroundSSHListening(target.port) {
 		return nil, nil
+	}
+	if _, err := user.LookupId(strconv.Itoa(sshdEUID())); err != nil && !target.privilege {
+		return nil, fmt.Errorf("OpenSSH serves only user ids with an account, and %d has none in /etc/passwd: add one to the image (pb connect and pb exec work without it)", sshdEUID())
 	}
 	sshd, err := foregroundLookSSHD()
 	if err != nil {
@@ -205,6 +214,12 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 	return []string{sshd, "-D", "-e", "-f", config}, nil
 }
 
+// plainConfigWord is what sshd_config takes as one word without quoting.
+var plainConfigWord = lazyre.New(`^[A-Za-z0-9/._+-]+$`)
+
+// containerVolume is ownerpath.ContainerVolume; a variable for tests.
+var containerVolume = ownerpath.ContainerVolume
+
 // prepareUserSSHD gives a non-root user's sshd its own host key and config: loopback only (hostd bridges to it),
 // no PAM (it cannot switch users anyway), the same per-user authorized_keys trust hostd writes.
 func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
@@ -223,11 +238,45 @@ func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
 		"PidFile " + filepath.Join(target.keyDir, "sshd.pid"), "UsePAM no", "PasswordAuthentication no",
 		"KbdInteractiveAuthentication no", "PubkeyAuthentication yes", "AuthorizedKeysFile .ssh/authorized_keys",
 	}, "\n") + "\n"
+	// sshd refuses every key file below a home others can write, and the home of a runAsNonRoot pod with a read-only
+	// root file system can only be a volume its runtime made so (ownerpath.ContainerVolume). There sshd asks pb, which
+	// gives the keys only from a .ssh that is this user's and closed to others; StrictModes stays on.
+	if account, err := user.LookupId(strconv.Itoa(os.Geteuid())); err == nil && containerVolume(account.HomeDir) {
+		self, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		if !plainConfigWord.MatchString(self) || !plainConfigWord.MatchString(account.Username) {
+			return "", fmt.Errorf("sshd cannot be told to run %q as %q: use a path and a user name of plain letters", self, account.Username)
+		}
+		if err := onlyOwnExecutable(self); err != nil {
+			return "", err
+		}
+		// Through env: sshd runs only a program root owns (safe_path in OpenSSH's misc.c subprocess), and pb may be the
+		// user's own, in ~/.local/bin. onlyOwnExecutable is that check for the user this sshd runs as.
+		config = strings.Replace(config, "AuthorizedKeysFile .ssh/authorized_keys", "AuthorizedKeysFile none\nAuthorizedKeysCommand /usr/bin/env "+self+" daemon __userdir authorized-keys\nAuthorizedKeysCommandUser "+account.Username, 1)
+	}
 	path := filepath.Join(target.keyDir, "sshd_config")
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		return "", err
 	}
 	return path, os.Chmod(path, 0o600)
+}
+
+// onlyOwnExecutable reports an error unless path is a program that only this user or root can replace.
+func onlyOwnExecutable(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || stat.Uid != 0 && stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("another account can change %s (owner %d, mode %s): make it this user's or root's, and writable by nobody else", path, stat.Uid, info.Mode())
+	}
+	if err := ownerpath.CheckAncestors(path, os.Geteuid()); err != nil {
+		return fmt.Errorf("sshd cannot ask pb for the keys: %w", err)
+	}
+	return nil
 }
 
 // superviseForegroundSSHD runs sshd in the foreground of this supervisor (-D) and starts it again if it exits, until

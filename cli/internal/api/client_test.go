@@ -175,67 +175,6 @@ func TestEndpointCertificateUsesExactEscapedIdentity(t *testing.T) {
 	}
 }
 
-func TestRequestCLIEndpointUsesBoundHTTPContract(t *testing.T) {
-	input := CLIEndpointRequestInput{
-		OperationID: "operation_cli_0123456789", EndpointID: "cli_session_01", Generation: 1,
-		QUICPublicKey: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
-	}
-	expected := PendingEndpointIdentity{
-		RequestID: "per_0123456789abcdef", EndpointID: input.EndpointID, Role: "cli", State: "pending", Generation: 1,
-		QUICPublicKey: input.QUICPublicKey,
-		CreatedAt:     time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 8, 3, 12, 5, 0, 0, time.UTC),
-		SafetyCode: "abcde-fghij",
-	}
-	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/e2ee/endpoint-requests" ||
-			r.Header.Get("Authorization") != "Bearer token" || r.Header.Get("Idempotency-Key") != input.OperationID ||
-			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Accept") != "application/json" {
-			t.Fatalf("request=%s %s headers=%v", r.Method, r.URL.Path, r.Header)
-		}
-		var body map[string]json.RawMessage
-		decoder := json.NewDecoder(r.Body)
-		if err := decoder.Decode(&body); err != nil {
-			t.Fatal(err)
-		}
-		if len(body) != 4 {
-			t.Fatalf("request body fields=%v", body)
-		}
-		var got CLIEndpointRequestInput
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(encoded, &got); err != nil || got != input {
-			t.Fatalf("request body=%s decoded=%+v err=%v", encoded, got, err)
-		}
-		writeData(w, http.StatusCreated, expected)
-	}))
-	defer server.Close()
-
-	got, err := New(server.URL, config.Credential{AccessToken: "token"}, server.Client()).RequestCLIEndpoint(context.Background(), input)
-	if err != nil || got != expected || requests != 1 {
-		t.Fatalf("response=%+v requests=%d err=%v", got, requests, err)
-	}
-
-	for name, invalid := range map[string]CLIEndpointRequestInput{
-		"operation":  {EndpointID: input.EndpointID, Generation: 1, QUICPublicKey: input.QUICPublicKey},
-		"endpoint":   {OperationID: input.OperationID, Generation: 1, QUICPublicKey: input.QUICPublicKey},
-		"generation": {OperationID: input.OperationID, EndpointID: input.EndpointID, QUICPublicKey: input.QUICPublicKey},
-		"QUIC key":   {OperationID: input.OperationID, EndpointID: input.EndpointID, Generation: 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := New(server.URL, config.Credential{AccessToken: "token"}, server.Client()).RequestCLIEndpoint(context.Background(), invalid); err == nil {
-				t.Fatal("invalid CLI endpoint request was sent")
-			}
-		})
-	}
-	if requests != 1 {
-		t.Fatalf("invalid inputs reached server: requests=%d", requests)
-	}
-}
-
 func TestBootstrapE2EEUsesIdempotencyAndStrictResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost || request.URL.Path != "/v1/e2ee/bootstrap" || request.Header.Get("Idempotency-Key") != "bootstrap-operation-0123456789" {
@@ -245,7 +184,7 @@ func TestBootstrapE2EEUsesIdempotencyAndStrictResponse(t *testing.T) {
 		_, _ = io.WriteString(writer, `{"data":{"root_public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","certificate":{"version":1,"account_id":"account_1","root_fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpoint_id":"cli_1","role":"cli","generation":1,"serial":1,"issued_at":"2026-08-03T00:00:00Z","expires_at":"2026-09-02T00:00:00Z","certificate":"certificate","certificate_fingerprint":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}`)
 	}))
 	defer server.Close()
-	result, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).BootstrapE2EE(context.Background(), "bootstrap-operation-0123456789", E2EEBootstrapInput{})
+	result, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).BootstrapE2EEFresh(context.Background(), "bootstrap-operation-0123456789", E2EEBootstrapInput{})
 	if err != nil || result.Certificate.EndpointID != "cli_1" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
@@ -719,7 +658,7 @@ func TestUserMachineConnectionDescriptorDecodesCanonicalDescriptor(t *testing.T)
 		writeData(w, http.StatusOK, map[string]any{
 			"schema": ConnectionSchemaV1, "issuer": "https://api.paperboat.test", "connectable": true, "expires_at": expires,
 			"environment":   map[string]any{"id": "env_1", "kind": "machine", "resource_id": "um_1", "state": "ready", "root": "/workspace"},
-			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "session_id": "session_1", "cwd": "/workspace"},
+			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "session_id": "session_1"},
 			"file_transfer": map[string]any{"endpoint": "https://edge.paperboat.test/v1/file-transfers"},
 		})
 	}))

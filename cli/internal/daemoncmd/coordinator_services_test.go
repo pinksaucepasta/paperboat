@@ -133,7 +133,7 @@ func TestCoordinatorServesAServiceOfAMachineNotListed(t *testing.T) {
 		}
 		return keys
 	}
-	if got, want := routes(shared), serviceRouteKey("m_team", "svc_nas", "nas.lab."+testBrowserDomain, 22); len(got) != 1 || got[0] != want {
+	if got, want := routes(shared), serviceRouteKey("m_team", "svc_nas", "nas.lab."+testBrowserDomain, 22, false); len(got) != 1 || got[0] != want {
 		t.Errorf("routes = %q, want only %q", got, want)
 	}
 	status, err := c.rpcBackend.GetStatus(t.Context())

@@ -1,6 +1,7 @@
 ---
 import Page from "../../layouts/Page.astro"
 import CompareTable from "../../components/CompareTable.astro"
+import Versus from "../../components/Versus.astro"
 import NightEnd from "../../components/NightEnd.astro"
 import { checked, defaultPicks, products } from "../../compare-data"
 import { breadcrumbSchema } from "../../schema"
@@ -19,18 +20,7 @@ import { breadcrumbSchema } from "../../schema"
   <section class="section list-section" aria-labelledby="pages-title">
     <div class="wrap">
       <h2 class="visually-hidden" id="pages-title">Comparisons</h2>
-      <ul class="pages">
-        {
-          products.map((product) => (
-            <li>
-              <a href={`/compare/${product.slug}/`}>
-                <span class="page-name">Paperboat vs {product.label}</span>
-                <span class="page-line">{product.tagline}</span>
-              </a>
-            </li>
-          ))
-        }
-      </ul>
+      <Versus products={products} />
     </div>
   </section>
 
@@ -75,37 +65,4 @@ import { breadcrumbSchema } from "../../schema"
     padding-top: 0;
   }
 
-  .pages {
-    display: grid;
-    gap: 0 var(--s7);
-    border-top: 0.5px solid var(--rule);
-  }
-
-  .pages a {
-    display: grid;
-    gap: 2px;
-    padding-block: var(--s4);
-    border-bottom: 0.5px solid var(--rule);
-  }
-
-  .page-name {
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .pages a:hover .page-name {
-    color: var(--cobalt);
-  }
-
-  .page-line {
-    color: var(--fog);
-    font-size: var(--text-ui);
-    line-height: 1.5;
-  }
-
-  @media (min-width: 860px) {
-    .pages {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
 </style>

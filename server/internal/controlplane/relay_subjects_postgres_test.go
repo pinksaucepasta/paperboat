@@ -301,6 +301,40 @@ func TestRelaySubjectsIneligibleAccountIsCutAboveItsGrantsPostgres(t *testing.T)
 	}
 }
 
+// relay_eligible_accounts answers a relay's whole membership; node_pool_eligible is the definition for one account.
+func TestRelayEligibleAccountsAgreeWithTheRowCheckPostgres(t *testing.T) {
+	n := newRelaySubjectsNode(t, "relay_set")
+	ctx := t.Context()
+	t.Cleanup(func() {
+		_, _ = n.store.SQL().ExecContext(context.Background(), `DELETE FROM selfhost_pool_policies WHERE scope_id=$1`, n.account)
+		_, _ = n.store.SQL().ExecContext(context.Background(), `DELETE FROM selfhost_installations WHERE node_id=$1`, n.id)
+	})
+	agree := func(stage string, want bool) {
+		t.Helper()
+		var one, set bool
+		if err := n.store.SQL().QueryRowContext(ctx, `SELECT paperboat.node_pool_eligible($1,$2,'relay'),$2 IN (SELECT paperboat.relay_eligible_accounts($1,ARRAY[$2,$2,'nobody']))`, n.id, n.account).Scan(&one, &set); err != nil {
+			t.Fatal(err)
+		}
+		if one != want || set != want {
+			t.Errorf("%s: the row check says %v, the set %v, want %v", stage, one, set, want)
+		}
+	}
+	agree("shared relay", true)
+	n.exec(ctx, `UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY['someone_else'] WHERE id=$1`, n.id)
+	agree("relay of other accounts", false)
+	n.exec(ctx, `UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY[$2::text] WHERE id=$1`, n.id, n.account)
+	agree("relay of this account", true)
+	n.exec(ctx, `UPDATE control_tunnel_nodes SET allowed_account_ids=NULL,tls_spki_sha256=decode(repeat('ab',32),'hex') WHERE id=$1`, n.id)
+	n.exec(ctx, `INSERT INTO selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'relay','self-hosted-only',ARRAY[$2::text])`, n.account, n.id)
+	agree("account that uses only its own relays", false)
+	n.exec(ctx, `INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),sha256(convert_to($1::text,'UTF8')),'encrypted','relay fixture','relay','account',$2,$1,true)`, n.id, n.account)
+	agree("the account's own relay", true)
+	n.exec(ctx, `UPDATE selfhost_installations SET scope_id='someone_else' WHERE node_id=$1`, n.id)
+	agree("another account's relay", false)
+	n.exec(ctx, `DELETE FROM selfhost_pool_policies WHERE scope_id=$1`, n.account)
+	agree("another account's relay, no pool policy", false)
+}
+
 // A full list of 4,096 members is revoked by one query, with the result the per-member rule gives: a member with
 // no identity is cut at the largest generation, a floor above the first generation at the floor, and a floor of
 // one (or none) is not listed.

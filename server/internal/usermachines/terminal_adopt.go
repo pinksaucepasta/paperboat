@@ -80,7 +80,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 			if err != nil {
 				return err
 			}
-			created, err := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: sessionID, UserMachineID: userMachineID, Name: name, LaunchCwd: machine.WorkspaceRoot})
+			created, err := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: sessionID, UserMachineID: userMachineID, Name: name})
 			if err != nil {
 				return err
 			}
@@ -101,7 +101,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 		return TerminalSession{}, err
 	}
 	step = "ask the machine"
-	snapshot, err := s.hostTerminalSnapshot(ctx, userID, userMachineID, sessionID)
+	snapshot, err := s.hostTerminalSnapshot(ctx, s.terminalHostRoute(ctx, userMachineID), userID, userMachineID, sessionID)
 	if err != nil {
 		_, cleanupErr := s.db.SQL().ExecContext(context.WithoutCancel(ctx), `DELETE FROM user_machine_terminal_sessions WHERE id=$1 AND owner_account=$2 AND last_runtime_sync_at IS NULL`, sessionID, userID)
 		return TerminalSession{}, errors.Join(err, cleanupErr)
@@ -111,11 +111,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 	if validUserMachineTerminalSessionName(snapshot.Name) {
 		_, _ = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET name=$2 WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM user_machine_terminal_sessions o WHERE o.user_machine_id=$3 AND o.owner_account=$4 AND lower(o.name)=lower($2) AND o.deleted_at IS NULL)`, sessionID, snapshot.Name, userMachineID, userID)
 	}
-	cwd := snapshot.CWD
-	if cwd == "" {
-		cwd = machine.WorkspaceRoot
-	}
-	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET launch_cwd=$2,runtime_state=$3,last_runtime_sync_at=now(),updated_at=now() WHERE id=$1`, sessionID, cwd, snapshot.State); err != nil {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,last_runtime_sync_at=now(),updated_at=now() WHERE id=$1`, sessionID, snapshot.State); err != nil {
 		return TerminalSession{}, err
 	}
 	step = "read it back"
@@ -129,8 +125,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 var errAdoptedMeanwhile = errors.New("session adopted by a concurrent call")
 
 // hostTerminalSnapshot asks the machine's terminal host for one session as the account that owns it.
-func (s *Service) hostTerminalSnapshot(ctx context.Context, userID, userMachineID, sessionID string) (helperruntime.Snapshot, error) {
-	host := s.terminalHostRoute(ctx, userMachineID)
+func (s *Service) hostTerminalSnapshot(ctx context.Context, host terminalHost, userID, userMachineID, sessionID string) (helperruntime.Snapshot, error) {
 	if host.ingress == "" {
 		return helperruntime.Snapshot{}, ErrMachineOffline
 	}

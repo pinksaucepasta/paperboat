@@ -1049,7 +1049,7 @@ test_reset_lifecycle() {
   done
 }
 
-# Tunnel domains (C089, C100-C105, C123) need the test zone's DNS records from the fixtures endpoint: runs only when
+# Tunnel domains (C089, C100-C105) need the test zone's DNS records from the fixtures endpoint: runs only when
 # FINAL_FIXTURES_URL, FINAL_FIXTURES_TOKEN_FILE (a local file, never printed) and SMOKE_DNS_ZONE are set. The token is copied to
 # the device for the run and removed with it.
 test_tunnel_domain() {
@@ -1067,8 +1067,8 @@ test_tunnel_domain() {
     on "$device" "umask 077; cat > /tmp/$RUN_ID/fixtures-token" < "$FINAL_FIXTURES_TOKEN_FILE"
     out=$(device_py "$device" tunnel_domain.py --fixtures-url $FINAL_FIXTURES_URL --fixtures-token-file /tmp/$RUN_ID/fixtures-token --zone $SMOKE_DNS_ZONE 2>&1); status=$?
     on "$device" "rm -f /tmp/$RUN_ID/fixtures-token" >/dev/null 2>&1
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["domain_add_list_instructions_verify_remove"] and r["ephemeral_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105 C123: domain add/list/instructions/verify/serve/remove, ephemeral start/stop"
+    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["workspace_domain_add_verify_use_remove"] and r["preview_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
+      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105: domain add/list/verify/serve/remove, preview start/stop"
     else
       record_command_failure "$id" $(( $(now)-t0 )) "$out"
     fi
@@ -1432,8 +1432,6 @@ elif sys.argv[2]=="config-sync":
  assert all(r[k] for k in ("repository_connect_list", "validate_apply", "status_assignment", "force_pull", "unassign"))
 elif sys.argv[2]=="config-survival":
  assert all(r[k] for k in ("config_set_survives_update", "customization_survives_update", "reset_restores"))
-elif sys.argv[2]=="approve-refusals":
- assert r["refusals"] == ["machine_not_found", "approval_not_pending"]
 elif sys.argv[2]=="tunnel-manage":
  assert all(r[k] for k in ("create_show_list_delete", "route_add_update_remove", "rename"))
 elif sys.argv[2]=="tunnel-public-protocols":
@@ -1620,7 +1618,6 @@ test_application_pairs service-names service_names.py
 test_team_checks
 test_device_application tunnel-manage tunnel_manage.py
 test_device_application tunnel-public-protocols tunnel_public_protocols.py
-test_device_application approve-refusals approve_refusals.py
 test_tunnel_domain
 test_carrier_throughput
 test_device_application config-sync config_sync.py

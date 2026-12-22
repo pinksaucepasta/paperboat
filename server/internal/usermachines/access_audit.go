@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -34,7 +35,7 @@ const (
 )
 
 func accessMetadata(ctx context.Context, capability string) map[string]any {
-	set, team := workspaceTeamArgument(ctx)
+	set, team := machineaccess.WorkspaceTeam(ctx)
 	metadata := map[string]any{"capability": capability, "scope_set": set}
 	if team.Valid {
 		metadata["scope_team"] = team.String
@@ -62,12 +63,21 @@ func (s *Service) recordAccessStartedTx(ctx context.Context, tx *db.Tx, in dbsql
 		ResourceType: accessResource, ResourceID: in.UserMachineID, IdempotencyKey: in.ID, Metadata: metadata})
 }
 
-// machineForCapability is getMachineForCapability that records a refusal.
+// machineForCapability is machineaccess.ForCapability that records a refusal. A machine an API token's scope covers nothing
+// on then answers as one that does not exist.
 func (s *Service) machineForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineForCapabilityParams) (dbsqlc.UserMachine, error) {
-	row, err := getMachineForCapability(ctx, q, in)
+	row, err := machineaccess.ForCapability(ctx, q, in)
 	switch {
 	case errors.Is(err, auth.ErrOutsideTokenScope):
 		s.recordAccessDenied(ctx, q, in, "outside_token_scope")
+		if token := auth.ScopedToken(ctx); token.Valid {
+			var sees bool
+			if e := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_sees($1,$2,NULL)`, token, in.ID).Scan(&sees); e != nil {
+				return row, e
+			} else if !sees {
+				return row, sql.ErrNoRows
+			}
+		}
 	case errors.Is(err, auth.ErrOutsideReach):
 		s.recordAccessDenied(ctx, q, in, "outside_recipe_reach")
 	case errors.Is(err, sql.ErrNoRows):
@@ -83,7 +93,7 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 	if s.audit == nil {
 		return
 	}
-	set, team := workspaceTeamArgument(ctx)
+	set, team := machineaccess.WorkspaceTeam(ctx)
 	decision, err := q.MachineAccessDecision(ctx, dbsqlc.MachineAccessDecisionParams{Actor: in.UserID, Machine: in.ID, Capability: in.Capability, ScopeSet: set, ScopeTeam: team})
 	if err == nil {
 		reason := decision.Reason

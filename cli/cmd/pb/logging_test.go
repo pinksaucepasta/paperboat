@@ -24,7 +24,7 @@ func TestProcessLoggingResolvesDaemonBehindGlobalFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"daemon", "run"},
 		{"--config", "/private/config.json", "daemon", "run"},
-		{"--json", "--no-customization", "daemon", "status"},
+		{"--json", "--no-customization", "daemon", "run"},
 	} {
 		if processComponent(args) != "paperboatd" {
 			t.Fatal("daemon global flags changed its diagnostic component")

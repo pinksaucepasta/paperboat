@@ -103,10 +103,10 @@ func UnlinkDirectoryTx(ctx context.Context, tx *db.Tx, team string) error {
 	return err
 }
 
-// HoldDirectoryInvitationTx keeps a seat for a directory user without a Paperboat account. The
-// invitation has the normal lifetime (lifetimeSeconds); every directory reconcile (each event and
-// daily) renews it and moves its role with the group mapping while the user stays in the
-// directory. It turns into membership at their first sign-in with that email.
+// HoldDirectoryInvitationTx keeps a seat for a directory user without a Paperboat account, or whose email is not in
+// a domain the team verified. The invitation has the normal lifetime (lifetimeSeconds); every directory reconcile
+// (each event and daily) renews it and moves its role with the group mapping while the user stays in the directory. In
+// a verified domain it turns into membership at their first sign-in with that email; anyone else accepts or declines it.
 func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role, directoryUser string, lifetimeSeconds int64) (bool, error) {
 	var previous string
 	err := tx.QueryRow(ctx, `WITH held AS (SELECT invitation_id,role FROM team_invitations WHERE team_id=$1 AND directory_user_id=$2
@@ -139,12 +139,13 @@ func CancelDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, team string, k
 }
 
 // AcceptDirectoryInvitationsTx turns held directory invitations for a verified email into
-// membership; called at sign-in.
+// membership where the team verified that email's domain; called at sign-in.
 func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email string) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT invitation_id,team_id,role,directory_user_id FROM team_invitations WHERE recipient_email=lower($1) AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL FOR UPDATE`, email)
+	rows, err := tx.Query(ctx, `SELECT invitation_id,team_id,role,directory_user_id FROM team_invitations WHERE recipient_email=lower($1) AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL
+ AND EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=team_invitations.team_id AND d.domain=split_part(lower($1),'@',2)) FOR UPDATE`, email)
 	if err != nil {
 		return err
 	}

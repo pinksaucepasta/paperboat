@@ -46,7 +46,7 @@ func TestOperatorGateNeverAppliesToServiceCommandLines(t *testing.T) {
 		}
 	}
 	// `pb daemon` itself is gated: the service manager starts it as root/SYSTEM, which the gate admits.
-	for _, args := range [][]string{{"status"}, {"login"}, {"service", "install"}, {"env", "hook"}, {"daemon"}, {"daemon", "start"}} {
+	for _, args := range [][]string{{"status"}, {"login"}, {"service", "publish"}, {"env", "hook"}, {"daemon"}, {"daemon", "start"}} {
 		if command, _, err := root.Find(args); err != nil || !operatorGateApplies(command) {
 			t.Fatalf("%v not gated (err %v)", args, err)
 		}
@@ -57,7 +57,7 @@ func TestOperatorGateRefusesOtherAccountBeforeRunning(t *testing.T) {
 	fakeInstall(t, false)
 	want := adminclient.OtherAccountMessage("alice")
 	for _, args := range [][]string{
-		{"status"}, {"login"}, {"setup"}, {"pair"}, {"service", "install"}, {"install"}, {"daemon"}, {"daemon", "start"},
+		{"status"}, {"login"}, {"setup"}, {"pair"}, {"service", "publish"}, {"install"}, {"daemon"}, {"daemon", "start"},
 		{"login", "--config", filepath.Join(t.TempDir(), "bob.json")}, // another profile is still another account
 	} {
 		if got := gateRefusal(gate(args...)); got != want {

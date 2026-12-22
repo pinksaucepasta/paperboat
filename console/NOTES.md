@@ -45,7 +45,8 @@ owns it.
 - **Adding machines to a team** (interim, see "Teams" below) shares one of your personal
   machines: `POST /v1/teams/{team}/machines` `{operation_id, expected_generation, machine_id,
   action: "share"}`, fenced by `generation` from `GET /v1/teams/{team}`. Sharing alone grants
-  no access (`team_machine_grants` decide it), so this dialog is not the final flow.
+  no access (`team_machine_grants` decide it): the confirmation's "Set access" opens the team's Machine access. "Share" on the
+  machine and "Share a machine you already have" in the team are one dialog (`components/share-machine-dialog.tsx`).
 - **Sign-in return path.** The server only signs `return_to` values under `/dashboard`
   (`validDashboardReturnTo` in `internal/auth/auth.go`). The console keeps its own
   `pb-return` cookie instead.
@@ -69,10 +70,9 @@ owns it.
 - **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath (`pb preview` = `pb tunnel
-  --ephemeral`), but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console keeps two sections over one shared
-  implementation filtered by lifecycle. The API still has separate `/v1/previews` and
+- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
+  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
+  turns a preview into a tunnel. The API still has separate `/v1/previews` and
   `/v1/tunnels`.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both
@@ -80,7 +80,7 @@ owns it.
   PowerShell), the token in `PB_TOKEN` and the name in `PB_NAME`, never in a URL. The server should return the per-shell commands itself. Machine names
   are validated against a mirror of `machinealias.Valid`; descriptions are applied with
   `PATCH /v1/machines/{id}` after pairing because the installers cannot carry them.
-- **Docs.** The sidebar Docs button is a placeholder until a docs site exists.
+- **Docs.** Help → Docs is a placeholder until a docs site exists.
 
 ## Gaps found while adding history, config, ENV and team controls (2026-11-16)
 
@@ -138,26 +138,11 @@ tunnels and previews only.
 
 ## Bandwidth card
 
-Shows all traffic Paperboat carried for the workspace's machines in the chosen period (24 hours,
-7 or 30 days): direct, relayed and via edges, managed and self-hosted,
-from `GET /v1/usage`, with the server's series as a trend line and a Direct / Relay / Edge split
-summed from `resources[].paths`. The split is hidden when the response is paged (`next_offset`),
-since totals include everything but the per-path detail would be partial. Limitations: the
-server says these are application byte observations, separate from billing, so the card is not
-a bill; direct (peer-to-peer) bytes depend on machines reporting them (`coverage.native`), which
-the card does not surface yet.
-
-- **Source menu** (Combined / Managed / Self-hosted) filters by the `hosting` of each
-  path in `resources[].paths`. Direct traffic has no relay or edge (`hosting: none`), so it
-  counts only for Combined. Managed and self-hosted totals come from the path detail, so they
-  are unavailable when that detail is paged; there is no series per hosting either, so outside
-  development the chart shows only for Combined.
-- **Backend gap: no series per path.** `series` is one combined line; the direct / relay / edge
-  split exists only as period totals in `resources[].paths`. Overlaid lines per path (wanted on
-  this card) need `series` entries with a `mode` (or per-mode series) from `GET /v1/usage`.
-  Until then, under `next dev` only, the chart draws sample Direct / Relay / Edge lines
-  (`samplePathSeries` in `components/usage-limits.tsx`, shaped from the real combined series);
-  production draws the single combined line. Path colours are `--path-direct/relay/edge`.
+The Machines page's card shows the total Paperboat carried for the workspace's machines in a period (the billing period by
+default), up and down, by path and when it flowed, from `GET /v1/usage`. The Usage page opens on the same period
+(`?period=`) and adds the tables and the Combined / Managed / Self-hosted menu (`?hosting=`, by the `hosting` of each path; direct traffic uses no relay or edge, so it counts only for Combined). Both use
+`useTraffic` and `TrafficChart` (`components/usage/traffic.tsx`). `trafficBreakdown` (`lib/api.ts`) shows what the paths leave
+of the total as "Other", so the parts never add up to less without saying so. These are measurements, not a bill.
 
 ## Running column
 
@@ -271,29 +256,26 @@ from "not yet"; the server needs to report whether a host service is present.
 The terminal is real: `lib/terminal/use-terminal-connection.ts` is paperboat-dashboard's browser
 console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 `public/terminal/`) with its protocol handling unchanged. It renders at `/terminals/{id}`
-(its own browser tab, outside the console sidebar: a strip of tabs, then each terminal's top bar,
-terminal, People panel, Share). "New terminal" on a machine opens `/terminals/new`, which starts a shell and
-lands there; the page's "+" adds another terminal of the same machine as a tab, all kept connected. Tabs live
+(its own browser tab, outside the console sidebar: the shown terminal's breadcrumb and actions, the strip of tabs, then
+the terminal and People panel). "New terminal" on a machine opens `/terminals/new`; the page's "+" adds another terminal
+on the same machine, and the arrow beside it (or a right click or long press on "+") one on any machine. Both show the
+terminal at once: the renderer, the WASM runtime and the server's start run side by side, keys typed meanwhile are held,
+and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. Tabs live
 in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:
 
-- **Participant identity.** `participants[]` carries `account_id` only, so people other than you
-  and the owner show as "Participant 9f3a". Needed: display name and email (owner-visible), or
-  an endpoint that resolves account ids the viewer is allowed to see.
 - **Changing someone's role while they're connected.** Typing is granted by email
   (`interactive_emails`) and participants have no email, so the People panel can only remove
   people. Needed: set viewer/interactive by account id on a live terminal.
 - **Who is typing.** No input-attribution event, so the panel cannot show who is typing now.
-- **The list knows little about open terminals.** `GET /v1/terminal-sessions` returns no
-  participants (`participants_available: false`) and no start time, and `last_active_at` is often
-  empty while a terminal is open. So the list can't show who's in a terminal or when it started;
-  open terminals are listed as current, and only closed ones group by date. Needed: participant
-  count (or ids) and `created_at` in the catalog.
-- **Live presence pushes.** No event stream for joins and leaves; the page polls `sharing`
-  every 4 s.
-- **Guests in the People panel.** Code access lists admitted guests, not who is connected;
+- **What a terminal shows comes from its machine** (`lib/terminal/details.ts`): title, folder, program and who is attached.
+  The list shows its rows at once from the server, asks the server for a signed grant (`terminal-sessions/details`) and
+  each machine over the page's encrypted channel (six connections at most), and fills the held places in; every 15 s, or
+  60 s with more than six machines on the page. An open terminal is told on its own stream. The server gives the owner
+  the names behind the account ids (`people` of `/sharing`); a guest or viewer sees "Owner" and "Participant 9f3a".
+- **Guests in the People panel.** While the code is open, code access lists admitted guests, not who is connected;
   `participants[]` does not say whether guests appear there.
 - **Reading the join code back.** The code comes back only in the response that creates it, so
   the owner's browser keeps it until it expires (`lib/terminal/invite.ts`); another browser can
@@ -302,8 +284,7 @@ Server gaps the UI works around:
 - **Joining with a code** works without an account: `/terminal/{id}` sends people with access to the
   terminal and asks everyone else for the code and a name. The console relay lets exactly
   `code-join` and `guest-browser-ticket` through without a session (the control plane checks the
-  origin and the terminal's guest cookie). Guests see no participants: `browser-session` returns
-  none for them. Invites and the Share link carry `?join=code`, which only picks the first screen
+  origin and the terminal's guest cookie). Guests see account ids only, not names. Invites and the Share link carry `?join=code`, which only picks the first screen
   (code form vs. sign in); the server alone decides access and never says whether codes are on.
 - **Signed-in people without access join with a code as guests.** `code-join` ignores the account,
   so they show up under the name they type, not their identity. Linking the guest to the account
@@ -329,11 +310,10 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
   the CLI's own hostd lease; the console must send `foreground`.
-- **Tunnels are created with `pb tunnel create` on the machine.** The control plane requires the
-  machine's signed identity and local connector, so New tunnel builds the exact command (name, port,
-  `--private`, `--workspace` for a team) with a copy button instead of a form; the tunnel then appears
-  in the list. Previews are created from the console (`owner_session_kind: "foreground"`, a fresh
-  `console_<random>` session ID).
+- **Tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the
+  person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
+  makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
+  listed as "Not yours".
 - **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
@@ -366,21 +346,22 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
 ## Files (machine Inboxes)
 
 The Files section lists each online machine's Paperboat Inbox (`lib/files.ts`, `components/files/`).
-Privacy: Paperboat stores no Inbox file names, sizes or contents. Every call goes through the server
-to the machine, live, on the same server-to-daemon HTTP boundary previews use (a 90-second single-use
-credential per call, bound to the machine, the operation and the file):
+Privacy: Paperboat never receives an Inbox's file names or contents. The page reads the Inbox from the machine itself over an
+end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is `shared/machinechannel`):
 
-- `GET /v1/machines/{id}/inbox?workspace=` → `{ total, items: [{ id, name, size, received_at }] }`,
-  newest 200. 409 `machine_offline` when the machine is offline, so the page says "Machine offline —
-  Inbox unavailable"; 404 for machines you may not manage (owner, or team owner/admin only).
-- `GET /v1/machines/{id}/inbox/{file_id}/content` → the file as an attachment, streamed through
-  (2 GiB limit, 30 s idle limit). `DELETE /v1/machines/{id}/inbox/{file_id}` needs an
-  Idempotency-Key and the CSRF token. Errors: 404 `inbox_file_not_found`, 409 `machine_offline`,
-  413 `file_too_large`, 503 `machine_unreachable`.
+- `POST /v1/machines/{id}/browser-ticket?workspace=` checks access and issues a single-use ticket for the page's key: 404
+  `user_machine_not_found` for machines whose Inbox you may not manage (owner, or team owner/admin only), 409 `machine_offline`.
+  One connection per machine for the whole page, closed 45 s after its last use.
+- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-read` gives one range of
+  at most 1 MiB. `lib/inbox-download.ts` reads ranges in parallel, writes files of 32 MiB and more to the browser's private storage
+  instead of memory, and after a lost connection goes on where it stopped if the file is unchanged.
+- Browser checks on a stub answer in the machine's place with `scripts/machine-stub.mjs`.
+
+The server can still ask a machine for one Inbox file's size (the limit of a share link) and ask it to hold one for the app.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
-files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine and every phone
-signed in with the app; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
+files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
+included; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
 through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
@@ -391,6 +372,9 @@ is read into the browser and uploaded.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
+A request holds its file list sealed, with the number of files and their size: the row reads "3 files" at once, then the machine that
+receives (or sent) them opens the list and names them over the encrypted channel (`POST /v1/team-inbox/files` signs the question).
+A stored request names them only on the receiving machine, and here while ENV is unlocked.
 
 ## Access and Recipes (file editors)
 
@@ -400,7 +384,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
-  Config sync tab (0c7351ed97).
+  Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).
@@ -445,8 +430,8 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Services at `/network`, Domains at `/network/domains` (`default-domains` and
-the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
+`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
+the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
 and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
@@ -463,7 +448,7 @@ Both regions of a pair serve at once and every machine stays connected to both, 
 panel lists nodes. Gaps:
 
 - Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  `paperboat-private/dashboard-regions-plan.md`. The dialog's steps are command, pair, wait.
+  the operators' notes. The dialog's steps are command, pair, wait.
 - Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
   takes the slug, not an internal ID.
 - Installations carry no region-level health, so the list can't show it; `ready`
@@ -478,7 +463,7 @@ panel lists nodes. Gaps:
 
 ## Services
 
-`components/services/` (`services-view.tsx` is the list on Network and on a machine's Services tab; `service-panel.tsx` what a row
+`components/services/` (`services-view.tsx` is the list on the Machines page's Services tab, `/?tab=services`, and on a machine's Services tab; `service-panel.tsx` what a row
 opens; `discovery.tsx` the scan; `publish-dialog.tsx`), `lib/services.ts` on `/v1/services`. The model every text teaches: a published
 host has a 127.100.128.x address that works in every app, shown first; `https://<name>.<machine>.<domain>` is the same in the browser;
 the LAN address is information and is never offered to copy. The ready commands (`lib/service-commands.ts`) are the CLI's
@@ -493,12 +478,11 @@ opens `/access?allow=<action>@<target>` with the rule written into the file, uns
 
 ## Usage and Activity
 
-**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: period (24 hours,
-7 or 30 days), `machine_id` for a machine (header picker or its tab), totals with up/down, the
-direct / relay / edge split summed from `resources[].paths` (shown as "—" when the server pages
-that detail), the combined series as a chart with hover, and a table by resource with each one's
-path mix. It notes when `coverage.native` is false. Same server gaps as the bandwidth card: one
-combined series (no per-path lines), and these are measurements, not billing.
+**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: the included traffic with its relay and
+edge split, then under one period (the billing period, 24 hours, 7 or 30 days) and one source menu the total with up/down, the
+split by path, the chart (see "Bandwidth card") and a table by machine, or by resource on a machine's tab, with each one's
+path mix. It notes when `coverage.native` is false. These are measurements, not billing. `scripts/check-share-and-cards.mjs`
+checks this page's controls, the cards and sharing on `pages-stub.mjs`.
 
 **Logs** (`components/logs/`, `lib/logs.ts`) reads `GET /v1/activity` (events carry the server's `area` and
 `phrase` from its event catalog; the page carries `retention_days`) and `GET /v1/flows` (network connections;
@@ -548,6 +532,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `machine_paired` | console | the server reports the enrollment `ready` with a machine | `workspace_kind`, `via` |
 | `cli_approved` | console | the server accepted the approval on `/cli/authorize` | `enroll` |
 | `preview_created` | console | the server accepted a preview from the console | `workspace_kind`, `access`, `own_address` |
+| `tunnel_created` | console | the server answered a tunnel created from the console | `workspace_kind`, `access` |
 | `invitation_accepted` | console | the server accepted a team invitation | `role` |
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |

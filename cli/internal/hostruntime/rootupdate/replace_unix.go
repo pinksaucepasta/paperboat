@@ -8,6 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // stagePattern names the download beside the installed binary (same filesystem, so the swap is one rename).
@@ -42,7 +46,13 @@ func cleanupReplaced(binary string) {
 	}
 }
 
-// checkBinaryLocation refuses to replace a binary that root does not own, or that sits in a directory others can
+// ownBinary reports whether this user may replace the running pb: the installer's ~/.local/bin/pb, not an image's.
+func ownBinary() bool {
+	executable, err := os.Executable()
+	return err == nil && checkBinaryLocation(executable) == nil && unix.Access(filepath.Dir(executable), unix.W_OK) == nil
+}
+
+// checkBinaryLocation refuses to replace a binary that root (in user mode: or this user) does not own, or that sits in a directory others can
 // write: the service may have been started from somewhere other than /usr/local/bin (container images).
 func checkBinaryLocation(binary string) error {
 	for _, path := range []string{binary, filepath.Dir(binary)} {
@@ -51,7 +61,7 @@ func checkBinaryLocation(binary string) error {
 			return err
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 || info.Mode().Perm()&0o022 != 0 || info.Mode()&os.ModeSymlink != 0 {
+		if !ok || !usermode.TrustedOwner(stat.Uid) || info.Mode().Perm()&0o022 != 0 || info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("%s is not owned by root or is writable by others; it is not updated in place", path)
 		}
 	}

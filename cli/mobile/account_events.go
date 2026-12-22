@@ -39,7 +39,7 @@ var topicKinds = map[string][]string{
 	"machine_services": {"machines"},
 	"machine_access":   {"machines", "terminals"},
 	"previews":         {"previews"},
-	"private_routes":   {"previews"},
+	"preview_routes":   {"previews"},
 	"tunnels":          {"tunnels"},
 	"team_inbox":       {"files"},
 }

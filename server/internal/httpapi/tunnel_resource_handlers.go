@@ -39,6 +39,7 @@ type tunnelResourceRouteOriginDocument struct {
 	PreserveHost *bool                           `json:"preserve_host"`
 	HostOverride *string                         `json:"host_override"`
 	TLS          *tunnelResourceRouteTLSDocument `json:"tls"`
+	Acknowledge  bool                            `json:"acknowledge_abuse_risk"`
 }
 
 type tunnelResourceRouteCreateDocument struct {
@@ -52,6 +53,7 @@ type tunnelResourceRouteCreateDocument struct {
 	IdleTimeoutMS        int32                                `json:"idle_timeout_ms"`
 	MaxConcurrentStreams int32                                `json:"max_concurrent_streams"`
 	RewriteRules         *tunnelrouterules.Rules              `json:"rewrite_rules"`
+	ProxyProtocol        string                               `json:"proxy_protocol"`
 }
 
 type tunnelResourceRoutePatchDocument struct {
@@ -66,6 +68,7 @@ type tunnelResourceRoutePatchDocument struct {
 	MaxConcurrentStreams *int32                                `json:"max_concurrent_streams"`
 	DesiredState         *string                               `json:"desired_state"`
 	RewriteRules         *tunnelrouterules.Rules               `json:"rewrite_rules"`
+	ProxyProtocol        *string                               `json:"proxy_protocol"`
 	raw                  map[string]json.RawMessage
 }
 
@@ -95,7 +98,7 @@ func tunnelResourceRouteOrigin(document tunnelResourceRouteOriginDocument) (tunn
 	if document.PreserveHost == nil {
 		return tunnelv1.RouteOriginRequest{}, fmt.Errorf("%w: origin.preserve_host is required", tunnelv1.ErrInvalidInput)
 	}
-	origin := tunnelv1.RouteOriginRequest{Scheme: document.Scheme, Address: document.Address, PreserveHost: *document.PreserveHost, HostOverride: document.HostOverride}
+	origin := tunnelv1.RouteOriginRequest{Scheme: document.Scheme, Address: document.Address, PreserveHost: *document.PreserveHost, HostOverride: document.HostOverride, AcknowledgeAbuseRisk: document.Acknowledge}
 	if document.TLS != nil {
 		origin.TLS = &tunnelv1.RouteTLSRequest{Verification: document.TLS.Verification, ServerName: document.TLS.ServerName, CA: document.TLS.CA, ClientCredentialReference: document.TLS.ClientCredentialReference, Pin: document.TLS.Pin}
 	}
@@ -143,13 +146,13 @@ func (d tunnelResourceRouteCreateDocument) request() (tunnelv1.RouteCreateReques
 		wildcard = strings.TrimPrefix(wildcard, "*.")
 	}
 	return tunnelv1.RouteCreateRequest{Name: d.Name, Protocol: d.Protocol, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcard, PathPrefix: d.PathPrefix, Origin: origin, Priority: d.Priority,
-		ConnectTimeoutMS: d.ConnectTimeoutMS, IdleTimeoutMS: d.IdleTimeoutMS, MaxConcurrentStreams: d.MaxConcurrentStreams, RewriteRules: d.RewriteRules}, nil
+		ConnectTimeoutMS: d.ConnectTimeoutMS, IdleTimeoutMS: d.IdleTimeoutMS, MaxConcurrentStreams: d.MaxConcurrentStreams, RewriteRules: d.RewriteRules, ProxyProtocol: d.ProxyProtocol}, nil
 }
 
 func (d tunnelResourceRoutePatchDocument) request() (tunnelv1.RoutePatchRequest, error) {
 	result := tunnelv1.RoutePatchRequest{Name: d.Name, Protocol: d.Protocol, PathPrefix: d.PathPrefix, PathPrefixSet: hasJSONField(d.raw, "path_prefix"), Priority: d.Priority,
 		ConnectTimeoutMS: d.ConnectTimeoutMS, IdleTimeoutMS: d.IdleTimeoutMS, MaxConcurrentStreams: d.MaxConcurrentStreams, DesiredState: d.DesiredState,
-		RewriteRules: d.RewriteRules, RewriteRulesSet: hasJSONField(d.raw, "rewrite_rules")}
+		RewriteRules: d.RewriteRules, RewriteRulesSet: hasJSONField(d.raw, "rewrite_rules"), ProxyProtocol: d.ProxyProtocol}
 	if d.HostMatch != nil {
 		matchType, hostname, wildcard, err := tunnelResourceRouteHostMatch(*d.HostMatch)
 		if err != nil {
@@ -584,6 +587,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "domain_not_in_workspace", "This hostname is not under a domain of this workspace. Add the domain on the Domains page (or pb domain add <domain>), verify it, then use any name one level under it.", "unchanged", false, "add_workspace_domain"
 	case expectedHTTPErrorOnly(err, workspacedomain.ErrNotVerified):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "The resource request is invalid.", "unchanged", false, "fix_request"
 	}

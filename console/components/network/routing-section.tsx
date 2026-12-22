@@ -258,8 +258,7 @@ function ChangeServingDialog({
               reset()
               setFrom(next[0] as "paperboat" | "mine")
             }}
-            variant="outline"
-            spacing={0}
+            variant="segmented"
           >
             <ToggleGroupItem value="mine">My regions</ToggleGroupItem>
             <ToggleGroupItem value="paperboat">Paperboat</ToggleGroupItem>

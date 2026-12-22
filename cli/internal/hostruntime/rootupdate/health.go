@@ -65,7 +65,7 @@ func (u *Updater) settle(ctx context.Context, pending Pending) (reason string, s
 	deadline := u.deps.Now().Add(u.deps.SettleLimit)
 	for {
 		if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
-			return "", false // switched off by its owner meanwhile (pb service stop): no host child reports, as at the start
+			return "", false // switched off by its owner meanwhile (pb daemon stop): no host child reports, as at the start
 		}
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		health, err := u.deps.Probe(callCtx)

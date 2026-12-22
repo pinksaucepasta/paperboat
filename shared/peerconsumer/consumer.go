@@ -10,10 +10,13 @@ const (
 	SSH           = "ssh"
 	ConfigCompare = "config_compare"
 	Recording     = "recording"
-	FileTransfer  = "file_transfer"
-	Inspector     = "inspector"
-	PrivateTCP    = "private_tcp"
-	PrivateHTTP   = "private_http"
+	// TerminalDetails reads what a machine's terminals show (shared/terminaldetails).
+	TerminalDetails = "terminal_details"
+	FileTransfer    = "file_transfer"
+	Inspector       = "inspector"
+	PrivateTCP      = "private_tcp"
+	PrivateUDP      = "private_udp"
+	PrivateHTTP     = "private_http"
 	// HealthProbe opens a native session and no stream: no credential, no scope, no usage.
 	HealthProbe = "health_probe"
 )
@@ -28,16 +31,18 @@ type consumer struct {
 }
 
 var consumers = map[string]consumer{
-	Terminal:      {network: "terminal", protocol: "terminal.v1", daemon: true, offline: true},
-	Exec:          {network: "exec", protocol: "exec.v1", daemon: true, pending: true, offline: true},
-	SSH:           {network: "managed_ssh", protocol: "ssh.v1", daemon: true, pending: true, offline: true},
-	ConfigCompare: {network: "config_compare", protocol: "config.compare.v1", daemon: true, oneShot: true},
-	Recording:     {network: "recording", protocol: "recording.v1", daemon: true, oneShot: true},
-	FileTransfer:  {network: "file_transfer", protocol: "file-transfer.v1"},
-	Inspector:     {network: "inspector", protocol: "inspector.v1"},
-	PrivateTCP:    {network: "private_access", protocol: "private.access.v1"},
-	PrivateHTTP:   {network: "private_access", protocol: "private.access.v1"},
-	HealthProbe:   {daemon: true},
+	Terminal:        {network: "terminal", protocol: "terminal.v1", daemon: true, offline: true},
+	Exec:            {network: "exec", protocol: "exec.v1", daemon: true, pending: true, offline: true},
+	SSH:             {network: "managed_ssh", protocol: "ssh.v1", daemon: true, pending: true, offline: true},
+	ConfigCompare:   {network: "config_compare", protocol: "config.compare.v1", daemon: true, oneShot: true},
+	Recording:       {network: "recording", protocol: "recording.v1", daemon: true, oneShot: true},
+	TerminalDetails: {network: "terminal", protocol: "terminal.details.v1", daemon: true, oneShot: true},
+	FileTransfer:    {network: "file_transfer", protocol: "file-transfer.v1"},
+	Inspector:       {network: "inspector", protocol: "inspector.v1"},
+	PrivateTCP:      {network: "private_access", protocol: "private.access.v1"},
+	PrivateUDP:      {network: "private_access", protocol: "private.access.v1"},
+	PrivateHTTP:     {network: "private_access", protocol: "private.access.v1"},
+	HealthProbe:     {daemon: true},
 }
 
 // NetworkCapability is the signed network scope used by both ends of a stream; "" for an unknown consumer or one

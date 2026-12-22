@@ -25,6 +25,8 @@ func TestInputValidate(t *testing.T) {
 		"localhost":          func(in *Input) { in.Endpoint = "https://localhost" },
 		"private address":    func(in *Input) { in.Endpoint = "https://10.0.0.5" },
 		"metadata address":   func(in *Input) { in.Endpoint = "https://169.254.169.254" },
+		"carrier address":    func(in *Input) { in.Endpoint = "https://100.64.0.1" },
+		"NAT64 address":      func(in *Input) { in.Endpoint = "https://[64:ff9b::a00:5]" },
 		"one-label host":     func(in *Input) { in.Endpoint = "https://minio" },
 	} {
 		in := valid()

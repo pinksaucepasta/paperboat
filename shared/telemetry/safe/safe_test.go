@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
 func TestBoundedStringRedactsBoundsAndRejectsEmpty(t *testing.T) {
@@ -98,6 +100,41 @@ func TestRulesBeforeFirstTokenRuleNeedCharactersOutsideTheAlphabet(t *testing.T)
 	}
 }
 
+// Text plainWords lets past the rules must be text the rules would have left alone: checked on random sentences built from the words
+// the rules look for, so a new rule that matches plain words fails here.
+func TestPlainWordsAgreesWithEveryRule(t *testing.T) {
+	words := []string{"request", "completed", "Bearer", "BASIC", "token", "password", "Authorization", "cookie", "secret", "BEGIN", "PRIVATE", "KEY", "eyJ", "AKIA",
+		"AKIA" + strings.Repeat("A", 16), "ASIA" + strings.Repeat("9", 16), "com", "home", "Users", "machine", "session", "http", "ghp", "xoxb", "sk", "live", "a", "7", "", "x.yz", ".", "a_b"}
+	seed, plain := uint64(1), 0
+	next := func(n int) int {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return int((seed >> 33) % uint64(n))
+	}
+	for range 20000 {
+		var parts []string
+		for n := 1 + next(5); n > 0; n-- {
+			parts = append(parts, words[next(len(words))])
+		}
+		text := strings.Join(parts, []string{" ", "", "."}[next(3)]) + []string{"", "."}[next(2)]
+		if !plainWords(text) {
+			continue
+		}
+		plain++
+		if got, matches := redact.Apply(text, safeStringRedactions); matches != 0 {
+			t.Fatalf("plainWords(%q) skips the rules, which redact it to %q", text, got)
+		}
+	}
+	if plain < 1000 {
+		t.Fatalf("only %d plain sentences were checked", plain)
+	}
+}
+
+func BenchmarkBoundedStringFixedMessage(b *testing.B) {
+	for b.Loop() {
+		_, _ = BoundedString("Route generation activated.", MaximumMessageBytes, true)
+	}
+}
+
 // errorCodeOf returns the typed error code carried by err, or "" for other errors
 // (ErrorCodeOf before its removal).
 func errorCodeOf(err error) ErrorCode {
@@ -106,4 +143,33 @@ func errorCodeOf(err error) ErrorCode {
 		return typed.Code
 	}
 	return ""
+}
+
+// TestRedactSecretsKeepsPathsAndHidesCredentials: an agent reading a failure still needs the path it names, but never a
+// credential.
+func TestRedactSecretsKeepsPathsAndHidesCredentials(t *testing.T) {
+	text := "open /home/ana/project/notes.txt: denied; Authorization: Bearer abc.def.ghi; password=hunter2 token: \"s3cr3t\""
+	got := RedactSecrets(text)
+	for _, secret := range []string{"abc.def.ghi", "hunter2", "s3cr3t"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("RedactSecrets kept %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "/home/ana/project/notes.txt") {
+		t.Errorf("RedactSecrets removed the path: %s", got)
+	}
+}
+
+// TestRedactSecretsHidesPaperboatTokensAndURLPasswords: `exec env` output reaches the agent.
+func TestRedactSecretsHidesPaperboatTokensAndURLPasswords(t *testing.T) {
+	text := "PB_RECIPE=pbr_" + strings.Repeat("a", 40) + "\nDATABASE_URL=postgres://dbuser:hunter2@db.internal/app\nbare pbat_" + strings.Repeat("B", 43) + " end"
+	got := RedactSecrets(text)
+	for _, secret := range []string{strings.Repeat("a", 40), "hunter2", strings.Repeat("B", 43)} {
+		if strings.Contains(got, secret) {
+			t.Errorf("RedactSecrets kept %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "db.internal/app") {
+		t.Errorf("RedactSecrets removed more than the password: %s", got)
+	}
 }

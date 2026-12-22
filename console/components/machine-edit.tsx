@@ -91,7 +91,7 @@ export function EditMachineDialog({ machine, onClose }: { machine: Machine; onCl
             )}
           </Field>
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="edit-device-type">Device type</FieldLabel>
+            <FieldLabel htmlFor="edit-device-type">Icon</FieldLabel>
             <DeviceTypePicker
               id="edit-device-type"
               value={edit.deviceType}

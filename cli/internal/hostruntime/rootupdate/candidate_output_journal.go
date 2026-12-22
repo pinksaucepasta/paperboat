@@ -4,6 +4,7 @@ package rootupdate
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"strconv"
 
@@ -18,6 +19,9 @@ func readCandidateOutput(ctx context.Context) ([]byte, error) {
 		"-u", service.PaperboatdSystemdUnit)
 	command.Stdout = tail
 	err := command.Run()
+	if errors.Is(err, exec.ErrNotFound) { // a container: Paperboat writes to the container's own log
+		return []byte("see the container's log (docker logs), or paperboat-daemon-*.log in its temporary directory"), nil
+	}
 	return tail.data, err
 }
 

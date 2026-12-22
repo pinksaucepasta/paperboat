@@ -40,7 +40,7 @@ export async function publish(staged: { envelope: string }): Promise<void> {
     if (committed?.envelope !== staged.envelope) {
       lockVault()
       if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
-        throw new Error("The vault changed on another device. Reload and try again.")
+        throw new Error("The vault changed on another machine. Reload and try again.")
       }
       throw error
     }

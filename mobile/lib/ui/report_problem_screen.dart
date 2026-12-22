@@ -71,7 +71,11 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                 tone: ReasonTone.success,
               ),
               const SizedBox(height: Space.x2),
-              CopyRow(label: 'Support reference', value: _reference),
+              Card.filled(
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                child: CopyRow(label: 'Support reference', value: _reference),
+              ),
               const SizedBox(height: Space.x4),
               FilledButton(
                 onPressed: () => Navigator.of(context).maybePop(),
@@ -79,7 +83,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
               ),
             ] else ...[
               Text(
-                'Something not working? Send support what Paperboat recorded on this device.',
+                'Something not working? Send support what Paperboat recorded on this phone.',
                 style: text.bodyLarge,
               ),
               const SizedBox(height: Space.x3),

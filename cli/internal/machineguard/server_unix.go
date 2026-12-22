@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	"golang.org/x/sys/unix"
 	"io"
 	"net"
@@ -22,7 +24,7 @@ import (
 const releaseDefersPolicy = false
 
 func requirePrivilege() error {
-	if os.Geteuid() != 0 {
+	if os.Geteuid() != 0 && !usermode.Enabled() {
 		return errors.New("machine guard must run as root")
 	}
 	return nil
@@ -78,7 +80,7 @@ func protectedDirectoryPath(path string, mode os.FileMode, allowStickyLeaf bool)
 			return err
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 {
+		if !ok || !usermode.TrustedOwner(stat.Uid) {
 			return errors.New("machine guard directories and ancestors must be root-owned")
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -97,7 +99,7 @@ func protectedDirectoryPath(path string, mode os.FileMode, allowStickyLeaf bool)
 				return err
 			}
 		}
-		stickyAncestor := (i < len(components)-1 || allowStickyLeaf) && info.Mode()&os.ModeSticky != 0
+		stickyAncestor := (i < len(components)-1 || allowStickyLeaf) && (info.Mode()&os.ModeSticky != 0 || ownerpath.ContainerVolume(current))
 		if !info.IsDir() || info.Mode().Perm()&0022 != 0 && !stickyAncestor {
 			return errors.New("machine guard directory and ancestors must not be writable by other users")
 		}
@@ -171,12 +173,16 @@ func (c *unixControlConn) Send(out response, listener net.Listener) error {
 }
 
 func listenControl(path string) (controlListener, error) {
-	if err := protectedDirectory(filepath.Dir(path), 0755); err != nil {
+	// Every OS user of the computer reaches root's guard and is authenticated by peer credentials (a service umask may
+	// have created its directory as 0700); a guard without root serves its own user alone.
+	directoryMode, socketMode := os.FileMode(0o755), os.FileMode(0o666)
+	if usermode.Enabled() {
+		directoryMode, socketMode = 0o700, 0o600
+	}
+	if err := protectedDirectory(filepath.Dir(path), directoryMode); err != nil {
 		return nil, err
 	}
-	// Service umasks may create this public control directory as 0700. Its
-	// callers are authenticated by peer credentials, and must be able to reach it.
-	if err := os.Chmod(filepath.Dir(path), 0755); err != nil {
+	if err := os.Chmod(filepath.Dir(path), directoryMode); err != nil {
 		return nil, err
 	}
 	if info, err := os.Lstat(path); err == nil {
@@ -198,7 +204,7 @@ func listenControl(path string) (controlListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.Chmod(path, 0666); err != nil {
+	if err = os.Chmod(path, socketMode); err != nil {
 		listener.Close()
 		return nil, err
 	}
@@ -220,6 +226,9 @@ func syncDirectory(path string) error {
 func classifyProtectedBindError(err error) error {
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return ErrPortInUse
+	}
+	if usermode.Enabled() && errors.Is(err, syscall.EACCES) { // root may open every port
+		return listenerRefusal{reason: LowPortsRefused}
 	}
 	return err
 }

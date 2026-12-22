@@ -17,7 +17,7 @@ var guardUnitPath = "/etc/systemd/system/paperboat-machineguard.service"
 // that never had the system machine guard installed (pb doctor run with docker exec has no supervisor environment).
 func doctorGuardNotExpected() bool {
 	if hostruntimecmd.InContainerMode() { // docker exec has no supervisor env
-		return os.Geteuid() != 0 // as root, pb daemon --foreground runs the guard in container mode
+		return false // pb daemon --foreground runs the guard in container mode, as root or not
 	}
 	if _, err := os.Stat(doctorSystemdRuntime); err == nil {
 		return false

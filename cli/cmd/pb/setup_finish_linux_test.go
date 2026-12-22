@@ -104,7 +104,6 @@ func testSetupWithRemovedExecutable(t *testing.T) {
 	}
 	command := &cobra.Command{}
 	command.SetContext(context.Background())
-	command.Flags().String("recovery-output", "", "")
 	var output bytes.Buffer
 	command.SetOut(&output)
 	client := api.New(backend.URL, config.Credential{AccessToken: "fixture-token"}, backend.Client())

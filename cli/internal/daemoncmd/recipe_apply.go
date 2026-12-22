@@ -400,8 +400,8 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 		if t.Domain != "" {
 			args = append(args, "--domain", t.Domain)
 		}
-		if t.Duration != "" {
-			args = append(args, "--duration", recipeDuration(t.Duration))
+		if t.TTL != "" {
+			args = append(args, "--ttl", recipeDuration(t.TTL))
 		}
 		out[specKey("tunnel", t)] = args
 	}

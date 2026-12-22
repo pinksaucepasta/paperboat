@@ -18,6 +18,28 @@ const release =
     }
   })()
 
+// The admin panel's policy (admin/next.config.ts) with what the console needs besides.
+const csp = [
+  "default-src 'self'",
+  // Next injects inline bootstrap scripts and styles; the terminal and the ENV vault run WebAssembly.
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" + (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
+  "style-src 'self' 'unsafe-inline'",
+  // Pictures from other hosts (a GitHub avatar); like Tailscale's console. connect-src reaches any https host already.
+  "img-src 'self' data: blob: https:",
+  // A bundler may start a worker from a blob.
+  "worker-src 'self' blob:",
+  "font-src 'self' data:",
+  // Terminals and the inspector connect to relays, a team's own among them, and recordings come from the team's own
+  // bucket: hosts no build knows. The error tracker and analytics are https too.
+  "connect-src 'self' https: wss:",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  // Signing out goes on to the sign-in provider, and signing in to a preview posts to that preview's own host.
+  "form-action 'self' https:",
+].join("; ")
+
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
   // tools/console-prod.sh builds into the slot the live server is not running from.
@@ -26,6 +48,12 @@ const nextConfig: NextConfig = {
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   // Icon files without the three weights the console never draws.
   turbopack: {
+    resolveAlias: Object.fromEntries(
+      ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
+        name,
+        "./lib/no-shiki-catalogue.js",
+      ]),
+    ),
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
@@ -43,6 +71,7 @@ const nextConfig: NextConfig = {
       { source: "/domains", destination: "/network/domains#domains", permanent: false },
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
+      { source: "/access/tokens", destination: "/access?tab=tokens", permanent: false }, // the parent of /access/tokens/new
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]
@@ -51,7 +80,17 @@ const nextConfig: NextConfig = {
     // The Ghostty core's URL carries its version, so browsers may keep it for good.
     return [
       {
-        source: "/terminal/ghostty-vt-0.5.1.wasm",
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: csp },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // Never the path or query; the origin stays, because the edge's sign-in callback checks it.
+          { key: "Referrer-Policy", value: "strict-origin" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
+        source: "/terminal/ghostty-vt-0.6.1.wasm",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ]

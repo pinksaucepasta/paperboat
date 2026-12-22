@@ -203,6 +203,9 @@ type Config struct {
 	TLS              *tls.Config
 	Observe          func(Event)
 	RefreshAuthority func(context.Context) error
+	// CatchUp, when set, runs before every incoming stream is admitted: it applies a change the held authority may
+	// miss (tailnet.Authority.CatchUp), so a peer or this host revoked meanwhile is refused.
+	CatchUp func(context.Context)
 	// RequestRefresh asks the background renewal to run now (spaced and bounded by its owner); a peer refused for scope
 	// is usually one the next signed network knows.
 	RequestRefresh func()
@@ -220,6 +223,7 @@ type Owner struct {
 	tls              *tls.Config
 	observe          func(Event)
 	refreshAuthority func(context.Context) error
+	catchUp          func(context.Context)
 	requestRefresh   func()
 	refreshRequested atomic.Int64 // unix nanoseconds of the last scope-refusal refresh request
 	meterIncoming    func(net.Conn, MeterBinding) net.Conn
@@ -247,7 +251,7 @@ func NewOwner(config Config) (*Owner, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
+	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, catchUp: config.CatchUp, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
 }
 
 func (o *Owner) emit(event Event) {
@@ -420,7 +424,7 @@ func (o *Owner) Listen(ctx context.Context, region *tailcfg.DERPRegion, serve fu
 		go func() {
 			defer o.workers.Done()
 			listenerConfig := peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive)
-			listenerConfig.AcceptsHTTP3 = true
+			listenerConfig.AcceptsHTTP3, listenerConfig.AcceptsDatagrams = true, true
 			listener, listenErr := peerquic.ListenPacket(socket, boundTLS(o.tls, peer, true), listenerConfig)
 			if listenErr != nil {
 				failure := classifyPeerOperationFailure(ctx, "peer_connect", "native_private_failed", listenErr)

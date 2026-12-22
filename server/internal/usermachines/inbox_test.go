@@ -49,6 +49,13 @@ func TestCanManageInboxIsOwnerOrTeamAdminOnlyOnPostgres(t *testing.T) {
 		if err := service.CanManageInbox(ctx, allowed.actor, allowed.machine); err != nil {
 			t.Errorf("%s on %s: %v", allowed.actor, allowed.machine, err)
 		}
+		workspace := team
+		if allowed.machine == personal {
+			workspace = owner
+		}
+		if channel, err := service.ResolveMachineChannel(ctx, allowed.actor, allowed.machine); err != nil || channel != (MachineChannel{OwnerAccountID: owner, WorkspaceID: workspace, Inbox: true}) {
+			t.Errorf("channel of %s to %s: %+v %v", allowed.actor, allowed.machine, channel, err)
+		}
 	}
 	for name, denied := range map[string]struct{ actor, machine string }{
 		"stranger on a personal machine": {other, personal},
@@ -58,6 +65,9 @@ func TestCanManageInboxIsOwnerOrTeamAdminOnlyOnPostgres(t *testing.T) {
 	} {
 		if err := service.CanManageInbox(ctx, denied.actor, denied.machine); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := service.ResolveMachineChannel(ctx, denied.actor, denied.machine); !errors.Is(err, ErrNotFound) {
+			t.Errorf("channel of %s: %v", name, err)
 		}
 	}
 	exec(`UPDATE paperboat.user_machines SET deleted_at=now() WHERE id=$1`, personal)

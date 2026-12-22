@@ -33,6 +33,16 @@ type PolicyInvalidError struct{ Errors policy.Errors }
 
 func (e *PolicyInvalidError) Error() string { return "the policy file is invalid: " + e.Errors.Error() }
 
+// refusalFor is a refused save as a member with role may see it: the file's own tests and rules name people and machines
+// one who does not read the policy does not see.
+func refusalFor(role string, err error) error {
+	var invalid *PolicyInvalidError
+	if errors.As(err, &invalid) && !ReadsPolicy(role) {
+		return &PolicyInvalidError{Errors: policy.Errors{{Code: "policy_refuses", Message: "the access policy does not allow this change; ask an owner or admin"}}}
+	}
+	return err
+}
+
 // PolicyUnconfirmedError is returned by a save that changes access without the matching
 // confirmation; the caller shows Changes and repeats the request with Confirm.
 type PolicyUnconfirmedError struct {
@@ -73,6 +83,53 @@ type storedPolicy struct {
 func digest(source []byte) string {
 	sum := sha256.Sum256(source)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// DefaultAccess is who can open a new preview or tunnel of the workspace when its creator does not choose: the policy
+// file's default_access, public when it sets none. A stored file that cannot be read is an error, never public.
+func DefaultAccess(ctx context.Context, database *db.DB, w Workspace) (policy.DefaultAccess, error) {
+	col, key := w.column()
+	var source string
+	err := database.Pool().QueryRow(ctx, `SELECT source FROM paperboat.workspace_policies WHERE `+col+`=$1`, key).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.Defaults(), nil
+	}
+	if err != nil {
+		return policy.DefaultAccess{}, err
+	}
+	return parseDefaultAccess(source)
+}
+
+func parseDefaultAccess(source string) (policy.DefaultAccess, error) {
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) > 0 {
+		return policy.DefaultAccess{}, fmt.Errorf("read the workspace policy's default access: %w", errs)
+	}
+	return d.Defaults(), nil
+}
+
+// DefaultAccessTx is DefaultAccess for the account's personal workspace (key "") and each of these teams.
+func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []string) (map[string]policy.DefaultAccess, error) {
+	out := map[string]policy.DefaultAccess{"": policy.Document{}.Defaults()}
+	for _, id := range teamIDs {
+		out[id] = policy.Document{}.Defaults()
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(team_id,''),source FROM workspace_policies WHERE owner_account=$1 OR team_id=ANY($2)`, account, teamIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var team, source string
+		if err := rows.Scan(&team, &source); err != nil {
+			return nil, err
+		}
+		if out[team], err = parseDefaultAccess(source); err != nil {
+			// One unreadable file must not hide every workspace; the forms then start from private.
+			out[team] = policy.DefaultAccess{Previews: policy.AccessPrivate, Tunnels: policy.AccessPrivate}
+		}
+	}
+	return out, rows.Err()
 }
 
 // emptyPolicy is version 1 of a workspace that has none yet.
@@ -210,10 +267,13 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	if err = rows.Err(); err != nil || w.TeamID == "" {
 		return inv, err
 	}
-	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID).
-	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
+	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID). A preview made
+	// permanent stays while its tunnel does: the rules that name it apply to the tunnel (migration 667).
+	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id,'' FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='preview' AND b.active AND p.terminal_state='active'
-	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	 UNION SELECT 'preview',h.preview_id,'',coalesce(t.created_by_host_id,''),t.account_id,'' FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id JOIN preview_handovers h ON h.tunnel_id=t.id
+	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL
+	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id,coalesce((SELECT h.preview_id FROM preview_handovers h WHERE h.tunnel_id=t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL ORDER BY 1,2`, w.TeamID)
 	if err != nil {
 		return inv, err
@@ -221,7 +281,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
-		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
+		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner, &r.MadeFrom); err != nil {
 			return inv, err
 		}
 		inv.Resources = append(inv.Resources, r)

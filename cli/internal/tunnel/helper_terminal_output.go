@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
 func (c *helperTerminalConn) decodeHelperBinary(data []byte) (helperOutput, error) {
@@ -49,7 +50,8 @@ func (c *helperTerminalConn) decodeScreenCheckpoint(frame protocol.TerminalOutpu
 	if len(frame.Data) == 0 || frame.Data[0] > 1 {
 		return helperOutput{}, errors.New("invalid terminal screen checkpoint")
 	}
-	if !c.checkpointActive {
+	first := !c.checkpointActive
+	if first {
 		c.checkpointActive = true
 		c.checkpointSequence = frame.StartSequence
 		c.checkpointBytes = 0
@@ -59,6 +61,10 @@ func (c *helperTerminalConn) decodeScreenCheckpoint(frame protocol.TerminalOutpu
 	}
 	c.checkpointBytes += len(frame.Data) - 1
 	output := helperOutput{checkpoint: true, data: frame.Data[1:]}
+	if first && c.target != nil && terminalprotocol.AgentAttachment(c.target.InputAttachmentID) {
+		// An agent draws the terminal itself: a screen that replaces output it missed starts from an empty one.
+		output.data = append([]byte("\x1bc"), output.data...)
+	}
 	if frame.Data[0] == 1 {
 		c.checkpointActive = false
 		output.endSequence = frame.StartSequence

@@ -72,6 +72,8 @@ test("a host's ports become commands to copy and pages to open", () => {
   expect(connectLines("127.100.128.5", undefined)).toEqual([])
   expect(hasPort("22,8000-8100", 8050)).toBe(true)
   expect(hasPort("22,8000-8100", 80)).toBe(false)
+  expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
+  expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
   expect(portEntries("")).toEqual([])
   expect([portsText("22,80", true), portsText("", true), portsText(undefined, false)]).toEqual(["22, 80, checking…", "checking…", "No ports yet"])
 })
@@ -80,7 +82,8 @@ test("ports are written the way the server stores them", () => {
   expect(canonicalPorts("80, 22,8000-8100")).toBe("22,80,8000-8100")
   expect(canonicalPorts("80,81,82,100-120,110-130")).toBe("80-82,100-130")
   expect(canonicalPorts("22,22")).toBe("22")
-  for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3"]) expect(canonicalPorts(bad)).toBeUndefined()
+  expect(canonicalPorts("53/udp, 443/UDP,443, 54/udp")).toBe("443,53-54/udp,443/udp")
+  for (const bad of ["", "0", "65536", "80-", "90-80", "a", "22,,80", "1-2-3", "53/tcp", "/udp"]) expect(canonicalPorts(bad)).toBeUndefined()
   const tooMany = Array.from({ length: 33 }, (_, i) => i * 2 + 1).join(",")
   expect(canonicalPorts(tooMany)).toBeUndefined()
   expect(canonicalPorts(tooMany.split(",").slice(0, 32).join(","))).toBeDefined()
@@ -115,7 +118,8 @@ test("a found host is called by its own name, else its maker", () => {
   expect(neighborName(neighbor({ names: ["Office Printer.local"], vendor: "Brother" }))).toBe("Office Printer")
   expect(neighborName(neighbor({ vendor: "Brother" }))).toBe("Brother")
   expect(neighborName(neighbor())).toBeUndefined()
-  expect(neighborPorts(neighbor({ mdns_services: [{ type: "_http._tcp", port: 80 }, { type: "_ssh._tcp", port: 22 }] }))).toEqual([22, 80])
+  expect(neighborPorts(neighbor({ mdns_services: [{ type: "_http._tcp", port: 80 }, { type: "_ssh._tcp", port: 22 }, { type: "_coap._udp", port: 5683 }] }))).toBe("22,80,5683/udp")
+  expect(neighborPorts(neighbor())).toBe("")
   expect(foundSubnets([neighbor({ ip: "10.0.0.4" }), neighbor(), neighbor({ ip: "192.168.1.7" }), neighbor({ ip: "fd00::1" })])).toEqual([
     "192.168.1.0/24",
     "10.0.0.0/24",

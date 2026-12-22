@@ -25,7 +25,7 @@ func resolveWaitMachine(ctx context.Context, command *cobra.Command, target stri
 
 func resolveWaitMachineOn(ctx context.Context, backend *api.Client, target string) (api.UserMachine, *api.Client, error) {
 	machine, err := resolveUserMachine(ctx, backend, target)
-	if errors.Is(err, resolver.ErrMachineNotFound) || errors.Is(err, resolver.ErrMachineAmbiguous) {
+	if errors.Is(err, resolver.ErrMachineNotFound) || errors.Is(err, resolver.ErrMachineAmbiguous) || api.IsPhoneRefusal(err) {
 		return api.UserMachine{}, nil, friendlyCommandError(err)
 	}
 	if err != nil {

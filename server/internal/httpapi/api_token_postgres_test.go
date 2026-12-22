@@ -138,9 +138,9 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status, out = do(http.MethodGet, "/v1/favorites", ownerSecret, ""); status != http.StatusOK {
 		t.Fatalf("an unscoped token acts as its creator in its workspace = %d %v", status, out)
 	}
-	// This token has a scope: it reads as its creator, and changes only what its scope is
-	// checked on (machine actions); anything else is refused rather than widened.
-	if status, out = do(http.MethodGet, "/v1/favorites", secret, ""); status != http.StatusOK {
+	// This token has a scope: it reads and changes only what its scope is checked on; anything
+	// else is refused rather than widened.
+	if status, out = do(http.MethodGet, "/v1/favorites", secret, ""); status != http.StatusForbidden || code(out) != "outside_token_scope" {
 		t.Fatalf("scoped token read = %d %v", status, out)
 	}
 	if status, out = do(http.MethodPut, "/v1/favorites", secret, `{}`); status != http.StatusForbidden || code(out) != "outside_token_scope" {
@@ -157,8 +157,11 @@ func TestAPITokenBearerRequests(t *testing.T) {
 		return access
 	}
 	scopedSession := session(secret)
-	if status, out = do(http.MethodGet, "/v1/favorites", scopedSession, ""); status != http.StatusOK {
-		t.Fatalf("a scoped token's session reads as its creator = %d %v", status, out)
+	if status, out = do(http.MethodGet, "/v1/favorites", scopedSession, ""); status != http.StatusForbidden || code(out) != "outside_token_scope" {
+		t.Fatalf("a scoped token's session reads outside its scope = %d %v", status, out)
+	}
+	if status, out = do(http.MethodGet, "/v1/workspaces", scopedSession, ""); status != http.StatusOK {
+		t.Fatalf("a scoped token's session = %d %v", status, out)
 	}
 	if status, out = do(http.MethodPut, "/v1/favorites", scopedSession, `{}`); status != http.StatusForbidden || code(out) != "outside_token_scope" {
 		t.Fatalf("a scoped token's session changes outside its scope = %d %v", status, out)
@@ -198,7 +201,7 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status, out = do(http.MethodDelete, "/v1/workspaces/"+team+"/api-tokens/"+memberToken.ID, secret, ""); status != http.StatusOK || out["api_token"].(map[string]any)["revoked_at"] == nil {
 		t.Fatalf("revoke own = %d %v", status, out)
 	}
-	if status, out = do(http.MethodGet, "/v1/favorites", scopedSession, ""); status != http.StatusUnauthorized {
+	if status, out = do(http.MethodGet, "/v1/workspaces", scopedSession, ""); status != http.StatusUnauthorized {
 		t.Fatalf("the session ends with its token = %d %v", status, out)
 	}
 	var metadata []byte

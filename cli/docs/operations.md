@@ -65,7 +65,8 @@ owning repositories.
 Pushing a validated `YYYY.MM.DD.X` tag runs `.github/workflows/release.yml`. It builds the
 five native assets (Linux amd64 and arm64, macOS arm64, Windows amd64 and arm64), verifies their
 GitHub API-reported size and digest, signs the five TUF asset targets, and atomically publishes the installer and
-TUF metadata. The
+TUF metadata. The Android app is the release asset `app-release.apk`, signed with Paperboat's Android key and listed in
+`SHA256SUMS`. The
 server publishes metadata only; installers and runtime updates download executable bytes from
 the immutable GitHub release URLs recorded in the signed metadata.
 
@@ -286,8 +287,7 @@ plane too.
 separate `__runtime-config` service and starts only while the local machine has an
 assignment. Neither process initializes preview monitoring.
 
-`pb preview <port|url|path>` and `pb tunnel --ephemeral <port|url|path>` use the same
-handler and create one temporary server lease, then dispatch it to the
+`pb preview <port|url|path>` creates one temporary server lease and dispatches it to the
 stable host runtime. The host runtime owns the machine-wide authenticated carrier, origin
 probe, owner-session heartbeat, recovery, and cleanup. CLI processes observe the lease and
 never create competing carriers or per-preview operating-system services.
@@ -327,7 +327,7 @@ PAPERBOAT_ENROLLMENT_CREDENTIAL=<token from pb machine add> pb daemon --foregrou
 ```
 
 The token is needed on the first start only. The machine keeps its enrollment under the service
-user's `$XDG_STATE_HOME` (default `~/.local/state`; `/var/lib/paperboat` in the supplied image), so a restart with the state volume attached needs no token and no machine
+user's `$XDG_STATE_HOME` (default `~/.local/state`; `/state` in the supplied image), so a restart with the state volume attached needs no token and no machine
 ID (`PAPERBOAT_MACHINE_ID` is optional and, when set, must match). The control server defaults
 to the build's, like a normal install (`PAPERBOAT_CONTROL_URL` overrides it, https only). Keep
 that state persistent and attached only to this container, and run
@@ -335,7 +335,7 @@ with an init process (`docker run --init`) so orphaned processes are reaped. Wit
 `pb install` copies the binary (`/usr/local/bin/pb` as root), and `pb pair` or `pb login` enroll the
 machine and start the user's daemon and this supervisor detached. Run `pb` inside as the service user:
 `docker exec <container> pb send ...` in a stock (root) container, `docker exec -u N <container> pb ...`
-with `--user N`.
+with `--user N`. A container without root has the same features, with [these differences](../deploy/container/README.md#containers-without-root).
 
 There is no in-container updater: a new version is a new image or binary and a container
 restart, which is supervisor-class maintenance. A start with a new `pb` retires the replaced

@@ -323,6 +323,12 @@ func (h *unixHost) Ready() <-chan struct{}    { return h.ready }
 func (h *unixHost) Sessions() <-chan struct{} { return h.sessions }
 func (h *unixHost) Done() <-chan struct{}     { return h.done }
 
+// Leads reports whether pid is in the host child's process group.
+func (h *unixHost) Leads(pid int) bool {
+	group, err := unix.Getpgid(pid)
+	return err == nil && group == h.command.Process.Pid
+}
+
 // AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within
 // sessionsAnswerLimit does not hold paperboatd. The deadline is cleared after the write: left set, it failed the
 // "retire" line of the next install (canary-t 2026-12-17: "telling the host child to hand over failed: write unix
@@ -357,7 +363,7 @@ func (h *unixHost) Retire() error {
 // when ctx ends.
 func (h *unixHost) Stop(ctx context.Context) error {
 	// The child leads its own session and process group (Setsid). SIGTERM goes to the child alone: it stops its worker
-	// itself, after the goodbye marker the worker's last observation reads (`pb service stop`); a group SIGTERM
+	// itself, after the goodbye marker the worker's last observation reads (`pb daemon stop`); a group SIGTERM
 	// ended the worker before that. The kill below takes the whole group, so no sub-process (worker, carrier)
 	// keeps open files into user/ past a set-user, reset or uninstall.
 	group := -h.command.Process.Pid
@@ -895,9 +901,14 @@ func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []b
 	return enrollmentFromEnvironment(os.Getenv)
 }
 
+// PairingFollowsEnv=1 tells `pb daemon --foreground` that the pb which started it is about to pair or reset this machine
+// (daemoncmd.StartContainerSupervisor), so not being enrolled yet is no reason to refuse.
+const PairingFollowsEnv = "PAPERBOAT_PAIRING_FOLLOWS"
+
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
 // state root can be created, and a machine that is not enrolled yet has a token to enroll with. Without it a host
-// child that cannot start was restarted forever. Same account only: paperboatd never opens another user's state (B8).
+// child that cannot start was restarted forever. A command that started the service to pair or reset through it says so
+// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state (B8).
 func containerStartReady(environ func(string) string) error {
 	root := helperconfig.RuntimeRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -906,7 +917,7 @@ func containerStartReady(environ func(string) string) error {
 	if _, err := enrollment.LoadRuntimeIdentityForRenewal(root, serverclock.Now().UTC()); err == nil {
 		return nil
 	}
-	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) == "" {
+	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) == "" && environ(PairingFollowsEnv) != "1" {
 		return paperboatdRefusal("this machine is not enrolled: set PAPERBOAT_ENROLLMENT_CREDENTIAL to a token from pb machine add for the first start")
 	}
 	return nil

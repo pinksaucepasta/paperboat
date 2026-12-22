@@ -1,20 +1,17 @@
 // Package terminalprotocol owns terminal transport negotiation names shared by hosts, clients and edges.
 package terminalprotocol
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-)
+import "strings"
 
-// MaxSnapshotSessions bounds one "snapshots" request, so its answer fits a control frame.
-const MaxSnapshotSessions = 32
+// AgentAttachmentPrefix starts the attachment ID of an AI agent (pb mcp). Attachment IDs already reach the host, the
+// server and the console's people list, so the prefix says everywhere that an agent is attached, with no field of its own.
+const AgentAttachmentPrefix = "agent_"
 
-// SnapshotsHash is the request_hash that binds a terminal credential to the exact sessions of a "snapshots" request.
-func SnapshotsHash(sessions []string) string {
-	list, _ := json.Marshal(sessions) // a list of strings always encodes, and unambiguously
-	sum := sha256.Sum256(append([]byte("terminal-snapshots\x00"), list...))
-	return hex.EncodeToString(sum[:])
+// AgentAttachment reports an AI agent's attachment. It is no person's window: it never sets the terminal's size, never
+// paces its output and never counts as the window someone is typing in. The ID is the client's own choice and gives no
+// rights; it only takes these away.
+func AgentAttachment(attachmentID string) bool {
+	return strings.HasPrefix(attachmentID, AgentAttachmentPrefix)
 }
 
 const (

@@ -91,15 +91,24 @@ internal class HostSizeScanner {
   }
 }
 
+/** How long the host's answer to a size may still be under way. */
+private const val ANSWER_MS = 10_000L
+
 /**
  * The emulator's grid: the view's own, or the host's while another window sets the PTY size. Typing in this window
  * (or a tap on the hint) makes the host size the PTY to this view again, and its next request ends the hosted state.
  */
-internal class TerminalGrid {
+internal class TerminalGrid(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
   private var viewCols = 0
   private var viewRows = 0
   private var hostCols = 0
   private var hostRows = 0
+
+  // The sizes this view gave the host and when, newest last. The host says every size it applies, and ConPTY prints it
+  // once more, so an answer to an earlier size arrives while the view already has another one: it is still this view's.
+  private val sent = ArrayDeque<Sent>()
+
+  private class Sent(val cols: Int, val rows: Int, val at: Long)
 
   /** True while the host's size is not this view's. */
   var hosted = false
@@ -108,6 +117,9 @@ internal class TerminalGrid {
   val cols get() = if (hosted) hostCols else viewCols
   val rows get() = if (hosted) hostRows else viewRows
 
+  /** The view's own columns and rows. */
+  val view get() = viewCols to viewRows
+
   /** The view's own size changed. The host's request that follows decides whether another window still holds the size. */
   fun view(cols: Int, rows: Int) {
     viewCols = cols
@@ -115,7 +127,28 @@ internal class TerminalGrid {
     if (hosted) hosted = hostCols != viewCols || hostRows != viewRows
   }
 
+  /** The host is being given the view's size. Returns false when it has it already. */
+  fun send(): Boolean {
+    val last = sent.lastOrNull()
+    if (viewCols <= 0 || last != null && last.cols == viewCols && last.rows == viewRows) return false
+    val at = now()
+    while (sent.size > 1 && at - sent.first().at > ANSWER_MS) sent.removeFirst()
+    sent.addLast(Sent(viewCols, viewRows, at))
+    return true
+  }
+
+  // shortcut: another window with exactly a size this view had in the last ANSWER_MS is taken for this view until the
+  // host's next size, upgrade when the core tells the app whose size it is.
+  private fun isOurs(cols: Int, rows: Int): Boolean {
+    val last = sent.lastOrNull()
+    return sent.any { it.cols == cols && it.rows == rows && (it === last || now() - it.at <= ANSWER_MS) }
+  }
+
   fun host(cols: Int, rows: Int) {
+    if (isOurs(cols, rows)) {
+      hosted = false
+      return
+    }
     hostCols = cols
     hostRows = rows
     hosted = viewCols > 0 && (cols != viewCols || rows != viewRows)

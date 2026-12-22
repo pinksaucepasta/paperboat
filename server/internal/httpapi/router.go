@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -97,31 +96,36 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
-	Database                 *db.DB
-	HostHealth               *hosthealth.Service
-	TestFixtures             *testfixtures.Service
-	OperatorReporting        *operatorreporting.Service
-	OperatorAnalytics        *posthogquery.Service
-	OperatorMoney            *revenue.Service
-	OperatorHealth           *health.HealthTracker
-	OperatorActions          *operatoractions.Service
-	AbuseReports             *abusereports.Service
-	IPRules                  *accessrules.Store
-	OperatorBilling          *billing.OperatorService
-	Operator                 *operator.Service
-	OperatorAuth             *operatorauth.Service
-	OperatorAudit            operatorAudit
-	SupportReports           *supportreport.Service
-	Selfhost                 *SelfhostHandlers
-	BrowserAccess            *BrowserAccessHandlers
-	Inspector                *InspectorHandlers
-	Teams                    teamAPI
-	Policy                   policyAPI
-	TeamInbox                *teaminbox.Service
-	Config                   config.Config
-	Logger                   *slog.Logger
-	ReadinessChecker         ReadinessChecker
-	Auth                     *auth.Service
+	Database          *db.DB
+	HostHealth        *hosthealth.Service
+	TestFixtures      *testfixtures.Service
+	OperatorReporting *operatorreporting.Service
+	OperatorAnalytics *posthogquery.Service
+	OperatorMoney     *revenue.Service
+	OperatorHealth    *health.HealthTracker
+	OperatorActions   *operatoractions.Service
+	AbuseReports      *abusereports.Service
+	IPRules           *accessrules.Store
+	OperatorBilling   *billing.OperatorService
+	Operator          *operator.Service
+	OperatorAuth      *operatorauth.Service
+	OperatorAudit     operatorAudit
+	SupportReports    *supportreport.Service
+	Selfhost          *SelfhostHandlers
+	BrowserAccess     *BrowserAccessHandlers
+	Inspector         *InspectorHandlers
+	Teams             teamAPI
+	Policy            policyAPI
+	TeamInbox         *teaminbox.Service
+	Config            config.Config
+	Logger            *slog.Logger
+	ReadinessChecker  ReadinessChecker
+	Auth              *auth.Service
+	// MCPVerifier and MCPAuthorizer turn on the hosted MCP endpoint (/v1/mcp, mcp_handlers.go).
+	MCPVerifier   MCPTokenVerifier
+	MCPAuthorizer MCPAuthorizer
+	// MCPAgents serves the person's side of it: connected agents, write grants, approvals, and the tool-call audit.
+	MCPAgents                MCPAgents
 	DeviceAuth               *auth.DeviceService
 	WorkspaceBilling         *billing.WorkspaceService
 	WorkspaceBillingRecovery *billing.WorkspaceRecoveryService
@@ -131,6 +135,7 @@ type Options struct {
 	RuntimeIdentity          *controlplane.EnrollmentService
 	Machines                 *usermachines.Service
 	Inbox                    InboxAPI
+	MachineTunnels           MachineTunnelCreator
 	Workspaces               *workspace.Service
 	BrowserTerminal          *browserterminal.Gateway
 	MintKeys                 *mint.Provider
@@ -146,7 +151,6 @@ type Options struct {
 	ConfigRepositoryAccess   *controlplane.ConfigRepositoryAccessService
 	ConfigRuntime            *controlplane.ConfigRuntimeService
 	ConfigConflicts          *controlplane.ConfigConflictService
-	Routes                   *controlplane.RouteService
 	Favorites                *favorites.Service
 	APITokens                *apitokens.Service
 	Recipes                  *recipes.Service
@@ -280,6 +284,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/previews", previewLeaseCreateAuth(opts.Auth, opts.DeviceAuth, opts.RuntimeIdentity, previewLeaseCreate(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("GET /v1/previews", previewRead(requireWorkspaceSelection(opts.Workspaces, previewLeaseList(opts.PreviewLeases))))
 			mux.Handle("GET /v1/previews/{preview_id}", previewRead(previewLeaseGet(opts.PreviewLeases)))
+			mux.Handle("PATCH /v1/previews/{preview_id}", previewWrite(previewLeaseSetAccess(opts.PreviewLeases)))
 			mux.Handle("DELETE /v1/previews/{preview_id}", previewMutation(previewLeaseStop(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/previews/{preview_id}/lease/renew", previewMutation(previewLeaseRenew(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/preview-lease-renewals", previewMutation(previewLeaseRenewBatch(opts.PreviewLeases, opts.RuntimeIdentity)))
@@ -327,6 +332,15 @@ func NewRouter(opts Options) http.Handler {
 			// host actor.
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
 			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment)))
+			if opts.MachineTunnels != nil {
+				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
+				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
+					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
+				}
+				create := machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed)
+				mux.Handle("POST /v1/machines/{machine_id}/tunnels", mcpOrElse("tunnels:write", create, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, create))))
+			}
+			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
 			if opts.Domains != nil {
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
@@ -480,10 +494,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machine-installation-failures", helperInstallationFailure(opts.Enrollment, opts.Machines))
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
 			}
-			if opts.Auth != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/helper-enrollments", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperEnrollmentIssue(opts.Enrollment))))
-				mux.Handle("POST /v1/environments/{environment_id}/helpers/{helper_id}/replace", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperReplacement(opts.Enrollment))))
-			}
 		}
 		if opts.ReleaseAuthority != nil {
 			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
@@ -569,10 +579,6 @@ func NewRouter(opts Options) http.Handler {
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.MaxClients),
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.MaxClients))))
 				mux.Handle("POST /v1/diagnostic-upload-intents/{intent_id}/complete", diagnosticAuth(diagnosticUploadIntentComplete(opts.DiagnosticUploads)))
-			}
-			if opts.Routes != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/routes", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentCreate(opts.Routes))))
-				mux.Handle("PATCH /v1/routes/{route_id}", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentTransition(opts.Routes))))
 			}
 			if opts.ConfigAssignments != nil {
 				configAuth := func(scope string, next http.Handler) http.Handler {
@@ -725,16 +731,13 @@ func NewRouter(opts Options) http.Handler {
 					mux.HandleFunc("POST /v1/runtime-machine-services/authorize", runtimeMachineServiceAuthorize(opts.RuntimeIdentity, opts.NativePrivateAccess))
 				}
 			}
-			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines))))
+			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("GET /v1/machines/{machine_id}/update-status", userMachineAuth("machines:read", userMachineUpdateStatus(opts.Machines)))
 			if opts.MachineLatency != nil {
 				mux.Handle("GET /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:read", machineLatencyList(opts.Machines, opts.MachineLatency)))
 				mux.Handle("PUT /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineLatencyReport(opts.Machines, opts.MachineLatency))))
 			}
 			if opts.Inbox != nil {
-				mux.Handle("GET /v1/machines/{machine_id}/inbox", userMachineAuth("machines:read", userMachineInboxList(opts.Machines, opts.Inbox)))
-				mux.Handle("GET /v1/machines/{machine_id}/inbox/{file_id}/content", userMachineAuth("machines:read", userMachineInboxContent(opts.Machines, opts.Inbox)))
-				mux.Handle("DELETE /v1/machines/{machine_id}/inbox/{file_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineInboxDelete(opts.Machines, opts.Inbox))))
 				if opts.PreviewLeases != nil {
 					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuthAny([]string{"previews:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.PreviewLeases, opts.Config.Preview.SharedFileMaxBytes))))
 				}
@@ -754,6 +757,7 @@ func NewRouter(opts Options) http.Handler {
 					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, h))))
 				}
 				mux.Handle("GET /v1/terminal-sessions", terminalRead(terminalSessionCatalog(opts.Machines)))
+				mux.Handle("POST /v1/terminal-sessions/details", terminalWrite(terminalSessionDetails(opts.Machines)))
 				mux.Handle("GET /v1/terminal-sessions/{session_id}/sharing", terminalRead(terminalSessionSharing(opts.Machines)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionGrant(opts.Machines)))
 				mux.Handle("DELETE /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionEndSharing(opts.Machines)))
@@ -763,6 +767,9 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machines/{machine_id}/file-transfer-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineFileTransferDescriptor(opts.Machines)))))
 				mux.Handle("POST "+fileTransferReleasePath, requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", releaseFileTransferSessions(opts.Machines))))
 				mux.Handle("POST "+operationAccessReleasePath, requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", releaseOperationAccess(opts.Machines))))
+				if opts.TeamInbox != nil {
+					mux.Handle("POST /v1/team-inbox/files", terminalWrite(teamInboxFiles(opts.Machines)))
+				}
 				if opts.TeamInbox != nil && opts.AccountPreferences != nil {
 					mux.Handle("POST /v1/sends/prepare", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, sendPrepare(opts.Machines, opts.TeamInbox, opts.AccountPreferences)))))
 				}
@@ -778,6 +785,7 @@ func NewRouter(opts Options) http.Handler {
 			if opts.BrowserTerminal != nil {
 				mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
+				mux.Handle("POST /v1/machines/{machine_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/inspector/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, inspectorBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
 			}
 			mux.Handle("GET /v1/machines/{machine_id}/terminal-sessions", userMachineAuth("machines:read", userMachineTerminalSessionsList(opts.Machines)))
@@ -788,7 +796,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("DELETE /v1/machines/{machine_id}/terminal-sessions/{session_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineTerminalSessionsDelete(opts.Machines))))
 			mux.HandleFunc("POST /v1/machines/pairings/installation", userMachineInstallationConsume(opts.Machines))
 			mux.Handle("POST /v1/machines/{machine_id}/disconnect", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDisconnect(opts.Machines))))
-			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines))))
+			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("POST /v1/machines/{machine_id}/replace", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineReplace(opts.Machines))))
 			if opts.DeviceAuth != nil {
 				mux.Handle("GET /v1/machines", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machinesList(opts.Machines)))))
@@ -842,8 +850,14 @@ func NewRouter(opts Options) http.Handler {
 		if opts.AbuseReports != nil {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))
 		}
+		if opts.MCPVerifier != nil && opts.MCPAuthorizer != nil {
+			registerMCPRoutes(mux, opts, workspaceQueryContext(mux))
+		}
 		mux.HandleFunc("/", notFound)
 		handler, routes = matchedRoute(mux), mux
+	}
+	if opts.Machines != nil {
+		handler = withPhoneNames(opts.Machines.PhoneName, handler)
 	}
 	handler = clientUpdatePolicyGuard(opts.ClientUpdatePolicy, time.Now, handler)
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)
@@ -934,8 +948,7 @@ func serverVersion(w http.ResponseWriter, _ *http.Request) {
 
 func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *sharedmetrics.Metrics) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || !net.ParseIP(host).IsLoopback() {
+		if !localCaller(r) {
 			writeError(w, r, http.StatusForbidden, "forbidden", "Metrics are available only from localhost.")
 			return
 		}
@@ -1013,6 +1026,15 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		}
 		return requireAuth(opts.Auth, next)
 	}
+	// accountWrite makes or ends what acts for the account later (API tokens, recipes and their ENV vaults): pb and the
+	// console, never the app, whose sign-in holds no clients:revoke.
+	accountWrite := func(next http.Handler) http.Handler {
+		next = requireWorkspaceSelection(opts.Workspaces, requireCSRF(opts.Auth, next))
+		if opts.DeviceAuth != nil {
+			return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("clients:revoke", next))
+		}
+		return requireAuth(opts.Auth, next)
+	}
 	if opts.BrowserAccess != nil {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
@@ -1057,15 +1079,15 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/account", accountDeletionBrowserOnly(opts.AccountDeletion, requireAuth(opts.Auth, requireCSRF(opts.Auth, accountDelete(opts.Auth, opts.AccountDeletion)))))
 	}
 	if opts.APITokens != nil {
-		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountRead(requireCSRF(opts.Auth, apiTokenCreate(opts.APITokens))))
+		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountWrite(apiTokenCreate(opts.APITokens)))
 		mux.Handle("GET /v1/workspaces/{ws}/api-tokens", accountRead(apiTokenList(opts.APITokens)))
-		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountRead(requireCSRF(opts.Auth, apiTokenRevoke(opts.APITokens))))
+		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountWrite(apiTokenRevoke(opts.APITokens)))
 		if opts.DeviceAuth != nil {
 			mux.Handle("POST /v1/auth/api-token-sessions", apiTokenSessionCreate(opts.DeviceAuth))
 		}
 	}
 	if opts.Recipes != nil {
-		registerRecipeRoutes(mux, opts.Recipes, accountRead, func(next http.Handler) http.Handler { return requireCSRF(opts.Auth, next) }, opts.DeviceAuth)
+		registerRecipeRoutes(mux, opts.Recipes, accountRead, accountWrite, opts.DeviceAuth)
 	}
 	if opts.Auth != nil && opts.Workspaces != nil {
 		mux.Handle("GET /v1/search", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, search(opts))))
@@ -1089,9 +1111,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.HandleFunc("POST /v1/auth/device/authorize", deviceAuthorize(opts.DeviceAuth, resolvedRequestNetwork))
 		mux.HandleFunc("POST /v1/auth/device/token", deviceToken(opts.DeviceAuth, resolvedRequestNetwork))
 		mux.HandleFunc("POST /v1/auth/device/cancel", deviceCancel(opts.DeviceAuth, resolvedRequestNetwork))
-		mux.Handle("GET /v1/auth/device/requests/{user_code}", requireAuth(opts.Auth, deviceRequest(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL)))
-		mux.Handle("POST /v1/auth/device/requests/{user_code}/approve", requireAuth(opts.Auth, requireCSRF(opts.Auth, deviceDecision(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL, true))))
-		mux.Handle("POST /v1/auth/device/requests/{user_code}/deny", requireAuth(opts.Auth, requireCSRF(opts.Auth, deviceDecision(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL, false))))
+		mux.Handle("GET /v1/auth/device/requests/{user_code}", requireBrowserSession(opts.Auth, deviceRequest(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL)))
+		mux.Handle("POST /v1/auth/device/requests/{user_code}/approve", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, deviceDecision(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL, true))))
+		mux.Handle("POST /v1/auth/device/requests/{user_code}/deny", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, deviceDecision(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL, false))))
 		mux.HandleFunc("POST /v1/auth/token/refresh", tokenRefresh(opts.DeviceAuth))
 		mux.HandleFunc("POST /v1/auth/token/revoke", tokenRevoke(opts.DeviceAuth))
 		mux.Handle("GET /v1/auth/cli-client-sessions", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", cliClientSessionsList(opts.DeviceAuth))))
@@ -1125,18 +1147,18 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 			mux.Handle("GET /v1/github/native-links/{link_id}", nativeGitHubAuth(githubNativeStatus(opts.GitHub, false)))
 			mux.Handle("DELETE /v1/github/native-links/{link_id}", nativeGitHubAuth(githubNativeStatus(opts.GitHub, true)))
 			decision := func(action string) http.Handler {
-				return requireAuth(opts.Auth, requireCSRF(opts.Auth, githubNativeDecision(opts.GitHub, action)))
+				return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubNativeDecision(opts.Auth, opts.GitHub, action)))
 			}
 			mux.Handle("POST /v1/github/native-links/{link_id}/review", decision("review"))
 			mux.Handle("POST /v1/github/native-links/{link_id}/approve", decision("approve"))
 			mux.Handle("POST /v1/github/native-links/{link_id}/cancel", decision("cancel"))
 		}
 		mux.Handle("GET /v1/github/status", requireAuth(opts.Auth, githubStatus(opts.GitHub)))
-		mux.Handle("DELETE /v1/github/connection", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
+		mux.Handle("DELETE /v1/github/connection", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
 		mux.Handle("GET /v1/github/repositories", userAuth("machines:read", githubRepositories(opts.GitHub)))
-		mux.Handle("POST /v1/github/oauth/start", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
-		mux.Handle("GET /v1/github/oauth/callback", githubCallbackDispatch(opts.GitHub, githubOAuthBrowserCallback(opts.GitHub)))
-		mux.Handle("POST /v1/github/oauth/callback", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubOAuthCallback(opts.Auth, opts.GitHub))))
+		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
+		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))
+		mux.Handle("POST /v1/github/oauth/callback", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthCallback(opts.Auth, opts.GitHub))))
 		mux.Handle("POST /v1/github/config-repositories/provision", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubProvisionConfigRepo(opts.GitHub))))
 	}
 }

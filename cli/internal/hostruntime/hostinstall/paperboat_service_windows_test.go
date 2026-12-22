@@ -70,7 +70,7 @@ func TestPaperboatServiceDACL(t *testing.T) {
 }
 
 // checkPaperboatServiceDACL checks the effective rights per account in a service's DACL (not the SDDL text): SYSTEM and
-// Administrators full; interactive users query + start only (pb doctor --repair, pb service start); other local users
+// Administrators full; interactive users query + start only (pb doctor --repair, pb daemon start); other local users
 // query only. Nobody else may stop, change or delete it.
 func checkPaperboatServiceDACL(t *testing.T, descriptor *windows.SECURITY_DESCRIPTOR) {
 	t.Helper()

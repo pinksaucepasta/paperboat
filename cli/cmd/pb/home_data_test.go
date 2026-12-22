@@ -149,7 +149,7 @@ func homeTestServer(t *testing.T) (*api.Client, func() []string) {
 			page["total"] = 1
 			data = map[string]any{"items": []any{testMachine("m_build", "build", false)}, "pagination": page}
 		case "/v1/terminal-sessions":
-			if r.URL.Query().Get("state") != "running" || r.URL.Query().Get("live") != "false" {
+			if r.URL.Query().Get("state") != "running" {
 				t.Errorf("sessions query = %s", r.URL.RawQuery)
 			}
 			data = map[string]any{"sessions": []any{}, "pagination": page}

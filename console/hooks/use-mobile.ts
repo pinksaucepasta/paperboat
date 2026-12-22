@@ -8,10 +8,13 @@ function subscribe(onChange: () => void) {
   return () => media.removeEventListener("change", onChange)
 }
 
+/** For event handlers; a component uses `useIsMobile`. */
+export const isMobileNow = () => window.matchMedia(query).matches
+
 export function useIsMobile() {
   return useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(query).matches,
+    isMobileNow,
     () => false,
   )
 }

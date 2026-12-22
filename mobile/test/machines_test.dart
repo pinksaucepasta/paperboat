@@ -10,6 +10,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/theme/motion.dart';
 import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
+import 'package:paperboat/widgets/tap_row.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -63,7 +64,9 @@ void main() {
               MachineList([for (final t in types) typed(t, t)]);
         await pumpApp(tester, core);
         for (final icon in icons) {
-          expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
+          // The phone in hand is in the list too.
+          final rows = icon == Icons.smartphone ? 2 : 1;
+          expect(find.byIcon(icon), findsNWidgets(rows), reason: '$icon');
         }
       });
     }
@@ -191,18 +194,20 @@ void main() {
       expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
     });
 
-    testWidgets('a machine the person cannot manage has no Change icon', (
-      tester,
-    ) async {
-      final core = FakeCore()
-        ..onMachines = () async =>
-            MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
-      await pumpApp(tester, core);
-      await tester.tap(find.byTooltip('Actions for shared-box'));
-      await settle(tester);
-      expect(find.text('Details'), findsOneWidget);
-      expect(find.text('Change icon'), findsNothing);
-    });
+    testWidgets(
+      'a machine the person cannot manage has no Rename or Change icon',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async =>
+              MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
+        await pumpApp(tester, core);
+        await tester.tap(find.byTooltip('Actions for shared-box'));
+        await settle(tester);
+        expect(find.text('Details'), findsOneWidget);
+        expect(find.text('Rename'), findsNothing);
+        expect(find.text('Change icon'), findsNothing);
+      },
+    );
   });
 
   testWidgets(
@@ -210,9 +215,10 @@ void main() {
     (tester) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, FakeCore());
-      expect(find.bySemanticsLabel(RegExp('Connected')), findsOneWidget);
+      // nas and the phone in hand.
+      expect(find.bySemanticsLabel(RegExp('Connected')), findsNWidgets(2));
       expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
-      expect(find.byTooltip('Connected'), findsOneWidget);
+      expect(find.byTooltip('Connected'), findsNWidgets(2));
       expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
       handle.dispose();
     },
@@ -356,11 +362,12 @@ void main() {
           Machine(id: 'm$i', alias: 'host-$i', online: i < 3),
       ]);
     await pumpApp(tester, core);
-    expect(find.text('12 machines'), findsOneWidget);
+    // With the phone in hand.
+    expect(find.text('13 machines'), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Online'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Online'));
     await settle(tester);
-    expect(find.text('Showing 3 of 12 machines'), findsOneWidget);
+    expect(find.text('Showing 4 of 13 machines'), findsOneWidget);
     expect(find.text('host-0'), findsOneWidget);
     expect(find.text('host-5'), findsNothing);
   });
@@ -574,7 +581,6 @@ void main() {
       'Logs',
       'Team',
       'Access',
-      'API tokens',
       'Billing',
       'Settings',
     ]);
@@ -654,7 +660,7 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('a machine with terminals open on this device says so', (
+  testWidgets('a machine with terminals open on this phone says so', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
@@ -695,7 +701,7 @@ void main() {
     await settle(tester);
     expect(
       find.text(
-        'Your access rules do not let this device open a terminal on desk',
+        'Your access rules do not let this phone open a terminal on desk',
       ),
       findsOneWidget,
     );
@@ -710,7 +716,7 @@ void main() {
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
   });
@@ -747,8 +753,16 @@ void main() {
     expect(find.text('This phone'), findsNothing);
     expect(find.text('Computer'), findsNothing);
     expect(find.text('Needs VPN'), findsNothing);
-    double phoneAlpha() =>
-        tester.widgetList<Icon>(find.byIcon(Icons.smartphone)).first.color!.a;
+    double phoneAlpha() => tester
+        .widgetList<Icon>(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byIcon(Icons.smartphone),
+          ),
+        )
+        .first
+        .color!
+        .a;
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
@@ -777,6 +791,7 @@ void main() {
       'Open in browser',
       'Send files',
       'Details',
+      'Rename',
       'Copy name',
     ]) {
       expect(find.text(item), findsOneWidget);
@@ -965,6 +980,8 @@ void main() {
             destinationId: 'm1',
             destinationName: 'nas',
             files: [(name: 'invoice.pdf', size: 10)],
+            fileCount: 1,
+            totalBytes: 10,
           ),
         ];
       await openDetails(tester, core);
@@ -1001,6 +1018,12 @@ void main() {
             name: 'grafana',
             url: 'https://grafana.tunnel.example.test',
             state: 'paused',
+          ),
+          const TunnelLink(
+            id: 't3',
+            name: 'game',
+            url: 'game.tunnel.example.test:24567',
+            state: 'active',
           ),
         ];
       await openDetails(tester, core);
@@ -1041,6 +1064,12 @@ void main() {
         core.calls,
         isNot(contains('browser.open https://grafana.tunnel.example.test')),
       );
+      // The host and port of a UDP tunnel are copied: no browser opens them.
+      expect(find.text('game.tunnel.example.test:24567'), findsOneWidget);
+      await tester.tap(find.byTooltip('Actions for game'));
+      await settle(tester);
+      expect(find.text('Open in browser'), findsNothing);
+      expect(find.text('Copy address'), findsOneWidget);
     });
 
     testWidgets('each empty list says so', (tester) async {
@@ -1133,20 +1162,37 @@ void main() {
       expect(find.text('New terminal'), findsNothing);
     });
 
-    testWidgets('a session shows the title its program set', (tester) async {
-      final core = FakeCore()
-        ..terminals = [
-          const TerminalRow(
-            id: 'work',
-            name: 'work',
-            machineId: 'm1',
-            state: 'running',
-            running: 'vim notes.md',
-          ),
-        ];
-      await openDetails(tester, core);
-      expect(find.textContaining('vim notes.md'), findsOneWidget);
-    });
+    testWidgets(
+      'a session shows what its machine says about it, without a jump',
+      (tester) async {
+        final core = FakeCore()
+          ..terminals = [
+            const TerminalRow(
+              id: 'work',
+              name: 'work',
+              machineId: 'm1',
+              state: 'running',
+            ),
+          ]
+          ..terminalDetails = {
+            'work': const TerminalDetails(
+              folder: '/srv/notes',
+              running: 'vim notes.md',
+              attached: 1,
+            ),
+          }
+          ..detailsGate = Completer<void>();
+        await openDetails(tester, core);
+        // The row is there before its machine answers, at the size it keeps.
+        expect(find.text('Running'), findsOneWidget);
+        final before = tester.getSize(find.byType(TapRow).last);
+        core.detailsGate!.complete();
+        await settle(tester);
+        expect(find.text('/srv/notes'), findsOneWidget);
+        expect(find.text('In use · vim notes.md'), findsOneWidget);
+        expect(tester.getSize(find.byType(TapRow).last), before);
+      },
+    );
   });
 
   testWidgets('Copy name copies the machine name', (tester) async {
@@ -1454,7 +1500,7 @@ void main() {
     await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
     expect(core.calls, isNot(contains('files.pick')));

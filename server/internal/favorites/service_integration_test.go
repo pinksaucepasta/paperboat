@@ -121,7 +121,7 @@ VALUES($1,'machine',$2,$3,true,1)`, team, sharedMachine, hostOwner); err != nil 
 	}
 	// Unscoped favorites must hide removed machines and their terminal sessions.
 	session := "fav_session_" + suffix
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,owner_account,name,launch_cwd) VALUES ($1,$2,$3,'test','')`, session, personalMachine, actor); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,owner_account,name) VALUES ($1,$2,$3,'test')`, session, personalMachine, actor); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Set(ctx, actor, "session", personalMachine+":"+session, true); err != nil {

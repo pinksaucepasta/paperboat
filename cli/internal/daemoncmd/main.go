@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -21,6 +24,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/controlbackoff"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
@@ -69,7 +73,7 @@ func (i dynamicNativePrivateGrantIssuer) IssueNativePrivateGrant(ctx context.Con
 // NewCommand exposes the persistent endpoint lifecycle beneath pb daemon.
 func NewCommand() *cobra.Command {
 	root := localDaemonCommand()
-	root.Short = "Paperboat endpoint daemon"
+	root.Short = "Take this machine online or offline and show Paperboat's state"
 	root.Hidden = false
 	root.Version = buildinfo.Version
 	root.PersistentFlags().String("config", "", "configuration file")
@@ -103,7 +107,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(consoleModeQueryCommand())
 	root.AddCommand(runDaemonCommand())
-	root.AddCommand(daemonStartCommand())
+	root.AddCommand(lifecycleCommands()...)
 	return root
 }
 
@@ -256,9 +260,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	authSource = authSource.WithContext(ctx)
 	source := &localdaemon.AuthenticatedMachineSource{ServerURL: cfg.ServerURL, Auth: authSource, SourceMachineID: machineID}
-	source.ReportPeerApprovalSignerUnavailable = localdaemon.RateLimitedPeerApprovalReporter(time.Now, time.Minute, func(issue localdaemon.PeerApprovalSignerUnavailableError) {
-		diagnosticlog.TryInfo("peer enrollment signer unavailable", "reason", "verifier_only", "pending_requests", issue.PendingRequests)
-	})
 	store, err := config.ProfileStoreFor(cfg)
 	if err != nil {
 		return coordinatorFailure("The daemon credential store could not be opened; run pb doctor before retrying.", err)
@@ -269,9 +270,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return coordinatorFailure("The daemon credential profile could not be loaded; run pb doctor before retrying.", profileErr)
 	}
 	if profileErr == nil {
-		source.AutoApprovePeerEnrollments = func(ctx context.Context, client *api.Client, machines []api.UserMachine) error {
-			return localdaemon.ApproveOwnedPeerEnrollments(ctx, store, profile, client, machines)
-		}
 		executable, executableErr := cliExecutable()
 		if executableErr != nil {
 			return executableErr
@@ -306,7 +304,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			steps.Fail(localdaemon.StepPeerAuthority, err, 0)
 		}
 	}
-	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, LocalMachineID: machineID})
+	// Set once the event stream exists (below); a computer without a machine identity has none.
+	var changesHeard atomic.Pointer[machineevents.Hub]
+	hearsChanges := func() bool { hub := changesHeard.Load(); return hub == nil || hub.Healthy() }
+	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, HearsChanges: hearsChanges, LocalMachineID: machineID})
 	if err != nil {
 		return err
 	}
@@ -328,19 +329,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if profileErr == nil {
 		coordinatorConfig.AccountID = profile.Account.ID
 		coordinatorConfig.AccountLabel = accountLabel(profile.Account)
-		coordinatorConfig.ApprovePeer = func(ctx context.Context, machineID string, approved bool) error {
-			credential, credentialErr := authSource.WithContext(ctx).Credential()
-			if credentialErr != nil {
-				return credentialErr
-			}
-			client := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
-			if !approved {
-				// Revoking an enrollment is a server-side, account-wide action. It lives only
-				// in `pb machine revoke`, which asks for a confirmation code.
-				return ErrRevokeIsMachineRevoke
-			}
-			return localdaemon.ApproveOwnedMachineEnrollment(ctx, store, profile, client, machineID)
-		}
 	}
 	if profileErr == nil {
 		coordinatorConfig.ConsoleURL = cachedConsoleURL(func(ctx context.Context) (string, error) {
@@ -353,29 +341,27 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		})
 	}
 	issuer := dynamicNativePrivateGrantIssuer{serverURL: cfg.ServerURL, auth: authSource, client: &http.Client{Transport: controlTransport}}
-	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession})
+	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession, DialPackets: peerTunnel.DialPrivatePackets})
 	if accessErr != nil {
 		return accessErr
 	}
 	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
-	lan := lanroute.NewRouter(access.DialLAN)
-	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
+	lan := lanroute.NewRouter(access.DialLAN).WithPackets(access.OpenLANPackets)
+	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
+	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 		}
 	}
-	if !containerSkipsGuard() {
-		// The foreground (container) supervisor runs the machine guard in container mode when it is root, as
-		// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
-		// left the daemon degraded, so that unsupported case runs without local machine names.
-		coordinatorConfig.DialMachine = access.DialMachine
-		coordinatorConfig.DialService = lan.OpenService
-		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
-			return machineguard.Connect(ctx, machineguard.DefaultSocket())
-		}
+	coordinatorConfig.DialMachine = access.DialMachine
+	coordinatorConfig.DialService = lan.OpenService
+	coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
+	coordinatorConfig.OpenServicePackets = lan.OpenServicePackets
+	coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
+		return machineguard.Connect(ctx, machineguard.DefaultSocket())
 	}
 	coordinator, err := NewCoordinator(coordinatorConfig)
 	if err != nil {
@@ -415,6 +401,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}))
 		if eventsErr != nil {
 			return eventsErr
+		}
+		if source.SourceMachineID != "" {
+			changesHeard.Store(events.hub)
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
 		// A Team Inbox change joins the same debounced refresh, which reads the menu bar app's Inbox counts again.
@@ -478,7 +467,11 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if email == "" {
 				email = profile.Account.DisplayName
 			}
-			return teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			account, err := teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			if account != nil { // this computer is no exit node of its own
+				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
+			}
+			return account, err
 		}
 		var workspaceProblem string // logged once per change
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
@@ -566,24 +559,45 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	})
 }
 
+func runtimeStateRoot() (string, error) {
+	if stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); stateRoot != "" {
+		return stateRoot, nil
+	}
+	return helperconfig.DefaultStateRoot(os.Getenv)
+}
+
 func runtimeIdentityStore() (*identity.Store, error) {
-	stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
-	var err error
-	if stateRoot == "" {
-		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
-		if err != nil {
-			return nil, err
-		}
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		return nil, err
 	}
 	return identity.Open(identity.Config{StateRoot: stateRoot})
 }
 
-func configuredMachineID() (string, error) {
+// enrolledRegistration is this computer's registration once its enrollment finished, else os.ErrNotExist. The
+// registration is written before the runtime identity: a pairing killed between them left hostd starting without an
+// identity, ending the host child again and again, and no later pairing reached it.
+func enrolledRegistration() (identity.Registration, error) {
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		return identity.Registration{}, err
+	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
-		return "", err
+		return identity.Registration{}, err
 	}
 	registration, err := store.Registration()
+	if err != nil {
+		return identity.Registration{}, err
+	}
+	if _, err := os.Lstat(filepath.Join(stateRoot, enrollment.RuntimeIdentityFile)); err != nil {
+		return identity.Registration{}, err
+	}
+	return registration, nil
+}
+
+func configuredMachineID() (string, error) {
+	registration, err := enrolledRegistration()
 	if err != nil {
 		return "", err
 	}

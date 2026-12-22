@@ -56,7 +56,7 @@ func domainListCommandV1() *cobra.Command {
 			return err
 		}
 		for _, d := range domains {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\tcertificate %s\t%d in use\n", d.Hostname, domainStateText(d.State), d.Certificate.State, len(d.UsedBy)); err != nil {
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\tcertificate %s\t%d in use\n", d.Hostname, domainStateText(d.State), d.Certificate.State, len(d.UsedBy)+d.UsedByOthers); err != nil {
 				return err
 			}
 		}
@@ -136,7 +136,7 @@ func domainRemoveCommandV1() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if len(domain.UsedBy) > 0 {
+		if len(domain.UsedBy)+domain.UsedByOthers > 0 {
 			return workspaceDomainInUse(domain)
 		}
 		if err := confirmMutation(c, "domain-remove:"+domain.ID, fmt.Sprintf("Remove %s from this workspace? Your DNS records stay; remove them at your provider.", domain.Hostname)); err != nil {
@@ -160,6 +160,9 @@ func workspaceDomainInUse(domain api.WorkspaceDomain) error {
 	uses := make([]string, 0, len(domain.UsedBy))
 	for _, u := range domain.UsedBy {
 		uses = append(uses, fmt.Sprintf("%s (%s %s)", u.Hostname, u.Kind, u.Name))
+	}
+	if domain.UsedByOthers > 0 {
+		uses = append(uses, fmt.Sprintf("%d others you cannot see", domain.UsedByOthers))
 	}
 	return domainRefusal(fmt.Sprintf("%s is used by %s; remove those hostnames first (pb tunnel domain remove <tunnel> <hostname>)", domain.Hostname, strings.Join(uses, ", ")))
 }
@@ -217,6 +220,12 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
+		if len(r.Addresses) > 0 {
+			b.WriteString("    Without ALIAS, ANAME or CNAME flattening at your DNS provider, add these instead:\n")
+			for _, address := range r.Addresses {
+				fmt.Fprintf(&b, "    %s\t%s\t%s\n", r.Name, map[bool]string{true: "AAAA", false: "A"}[strings.Contains(address, ":")], address)
+			}
+		}
 	}
 	fmt.Fprintf(&b, "Certificate: %s", d.Certificate.State)
 	if d.Certificate.ExpiresAt != "" {
@@ -226,10 +235,13 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 	if d.Certificate.Failure != nil {
 		fmt.Fprintf(&b, "  %s\n", d.Certificate.Failure.Message)
 	}
-	if len(d.UsedBy) > 0 {
+	if len(d.UsedBy)+d.UsedByOthers > 0 {
 		b.WriteString("Used by:\n")
 		for _, u := range d.UsedBy {
 			fmt.Fprintf(&b, "  https://%s\t%s %s\n", u.Hostname, u.Kind, u.Name)
+		}
+		if d.UsedByOthers > 0 {
+			fmt.Fprintf(&b, "  %d others you cannot see\n", d.UsedByOthers)
 		}
 	}
 	if note != "" {

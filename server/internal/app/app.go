@@ -57,6 +57,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
@@ -97,6 +98,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -125,6 +127,7 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	store.SetEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	if certificateRuntime == nil && opts.Config.Certificates.Enabled {
 		certificateRuntime, err = newCertificateRuntime(context.Background(), store, opts.Config)
 		if err != nil {
@@ -231,10 +234,7 @@ func New(opts Options) (*App, error) {
 	// Operator credentials and sessions are independent of customer WorkOS identities.
 	deviceAuthService := auth.NewDeviceService(store, auditWriter, opts.Config.CLIAuth, opts.Config.Secrets.SessionKeys)
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
-	var stripeClient billing.StripeClient
-	if opts.Config.Secrets.StripeAPIKey != "" {
-		stripeClient = billing.HTTPStripeClient{BaseURL: opts.Config.Providers.Stripe.BaseURL, APIKey: opts.Config.Secrets.StripeAPIKey, AutomaticTax: opts.Config.Business.StripeTax}
-	}
+	stripeClient := newStripeClient(opts.Config)
 	workspaceBilling := billing.NewWorkspaceService(store, stripeClient, opts.Config.Secrets.EncryptionKey, billing.PortalConfigurations{Personal: opts.Config.Billing.PersonalPortalConfigurationID, Team: opts.Config.Billing.TeamPortalConfigurationID})
 	if err := workspaceBilling.ConfigureTopupMaxQuantity(opts.Config.Billing.TopupMaxQuantity); err != nil {
 		return nil, err
@@ -284,6 +284,16 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure inbox dispatcher: %w", err)
+	}
+	tunnelDispatcher, err := tunneldispatch.New(tunneldispatch.Config{
+		DB:     store,
+		Signer: mintKeys,
+		Issuer: normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
+		Client: helperHTTPClient(store, opts.Config.HTTP.RequestTimeout),
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure tunnel dispatcher: %w", err)
 	}
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
@@ -445,7 +455,6 @@ func New(opts Options) (*App, error) {
 		}, opts.Config.Secrets.EncryptionKey)
 	configRuntimeService := controlplane.NewConfigRuntimeService(store, configLeaseService, opts.Config.ConfigSync)
 	configConflictService := controlplane.NewConfigConflictService(store, configLeaseService, auditWriter)
-	routeService := controlplane.NewRouteService(store, auditWriter)
 	controlDiagnostics := controlplane.NewDiagnosticsService(store)
 	operationRecovery := controlplane.NewOperationRecoveryService(store, auditWriter)
 	workspaceRecovery := billing.NewWorkspaceRecoveryService(store, auditWriter, workspaceBilling)
@@ -565,7 +574,8 @@ func New(opts Options) (*App, error) {
 		previewEdgeVerifier.SetNodeCredentials(nodeCredentials)
 		runtimeAttachmentHandler = &runtimeattachment.Handler{Service: &runtimeattachment.Service{DB: store, Events: machineEventHub, CarrierDown: func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error {
 			return tunnelv1.RefreshHealth(ctx, tx, accountID, tunnelIDs, time.Now().UTC())
-		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository}
+		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository,
+			Attachments: ratelimit.New(opts.Config.RateLimits.MachineCarrierAttachmentPerMinute, opts.Config.RateLimits.MachineCarrierAttachmentBurst, opts.Config.RateLimits.MaxClients), Loops: ratelimit.NewPerHour(1, 1, opts.Config.RateLimits.MaxClients)}
 		if len(trustedLoginOrigins) > 0 {
 			newBrowserService := browseraccess.NewService
 			if opts.Config.Environment != config.EnvironmentProduction {
@@ -804,7 +814,20 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
+	var mcpVerifier httpapi.MCPTokenVerifier
+	var mcpAuthorizer httpapi.MCPAuthorizer
+	var mcpAgents httpapi.MCPAgents
+	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
+		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge,
+			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		mcpAuthorizer, mcpAgents = authorizer, authorizer
+	}
 	router := httpapi.NewRouter(httpapi.Options{
+		MCPVerifier:              mcpVerifier,
+		MCPAuthorizer:            mcpAuthorizer,
+		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
@@ -842,6 +865,7 @@ func New(opts Options) (*App, error) {
 		RuntimeIdentity:          enrollmentService,
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
+		MachineTunnels:           tunnelDispatcher,
 		Workspaces:               workspace.New(store),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,
@@ -858,7 +882,6 @@ func New(opts Options) (*App, error) {
 		ConfigRuntime:            configRuntimeService,
 		MachineLatency:           &machinelatency.Service{DB: store.SQL()},
 		ConfigConflicts:          configConflictService,
-		Routes:                   routeService,
 		Favorites:                favorites.NewService(store),
 		APITokens:                apiTokens,
 		Recipes:                  recipeService,
@@ -1076,6 +1099,9 @@ func New(opts Options) (*App, error) {
 		probe, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		_ = infrastructureService.ReconcileIngress(probe) // failures are logged inside, per node, and back off
+		if err := infrastructureService.ReconcileIngressIPv6(probe); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "managed_ingress_ipv6_check_failed", "error", err)
+		}
 		return nil
 	}), progress))
 	if edgeControlService != nil {
@@ -1202,6 +1228,15 @@ func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enrolle
 }
 
 // moneyService reads Stripe for the operator money page; with no Stripe key it is the unconfigured service.
+// newStripeClient is nil without a key. Only production may charge real cards: anywhere else a live key is refused.
+func newStripeClient(cfg config.Config) billing.StripeClient {
+	if cfg.Secrets.StripeAPIKey == "" {
+		return nil
+	}
+	return billing.HTTPStripeClient{BaseURL: cfg.Providers.Stripe.BaseURL, APIKey: cfg.Secrets.StripeAPIKey,
+		AutomaticTax: cfg.Business.StripeTax, AllowLive: cfg.Environment == config.EnvironmentProduction}
+}
+
 func moneyService(client billing.StripeClient, store *db.DB) *revenue.Service {
 	getter, ok := client.(revenue.Getter)
 	if !ok {

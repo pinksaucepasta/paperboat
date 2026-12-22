@@ -59,7 +59,7 @@ func TestDarwinSocketBindAndConflict(t *testing.T) {
 		return fd
 	}
 	fd := makeSocket()
-	listener, err := bindDarwinSocket(t.Context(), fd, address, "127.100.0.0/16")
+	listener, err := bindDarwinSocket(t.Context(), fd, unix.SOCK_STREAM, address, "127.100.0.0/16")
 	if err != nil {
 		t.Fatal("valid unbound TCP socket rejected", err)
 	}
@@ -71,7 +71,7 @@ func TestDarwinSocketBindAndConflict(t *testing.T) {
 		t.Fatal("original descriptor leaked", err)
 	}
 	conflicting := makeSocket()
-	other, err := bindDarwinSocket(t.Context(), conflicting, address, "127.100.0.0/16")
+	other, err := bindDarwinSocket(t.Context(), conflicting, unix.SOCK_STREAM, address, "127.100.0.0/16")
 	if other != nil {
 		other.Close()
 		t.Fatal("occupied listener accepted")

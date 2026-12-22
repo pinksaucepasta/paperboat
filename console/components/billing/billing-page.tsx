@@ -2,6 +2,7 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import {
@@ -17,6 +18,7 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
+  planFacts,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
 import { PlanActions, Seats, TopUps } from "@/components/billing/billing-sections"
@@ -26,7 +28,7 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { CheckoutConsent } from "@/components/billing/checkout-consent"
+import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -176,13 +178,19 @@ function Plan({
       {resets && resets !== billing.period_end && billing.product_code && (
         <Row label="Bandwidth resets">{time.date(resets, "date")}</Row>
       )}
-      <Row label="Traffic included">{formatAllowance(billing)}</Row>
+      <Row label="Traffic included">
+        {formatAllowance(billing)}
+        {billing.allowance_bytes !== null && (
+          <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
+        )}
+      </Row>
       {billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
           <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="Public TCP tunnels">{formatLimit(billing.limits.public_tcp)}</Row>
+          <Row label="Public UDP tunnels">{formatLimit(billing.limits.public_udp)}</Row>
         </>
       )}
       {!ended && <PlanActions workspace={workspace} billing={billing} />}
@@ -200,8 +208,7 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   const subscribe = billing.granted
   const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
-  const [terms, setTerms] = useShellState<string | null>("billing/billing-page.tsx:terms", null)
-  const [asked, setAsked] = useState(false)
+  const terms = usePurchaseTerms()
   if (products.isPending) return <Skeleton className="h-24 w-full" />
   if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
@@ -231,14 +238,26 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
           product={product}
           canManage={billing.can_manage}
           terms={terms}
-          onMissingTerms={() => setAsked(true)}
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
       ))}
       {billing.can_manage ? (
-        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+        <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
+      )}
+      {workspace.kind === "personal" && (
+        <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
+          <span className="flex flex-col gap-1">
+            <span className="font-medium">Teams</span>
+            <span className="text-muted-foreground">
+              Work on shared machines together, with a role for each member. Billed per seat.
+            </span>
+          </span>
+          <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
+            Create team
+          </Button>
+        </div>
       )}
     </Section>
   )
@@ -249,14 +268,12 @@ function PlanOffer({
   product,
   canManage,
   terms,
-  onMissingTerms,
   verb,
 }: {
   workspace: Workspace
   product: BillingProduct
   canManage: boolean
-  terms: string | null
-  onMissingTerms: () => void
+  terms: string | undefined
   verb: string
 }) {
   const queryClient = useQueryClient()
@@ -285,11 +302,13 @@ function PlanOffer({
             {formatPrice(product)}/{product.interval}
             {seat}
           </span>
+          <ul className="flex flex-col gap-0.5 pt-1 text-muted-foreground" aria-label={`What ${planName(product)} includes`}>
+            {planFacts(product).map((fact) => (
+              <li key={fact}>{fact}</li>
+            ))}
+          </ul>
         </span>
-        <Button
-          disabled={!canManage || checkout.isPending}
-          onClick={() => (terms === null ? onMissingTerms() : checkout.mutate())}
-        >
+        <Button disabled={!canManage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
           {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
           {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
         </Button>
@@ -347,9 +366,11 @@ function BillingSkeleton() {
           "Previews & tunnels",
           "Browser terminals",
           "Public TCP tunnels",
+          "Public UDP tunnels",
         ].map((label) => (
           <Row key={label} label={label}>
             {value("w-24")}
+            {label === "Traffic included" && <Skeleton className="my-1 ml-auto h-2.5 w-64 max-w-full" />}
           </Row>
         ))}
         <Row label="Billing period">{button("w-40")}</Row>

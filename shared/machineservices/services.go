@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Service kinds: one of the machine's own ports, a LAN host (+ ports) reached through the machine, or a LAN range.
@@ -60,7 +60,7 @@ type SubnetHostAdd struct {
 	IP string `json:"ip"`
 }
 
-// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, and ports ("22" or "8000-8100") to add
+// ServiceChange is the body of PATCH /v1/services/{service_id}: a new name, and ports ("22", "8000-8100" or "53/udp") to add
 // to or remove from a host or subnet service. At least one is set.
 type ServiceChange struct {
 	Name        string   `json:"name,omitempty"`
@@ -85,7 +85,7 @@ type Service struct {
 	Scope  string `json:"scope"`
 	Port   int    `json:"port,omitempty"`
 	Target string `json:"target,omitempty"`
-	// Ports of a host or subnet service ("22,80,8000-8100"); empty until known.
+	// Ports of a host or subnet service ("22,80,8000-8100,53/udp"); empty until known.
 	Ports string `json:"ports,omitempty"`
 	// PortsChecking: the publishing machine is checking the host's common ports; found ones join Ports.
 	PortsChecking bool   `json:"ports_checking"`
@@ -181,7 +181,9 @@ type ProbeReport struct {
 	// Target is the probed target, telling a subnet's hosts apart.
 	Target    string `json:"target"`
 	OpenPorts []int  `json:"open_ports"`
-	Error     string `json:"error,omitempty"`
+	// OpenUDPPorts are the ports whose protocol the host answered (DNS, NTP).
+	OpenUDPPorts []int  `json:"open_udp_ports"`
+	Error        string `json:"error,omitempty"`
 }
 
 // LANRequests is what a machine fetches from /v1/runtime-lan-requests when its lan_requests topic moves: a pending
@@ -193,7 +195,7 @@ type LANRequests struct {
 	Wakes     []WakeRequest     `json:"wakes"`
 }
 
-// ProbeRequest asks the publishing machine to try TCP connects to a fixed short list of common ports on Target (one
+// ProbeRequest asks the publishing machine to try a fixed short list of common TCP and UDP ports on Target (one
 // host, never a range) and report the open ones with the same RequestedAt.
 type ProbeRequest struct {
 	ServiceID   string    `json:"service_id"`
@@ -284,7 +286,7 @@ func CanonicalSubnet(s string) (string, error) {
 }
 
 // CanonicalPorts checks a host or subnet service's port set and returns its canonical form: sorted, merged ports
-// and ranges like "22,80,8000-8100", at most MaxPortRanges ranges and MaxServicePorts ports (one listener each on
+// and ranges like "22,80,8000-8100,53/udp" (TCP ports first, then UDP ones), at most MaxPortRanges ranges and MaxServicePorts ports (one listener each on
 // the viewer). "" is no ports yet. There is no "all": every port of a service is known.
 func CanonicalPorts(s string) (string, error) {
 	spans, e := parsePorts(s)
@@ -320,15 +322,15 @@ func RemovePorts(set, remove string) (string, error) {
 	for _, c := range cut {
 		var kept []portSpan
 		for _, sp := range spans {
-			if c.hi < sp.lo || c.lo > sp.hi {
+			if c.udp != sp.udp || c.hi < sp.lo || c.lo > sp.hi {
 				kept = append(kept, sp)
 				continue
 			}
 			if sp.lo < c.lo {
-				kept = append(kept, portSpan{sp.lo, c.lo - 1})
+				kept = append(kept, portSpan{sp.udp, sp.lo, c.lo - 1})
 			}
 			if sp.hi > c.hi {
-				kept = append(kept, portSpan{c.hi + 1, sp.hi})
+				kept = append(kept, portSpan{sp.udp, c.hi + 1, sp.hi})
 			}
 		}
 		spans = kept
@@ -336,7 +338,12 @@ func RemovePorts(set, remove string) (string, error) {
 	return formatPorts(spans)
 }
 
-type portSpan struct{ lo, hi int }
+type portSpan struct {
+	udp    bool
+	lo, hi int
+}
+
+const udpSuffix = "/" + UDP
 
 func parsePorts(s string) ([]portSpan, error) {
 	if s == "" {
@@ -347,6 +354,7 @@ func parsePorts(s string) ([]portSpan, error) {
 	}
 	var spans []portSpan
 	for _, part := range strings.Split(s, ",") {
+		part, udp := strings.CutSuffix(part, udpSuffix)
 		lo, hi, ok := strings.Cut(part, "-")
 		a, aok := portNumber(lo)
 		b, bok := a, aok
@@ -356,7 +364,7 @@ func parsePorts(s string) ([]portSpan, error) {
 		if !aok || !bok || a > b {
 			return nil, ErrInvalid
 		}
-		spans = append(spans, portSpan{a, b})
+		spans = append(spans, portSpan{udp, a, b})
 	}
 	return spans, nil
 }
@@ -365,11 +373,19 @@ func formatPorts(spans []portSpan) (string, error) {
 	if len(spans) == 0 {
 		return "", nil
 	}
-	slices.SortFunc(spans, func(x, y portSpan) int { return x.lo - y.lo })
+	slices.SortFunc(spans, func(x, y portSpan) int {
+		if x.udp != y.udp {
+			if y.udp {
+				return -1
+			}
+			return 1
+		}
+		return x.lo - y.lo
+	})
 	merged := []portSpan{spans[0]}
 	for _, sp := range spans[1:] {
 		last := &merged[len(merged)-1]
-		if sp.lo <= last.hi+1 {
+		if sp.udp == last.udp && sp.lo <= last.hi+1 {
 			last.hi = max(last.hi, sp.hi)
 			continue
 		}
@@ -382,6 +398,9 @@ func formatPorts(spans []portSpan) (string, error) {
 		out[i] = strconv.Itoa(sp.lo)
 		if sp.hi != sp.lo {
 			out[i] += "-" + strconv.Itoa(sp.hi)
+		}
+		if sp.udp {
+			out[i] += udpSuffix
 		}
 	}
 	if len(merged) > MaxPortRanges || count > MaxServicePorts {
@@ -505,10 +524,32 @@ var WebPorts = []int{80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 90
 // WebPortTLS reports whether a web port speaks HTTPS by convention.
 func WebPortTLS(port int) bool { return port == 443 || port == 5001 || port == 8443 }
 
-// HasPort reports whether a canonical port set ("22,80-81"; "" is none yet) includes port.
+// SplitPorts returns the TCP and the UDP ports of a canonical port set, both without a protocol.
+func SplitPorts(set string) (tcp, udp string) {
+	var parts [2][]string
+	for _, part := range strings.Split(set, ",") {
+		if number, isUDP := strings.CutSuffix(part, udpSuffix); isUDP {
+			parts[1] = append(parts[1], number)
+		} else {
+			parts[0] = append(parts[0], part)
+		}
+	}
+	return strings.Join(parts[0], ","), strings.Join(parts[1], ",")
+}
+
+// UDPPorts writes ports as a UDP port set.
+func UDPPorts(ports []int) string {
+	out := make([]string, len(ports))
+	for i, port := range ports {
+		out[i] = strconv.Itoa(port) + udpSuffix
+	}
+	return strings.Join(out, ",")
+}
+
+// HasPort reports whether a canonical port set ("22,80-81"; "" is none yet) includes the TCP port.
 func HasPort(set string, port int) bool {
 	spans, err := parsePorts(set)
-	return err == nil && slices.ContainsFunc(spans, func(s portSpan) bool { return port >= s.lo && port <= s.hi })
+	return err == nil && slices.ContainsFunc(spans, func(s portSpan) bool { return !s.udp && port >= s.lo && port <= s.hi })
 }
 
 // DefaultWebPort is the port a service's bare name (<service>.<machine>) opens: its first web port, else 80.
@@ -521,7 +562,7 @@ func DefaultWebPort(set string) int {
 	return 80
 }
 
-var mdnsType = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
+var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).
@@ -529,10 +570,10 @@ func ValidateDiscoveryReport(in DiscoveryReport) (DiscoveryReport, error) {
 	if in.Probe != nil {
 		p := in.Probe
 		if !in.RequestedAt.IsZero() || in.Items != nil || in.Error != "" || p.ServiceID == "" || len(p.ServiceID) > 64 || p.Target == "" || len(p.Target) > maxNameHint || p.RequestedAt.IsZero() ||
-			len(p.OpenPorts) > maxProbePorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts) > 0) {
+			len(p.OpenPorts) > maxProbePorts || len(p.OpenUDPPorts) > maxProbePorts || len(p.Error) > maxReportError || !printable(p.Error) || (p.Error != "" && len(p.OpenPorts)+len(p.OpenUDPPorts) > 0) {
 			return in, ErrInvalid
 		}
-		for _, port := range p.OpenPorts {
+		for _, port := range slices.Concat(p.OpenPorts, p.OpenUDPPorts) {
 			if port < 1 || port > 65535 {
 				return in, ErrInvalid
 			}

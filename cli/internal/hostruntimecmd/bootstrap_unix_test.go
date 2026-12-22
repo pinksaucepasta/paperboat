@@ -209,7 +209,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	if err := restartEnrolledHost(t.Context(), stateRoot); err != nil {
 		t.Fatal(err)
 	}
-	// OpOnline: a new enrollment ends `pb service stop` (S5: a stopped, revoked machine signs in again).
+	// OpOnline: a new enrollment ends `pb daemon stop` (S5: a stopped, revoked machine signs in again).
 	if strings.Join(ops, ",") != string(adminapi.OpRestartHost+","+adminapi.OpOnline+","+adminapi.OpStatus+","+adminapi.OpStatus) {
 		t.Fatalf("ops = %v", ops)
 	}
