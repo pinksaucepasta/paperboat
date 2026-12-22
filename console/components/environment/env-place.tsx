@@ -126,7 +126,7 @@ export function PlaceField({
         )}
         {others.length > 0 && <ToggleGroupItem value="vault">Vault</ToggleGroupItem>}
       </ToggleGroup>
-      {kind === "machine" && <MachinePicker value={choice.machineId} onChange={choice.setMachineId} />}
+      {kind === "machine" && <MachinePicker field value={choice.machineId} onChange={choice.setMachineId} />}
       {kind === "vault" && (
         <ToggleGroup
           aria-label="Vault"

@@ -184,7 +184,7 @@ export function PublishDialog({
           {needsMachine && !fixed && (
             <Field className="gap-1.5" data-invalid={Boolean(denied)}>
               <FieldLabel>{kind === "port" && !browse ? "Machine" : "Through"}</FieldLabel>
-              <MachinePicker value={machineId} onChange={setMachineId} />
+              <MachinePicker field value={machineId} onChange={setMachineId} />
               {denied && <FieldError>{denied}</FieldError>}
             </Field>
           )}
