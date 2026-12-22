@@ -15,8 +15,13 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 
 /** Marks the dots on screen and the text nearest to each; returns their names and what they are beside. */
 const findDots = () => {
+  const layer = (element) => element?.closest('[data-slot$="-content"], [data-slot$="-overlay"], [role="dialog"]') ?? null
+  const inSight = (dot) => {
+    const { left, top } = dot.getBoundingClientRect()
+    return layer(document.elementFromPoint(left + 4, top + 4)) === layer(dot)
+  }
   window.dots = [...document.querySelectorAll("span.size-2.rounded-full")]
-    .filter((dot) => dot.checkVisibility({ visibilityProperty: true }) && dot.getBoundingClientRect().width === 8 && !dot.closest("[inert]"))
+    .filter((dot) => dot.checkVisibility({ visibilityProperty: true }) && dot.getBoundingClientRect().width === 8 && !dot.closest("[inert]") && inSight(dot))
     .flatMap((dot) => {
       const box = dot.getBoundingClientRect()
       let row = dot.parentElement

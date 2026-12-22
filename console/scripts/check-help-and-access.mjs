@@ -50,7 +50,11 @@ async function run(name, options, workspace = "personal") {
     const links = await page.getByRole("menuitem").evaluateAll((list) => list.map((item) => `${item.textContent.trim()} ${item.href}`))
     return (links[0]?.startsWith("Docs http") && links[1]?.startsWith("Support mailto:")) || JSON.stringify(links)
   })
-  if (phone) await page.reload()
+  if (phone) {
+    await page.reload()
+    await page.getByText("homelab").filter({ visible: true }).first().waitFor()
+    await page.waitForLoadState("networkidle").catch(() => {})
+  }
   for (const word of ["docs", "support", "api tokens"])
     await step(`⌘K finds "${word}"`, async () => {
       await page.keyboard.press("Control+k")

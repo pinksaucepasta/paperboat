@@ -54,7 +54,7 @@ async function run(name, options) {
   }
 
   await page.goto(`${origin}/terminals/term_1`)
-  await page.getByText("api server").first().waitFor()
+  await page.getByRole("tab", { name: "api server" }).waitFor()
   await page.locator(".terminal-host textarea").first().waitFor({ state: "attached" })
   await step("the strip is under the breadcrumb", async () => {
     const [bar, strip] = await Promise.all([page.locator("header").first().boundingBox(), page.getByRole("tablist").boundingBox()])
