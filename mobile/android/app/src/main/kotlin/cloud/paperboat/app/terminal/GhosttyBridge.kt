@@ -34,6 +34,9 @@ internal object GhosttyBridge {
     cellHeight: Int
   ): ByteArray
 
+  /** The machine runs Windows: a resize leaves the scrollback alone, as ConPTY does. */
+  @JvmStatic external fun nativeSetConpty(handle: Long)
+
   @JvmStatic external fun nativeScroll(handle: Long, rows: Int)
 
   @JvmStatic

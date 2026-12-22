@@ -170,6 +170,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                     // Output may already be arriving (it lands in the model); typed keys go to the core from now on.
                     val handle = (it as Map<*, *>)["handle"] as String
                     TerminalRegistry.model(handle).sink = CoreHolder.sinkFor(handle)
+                    if (it["platform"] == "windows") TerminalRegistry.model(handle).useConpty()
                 }
                 "terminal.close", "terminal.end" -> parse(core().call(method, JSONObject(args.mapKeys { it.key.toString() }).toString())).also {
                     TerminalRegistry.remove(args["handle"] as String)

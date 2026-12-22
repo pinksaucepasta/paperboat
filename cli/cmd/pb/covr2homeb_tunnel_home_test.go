@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -32,90 +31,6 @@ func covR2HomeBAssertIDs(t *testing.T, what string, items []selector.Item, want 
 	if got := covR2HomeBIDs(items); !slices.Equal(got, want) {
 		t.Errorf("%s ids = %v, want %v", what, got, want)
 	}
-}
-
-type covR2HomeBStep struct {
-	pick string
-	err  error
-}
-
-type covR2HomeBChooser struct {
-	t      *testing.T
-	steps  []covR2HomeBStep
-	pos    int
-	offers [][]selector.Item
-	titles []string
-}
-
-func (c *covR2HomeBChooser) choose(_ *cobra.Command, title string, items []selector.Item) (selector.Item, error) {
-	c.titles = append(c.titles, title)
-	c.offers = append(c.offers, append([]selector.Item(nil), items...))
-	if c.pos >= len(c.steps) {
-		c.t.Errorf("unexpected choose %q with ids %v", title, covR2HomeBIDs(items))
-		return selector.Item{}, selector.ErrCanceled
-	}
-	step := c.steps[c.pos]
-	c.pos++
-	if step.err != nil {
-		return selector.Item{}, step.err
-	}
-	for _, item := range items {
-		if item.ID == step.pick {
-			return item, nil
-		}
-	}
-	c.t.Errorf("choose %q: scripted pick %q not offered in %v", title, step.pick, covR2HomeBIDs(items))
-	return selector.Item{}, selector.ErrCanceled
-}
-
-type covR2HomeBConfirmer struct {
-	t       *testing.T
-	answers []bool
-	pos     int
-	titles  []string
-	descs   []string
-}
-
-func (c *covR2HomeBConfirmer) confirm(opts prompt.ConfirmOptions) (bool, error) {
-	c.titles = append(c.titles, opts.Title)
-	c.descs = append(c.descs, opts.Description)
-	if c.pos >= len(c.answers) {
-		c.t.Errorf("unexpected confirm %q", opts.Title)
-		return false, prompt.ErrCanceled
-	}
-	answer := c.answers[c.pos]
-	c.pos++
-	return answer, nil
-}
-
-type covR2HomeBExec struct {
-	args       []string
-	wait       bool
-	confirming any
-}
-
-type covR2HomeBShown struct {
-	title   string
-	content string
-}
-
-type covR2HomeBRecorder struct {
-	mu      sync.Mutex
-	execs   []covR2HomeBExec
-	shown   []covR2HomeBShown
-	cursors []string
-}
-
-func (r *covR2HomeBRecorder) recordCursor(cursor string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.cursors = append(r.cursors, cursor)
-}
-
-func (r *covR2HomeBRecorder) snapshotCursors() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]string(nil), r.cursors...)
 }
 
 func covR2HomeBWriteData(w http.ResponseWriter, value any) {
@@ -146,45 +61,6 @@ func covR2HomeBRoute() api.TunnelRoute {
 		Generation:           2,
 		ETag:                 `"route:route_1:2"`,
 	}
-}
-
-// covR2HomeBContext wires the scripted home seams (choose/confirm/loading/showText/newRoot)
-// plus, when client is non-nil, the tunnel client seam.
-func covR2HomeBContext(t *testing.T, chooser *covR2HomeBChooser, confirmer *covR2HomeBConfirmer, rec *covR2HomeBRecorder, client *api.Client) context.Context {
-	t.Helper()
-	ctx := withHomeDependencies(t.Context(), func(d *homeDependencies) {
-		d.choose = chooser.choose
-		d.confirm = confirmer.confirm
-		d.loading = func(command *cobra.Command, _ string, _ string, work func(context.Context) error) error {
-			return work(command.Context())
-		}
-		d.showText = func(_ *cobra.Command, title, content string) error {
-			rec.shown = append(rec.shown, covR2HomeBShown{title: title, content: content})
-			return nil
-		}
-		d.newRoot = func() *cobra.Command {
-			root := &cobra.Command{Use: "pb", SilenceErrors: true, SilenceUsage: true}
-			root.PersistentFlags().Bool("no-customization", false, "")
-			tunnelCmd := &cobra.Command{Use: "tunnel", SilenceErrors: true, SilenceUsage: true, RunE: func(c *cobra.Command, args []string) error {
-				wait, _ := c.Flags().GetBool("wait")
-				rec.execs = append(rec.execs, covR2HomeBExec{
-					args:       append([]string{"tunnel"}, args...),
-					wait:       wait,
-					confirming: c.Context().Value(homeInteractiveConfirmation{}),
-				})
-				return nil
-			}}
-			tunnelCmd.Flags().Bool("wait", false, "")
-			root.AddCommand(tunnelCmd)
-			return root
-		}
-	})
-	if client != nil {
-		ctx = withTunnelDependencies(ctx, func(d *tunnelDependencies) {
-			d.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
-		})
-	}
-	return ctx
 }
 
 func covR2HomeBCommand(ctx context.Context) *cobra.Command {

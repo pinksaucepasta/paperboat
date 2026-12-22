@@ -455,7 +455,6 @@ func New(opts Options) (*App, error) {
 		}, opts.Config.Secrets.EncryptionKey)
 	configRuntimeService := controlplane.NewConfigRuntimeService(store, configLeaseService, opts.Config.ConfigSync)
 	configConflictService := controlplane.NewConfigConflictService(store, configLeaseService, auditWriter)
-	routeService := controlplane.NewRouteService(store, auditWriter)
 	controlDiagnostics := controlplane.NewDiagnosticsService(store)
 	operationRecovery := controlplane.NewOperationRecoveryService(store, auditWriter)
 	workspaceRecovery := billing.NewWorkspaceRecoveryService(store, auditWriter, workspaceBilling)
@@ -882,7 +881,6 @@ func New(opts Options) (*App, error) {
 		ConfigRuntime:            configRuntimeService,
 		MachineLatency:           &machinelatency.Service{DB: store.SQL()},
 		ConfigConflicts:          configConflictService,
-		Routes:                   routeService,
 		Favorites:                favorites.NewService(store),
 		APITokens:                apiTokens,
 		Recipes:                  recipeService,

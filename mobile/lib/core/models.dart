@@ -169,6 +169,7 @@ class Machine {
     this.filesBlocked = Blocked.none,
     this.shared = false,
     this.services = const [],
+    this.udpPorts = const [],
     this.lanServices = const [],
     this.architecture,
     this.version,
@@ -200,6 +201,10 @@ class Machine {
     shared: j['shared'] == true,
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
+    udpPorts: [
+      for (final p in j['udpPorts'] is List ? j['udpPorts'] as List : const [])
+        if (p is int) p,
     ],
     lanServices: [
       for (final s in asJsonList(j['lanServices'])) LanService.fromJson(s),
@@ -256,6 +261,9 @@ class Machine {
   /// Published ports, by port.
   final List<MachineService> services;
 
+  /// Its own UDP ports, reached at [address].
+  final List<int> udpPorts;
+
   /// What it publishes from its network.
   final List<LanService> lanServices;
 
@@ -268,6 +276,12 @@ class Machine {
   final DateTime? enrolledAt;
   final String? publicIdentityKey;
   final List<String> tags;
+
+  /// Where other apps reach its UDP ports.
+  List<String> get udpAddresses => [
+    if (address != null)
+      for (final p in udpPorts) '$address:$p',
+  ];
 
   /// A terminal can be opened now.
   bool get terminalReady => online && canTerminal;

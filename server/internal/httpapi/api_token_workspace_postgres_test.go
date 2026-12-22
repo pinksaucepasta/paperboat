@@ -193,6 +193,25 @@ func TestAnUnscopedAPITokenStaysInItsWorkspace(t *testing.T) {
 	}
 }
 
+// A recipe's token outlives an API token: neither the token nor a pb session made from it makes, changes or rotates one.
+// Revoking gets past that check (here to a recipe that does not exist).
+func TestAnAPITokenMakesNoRecipePostgres(t *testing.T) {
+	f := newTokenWorkspaceFixture(t)
+	for _, scope := range []workspace.Scope{{ID: "personal"}, {ID: f.teams[0], TeamID: f.teams[0]}} {
+		recipes := "/v1/workspaces/" + scope.ID + "/recipes"
+		for name, bearer := range f.credentials(t, scope) {
+			for _, route := range [][2]string{{http.MethodPost, recipes}, {http.MethodPut, recipes + "/ci"}, {http.MethodPost, recipes + "/ci/rotate"}} {
+				if status, code, body := f.do(t, route[0], route[1], bearer, `{}`); status != http.StatusForbidden || code != "forbidden" || !strings.Contains(body, "Sign in to do it") {
+					t.Errorf("%s: %s %s = %d %s", name, route[0], route[1], status, body)
+				}
+			}
+			if status, _, body := f.do(t, http.MethodPost, recipes+"/ci/revoke", bearer, `{}`); status == http.StatusOK || strings.Contains(body, "API tokens cannot") {
+				t.Errorf("%s: revoke = %d %s", name, status, body)
+			}
+		}
+	}
+}
+
 // An id of another workspace of its creator answers an unscoped API token, and a pb session made from it, like one that
 // does not exist, on every kind of thing a path names.
 func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {

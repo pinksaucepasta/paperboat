@@ -154,7 +154,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	c.terminals[t.handle] = t
 	c.mu.Unlock()
 	go t.run(s)
-	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name}, nil
+	return map[string]any{"handle": t.handle, "sessionId": sessionID, "sessionName": name, "platform": machine.Platform}, nil
 }
 
 func (c *Core) withTerminal(handle string, do func(*terminal) error) error {

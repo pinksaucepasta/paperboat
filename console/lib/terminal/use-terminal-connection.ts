@@ -6,7 +6,7 @@ import { WTerm } from "@wterm/dom"
 import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
-import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
+import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 import type { components } from "@/lib/api-schema"
@@ -620,11 +620,14 @@ export function useTerminalConnection({
       try {
         const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
         const newCore = () =>
-          cores({
-            scrollbackLimit: 65536,
-            foregroundColor: themeRef.current.foreground,
-            backgroundColor: themeRef.current.background,
-          })
+          resizeAsConpty(
+            cores({
+              scrollbackLimit: 65536,
+              foregroundColor: themeRef.current.foreground,
+              backgroundColor: themeRef.current.background,
+            }),
+            () => targetPlatformRef.current === "windows",
+          )
         newCoreRef.current = newCore
         core = newCore()
         if (disposed) {

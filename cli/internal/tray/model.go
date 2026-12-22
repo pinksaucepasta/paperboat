@@ -173,7 +173,11 @@ func Build(s State) Menu {
 		add(Item{Title: status, Disabled: true})
 	}
 	for _, line := range healthLines(s) {
-		add(Item{Title: line, Disabled: true})
+		item := Item{Title: shorten(line, maxHealthLine), Disabled: true}
+		if item.Title != line {
+			item.Tooltip = line
+		}
+		add(item)
 	}
 	if warning := exitWarning(s); warning.Title != "" {
 		add(warning)
@@ -256,6 +260,9 @@ func hasError(snapshot localapi.Snapshot) bool {
 	}
 	return false
 }
+
+// maxHealthLine keeps the menu narrow: a native menu grows as wide as its longest row.
+const maxHealthLine = 52
 
 // healthLines are the daemon's own health titles (at most three, the rest counted), shown under the headline.
 func healthLines(s State) []string {

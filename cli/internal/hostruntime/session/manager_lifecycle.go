@@ -3,8 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"runtime"
 
-	xterm "github.com/gitpod-io/xterm-go"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -252,7 +252,7 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 	}
 	_, generation := session.lifecycle.Snapshot()
 	session.inputs.SetGeneration(generation)
-	session.screen = xterm.New(xterm.WithCols(int(session.command.Dimensions.Columns)), xterm.WithRows(int(session.command.Dimensions.Rows)), xterm.WithScrollback(browserScreenScrollbackLines))
+	session.screen = newScreen(session.command.Dimensions, runtime.GOOS)
 	session.continuation.reset()
 	session.process, session.exit = process, nil
 	session.identification = identificationTracker{}

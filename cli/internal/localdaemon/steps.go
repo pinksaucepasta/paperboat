@@ -21,10 +21,10 @@ const (
 )
 
 var stepTitles = map[string]string{
-	StepRegisterNetwork: "Registering this computer with the Paperboat network",
-	StepPeerAuthority:   "Verifying the peer network configuration",
-	StepMachineServices: "Reading the services your machines announce for the browser",
-	StepRecipe:          "Applying this machine's recipe (preview, tunnel, config, ENV)",
+	StepRegisterNetwork: "This computer isn't registered with the network yet",
+	StepPeerAuthority:   "The network configuration isn't verified yet",
+	StepMachineServices: "Services on your machines may be out of date",
+	StepRecipe:          "This machine's recipe isn't applied yet",
 }
 
 const stepRecovery = "Paperboat retries this on its own. If it keeps failing, check this computer's network and that the Paperboat server is reachable."
@@ -56,15 +56,16 @@ func applySteps(snapshot *localapi.Snapshot, steps *health.Registry) {
 		state := capabilities[name]
 		title := stepTitles[name]
 		if title == "" {
-			title = "Daemon step " + name
+			title = "Daemon step " + name + " failed"
 		}
-		title += " failed: " + state.Reason
+		// The title is one short line (the menu bar app shows it); the cause and the next try are in the recovery.
+		cause := "Cause: " + state.Reason
 		if state.RetryAfterMs > 0 {
-			title += "; retrying in " + (time.Duration(state.RetryAfterMs) * time.Millisecond).Round(time.Second).String()
+			cause += "; retrying in " + (time.Duration(state.RetryAfterMs) * time.Millisecond).Round(time.Second).String()
 		}
-		if len(title) > 512 {
-			title = strings.ToValidUTF8(title[:509], "") + "..."
+		if len(cause) > 256 {
+			cause = strings.ToValidUTF8(cause[:253], "") + "..."
 		}
-		snapshot.Health = append(snapshot.Health, localapi.HealthItem{Code: name, ETag: name, Severity: "error", Title: title, Recovery: stepRecovery})
+		snapshot.Health = append(snapshot.Health, localapi.HealthItem{Code: name, ETag: name, Severity: "error", Title: title, Recovery: cause + ". " + stepRecovery})
 	}
 }

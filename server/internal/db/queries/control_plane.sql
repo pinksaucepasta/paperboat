@@ -1064,9 +1064,6 @@ SET desired_revision = desired_revision + 1, applied_revision = 0, applied_node_
     applied_generation = NULL, version = version + 1, updated_at = sqlc.arg(now)
 WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached','replacing');
 
--- name: GetControlRouteForUpdate :one
-SELECT * FROM control_routes WHERE id = $1 FOR UPDATE;
-
 -- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 -- This is a complete desired snapshot for one edge process.  A missing row is
 -- therefore an explicit authorization absence, while a failed query must
@@ -1264,26 +1261,6 @@ RETURNING *;
 -- name: CreateControlRoute :one
 INSERT INTO control_routes (id, environment_id, connector_id, kind, public_host, target_host, target_port)
 VALUES (sqlc.arg(id), sqlc.arg(environment_id), sqlc.arg(connector_id), sqlc.arg(kind), sqlc.arg(public_host), sqlc.arg(target_host), sqlc.arg(target_port))
-RETURNING *;
-
--- name: ReserveControlRouteOperation :one
-INSERT INTO control_route_operations (operation_key, operation_type, request_hash, route_id, result_revision)
-VALUES (sqlc.arg(operation_key), sqlc.arg(operation_type), sqlc.arg(request_hash), sqlc.arg(route_id), sqlc.narg(result_revision))
-ON CONFLICT (operation_key) DO UPDATE SET operation_key = EXCLUDED.operation_key
-RETURNING *;
-
--- name: GetControlRouteOperation :one
-SELECT * FROM control_route_operations WHERE operation_key = $1;
-
--- name: SetControlRouteOperationResult :execrows
-UPDATE control_route_operations SET result_revision = sqlc.arg(result_revision), result = sqlc.arg(result)::jsonb
-WHERE operation_key = sqlc.arg(operation_key) AND result_revision IS NULL;
-
--- name: AdvanceControlRouteRevision :one
-UPDATE control_routes
-SET desired_revision = desired_revision + 1, desired_state = sqlc.arg(desired_state),
-    drain_deadline = sqlc.narg(drain_deadline), version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_revision = sqlc.arg(expected_revision)
 RETURNING *;
 
 -- name: ApplyControlRouteObservation :one
