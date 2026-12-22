@@ -436,7 +436,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		 OR (coalesce(a.terminal_role,'owner')='owner' AND a.team_id IS NOT NULL AND NOT ('private_access'=ANY(a.capabilities)) AND NOT EXISTS(
 		  SELECT 1 FROM unnest(a.capabilities) capability
 		  WHERE NOT paperboat.team_machine_capability_allowed(a.user_id,a.team_id,a.user_machine_id,capability))))
-		ORDER BY (a.id=ANY($4::text[])) DESC, (a.expires_at>$3) DESC, a.expires_at DESC, a.id LIMIT 257`, in.UserID, in.EndpointID, now, live["machine_access"])
+		-- Within the bound every client's newest session comes first, so one client's many cannot push out another's.
+		ORDER BY (a.id=ANY($4::text[])) DESC, (a.expires_at>$3) DESC, row_number() OVER (PARTITION BY a.cli_client_session_id ORDER BY a.expires_at DESC, a.id), a.expires_at DESC, a.id LIMIT 257`, in.UserID, in.EndpointID, now, live["machine_access"])
 	if err != nil {
 		return nil, err
 	}
