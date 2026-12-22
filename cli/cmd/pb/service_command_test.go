@@ -135,8 +135,8 @@ func TestCanonicalPorts(t *testing.T) {
 		port int
 		in   bool
 	}{{"", 9, false}, {"22,80-81", 81, true}, {"22,80-81", 82, false}, {"22", 22, true}} {
-		if portSetHas(tc.set, tc.port) != tc.in {
-			t.Errorf("portSetHas(%q, %d) != %v", tc.set, tc.port, tc.in)
+		if wire.HasPort(tc.set, tc.port) != tc.in {
+			t.Errorf("HasPort(%q, %d) != %v", tc.set, tc.port, tc.in)
 		}
 	}
 }

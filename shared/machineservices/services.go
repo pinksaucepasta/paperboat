@@ -503,6 +503,22 @@ var WebPorts = []int{80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 90
 // WebPortTLS reports whether a web port speaks HTTPS by convention.
 func WebPortTLS(port int) bool { return port == 443 || port == 5001 || port == 8443 }
 
+// HasPort reports whether a canonical port set ("22,80-81"; "" is none yet) includes port.
+func HasPort(set string, port int) bool {
+	spans, err := parsePorts(set)
+	return err == nil && slices.ContainsFunc(spans, func(s portSpan) bool { return port >= s.lo && port <= s.hi })
+}
+
+// DefaultWebPort is the port a service's bare name (<service>.<machine>) opens: its first web port, else 80.
+func DefaultWebPort(set string) int {
+	for _, port := range WebPorts {
+		if HasPort(set, port) {
+			return port
+		}
+	}
+	return 80
+}
+
 var mdnsType = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in

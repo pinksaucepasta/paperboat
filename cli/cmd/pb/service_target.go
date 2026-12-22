@@ -64,12 +64,12 @@ var serviceClients = []struct {
 func connectLines(address, ports string) []string {
 	var lines []string
 	for _, client := range serviceClients {
-		if portSetHas(ports, client.port) {
+		if wire.HasPort(ports, client.port) {
 			lines = append(lines, strings.ReplaceAll(client.command, "%a", address))
 		}
 	}
 	for _, port := range wire.WebPorts {
-		if portSetHas(ports, port) {
+		if wire.HasPort(ports, port) {
 			scheme := "http"
 			if wire.WebPortTLS(port) {
 				scheme = "https"
@@ -78,22 +78,6 @@ func connectLines(address, ports string) []string {
 		}
 	}
 	return lines
-}
-
-// portSetHas reports whether a canonical port set ("22,80-81"; "" is none yet) includes port.
-func portSetHas(set string, port int) bool {
-	for item := range strings.SplitSeq(set, ",") {
-		low, high, found := strings.Cut(item, "-")
-		first, _ := strconv.Atoi(low)
-		last := first
-		if found {
-			last, _ = strconv.Atoi(high)
-		}
-		if first > 0 && port >= first && port <= last {
-			return true
-		}
-	}
-	return false
 }
 
 // defaultServiceName is the name published without --name: what the host announced, else one made of the target.

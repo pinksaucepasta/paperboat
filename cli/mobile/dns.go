@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -120,10 +121,17 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	return reply(header, &question, dnsmessage.RCodeSuccess, domain, &addr)
 }
 
-// lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, "<x>.<alias>" the gateway.
+// lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, a published LAN host its own
+// address, any other "<x>.<alias>" the gateway.
 func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bool) {
 	if labels == "" {
 		return vpnGateway, true
+	}
+	if addr, ok := d.core.inventory.lanNamed(labels + "." + d.core.inventory.localDomain()); ok {
+		return addr, true
+	}
+	if ip, machine, ok := lanaddr.CutHostLabels(labels); ok {
+		return d.core.useSubnetHost(ctx, ip, machine)
 	}
 	alias, deeper := labels, false
 	if i := strings.LastIndexByte(labels, '.'); i >= 0 {

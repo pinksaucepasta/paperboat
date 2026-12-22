@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -128,16 +127,6 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 	return conflicted, nil
 }
 
-// defaultWebPort is the port a service's bare name (<service>.<machine>) opens: its first web port, else 80.
-func defaultWebPort(set portSet) int {
-	for _, port := range set.ports(maxServicePorts) {
-		if slices.Contains(wire.WebPorts, port) {
-			return port
-		}
-	}
-	return 80
-}
-
 // addServiceBrowserRoutesLocked routes each service's name through the browser gateway: <service>.<machine> at its
 // default web port and <port>.<service>.<machine> at any port (splitdns.ResolveBrowserRoute), dialed with
 // DialService. c.mu held.
@@ -150,7 +139,7 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 			continue
 		}
 		for _, service := range peer.GetServices() {
-			set, parseErr := parsePorts(service.Ports)
+			_, parseErr := parsePorts(service.Ports)
 			name := strings.ToLower(service.Name) + "." + strings.ToLower(peer.GetAlias()) + "." + c.localDomain()
 			if parseErr != nil || service.ID == "" || service.SubnetHost { // a subnet's host is opened by its address
 				continue
@@ -158,7 +147,7 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 			if _, exists := routes[name]; exists || !aliases.add(name, splitdns.BrowserGatewayHostname) {
 				continue
 			}
-			port := defaultWebPort(set)
+			port := wire.DefaultWebPort(service.Ports)
 			routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port)}
 		}
 	}

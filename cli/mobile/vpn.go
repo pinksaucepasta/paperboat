@@ -17,7 +17,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -332,19 +334,28 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	}
 	release := func() { <-pool }
 	port := int(id.LocalPort)
-	var machineID string
+	// What the address stands for: a machine, or a published LAN host (service). target is its ID, for its grants and
+	// its share of the flows.
+	var target string
+	host, service := c.inventory.lanAt(dst)
+	dialTarget := v.gateway.dialMachine
 	switch {
 	case dst == vpnGateway && (port == 80 || port == 443 || port == 53):
 	case vpnPrefix.Contains(dst):
-		m, ok := c.inventory.machineAt(dst)
-		if !ok || !m.Online {
+		online := host.online
+		if target = host.id; service {
+			dialTarget = v.gateway.dialService
+		} else {
+			m, ok := c.inventory.machineAt(dst)
+			target, online = m.ID, ok && m.Online
+		}
+		if !online {
 			release()
 			r.Complete(true) // unknown or offline machine: refuse at once so the app shows "connection refused"
 			return
 		}
-		machineID = m.ID
 		// 443's remembered refusal is checked after the hello: the front desk on that port never asks the server.
-		if port != 443 && v.guard.refused(machineID, port) || !v.guard.admit(machineID) {
+		if port != 443 && v.guard.refused(target, port) || !v.guard.admit(target) {
 			release()
 			r.Complete(true)
 			return
@@ -358,8 +369,8 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	defer v.wg.Done()
 	refuse := func() {
 		release()
-		if machineID != "" {
-			v.guard.done(machineID)
+		if target != "" {
+			v.guard.done(target)
 		}
 		r.Complete(true)
 	}
@@ -370,17 +381,20 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	// http to a machine with nothing on 80 shows the machine's page, as https://<name> does, so a typed bare address
 	// opens the machine as its name does (phone test 2026-12-16: only 8765 served, the address opened nothing).
 	var remote net.Conn
+	// A LAN host is dialed on any port; only http to one that is known to serve the web elsewhere opens that port, as
+	// its name does on a laptop.
 	page := false
-	if machineID != "" && port != 443 {
+	serves := func() bool { return service || v.listing.serves(v.ctx, target, port) }
+	if target != "" && port != 443 {
 		var err error
 		switch {
-		case v.listing.serves(v.ctx, machineID, port):
-			if remote, err = v.guard.dial(v.ctx, v.gateway.dialMachine, machineID, port); err != nil {
+		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+			page = true
+		case serves():
+			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {
 				refuse()
 				return
 			}
-		case port == 80 && c.inventory.pageHost(dst) != "":
-			page = true
 		default:
 			refuse()
 			return
@@ -401,8 +415,8 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	// idle connections there stay within the pools.
 	conn := &heldConn{TCPConn: gonet.NewTCPConn(&wq, ep), free: func() {
 		release()
-		if machineID != "" {
-			v.guard.done(machineID)
+		if target != "" {
+			v.guard.done(target)
 		}
 	}}
 	v.wg.Add(1)
@@ -419,8 +433,14 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 				ep.SocketOptions().SetLinger(tcpip.LingerOption{Enabled: true}) // a zero linger closes with a RST
 				_ = conn.Close()
 			}
-			serves := func() bool { return !v.guard.refused(machineID, 443) && v.listing.serves(v.ctx, machineID, 443) }
-			v.gateway.serveMachineTLS(v.ctx, conn, machineID, serves, reset)
+			ours := func(name string) bool {
+				if service {
+					return host.web && name != "" && name == host.name
+				}
+				return v.gateway.isMachineName(target, name)
+			}
+			v.gateway.serveNamedTLS(v.ctx, conn, ours, func() bool { return !v.guard.refused(target, 443) && serves() },
+				func() (net.Conn, error) { return v.guard.dial(v.ctx, dialTarget, target, 443) }, reset)
 		default:
 			defer conn.Close()
 			defer remote.Close()
@@ -541,7 +561,7 @@ func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string,
 	defer cancel()
 	remote, err := dial(ctx, machineID, port)
 	var refused *api.APIError
-	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
 		g.refuse(machineID, port)
 	}
 	return remote, err
