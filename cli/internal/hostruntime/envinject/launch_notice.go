@@ -18,6 +18,9 @@ const LaunchNoticeUndeliverable = "environment_undeliverable"
 // managed ENV could not be delivered: it needs Paperboat online.
 const LaunchNoticeOffline = "environment_offline"
 
+// LaunchNoticeHeld says Paperboat did not answer and the launch got the last ENV it gave this host.
+const LaunchNoticeHeld = "environment_held"
+
 // OfflineNotice is the notice a launch admitted offline reports in place of a pending delivery.
 func OfflineNotice(codes []string) []string {
 	out := make([]string, 0, len(codes))
