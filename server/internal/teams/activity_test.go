@@ -20,6 +20,11 @@ func TestActivityMetadataSensitiveFieldsAndBounds(t *testing.T) {
 			t.Fatalf("unsafe metadata accepted: %v", err)
 		}
 	}
+	// A list comes back from the database as []any; refusing one would drop every detail of the event.
+	stored := ProjectActivityMetadata(map[string]any{"client_name": "Agent", "toolsets": []any{"tunnels"}, "gained": []any{"tunnels"}, "lost": []any{}})
+	if len(stored) != 4 {
+		t.Fatalf("stored lists: details = %v", stored)
+	}
 	projected, err := activityMetadata(map[string]any{"role": "viewer", "terminal_contents": "private"}, false)
 	if err != nil || len(projected) != 1 || projected["role"] != "viewer" {
 		t.Fatal("historical projection leaked or lost safe data")

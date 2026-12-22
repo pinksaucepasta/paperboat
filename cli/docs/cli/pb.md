@@ -71,6 +71,7 @@ pb [environment] [new] [flags]
 * [pb logout](pb_logout.md)	 - Sign out on this computer
 * [pb ls](pb_ls.md)	 - List your machines (short for pb machine list)
 * [pb machine](pb_machine.md)	 - List, add, rename and remove machines
+* [pb mcp](pb_mcp.md)	 - Let AI agents use Paperboat on this computer
 * [pb new](pb_new.md)	 - Open a fresh terminal on this device in the current directory
 * [pb pair](pb_pair.md)	 - Pair this machine from a recipe token or a one-shot enrollment token
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine

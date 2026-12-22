@@ -1,0 +1,196 @@
+import { afterEach, expect, test } from "bun:test"
+import {
+  accessText,
+  agentHost,
+  agentName,
+  approvalStateText,
+  argumentRows,
+  argumentsText,
+  decideMcpApproval,
+  disconnectMcpClient,
+  mcpEndpoint,
+  mcpPhrase,
+  newlyGranted,
+  setMcpClientToolsets,
+  setups,
+  toolTitle,
+  toolsetsFor,
+  withToolset,
+  writeToolsets,
+} from "@/lib/mcp-agents"
+
+test("a client id that is a URL shows its host; anything else shows as it is", () => {
+  expect(agentHost("https://claude.ai/oauth/client.json")).toBe("claude.ai")
+  expect(agentHost("http://localhost:3000/client")).toBe("localhost:3000")
+  expect(agentHost("client_01HXYZ")).toBe("client_01HXYZ")
+  expect(agentHost("javascript:alert(1)")).toBe("javascript:alert(1)")
+})
+
+test("an agent is called by the name it gave, else by its client id's host", () => {
+  const id = "https://claude.ai/oauth/client.json"
+  expect(agentName({ client_id: id, client_name: "Claude" })).toBe("Claude")
+  expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
+  expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
+  expect(agentName({ client_id: id })).toBe("claude.ai")
+})
+
+test("the MCP address is the server's own base plus /v1/mcp, with no doubled slash", () => {
+  expect(mcpEndpoint("https://api.example.test")).toBe("https://api.example.test/v1/mcp")
+  expect(mcpEndpoint("https://api.example.test/")).toBe("https://api.example.test/v1/mcp")
+})
+
+test("arguments are shown whole, keys and nested values intact", () => {
+  const args = { machine: "m1", command: "rm -rf /tmp/x", env: { A: "1" }, long: "x".repeat(500) }
+  expect(JSON.parse(argumentsText(args))).toEqual(args)
+  expect(argumentsText({})).toBe("{}")
+})
+
+test("a pending approval has no result text; every decided state has one", () => {
+  expect(approvalStateText("pending")).toBe("")
+  for (const state of ["approved", "denied", "expired", "used"] as const) expect(approvalStateText(state)).not.toBe("")
+})
+
+test("ticking a toolset adds it once, unticking removes only it, and toolsets this console doesn't list stay", () => {
+  expect(withToolset([], "machines", true)).toEqual(["machines"])
+  expect(withToolset(["machines"], "machines", true)).toEqual(["machines"])
+  expect(withToolset(["machines", "future"], "machines", false)).toEqual(["future"])
+})
+
+test("every known toolset is listed, and one the server adds later is listed too", () => {
+  expect(toolsetsFor({ write_toolsets: [] }).map((set) => set.id)).toEqual(writeToolsets.map((set) => set.id))
+  expect(toolsetsFor({ write_toolsets: ["machines", "future"] }).map((set) => set.id)).toEqual([
+    ...writeToolsets.map((set) => set.id),
+    "future",
+  ])
+})
+
+test("an agent's access reads as read only, or as the toolsets it holds beyond reading", () => {
+  expect(accessText({ write_toolsets: [] })).toBe("Read only")
+  expect(accessText({ write_toolsets: ["machines", "tunnels"] })).toBe("Read, and: Machines, Tunnels")
+  expect(accessText({ write_toolsets: ["future"] })).toBe("Read, and: future")
+})
+
+test("only a toolset the agent doesn't hold yet asks for a confirmation", () => {
+  expect(newlyGranted(["machines"], ["machines", "tunnels"])).toEqual(["tunnels"])
+  expect(newlyGranted(["machines", "tunnels"], ["machines"])).toEqual([])
+  expect(newlyGranted([], [])).toEqual([])
+})
+
+test("approval arguments are rows: text as it is, anything else as JSON, nothing cut", () => {
+  const rows = argumentRows({ machine: "m1", force: true, env: { A: "1" }, long: "x".repeat(500) })
+  expect(rows.map((row) => row.key)).toEqual(["machine", "force", "env", "long"])
+  expect(rows[0].value).toBe("m1")
+  expect(rows[1].value).toBe("true")
+  expect(JSON.parse(rows[2].value)).toEqual({ A: "1" })
+  expect(rows[3].value).toHaveLength(500)
+  expect(argumentRows({})).toEqual([])
+})
+
+test("a tool reads in plain words; one this console doesn't know reads as its name", () => {
+  expect(toolTitle("tunnel_delete")).toBe("Delete a tunnel")
+  expect(toolTitle("machine_revoke")).toBe("Remove a machine")
+  expect(toolTitle("future_tool")).toBe("Future tool")
+})
+
+test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
+  const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
+  expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
+    "Connected Claude Code",
+  )
+  expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
+  expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
+  expect(phrase("mcp.authorization.disconnected")).toBe("Disconnected an AI agent")
+  expect(
+    phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
+  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Previews")
+  expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
+  expect(phrase("mcp.approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
+  expect(phrase("mcp.approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
+  expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a preview")
+  expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a preview with your approval")
+  expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a preview expired")
+  expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
+    "Claude Code used Change a machine (succeeded, on your computer)",
+  )
+  expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
+    "Cursor used List machines (timed out, hosted)",
+  )
+  expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
+})
+
+test("other events are not agent events", () => {
+  expect(mcpPhrase({ action: "auth.login", details: {} })).toBeUndefined()
+  expect(mcpPhrase({ action: "mcp.something.new" })).toBeUndefined()
+})
+
+test("every setup says how to connect, cites its docs, and ChatGPT has no local install", () => {
+  const url = "https://api.example.test/v1/mcp"
+  const all = setups(url)
+  expect(all.map((setup) => setup.id)).toEqual(["claude-code", "claude-desktop", "chatgpt", "cursor", "vscode", "codex", "other"])
+  for (const setup of all) {
+    expect(setup.steps.length).toBeGreaterThan(0)
+    expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
+    expect(setup.docs.startsWith("https://")).toBe(true)
+  }
+  expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
+  expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
+    `claude mcp add --transport http paperboat ${url}`,
+  )
+  expect(JSON.parse(all.find((setup) => setup.id === "cursor")!.steps[0].copy!.code)).toEqual({ mcpServers: { paperboat: { url } } })
+  expect(all.find((setup) => setup.id === "codex")?.steps.map((step) => step.copy?.code)).toEqual([
+    `codex mcp add paperboat --url ${url}`,
+    "codex mcp login paperboat",
+  ])
+})
+
+const real = globalThis.fetch
+afterEach(() => {
+  globalThis.fetch = real
+})
+
+function capture(data: unknown) {
+  const calls: { url: string; init: RequestInit }[] = []
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init })
+    return new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/json" } })
+  }) as unknown as typeof fetch
+  return calls
+}
+
+const client = { id: "c 1", client_id: "https://a.test/x", connected_at: "2026-12-01T00:00:00Z", write_toolsets: ["machines"] }
+const approval = {
+  id: "a/1",
+  mcp_client_id: "c1",
+  client_id: "https://a.test/x",
+  tool: "machine_revoke",
+  question: "Remove studio from Paperboat for good.",
+  arguments: {},
+  created_at: "2026-12-01T00:00:00Z",
+  expires_at: "2026-12-01T00:10:00Z",
+  state: "approved",
+}
+
+test("choosing toolsets sends one PATCH with write_toolsets for that client", async () => {
+  const calls = capture({ client })
+  await setMcpClientToolsets("c 1", ["machines"])
+  expect(calls[0].url).toBe("/api/v1/mcp-clients/c%201")
+  expect(calls[0].init.method).toBe("PATCH")
+  expect(JSON.parse(String(calls[0].init.body))).toEqual({ write_toolsets: ["machines"] })
+})
+
+test("disconnecting sends DELETE for that client", async () => {
+  const calls = capture({ client })
+  await disconnectMcpClient("c 1")
+  expect(calls[0].url).toBe("/api/v1/mcp-clients/c%201")
+  expect(calls[0].init.method).toBe("DELETE")
+})
+
+test("approve and deny each POST to their own path", async () => {
+  const calls = capture({ approval })
+  await decideMcpApproval("a/1", "approve")
+  await decideMcpApproval("a/1", "deny")
+  expect(calls.map((call) => [call.init.method, call.url])).toEqual([
+    ["POST", "/api/v1/mcp-approvals/a%2F1/approve"],
+    ["POST", "/api/v1/mcp-approvals/a%2F1/deny"],
+  ])
+})
