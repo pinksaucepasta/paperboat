@@ -112,7 +112,47 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 	if err := s.describeTags(ctx, account, teamID, ids, byID); err != nil {
 		return err
 	}
-	return s.hideDetails(ctx, account, teamID, byID)
+	if err := s.hideDetails(ctx, account, teamID, byID); err != nil {
+		return err
+	}
+	return s.holdToScope(ctx, account, ids, byID)
+}
+
+// holdToScope leaves a scoped API token what its scope gives on each machine: not what its creator may do there, and
+// nothing of the people behind it. The token's own account id stays: pb finds its personal machines by it.
+func (s *Service) holdToScope(ctx context.Context, account string, ids []string, byID map[string]*UserMachine) error {
+	token := auth.ScopedToken(ctx)
+	if !token.Valid {
+		return nil
+	}
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,a.action FROM unnest($2::text[]) m(id)
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) a(action)
+ WHERE api_token_scope_sees($1,m.id,ARRAY[a.action])`, token, ids)
+	if err != nil {
+		return err
+	}
+	covered := map[string][]string{}
+	for rows.Next() {
+		var id, action string
+		if err := rows.Scan(&id, &action); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		covered[id] = append(covered[id], action)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for id, m := range byID {
+		m.Permissions = slices.DeleteFunc(m.Permissions, func(p string) bool { return !slices.Contains(covered[id], p) })
+		if m.OwnerAccount != account {
+			m.OwnerAccount = ""
+		}
+		m.CanManage, m.RecordingTeamID, m.Recipe = false, "", ""
+		if !slices.ContainsFunc(m.Permissions, func(p string) bool { return slices.Contains([]string{"terminal", "exec", "managed_ssh", "files"}, p) }) {
+			m.WorkspaceRoot = "" // a home folder, which carries a person's name
+		}
+	}
+	return nil
 }
 
 // hideDetails leaves a machine the viewer sees only through a rule for ports, services or the exit node with its name

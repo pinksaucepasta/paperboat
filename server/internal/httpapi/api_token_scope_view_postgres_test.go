@@ -89,6 +89,9 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		}
 		hosts[name] = h
 	}
+	team := "outside-team-" + s
+	exec(`INSERT INTO paperboat.teams(team_id,display_name,owner_account,generation) VALUES($1,$1,$2,1)`, team, user)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, user)
 	exec(`INSERT INTO paperboat.user_transfer_destination_defaults(user_id,machine_id) VALUES($1,$2)`, user, hosts["outside"].id)
 
 	writer := audit.NewWriter(store)
@@ -138,7 +141,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	execID, execOnly := create("exec-only", `[{"dst":["machine:inside"],"allow":["exec"]}]`)
 	in, out := hosts["inside"], hosts["outside"]
 
-	lists := []string{"/v1/machines", "/v1/terminal-sessions", "/v1/services", "/v1/machine-services", "/v1/apps", "/v1/transfer-destination-default", "/v1/workspaces/personal/api-tokens",
+	lists := []string{"/v1/machines", "/v1/terminal-sessions", "/v1/services", "/v1/machine-services", "/v1/apps", "/v1/transfer-destination-default", "/v1/workspaces/personal/api-tokens", "/v1/workspaces",
 		"/v1/machines?q=outside", "/v1/services?q=outside", "/v1/machines/" + in.id + "/terminal-sessions"}
 	outsideNames := []string{"outside", out.id, out.terminal, out.lan, out.port, "192.168.1.11"}
 	for name, bearer := range map[string]string{"token": scoped, "pb session": session(scoped)} {
@@ -156,6 +159,23 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		for path, want := range map[string]string{"/v1/machines": in.id, "/v1/terminal-sessions": in.terminal, "/v1/services": "inside-nas", "/v1/machine-services": in.id} {
 			if _, body := do(http.MethodGet, path, bearer, ""); !strings.Contains(body, want) {
 				t.Errorf("%s: GET %s leaves out what the scope covers (%s): %s", name, path, want, body)
+			}
+		}
+		// The creator's other workspaces cannot be selected either.
+		for _, path := range []string{"/v1/machines", "/v1/services", "/v1/terminal-sessions"} {
+			if status, body := do(http.MethodGet, path+"?workspace="+team, bearer, ""); status != http.StatusForbidden || !strings.Contains(body, "workspace_unavailable") {
+				t.Errorf("%s: GET %s in another workspace = %d %s", name, path, status, body)
+			}
+		}
+		// On a machine it sees, the token learns what the scope gives, not what its creator may do there.
+		var machine struct{ Data usermachines.UserMachine }
+		if _, body := do(http.MethodGet, "/v1/machines/"+in.id, bearer, ""); json.Unmarshal([]byte(body), &machine) != nil || machine.Data.CanManage ||
+			strings.Join(machine.Data.Permissions, " ") != "terminal exec files preview_manage tunnel_manage private_access" {
+			t.Errorf("%s: the machine = %s", name, body)
+		}
+		for _, sub := range []string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"} {
+			if status, body := do(http.MethodGet, "/v1/machines/"+in.id+"/"+sub, bearer, ""); status != http.StatusForbidden {
+				t.Errorf("%s: GET %s = %d %s", name, sub, status, body)
 			}
 		}
 		if _, body := do(http.MethodGet, "/v1/machines/summary", bearer, ""); !strings.Contains(body, `"total":1`) {
@@ -215,6 +235,36 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	}
 	if status, body := do(http.MethodGet, "/v1/machines/"+in.id+"/terminal-sessions", execOnly, ""); status != http.StatusOK || strings.Contains(body, in.terminal) {
 		t.Errorf("exec-only: the machine's terminals = %d %s", status, body)
+	}
+	// A service entry opens exactly the port it names on its machine, and nothing else there.
+	for name, c := range map[string]struct {
+		scope string
+		wide  bool // every machine's services
+	}{
+		"one service":            {`[{"dst":["service:inside/inside-app"],"allow":["private_access"]}]`, false},
+		"a machine's services":   {`[{"dst":["service:inside/*"],"allow":["private_access"]}]`, false},
+		"every machine's":        {`[{"dst":["service:*"],"allow":["private_access"]}]`, true},
+		"one service, its ports": {`[{"dst":["service:inside/inside-app"],"allow":["private_access"],"ports":["8080"]}]`, false},
+	} {
+		id, bearer := create("svc-"+strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(name, " ", "-"), "'", ""), ",", ""), c.scope)
+		for _, want := range []struct {
+			machine, capability string
+			port                any
+			allowed             bool
+		}{{in.id, "private_access", 8080, true}, {in.id, "private_access", 3000, false}, {in.id, "private_access", 22, false}, {in.id, "private_access", nil, false},
+			{in.id, "exec", nil, false}, {in.id, "exec", 8080, false}, {out.id, "private_access", 8080, c.wide}, {out.id, "private_access", 3000, false}} {
+			var got bool
+			if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows($1,$2,$3,$4::integer)`, id, want.machine, want.capability, want.port).Scan(&got); err != nil || got != want.allowed {
+				t.Errorf("%s: %s %v on %s = %v %v, want %v", name, want.capability, want.port, map[bool]string{true: "inside", false: "outside"}[want.machine == in.id], got, err, want.allowed)
+			}
+		}
+		if _, body := do(http.MethodGet, "/v1/machine-services", bearer, ""); strings.Contains(body, `"port":3000`) || !strings.Contains(body, `"port":8080`) || strings.Contains(body, out.id) != c.wide {
+			t.Errorf("%s: ports = %s", name, body)
+		}
+		var machine struct{ Data usermachines.UserMachine }
+		if _, body := do(http.MethodGet, "/v1/machines/"+in.id, bearer, ""); json.Unmarshal([]byte(body), &machine) != nil || strings.Join(machine.Data.Permissions, " ") != "private_access" || machine.Data.WorkspaceRoot != "" {
+			t.Errorf("%s: the machine = %s", name, body)
+		}
 	}
 	// An unscoped token sees what its creator sees.
 	for path, want := range map[string]string{"/v1/machines": out.id, "/v1/terminal-sessions": out.terminal, "/v1/services": "outside-nas", "/v1/apps": "outside-phone", "/v1/machine-services": out.id, "/v1/transfer-destination-default": out.id} {

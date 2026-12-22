@@ -262,6 +262,10 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   the token's workspace only (another workspace is 403 `workspace_unavailable`), and every
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
+- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only, and a pb session made
+  from it is held to that workspace like the token itself.
+- A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
+  port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
   it) sees only what its scope covers. The lists of machines, terminals, previews, tunnels, services,
   ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
@@ -271,7 +275,10 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   with `preview_manage`/`tunnel_manage`, `inspect` or `replay` on its machine. On a machine it sees,
   an action the scope leaves out is refused with `outside_token_scope`, and so is every read that a
   scope cannot narrow: search, the policy, teams, recipes, activity, flows, usage, billing, domains,
-  favorites, on-demand policies, config sync and the counts over all machines. ENV needs an `env:`
+  favorites, on-demand policies, config sync, a machine's approvals, private access settings and
+  discovered addresses, and the counts over all machines. A machine it sees carries the actions the scope
+  gives, never what its creator may do there, and no other account's id. The peer configuration of its pb
+  session names only the machines the scope covers, the one it signed in on, and those of its open sessions. ENV needs an `env:`
   entry. Changes other than machine actions are refused, except revoking API tokens and the
   connection plumbing pb needs (including the session's own E2EE endpoint certificate). A pb session
   always sees the machine it signed in on. No request made
