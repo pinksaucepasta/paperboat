@@ -64,10 +64,10 @@ test("every known toolset is listed, and one the server adds later is listed too
   ])
 })
 
-test("an agent's access reads as read only, or as the toolsets it may change", () => {
+test("an agent's access reads as read only, or as the toolsets it holds beyond reading", () => {
   expect(accessText({ write_toolsets: [] })).toBe("Read only")
-  expect(accessText({ write_toolsets: ["machines", "tunnels"] })).toBe("Can change: Machines, Tunnels")
-  expect(accessText({ write_toolsets: ["future"] })).toBe("Can change: future")
+  expect(accessText({ write_toolsets: ["machines", "tunnels"] })).toBe("Read, and: Machines, Tunnels")
+  expect(accessText({ write_toolsets: ["future"] })).toBe("Read, and: future")
 })
 
 test("only a toolset the agent doesn't hold yet asks for a confirmation", () => {
@@ -88,8 +88,8 @@ test("approval arguments are rows: text as it is, anything else as JSON, nothing
 
 test("a tool reads in plain words; one this console doesn't know reads as its name", () => {
   expect(toolTitle("tunnel_delete")).toBe("Delete a tunnel")
-  expect(toolTitle("machine_revoke")).toBe("Revoke a machine")
-  expect(toolTitle("machine_list")).toBe("Machine list")
+  expect(toolTitle("machine_revoke")).toBe("Remove a machine")
+  expect(toolTitle("future_tool")).toBe("Future tool")
 })
 
 test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
@@ -102,20 +102,20 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("mcp.authorization.disconnected")).toBe("Disconnected an AI agent")
   expect(
     phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
-  ).toBe("Allowed Cursor to change Machines, Tunnels; Stopped Cursor changing Previews")
-  expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor can change")
+  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Previews")
+  expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
   expect(phrase("mcp.approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
   expect(phrase("mcp.approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
   expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a preview")
   expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a preview with your approval")
   expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a preview expired")
-  expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_rename", outcome: "ok", source: "local" })).toBe(
-    "Claude Code used Rename a machine (succeeded, on your computer)",
+  expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
+    "Claude Code used Change a machine (succeeded, on your computer)",
   )
   expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
-    "Cursor used Machine list (timed out, hosted)",
+    "Cursor used List machines (timed out, hosted)",
   )
-  expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used Machine list")
+  expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
 test("other events are not agent events", () => {
@@ -126,7 +126,7 @@ test("other events are not agent events", () => {
 test("every setup says how to connect, cites its docs, and ChatGPT has no local install", () => {
   const url = "https://api.example.test/v1/mcp"
   const all = setups(url)
-  expect(all.map((setup) => setup.id)).toEqual(["claude-code", "claude-desktop", "chatgpt", "cursor", "vscode", "codex"])
+  expect(all.map((setup) => setup.id)).toEqual(["claude-code", "claude-desktop", "chatgpt", "cursor", "vscode", "codex", "other"])
   for (const setup of all) {
     expect(setup.steps.length).toBeGreaterThan(0)
     expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
@@ -162,7 +162,8 @@ const approval = {
   id: "a/1",
   mcp_client_id: "c1",
   client_id: "https://a.test/x",
-  tool: "machines_delete",
+  tool: "machine_revoke",
+  question: "Remove studio from Paperboat for good.",
   arguments: {},
   created_at: "2026-12-01T00:00:00Z",
   expires_at: "2026-12-01T00:10:00Z",

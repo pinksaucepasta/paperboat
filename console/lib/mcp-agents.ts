@@ -51,18 +51,16 @@ export function decideMcpApproval(id: string, decision: "approve" | "deny") {
 /** The hosted MCP endpoint, from the server's own address (client configuration), never a built-in domain. */
 export const mcpEndpoint = (apiBase: string) => `${apiBase.replace(/\/+$/, "")}/v1/mcp`
 
-/** The toolsets an agent can be allowed to change, in the order they are listed, with what each allows. */
+/** What an agent can be allowed beyond reading, in the order it is listed (the server's hostedToolsets). */
 export const writeToolsets = [
-  { id: "machines", title: "Machines", allows: "Rename machines, change when they sleep and revoke them." },
-  {
-    id: "tunnels",
-    title: "Tunnels",
-    allows: "Rename, extend, pause, resume, stop and delete tunnels, and remove their routes and domains.",
-  },
-  { id: "previews", title: "Previews", allows: "Stop and delete previews." },
-  { id: "sessions", title: "Terminal sessions", allows: "Rename, close and delete terminal sessions." },
-  { id: "teams", title: "Teams", allows: "Invite people to your teams." },
-  { id: "domains", title: "Domains", allows: "Remove a domain." },
+  { id: "machines", title: "Machines", allows: "Keep machines awake or let them sleep. Renaming, offering an exit node and removing ask you each time." },
+  { id: "tunnels", title: "Tunnels", allows: "Create private tunnels and pause tunnels. Opening one to other people, resuming, extending and deleting ask you each time." },
+  { id: "previews", title: "Previews", allows: "Stop previews." },
+  { id: "access", title: "Who can open links", allows: "Make a tunnel or preview private and take people off its list. Letting more people in asks you each time." },
+  { id: "network", title: "Services and local devices", allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time." },
+  { id: "sessions", title: "Terminal sessions", allows: "Close terminal sessions. It asks you each time." },
+  { id: "team", title: "Teams", allows: "Invite people to your teams. It asks you each time." },
+  { id: "account", title: "Activity and recipes", allows: "Read your activity, with who signed in from where, and your recipes. It changes nothing." },
 ] as const
 
 export const toolsetTitle = (id: string) => writeToolsets.find((set) => set.id === id)?.title ?? id
@@ -75,9 +73,9 @@ export const toolsetsFor = (client: Pick<McpClient, "write_toolsets">) => [
     .map((id) => ({ id, title: id, allows: `Use its ${id} tools that change things.` })),
 ]
 
-/** What an agent may do, in one line: "Read only" or "Can change: Machines, Tunnels". */
+/** What an agent may do, in one line: "Read only" or "Read, and: Machines, Tunnels". */
 export const accessText = (client: Pick<McpClient, "write_toolsets">) =>
-  client.write_toolsets.length ? `Can change: ${client.write_toolsets.map(toolsetTitle).join(", ")}` : "Read only"
+  client.write_toolsets.length ? `Read, and: ${client.write_toolsets.map(toolsetTitle).join(", ")}` : "Read only"
 
 /** The toolsets `next` grants that `held` doesn't have yet: saving these asks for a confirmation. */
 export const newlyGranted = (held: readonly string[], next: readonly string[]) => next.filter((id) => !held.includes(id))
@@ -112,24 +110,43 @@ export const argumentRows = (args: McpApproval["arguments"]) =>
   }))
 
 const toolTitles: Record<string, string> = {
-  machine_rename: "Rename a machine",
-  machine_availability: "Change when a machine sleeps",
-  machine_revoke: "Revoke a machine",
-  tunnel_rename: "Rename a tunnel",
-  tunnel_extend: "Extend a tunnel",
-  tunnel_pause: "Pause a tunnel",
-  tunnel_resume: "Resume a tunnel",
-  tunnel_stop: "Stop a temporary tunnel",
-  tunnel_delete: "Delete a tunnel",
-  tunnel_route_remove: "Remove a tunnel route",
-  tunnel_domain_remove: "Remove a tunnel domain",
-  preview_stop: "Stop a preview",
-  preview_delete: "Delete a preview",
-  session_rename: "Rename a terminal session",
+  overview: "Overview",
+  machine_list: "List machines",
+  machine_get: "Show a machine",
+  machine_update: "Change a machine",
+  machine_revoke: "Remove a machine",
+  session_list: "List terminal sessions",
   session_close: "Close a terminal session",
-  session_delete: "Delete a terminal session",
+  tunnel_list: "List tunnels",
+  tunnel_get: "Show a tunnel",
+  tunnel_create: "Create a tunnel",
+  tunnel_update: "Change a tunnel",
+  tunnel_delete: "Delete a tunnel",
+  preview_list: "List previews",
+  preview_stop: "Stop a preview",
+  preview_create: "Share a local app",
+  access_get: "Show who can open a link",
+  access_set: "Change who can open a link",
+  service_list: "List services",
+  service_publish: "Publish a service",
+  service_unpublish: "Unpublish a service",
+  service_wake: "Wake a device",
+  lan_discover: "Find local devices",
+  team_get: "Show a team",
   team_invite: "Invite someone to a team",
-  domain_remove: "Remove a domain",
+  policy_get: "Show the access policy",
+  policy_explain: "Explain access",
+  activity: "Show activity",
+  recipe_list: "List recipes",
+  exec: "Run a command",
+  exec_continue: "Continue a command",
+  file_read: "Read a file",
+  file_write: "Write a file",
+  file_edit: "Edit a file",
+  file_send: "Send files",
+  exit_node_use: "Use an exit node",
+  diagnose: "Find what is wrong",
+  env_names: "List ENV names",
 }
 
 /** A tool in plain words; a tool this console doesn't know reads as its name with spaces. */
@@ -182,10 +199,10 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
       const gained = list(d.gained)
       const lost = list(d.lost)
       const parts = [
-        gained.length && `Allowed ${agent} to change ${joined(gained)}`,
-        lost.length && `Stopped ${agent} changing ${joined(lost)}`,
+        gained.length && `Allowed ${agent}: ${joined(gained)}`,
+        lost.length && `No longer allows ${agent}: ${joined(lost)}`,
       ].filter(Boolean)
-      return parts.length ? parts.join("; ") : `Changed what ${agent} can change`
+      return parts.length ? parts.join("; ") : `Changed what ${agent} may do`
     }
     case "mcp.approval.requested":
       return `Approval needed: ${tool}`
@@ -216,6 +233,7 @@ export type Setup = {
   steps: { text: string; copy?: { label?: string; code: string } }[]
   /** `pb mcp install <client>`: the local option; absent for clients that only connect to a hosted address. */
   local?: string
+  localNote?: string
   /** What the vendor's docs don't settle for this client, shown with a link to them. */
   seeDocs?: string
   /** The vendor's documentation. */
@@ -305,5 +323,16 @@ export const setups = (url: string): Setup[] => [
     ],
     local: "pb mcp install codex",
     docs: "https://developers.openai.com/codex/mcp",
+  },
+  {
+    id: "other",
+    title: "Another agent",
+    steps: [
+      { text: "Add an MCP server of the type HTTP (also called remote or streamable HTTP) with this address.", copy: { label: "Address", code: url } },
+      { text: "Sign in when the agent asks." },
+    ],
+    local: "pb mcp install gemini-cli",
+    localNote: "Also for windsurf, zed, opencode and copilot-cli. For any other agent, add the command pb with the argument mcp.",
+    docs: "https://modelcontextprotocol.io/clients",
   },
 ]

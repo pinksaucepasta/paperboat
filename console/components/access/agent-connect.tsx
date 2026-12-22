@@ -31,7 +31,7 @@ export function ConnectTiles({ onChoose }: { onChoose: (id: string) => void }) {
   if (!all) {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {Array.from({ length: 6 }, (_, index) => (
+        {Array.from({ length: 7 }, (_, index) => (
           <Skeleton key={index} className="h-14 rounded-lg" />
         ))}
       </div>
@@ -86,6 +86,16 @@ export function ConnectAgent({ initial, onClose }: { initial?: string; onClose: 
 function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
   return (
     <div className="flex min-w-0 flex-col gap-4 text-sm" data-setup={setup.id}>
+      {setup.local && (
+        <div className="flex flex-col gap-2 border-b border-divider pb-4">
+          <span className="font-medium">With pb on this computer</span>
+          <CommandBlock command={setup.local} />
+          <span className="text-muted-foreground">
+            It can also run commands and read files on your machines. {setup.localNote}
+          </span>
+        </div>
+      )}
+      {setup.local && <span className="font-medium">Without pb</span>}
       <ol className="flex list-decimal flex-col gap-3 pl-5 marker:text-muted-foreground">
         {setup.steps.map((step) => (
           <li key={step.text} className="pl-1">
@@ -109,12 +119,6 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
           </a>
           .
         </p>
-      )}
-      {setup.local && (
-        <div className="flex flex-col gap-2 border-t border-divider pt-4">
-          <span className="font-medium">On your computer instead</span>
-          <CommandBlock command={setup.local} />
-        </div>
       )}
       <Button variant="ghost" className="self-start px-0 text-muted-foreground" onClick={onBack}>
         <ArrowLeftIcon data-icon="inline-start" />

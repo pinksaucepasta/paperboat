@@ -66,6 +66,7 @@ export function McpApprovalPage({ id }: { id: string }) {
   const title = toolTitle(approval.tool)
   return (
     <Panel title={title} subtitle={<>{agent} asked to run <code className="font-mono text-code">{approval.tool}</code>.</>} state={state}>
+      {approval.question && <p className="text-base">{approval.question}</p>}
       <Details approval={approval} agent={agent} state={state} />
       {state === "pending" ? (
         <div className="flex flex-col gap-3">

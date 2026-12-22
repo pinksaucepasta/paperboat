@@ -55,7 +55,7 @@ export function Agents() {
       <section className="flex flex-col gap-3">
         <SectionHeading title="Connected agents" action={!clients.isError && list.length > 0 ? connectButton : undefined} />
         <p className="text-sm text-muted-foreground">
-          Agents you connect can read your account. They can change something only where you allow it.
+          Agents you connect can read your account. They can change something, or read your activity, only where you allow it.
         </p>
         {clients.isError ? (
           <LoadError what="your agents" error={clients.error} retry={() => clients.refetch()} />
@@ -161,7 +161,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{confirming ? `Let ${name} make these changes?` : `Permissions for ${name}`}</DialogTitle>
+          <DialogTitle>{confirming ? `Allow ${name} this too?` : `Permissions for ${name}`}</DialogTitle>
         </DialogHeader>
         {confirming ? (
           <>
@@ -182,14 +182,14 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
                 Back
               </Button>
               <Button size="lg" disabled={save.isPending} onClick={() => save.mutate()}>
-                {save.isPending ? "Saving…" : "Allow changes"}
+                {save.isPending ? "Saving…" : "Allow"}
               </Button>
             </DialogFooter>
           </>
         ) : (
           <>
             <fieldset className="flex flex-col gap-1" disabled={save.isPending}>
-              <legend className="sr-only">What {name} may change</legend>
+              <legend className="sr-only">What {name} may do</legend>
               {sets.map((set) => (
                 <label key={set.id} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
                   <Checkbox
@@ -207,7 +207,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
               ))}
             </fieldset>
             <div className="flex flex-col gap-2 border-t border-divider pt-4 text-sm text-muted-foreground">
-              <p>Reading never needs permission. Anything that deletes or exposes something still asks you to approve each call.</p>
+              <p>Reading your machines, tunnels, previews and teams needs no permission here. Commands, terminals, files and ENV values are never available to a hosted agent.</p>
               <CopyText value={client.client_id} className="font-mono text-code" />
             </div>
             {error}
