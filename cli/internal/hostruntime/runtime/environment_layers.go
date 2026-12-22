@@ -197,11 +197,14 @@ type layerAnswer struct {
 	err    error
 }
 
-// layerLookup is one in-flight layer-context request, shared by every launch of the same launch context.
+// layerLookup is one layer-context request, shared by every launch of the same launch context that came before it was
+// sent. A launch that comes while it runs waits for next: the running one may have been answered before a change that
+// `pb env set` has already confirmed.
 type layerLookup struct {
 	done   chan struct{}
 	bundle api.VaultLayerContext
 	err    error
+	next   *layerLookup // guarded by lookupMu
 }
 
 // currentLayerContext returns the layer context for a launch and whether Paperboat answered it now. When Paperboat
@@ -231,14 +234,19 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		return api.VaultLayerContext{}, false, controlDownError{}
 	}
 	budget := environmentBudget(s.transport)
-	lookup := s.lookups[binding]
-	if lookup == nil {
+	var lookup *layerLookup
+	if running := s.lookups[binding]; running == nil {
 		lookup = &layerLookup{done: make(chan struct{})}
 		if s.lookups == nil {
 			s.lookups = map[envinject.LaunchContext]*layerLookup{}
 		}
 		s.lookups[binding] = lookup
 		go s.runLayerLookup(context.WithoutCancel(ctx), budget, binding, lookup)
+	} else {
+		if running.next == nil {
+			running.next = &layerLookup{done: make(chan struct{})}
+		}
+		lookup = running.next
 	}
 	s.lookupMu.Unlock()
 	if cached {
@@ -266,9 +274,9 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 }
 
 // runLayerLookup registers the recipient when needed and fetches the layer context, bounded by budget, then records
-// Paperboat's answer for binding.
-func (s *layerEnvironmentService) runLayerLookup(ctx context.Context, budget time.Duration, binding envinject.LaunchContext, lookup *layerLookup) {
-	ctx, cancel := context.WithTimeout(ctx, budget)
+// Paperboat's answer for binding and starts the lookup that launches asked for meanwhile.
+func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget time.Duration, binding envinject.LaunchContext, lookup *layerLookup) {
+	ctx, cancel := context.WithTimeout(launch, budget)
 	defer cancel()
 	lookup.err = s.registerLayerRecipient(ctx)
 	if lookup.err == nil {
@@ -276,7 +284,12 @@ func (s *layerEnvironmentService) runLayerLookup(ctx context.Context, budget tim
 	}
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
-	delete(s.lookups, binding)
+	if lookup.next != nil {
+		s.lookups[binding] = lookup.next
+		go s.runLayerLookup(launch, environmentBudget(s.transport), binding, lookup.next)
+	} else {
+		delete(s.lookups, binding)
+	}
 	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
 	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
 	_, ended := environmentAccessEnded(lookup.err)

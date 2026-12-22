@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -31,7 +32,8 @@ type layerControlPlane struct {
 	delivery  api.VaultLayerDelivery
 	record    api.VaultRecordState
 	withdrawn bool
-	silent    bool // no answer to a lookup
+	silent    bool   // no answer to a lookup
+	hold      func() // runs between reading what a lookup is answered with and sending it
 	requests  []string
 	report    func() int // answers an observation report with a status; nil accepts it
 	set       func(value string)
@@ -68,11 +70,14 @@ func newLayerControlPlane(t *testing.T) *layerControlPlane {
 		}
 		plane.mu.Lock()
 		plane.requests = append(plane.requests, name)
-		delivery, record, withdrawn, silent, report := plane.delivery, plane.record, plane.withdrawn, plane.silent, plane.report
+		delivery, record, withdrawn, silent, report, hold := plane.delivery, plane.record, plane.withdrawn, plane.silent, plane.report, plane.hold
 		plane.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
 		switch name {
 		case "layers":
+			if hold != nil {
+				hold()
+			}
 			if silent {
 				panic(http.ErrAbortHandler)
 			}
@@ -297,6 +302,52 @@ func TestEnvRunSeesAValueSetJustBefore(t *testing.T) {
 	plane.mu.Unlock()
 	if got := ask(ShellEnvironmentLaunchPath); strings.Contains(got, "VALUE=") {
 		t.Fatalf("a withdrawn value was given: %s", got)
+	}
+}
+
+// A start took the answer of a lookup another start had sent before `pb env set`, so it ran with the old value although
+// the set had returned. Starts that come while a lookup runs share the next one.
+func TestAStartNeverUsesALookupSentBeforeIt(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	if _, err := plane.service.EnvironmentForLaunch(plane.launch); err != nil { // the machine holds the first value
+		t.Fatal(err)
+	}
+	reached, release := make(chan struct{}, 8), make(chan struct{})
+	plane.mu.Lock()
+	plane.hold = func() { reached <- struct{}{}; <-release }
+	plane.mu.Unlock()
+	launch := func(got chan<- string) {
+		values, err := plane.service.EnvironmentForLaunch(plane.launch)
+		got <- fmt.Sprint(values, err)
+	}
+	before, after := make(chan string, 1), make(chan string, 3)
+	go launch(before)
+	<-reached // answered with "one", not received yet
+	plane.set("two")
+	for range cap(after) {
+		go launch(after)
+	}
+	binding, _ := envinject.LaunchContextFrom(plane.launch)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		plane.service.lookupMu.Lock()
+		waiting := plane.service.lookups[binding].next != nil
+		plane.service.lookupMu.Unlock()
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no start waits for a lookup of its own")
+		}
+	}
+	close(release)
+	if got := <-before; got != "[VALUE=one] <nil>" {
+		t.Fatalf("the start before the set got %s", got)
+	}
+	for range cap(after) {
+		if got := <-after; got != "[VALUE=two] <nil>" {
+			t.Fatalf("a start after the set got %s", got)
+		}
 	}
 }
 
