@@ -99,11 +99,10 @@ Never bypass the common Paperboat transport. `pb ssh` and the managed OpenSSH Pr
 approved only because their SSH byte stream uses that transport and terminates at the machine's
 existing system `sshd`.
 
-Loss or suspected compromise of the account root requires the explicit account recovery/reset
-flow: revoke every endpoint certificate, advance the authorization generation, create a new
-root in the endpoint credential boundary, and re-pair every CLI and machine endpoint. The server
-must never fabricate a replacement root or silently trust an endpoint. Loss of one endpoint key
-revokes and re-enrolls only that endpoint when the account root remains available.
+Every CLI and machine signs its own endpoint certificate, and the server keeps the list of accepted keys;
+no key above them is held by the owner. Loss or suspected compromise of one endpoint key revokes and
+re-enrolls only that endpoint. Suspected compromise of the server's list requires revoking every endpoint
+certificate, advancing the authorization generation, and re-pairing every CLI and machine endpoint.
 
 The CLI intentionally cannot prove downstream revocation propagation;
 `paperboat-server`, `paperboat-edge`, and `paperboat` must provide that evidence

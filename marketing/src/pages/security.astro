@@ -320,18 +320,18 @@ const faq = [
         <h2 class="h2" id="keys-title">Keys and identity</h2>
         <div class="prose">
           <p>
-            The WireGuard node private key, the endpoint QUIC key and the account-root seed are generated on your device. They are never sent
+            Each machine, and each computer you sign in on, makes its own WireGuard, signing and QUIC keys. The private halves are never sent
             to our server.
           </p>
           <p>
-            The node and QUIC keys sit in owner-only files in Paperboat's state directory. The account-root seed is kept in the OS credential
+            A machine's keys sit in owner-only files in Paperboat's state directory. The keys of your sign-in are kept in the OS credential
             store: Secret Service (D-Bus) on Linux when it is available, DPAPI-protected files on Windows, and owner-only files on macOS. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
             never appear in logs or diagnostic bundles.
           </p>
           <p>
             Machines check each other's keys over TLS 1.3 before any app traffic flows, so a relay cannot stand in the middle of a
             terminal, exec, SSH or file stream. Which public key belongs to which machine comes from a network configuration our server
-            signs, so you trust our server for that list. Endpoint leaf certificates last about 24 hours.
+            signs, so you trust our server for that list. Each side signs its own certificate, and a leaf lasts about 24 hours.
           </p>
         </div>
       </section>
