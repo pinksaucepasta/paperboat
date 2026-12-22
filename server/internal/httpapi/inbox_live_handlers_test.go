@@ -188,16 +188,21 @@ func TestInboxHandlersRefuseStrangersMalformedIDsAndAnonymousCallers(t *testing.
 type fakeInboxSender struct {
 	fakeInboxAuthority
 	prepareErr, recordErr error
-	recorded              []string
+	recorded, finished    []string
 }
 
 func (f *fakeInboxSender) PrepareInboxAppDelivery(_ context.Context, _, _, _ string) (string, error) {
 	return "delivery_1", f.prepareErr
 }
 
-func (f *fakeInboxSender) RecordInboxAppDelivery(_ context.Context, userID, appID, machineID, deliveryID string, size int64) error {
-	f.recorded = append(f.recorded, fmt.Sprint(userID, " ", appID, " ", machineID, " ", deliveryID, " ", size))
+func (f *fakeInboxSender) RecordInboxAppDelivery(_ context.Context, userID, appID, deliveryID string, size int64) error {
+	f.recorded = append(f.recorded, fmt.Sprint(userID, " ", appID, " ", deliveryID, " ", size))
 	return f.recordErr
+}
+
+func (f *fakeInboxSender) FinishAppDelivery(_ context.Context, userID, appID, deliveryID string) error {
+	f.finished = append(f.finished, fmt.Sprint(userID, " ", appID, " ", deliveryID))
+	return nil
 }
 
 func TestInboxSendToAppRecordsOnlyWhatTheMachineHolds(t *testing.T) {
@@ -215,7 +220,8 @@ func TestInboxSendToAppRecordsOnlyWhatTheMachineHolds(t *testing.T) {
 		"another's app":    {sender: fakeInboxSender{prepareErr: usermachines.ErrNotFound}, body: `{"app_id":"app_2"}`, status: http.StatusNotFound, code: "not_found"},
 		"machine full":     {holdErr: inboxdispatch.ErrNoRoom, body: `{"app_id":"app_1"}`, status: http.StatusConflict, code: "machine_storage_full", held: 1},
 		"file gone":        {holdErr: inboxdispatch.ErrFileNotFound, body: `{"app_id":"app_1"}`, status: http.StatusNotFound, code: "inbox_file_not_found", held: 1},
-		"too many waiting": {sender: fakeInboxSender{recordErr: usermachines.ErrAppDeliveryLimit}, body: `{"app_id":"app_1"}`, status: http.StatusTooManyRequests, code: "app_delivery_limit", held: 1, records: 1},
+		"too many waiting": {sender: fakeInboxSender{prepareErr: usermachines.ErrAppDeliveryLimit}, body: `{"app_id":"app_1"}`, status: http.StatusTooManyRequests, code: "app_delivery_limit"},
+		"not recorded":     {sender: fakeInboxSender{recordErr: errors.New("db down")}, body: `{"app_id":"app_1"}`, status: http.StatusServiceUnavailable, code: "file_transfer_unavailable", held: 1, records: 1},
 	} {
 		api := &fakeInboxAPI{holdErr: tc.holdErr}
 		request := inboxHTTP(http.MethodPost, validInboxFile, true, nil)
@@ -228,8 +234,12 @@ func TestInboxSendToAppRecordsOnlyWhatTheMachineHolds(t *testing.T) {
 		if tc.held == 1 && (api.held[0].AppID != "app_1" || api.held[0].DeliveryID != "delivery_1" || api.held[0].FileID != validInboxFile) {
 			t.Errorf("%s: hold request %+v", name, api.held[0])
 		}
-		if tc.records == 1 && tc.sender.recorded[0] != "user_1 app_1 machine_1 delivery_1 42" {
+		if tc.records == 1 && tc.sender.recorded[0] != "user_1 app_1 delivery_1 42" {
 			t.Errorf("%s: recorded %v", name, tc.sender.recorded)
+		}
+		// A send that failed after its delivery was taken gives it back; one refused earlier, or sent, does not.
+		if failed := tc.held == 1 && tc.status != http.StatusOK; failed != (len(tc.sender.finished) == 1) || failed && tc.sender.finished[0] != "user_1 app_1 delivery_1" {
+			t.Errorf("%s: given back %v", name, tc.sender.finished)
 		}
 	}
 }

@@ -329,8 +329,8 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 
 // PrepareInboxAppDelivery starts a send of a file already in a machine's Inbox: that machine holds its own copy, so no
 // bytes pass through the browser or the server. It checks the app (this account's) and the
-// machine (receiving files, online), and names the delivery; once the machine holds the file under that id,
-// RecordInboxAppDelivery tells the app where to look.
+// machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
+// machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
 func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return "", err
@@ -338,12 +338,13 @@ func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, ma
 	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
 		return "", err
 	}
-	return newID("delivery"), nil
+	id := newID("delivery")
+	return s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
 }
 
-// RecordInboxAppDelivery records the delivery PrepareInboxAppDelivery named, of the one file of size bytes the machine holds.
-func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, machineID, deliveryID string, size int64) error {
-	if _, err := s.holdAppDeliveryAs(ctx, deliveryID, userID, appID, machineID, deliveryID, 1, size, s.now().UTC()); err != nil {
+// RecordInboxAppDelivery says the machine holds the one file, of size bytes, of the delivery PrepareInboxAppDelivery named.
+func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE app_deliveries SET total_bytes=$4 WHERE id=$1 AND user_id=$2 AND app_session_id=$3`, deliveryID, userID, appID, size); err != nil {
 		return err
 	}
 	return s.KeepAppDelivery(ctx, userID, appID, deliveryID)

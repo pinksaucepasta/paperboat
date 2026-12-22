@@ -88,6 +88,13 @@ func (s *Store) CreateFileTransfersWithinLimits(ctx context.Context, transfers [
 	return tx.Commit()
 }
 
+// FileTransferLoad is what this machine holds for other devices to collect, and what is still to arrive of every transfer.
+func (s *Store) FileTransferLoad(ctx context.Context, localMachineID string) (held, unwritten int64, resultErr error) {
+	defer protectStoreError(&resultErr)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN destination_machine_id<>? THEN size ELSE 0 END),0),COALESCE(SUM(CASE WHEN state='pending' THEN 0 ELSE size-committed_offset END),0) FROM file_transfers WHERE state IN ('created','uploading','pending')`, localMachineID).Scan(&held, &unwritten)
+	return held, unwritten, err
+}
+
 func (s *Store) FileTransfer(ctx context.Context, id string) (transferResult FileTransfer, resultErr error) {
 	defer protectStoreError(&resultErr)
 	row, err := s.q.FileTransfer(ctx, id)

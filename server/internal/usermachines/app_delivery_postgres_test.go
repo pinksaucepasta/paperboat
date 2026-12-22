@@ -221,6 +221,26 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&waiting); err != nil || waiting != maxAppDeliveries {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
+	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
+	if id, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
+	}
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
+		t.Fatal(err)
+	}
+	f.service.fileTransferPolicy.RetentionSeconds = 604800
+	id, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
+		t.Fatal(err)
+	}
+	var size int64
+	var lasts float64
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT total_bytes,extract(epoch FROM expires_at-now()) FROM paperboat.app_deliveries WHERE id=$1`, id).Scan(&size, &lasts); err != nil || size != 42 || lasts < 600000 {
+		t.Fatalf("the recorded send: %d bytes for %v s, %v", size, lasts, err)
+	}
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='app_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
 		t.Fatalf("app_deliveries has no user_id index for the users cascade: %v", err)

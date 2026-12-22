@@ -214,11 +214,17 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.Fi
 		expiresAt := now.Add(time.Duration(policy.DeliveryTimeoutSeconds) * time.Second)
 		transfers[i] = store.FileTransfer{ID: id, BatchID: request.BatchID, SourceMachineID: request.SourceMachineID, DestinationMachineID: request.DestinationMachineID, InitiatingUserID: request.InitiatingUserID, SessionID: request.SessionID, DeliveryClientID: request.DeliveryClientID, Basename: file.Basename, Size: file.Size, SHA256: file.SHA256, State: "created", CreatedAt: now, ExpiresAt: expiresAt}
 	}
-	if err := s.requireRoom(uint64(total)); err != nil {
-		return nil, err
-	}
 	if request.DestinationMachineID == s.config.LocalMachineID {
+		if err := s.requireRoom(uint64(total)); err != nil {
+			return nil, err
+		}
 		if err := s.requireFilesFit(request.Files); err != nil {
+			return nil, err
+		}
+	} else {
+		s.heldMu.Lock()
+		defer s.heldMu.Unlock()
+		if err := s.requireHeldRoom(ctx, total, policy.MaxPendingSpoolBytes, request.TransferMode == "unlimited"); err != nil {
 			return nil, err
 		}
 	}
@@ -826,6 +832,35 @@ func (s *Service) requireFilesFit(files []File) error {
 	return nil
 }
 
+// requireHeldRoom refuses a batch held for another device that would pass this machine's total for held files, or
+// leave less than heldReserveBytes free once every admitted upload has arrived.
+func (s *Service) requireHeldRoom(ctx context.Context, total, perDevice int64, unlimited bool) error {
+	held, unwritten, err := s.config.Store.FileTransferLoad(ctx, s.config.LocalMachineID)
+	if err != nil {
+		return storageFailure(err)
+	}
+	if !unlimited && total > perDevice*heldBatches-held {
+		return &Error{Code: ResourceLimit}
+	}
+	free, err := s.freeSpace(s.config.Root)
+	if err != nil {
+		return nil // an unreadable disk is reported by the write itself
+	}
+	kept := uint64(unwritten) + heldReserveBytes
+	usable := free - min(free, kept)
+	if usable < uint64(total) {
+		return &Error{Code: InsufficientStorage, NeededBytes: uint64(total), FreeBytes: usable}
+	}
+	return nil
+}
+
+func (s *Service) freeSpace(path string) (uint64, error) {
+	if s.config.FreeSpace != nil {
+		return s.config.FreeSpace(path)
+	}
+	return diskspace.Available(path)
+}
+
 // requireRoom refuses a batch the receiving disk cannot hold before a single byte is sent, so the
 // sender learns at once instead of failing mid-upload. It checks the spool the bytes land in and the
 // Inbox they are published to, which may be on another disk.
@@ -836,12 +871,8 @@ func (s *Service) requireRoom(needed uint64) error {
 			roots = append(roots, root)
 		}
 	}
-	freeSpace := s.config.FreeSpace
-	if freeSpace == nil {
-		freeSpace = diskspace.Available
-	}
 	for _, root := range roots {
-		free, err := freeSpace(root)
+		free, err := s.freeSpace(root)
 		if err != nil {
 			continue // an unreadable disk is reported by the write itself
 		}
