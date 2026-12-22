@@ -17,7 +17,7 @@ import (
 )
 
 // dialSSHServer opens an SSH stream to the machine and returns it once its sshd has answered; done closes it.
-func dialSSHServer(ctx context.Context, commandContext *command.Context, client *api.Client, machine api.UserMachine, target api.ManagedSSHTarget) (tunnel.Conn, *bufio.Reader, func(), error) {
+func dialSSHServer(ctx context.Context, commandContext *command.Context, workspace string, machine api.UserMachine, target api.ManagedSSHTarget) (tunnel.Conn, *bufio.Reader, func(), error) {
 	d, err := buildDeps(commandContext)
 	if err != nil {
 		return nil, nil, nil, err
@@ -29,7 +29,7 @@ func dialSSHServer(ctx context.Context, commandContext *command.Context, client 
 	release := func() {
 		releaseOperationCredentials(commandContext.Context, d, machine.ID, operationID, "managed_ssh")
 	}
-	connection, err := d.peerApplications.DialSSH(ctx, sshConnectInfo(machine, pendingSSHDescriptor(machine, operationID), client.Workspace(), target.OSUser), operationID)
+	connection, err := d.peerApplications.DialSSH(ctx, sshConnectInfo(machine, pendingSSHDescriptor(machine, operationID), workspace, target.OSUser), operationID)
 	if err != nil {
 		release()
 		return nil, nil, nil, commandPreparationFailure{step: prepareSSHTransport, cause: err}
@@ -56,17 +56,18 @@ func dialSSHServer(ctx context.Context, commandContext *command.Context, client 
 }
 
 // sshServerAnswers asks the machine's sshd now: the stored readiness means managed SSH is set up, and stays when sshd
-// stops.
-func sshServerAnswers(ctx context.Context, c *cobra.Command, machineID string) error {
+// stops. status is the running service's entry, which holds all a dial needs: Paperboat is asked nothing first.
+func sshServerAnswers(ctx context.Context, c *cobra.Command, status localapi.MachineStatus) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	commandContext := actionContext(c, []string{machineID})
+	commandContext := actionContext(c, []string{status.ID})
 	commandContext.Context = ctx
-	client, machine, target, err := resolveSSHCommandTarget(commandContext, machineID)
+	workspace, err := workspaceForCommandContext(commandContext)
 	if err != nil {
 		return err
 	}
-	_, _, done, err := dialSSHServer(ctx, commandContext, client, machine, target)
+	machine := knownMachine(status)
+	_, _, done, err := dialSSHServer(ctx, commandContext, workspace, machine, warmSSHTarget(machine))
 	if err == nil {
 		done()
 	}
@@ -81,11 +82,11 @@ func sshNotAnswering(err error) string {
 }
 
 // refreshSSHReadiness replaces a machine's stored SSH readiness when its sshd does not answer now.
-func refreshSSHReadiness(machine *localapi.MachineStatus, answers func(string) error) {
+func refreshSSHReadiness(machine *localapi.MachineStatus, answers func() error) {
 	if machine.SSHReadiness != "ready" {
 		return
 	}
-	if err := answers(machine.ID); err != nil {
+	if err := answers(); err != nil {
 		machine.SSHReadiness = "degraded"
 		machine.Health = append(machine.Health[:len(machine.Health):len(machine.Health)], localapi.HealthItem{Code: "ssh_server_unreachable", Severity: "warning",
 			Title: sshNotAnswering(err), Recovery: "Run pb ssh doctor " + machine.Alias, ETag: "ssh_server_unreachable"})
@@ -95,7 +96,7 @@ func refreshSSHReadiness(machine *localapi.MachineStatus, answers func(string) e
 func doctorSSHServerProbe(c *cobra.Command, machine localapi.MachineStatus) doctorpkg.Probe {
 	return doctorpkg.Probe{Code: "ssh_server", Run: func(ctx context.Context) doctorpkg.Check {
 		check := doctorpkg.Check{Category: "ssh", Code: "ssh_server", Status: doctorpkg.StatusPass, Summary: "The SSH server of " + machine.Alias + " answers."}
-		if err := sshServerAnswers(ctx, c, machine.ID); err != nil {
+		if err := sshServerAnswers(ctx, c, machine); err != nil {
 			check.Status, check.Summary = doctorpkg.StatusWarning, sshNotAnswering(err)
 			check.Recovery, check.Fix = "Start sshd or Remote Login there, then run `pb ssh doctor "+machine.Alias+"`.", "pb ssh doctor "+machine.Alias
 		}

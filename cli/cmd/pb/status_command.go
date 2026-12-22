@@ -45,7 +45,7 @@ func statusCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				refreshSSHReadiness(&machine, func(id string) error { return sshServerAnswers(command.Context(), command, id) })
+				refreshSSHReadiness(&machine, func() error { return sshServerAnswers(command.Context(), command, machine) })
 				snapshot.Machines = []localapi.MachineStatus{machine}
 			}
 			jsonOutput, _ := command.Flags().GetBool("json")
