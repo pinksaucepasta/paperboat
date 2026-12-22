@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type authContextKey struct{}
@@ -220,7 +221,7 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := apiTokenPrincipal(r); ok {
-			if hideOutOfScope(w, r, machines, "") {
+			if hideOutOfScope(w, r, machines) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -231,8 +232,7 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 				writeDeviceAuthenticationError(w, r, err)
 				return
 			}
-			if client.APITokenScoped && !scopedTokenRoute(r) {
-				writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+			if client.APITokenScoped && !admitScopedSession(w, r, client) {
 				return
 			}
 			if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {
@@ -266,8 +266,7 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 			writeDeviceAuthenticationError(w, r, err)
 			return
 		}
-		if client.APITokenScoped && !scopedTokenRoute(r) {
-			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+		if client.APITokenScoped && !admitScopedSession(w, r, client) {
 			return
 		}
 		if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {
@@ -280,6 +279,20 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// admitScopedSession holds a pb session of a scoped API token to the token's routes and, as apiTokenAuth does for the
+// token itself, to its workspace: no selector selects it (clientContext), another one is refused.
+func admitScopedSession(w http.ResponseWriter, r *http.Request, client auth.ClientPrincipal) bool {
+	if !scopedTokenRoute(r) {
+		writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
+		return false
+	}
+	if selected, present := workspace.FromContext(r.Context()); present && selected != teamOrPersonal(client.APITokenTeamID) {
+		writeWorkspaceError(w, r, workspace.ErrForbidden)
+		return false
+	}
+	return true
 }
 
 func writeDeviceAuthenticationError(w http.ResponseWriter, r *http.Request, err error) {
@@ -368,7 +381,7 @@ func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Con
 	if client.APITokenID != "" {
 		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
 		if client.APITokenScoped {
-			ctx = auth.WithScopedToken(ctx, client.APITokenID)
+			ctx = workspace.WithContext(auth.WithScopedToken(ctx, client.APITokenID), teamOrPersonal(client.APITokenTeamID))
 		}
 	}
 	if client.RecipeID != "" {

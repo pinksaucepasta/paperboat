@@ -18,11 +18,13 @@ import (
 
 type recipeWorkspaceKey struct{}
 
-func recipeWorkspace(c *auth.ClientPrincipal) workspace.Scope {
-	if c.RecipeTeamID == "" {
+func recipeWorkspace(c *auth.ClientPrincipal) workspace.Scope { return teamOrPersonal(c.RecipeTeamID) }
+
+func teamOrPersonal(team string) workspace.Scope {
+	if team == "" {
 		return workspace.Scope{ID: "personal"}
 	}
-	return workspace.Scope{ID: c.RecipeTeamID, TeamID: c.RecipeTeamID}
+	return workspace.Scope{ID: team, TeamID: team}
 }
 
 // recipeRoute is what a recipe machine's pb session may call: every read (as the creator, in the
