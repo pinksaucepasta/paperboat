@@ -12,6 +12,9 @@ CREATE FUNCTION paperboat.runtime_carriers_valid(wanted_node text, wanted_epoch 
     LANGUAGE plpgsql STABLE ROWS 1000
     SET search_path TO 'paperboat', 'pg_catalog'
     SET plan_cache_mode TO 'force_generic_plan'
+    -- The kept plan must fit an edge with ten carriers and one with thousands: always by key from the edge's own carriers.
+    -- Left to its guess, the planner read every route of the product first (18 ms for 12 carriers instead of 0.3).
+    SET enable_seqscan TO off SET enable_hashjoin TO off SET enable_mergejoin TO off
     AS $$
 BEGIN
  RETURN QUERY WITH node AS MATERIALIZED (
@@ -40,15 +43,12 @@ BEGIN
    AND r.kind = 'runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state = 'active'
    AND r.public_host = r.managed_public_host
    AND (NOT require_ready OR (a.ready AND a.observed_at > now() - interval '2 minutes'))
- ), workspace AS MATERIALIZED (
-  -- node_managed_edge_eligible for a managed node; anything else asks the function, once per workspace
-  SELECT w.account_id, w.owner_team_id, CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR w.account_id = ANY(node.allowed_account_ids))
-    AND (w.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = w.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended)) THEN true
-   ELSE node_serves_runtime_carrier(wanted_node, w.account_id, w.owner_team_id) END AS served
-  FROM (SELECT DISTINCT c.account_id, c.owner_team_id FROM carrier c) w CROSS JOIN node
  )
- SELECT c.route_id FROM carrier c JOIN workspace w ON w.account_id = c.account_id AND w.owner_team_id IS NOT DISTINCT FROM c.owner_team_id
- WHERE w.served;
+ -- node_managed_edge_eligible for a managed node; anything else asks the function, once per workspace
+ SELECT unnest(w.routes) FROM (SELECT c.account_id, c.owner_team_id, array_agg(c.route_id) AS routes FROM carrier c GROUP BY c.account_id, c.owner_team_id) w CROSS JOIN node
+ WHERE CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR w.account_id = ANY(node.allowed_account_ids))
+    AND (w.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = w.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended)) THEN true
+   ELSE node_serves_runtime_carrier(wanted_node, w.account_id, w.owner_team_id) END;
 END
 $$;
 -- +goose StatementEnd
