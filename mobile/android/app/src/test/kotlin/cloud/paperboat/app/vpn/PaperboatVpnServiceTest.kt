@@ -112,6 +112,7 @@ class PaperboatVpnServiceTest {
     /** "Stop using it" on a notice that outlived the VPN: nothing is turned on for it, and the service goes again. */
     @Test
     fun stoppingTheExitNodeWithTheVpnOffDoesNotStartIt() {
+        VpnStatus.reset() // another test's start leaves its phase in the process
         val controller = Robolectric.buildService(PaperboatVpnService::class.java, PaperboatVpnService.stopExitIntent(context)).create()
         controller.startCommand(0, 1)
         val deadline = System.currentTimeMillis() + 2_000
