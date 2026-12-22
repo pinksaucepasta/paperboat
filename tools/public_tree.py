@@ -6,10 +6,10 @@ every reference to this repository (Go module paths, installers, images, links) 
 --replace FILE: lines "old new", whole words to swap (our machine names). --refuse FILE: one regular expression per line
 that must not occur; every hit is printed as file:line and the exit code is 1. Both files name private things, so they
 stay outside the repository."""
-import argparse, concurrent.futures, itertools, os, pathlib, re, shutil, subprocess, sys
+import argparse, concurrent.futures, hashlib, itertools, os, pathlib, re, shutil, subprocess, sys
 
 LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md",
-             "tools/device-smoke/results", "tools/progress.py", "tools/test_progress.py",
+             "tools/device-smoke/results",
              "tools/public_tree.py", "tools/test_public_tree.py")
 
 
@@ -34,9 +34,10 @@ def rewrite(path, dest, old, new, words, refuse):
     if b"\0" in data:
         return False, []
     out = rename(data, old.encode(), new.encode()) if old.encode() in data else data
-    for word, by in words:
-        if word.encode() in out:
-            out = re.sub(rb"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(word.encode()), by.encode(), out)
+    if words:  # one pass, longest first: "x-parser x-parser" keeps a package that carries a machine's name
+        by = {old.encode(): word.encode() for old, word in words}
+        any_word = b"|".join(re.escape(w) for w in sorted(by, key=len, reverse=True))
+        out = re.sub(rb"(?<![A-Za-z0-9])(%s)(?![A-Za-z0-9])" % any_word, lambda m: by[m[1]], out)
     if out != data:
         pathlib.Path(path).write_bytes(out)
     text, name = out.decode(errors="replace"), os.path.relpath(path, dest)
@@ -73,6 +74,17 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             for r in pool.map(lambda c: subprocess.run(["gofmt", "-w", *c]), chunks):
                 r.check_returncode()
+
+    guard = a.dest / "cli/internal/machineguard"
+    if (guard / "revision.go").exists():  # it pins the hash of its package's sources, as revision_test.go computes it
+        digest = hashlib.sha256()
+        for f in sorted(guard.glob("*.go"), key=lambda f: f.name):
+            if not f.name.endswith("_test.go") and f.name != "revision.go":
+                digest.update(f.name.encode() + b"\n" + f.read_bytes().replace(b"\r\n", b"\n"))
+        text, n = re.subn(r'(RevisionSourceSHA256 = ")\w+', rf"\g<1>{digest.hexdigest()}", (guard / "revision.go").read_text())
+        if n != 1:
+            raise SystemExit("public_tree: machineguard/revision.go has no RevisionSourceSHA256")
+        (guard / "revision.go").write_text(text)
 
     owner = a.repo.split("/")[0]
     git = ["git", "-C", a.dest, "-c", f"user.name={owner}", "-c", f"user.email={owner}@users.noreply.github.com"]
