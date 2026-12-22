@@ -33,6 +33,7 @@ import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/add-machine-dialog"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
@@ -79,7 +80,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const lastConflicts = useLastCount("config-conflicts", conflicts.data?.total)
   const lastIdle = useLastCount("config-idle", idle.data && !q ? idle.data.total : undefined)
 
-  if (status.isPending && scope) return <EmptySkeleton />
+  if (status.isPending && scope) return lastRows ? <MachineSyncSkeleton /> : <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
@@ -283,8 +284,13 @@ function MachineTable(props: {
                     </span>
                   )}
                 </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell">{environment.repository_name}</td>
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
+                <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
+                  {environment.repository_name}
+                </td>
+                <td
+                  className="hidden truncate text-muted-foreground lg:table-cell"
+                  title={directionLabels[environment.mode ?? ""]}
+                >
                   {directionLabels[environment.mode ?? ""]}
                 </td>
                 <td className="hidden truncate text-muted-foreground xl:table-cell">
@@ -379,6 +385,27 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+    </div>
+  )
+}
+
+/** The loaded page's status line and details, for a machine that synced when it was last opened. */
+function MachineSyncSkeleton() {
+  return (
+    <div className="flex flex-col gap-10">
+      <Skeleton className="my-0.5 h-4 w-48" />
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Details" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          {["Repository", "Chosen by", "Direction", "Files synced", "Updates", "Last synced", "Last attempt"].map(
+            (label) => (
+              <Detail key={label} label={label}>
+                <Skeleton className="h-4 w-24" />
+              </Detail>
+            ),
+          )}
+        </dl>
+      </section>
     </div>
   )
 }

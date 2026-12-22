@@ -72,6 +72,21 @@ const env = await page.locator('[data-slot="sidebar-inset"]').innerText()
 log(/Unlock|Choose an environment password/.test(env), "the password section says its state")
 log(/recovery code|Forgot password/i.test(env) || /Choose an environment password/.test(env), "the recovery path is in sight (or no password is set yet)")
 
+// Closing a dialog puts the focus back on its button, also when a field in the dialog took it on opening.
+await open("/network/domains")
+const add = page.getByRole("button", { name: "Add domain" }).filter({ visible: true }).first()
+await add.waitFor({ timeout: 30000 }).catch(() => {})
+await page.waitForTimeout(1500)
+await add.focus()
+await page.keyboard.press("Enter")
+const dialog = page.getByRole("dialog")
+await dialog.waitFor({ timeout: 10000 }).catch(() => {})
+log(await dialog.locator("input").first().evaluate((input) => input === document.activeElement), "a dialog opens with its field focused")
+await page.keyboard.press("Escape")
+await dialog.waitFor({ state: "detached", timeout: 10000 }).catch(() => {})
+await page.waitForTimeout(200)
+log(await add.evaluate((button) => button === document.activeElement), "closing it puts the focus back on its button")
+
 // A list that could not load keeps its message while it is tried again: no placeholders, no headers above nothing.
 let hold = 0
 await page.route(/\/api\/v1\/.*recordings/, async (route) => {
