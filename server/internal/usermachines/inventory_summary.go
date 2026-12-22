@@ -20,7 +20,7 @@ type MachineSummary struct {
 func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, error) {
 	out := MachineSummary{
 		ByState:    map[string]int{"online": 0, "offline": 0, "pending": 0},
-		ByPlatform: map[string]int{"linux": 0, "macos": 0, "windows": 0},
+		ByPlatform: map[string]int{"linux": 0, "macos": 0, "windows": 0, "android": 0},
 	}
 	if scope, ok := workspace.FromContext(ctx); ok {
 		if err := workspace.Validate(ctx, s.db, account, scope); err != nil {
@@ -30,7 +30,8 @@ func (s *Service) Summary(ctx context.Context, account string) (MachineSummary, 
 	with, predicate, args := inventoryFilter(ctx, account, InventoryOptions{})
 	rows, err := s.db.SQL().QueryContext(ctx, with+`SELECT
  m.state,
- CASE WHEN NOT machine_details_visible($1,m.id) THEN '' WHEN m.platform='darwin' THEN 'macos' ELSE m.platform END,count(*)`+predicate+` GROUP BY 1,2`, args...)
+ CASE WHEN NOT machine_details_visible($1,m.id) THEN '' WHEN m.platform='darwin' THEN 'macos' ELSE m.platform END,count(*)`+predicate+` GROUP BY 1,2
+ UNION ALL SELECT CASE WHEN s.last_used_at>$11 THEN 'online' ELSE 'offline' END,p.os,count(*)`+phoneFilter("$11")+` GROUP BY 1,2`, append(args, s.phoneSeen())...)
 	if err != nil {
 		return MachineSummary{}, err
 	}

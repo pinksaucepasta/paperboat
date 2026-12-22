@@ -317,8 +317,8 @@ func mcpClientName(request *mcp.CallToolRequest) string {
 // another machine is made there.
 func (s *mcpServer) createTunnel(ctx context.Context, in mcpcatalog.TunnelCreate) (map[string]any, error) {
 	caller := s.caller
-	if in.Workspace.Workspace != "" {
-		caller.Workspace = in.Workspace.Workspace
+	if in.InWorkspace != "" {
+		caller.Workspace = in.InWorkspace
 	}
 	machine, err := caller.Machine(ctx, in.Machine)
 	if err != nil {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,26 +24,17 @@ func actionHomeInbox(command *cobra.Command) error {
 		return err
 	}
 	account := signedInAccount(command).ID
-	for {
-		view, err := homeLoad(command, "Team Inbox", "Loading file requests", func(ctx context.Context) (teamInboxView, error) { return loadTeamInbox(ctx, client, &account) })
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		choice, err := chooseIn(command, selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(view), Empty: "Nothing is waiting for you."})
-		if err != nil {
-			return err
-		}
-		request := view.pending[slices.IndexFunc(view.pending, func(request api.TeamInboxRequest) bool { return request.RequestID == choice.ID })]
-		err = answerInboxRequest(command, client, request, view.sender(request))
-		if errors.Is(err, selector.ErrInterrupted) {
-			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
+	return listScreen[teamInboxView]{
+		id: "inbox", title: "Team Inbox", detail: "Loading file requests", pick: true,
+		load: func(ctx context.Context) (teamInboxView, error) { return loadTeamInbox(ctx, client, &account) },
+		menu: func(view teamInboxView) selector.Options {
+			return selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(view), Empty: "Nothing is waiting for you. Files a teammate wants to send you show up here."}
+		},
+		act: func(view teamInboxView, selection selector.Result) error {
+			request := view.pending[slices.IndexFunc(view.pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
+			return answerInboxRequest(command, client, request, view.sender(request))
+		},
+	}.run(command)
 }
 
 func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (teamInboxView, error) {

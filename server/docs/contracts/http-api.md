@@ -169,11 +169,11 @@ See [provider contracts](provider-contracts.md) for ownership, quantities and re
 
 ### Teams
 
-Removing a device revokes that device and stops all future ENV delivery to it, including already-connected sessions. It does not require ENV key rotation or change the personal or Team key epoch. The removed device may keep the old key and any ENV it already downloaded. Rotating ENV keys is an optional Owner/Admin action for lost or compromised devices. Member removal and ENV grant revocation behave the same way: they never withhold ENV from anyone else and never block team writes.
+Removing a machine revokes that machine and stops all future ENV delivery to it, including already-connected sessions. It does not require ENV key rotation or change the personal or Team key epoch. The removed machine may keep the old key and any ENV it already downloaded. Rotating ENV keys is an optional Owner/Admin action for lost or compromised devices. Member removal and ENV grant revocation behave the same way: they never withhold ENV from anyone else and never block team writes.
 
 - `GET /v1/teams/{team_id}` returns the current team state, including `env_status` as
   `not_initialized`, `ready`, `suspended`, or `deleted`. A role never grants ENV
-  decryption by itself. Removing a device or a member never changes it: rotation is the owner's explicit action.
+  decryption by itself. Removing a machine or a member never changes it: rotation is the owner's explicit action.
 - `GET /v1/teams/{team_id}/activity?cursor={opaque}&limit={integer}` returns
   `{items,next_cursor}`. Each item contains `id`, `actor_account`, `action`, `created_at`,
   and allowlisted `metadata`; `action` omits the stored `team.` prefix. `limit` defaults
@@ -303,7 +303,6 @@ credential reports disconnected and requires reconnecting GitHub.
 ### Machines and native access
 
 - `GET /v1/machines`
-- `GET /v1/apps`
 - `POST /v1/machines/setup`
 - `POST /v1/machines/{machine_id}/connection-descriptor`
 - `GET /v1/machines/{machine_id}/connection-readiness`
@@ -368,6 +367,17 @@ never replaces exact-resource authorization, revocation or readiness.
   Domain rows are created in the same transaction as the lease. The managed
   Paperboat preview endpoint remains immediately usable while DNS and TLS for
   custom aliases reconcile independently.
+- `POST /v1/previews/{preview_id}/make-permanent` (`{"name"?}`, `Idempotency-Key`) turns
+  a live preview into a tunnel on the same machine and in the same workspace. The tunnel
+  takes over the address, access mode, allowed people, IP rules, custom domains and team
+  shares; only the time limit goes. One transaction checks everything creating a tunnel
+  checks (the preview's place in the plan passes to the tunnel) and changes nothing on a
+  refusal: the plan limit error, `tunnel_name_conflict`, `preview_ended`,
+  `preview_owner_required`, `preview_not_permanent` (a shared file, or a TCP
+  preview with a list of people). The preview serves next to the tunnel until every edge
+  serves the tunnel, and streams open on it get 15 more minutes; a later change to the
+  tunnel's access, routes or domains ends it at once. It is in no list any more, and a
+  read of it names the `tunnel_id`.
 - `GET|POST /v1/previews/{preview_id}/domains`,
   `GET|DELETE /v1/previews/{preview_id}/domains/{domain_id}`,
   `POST /v1/previews/{preview_id}/domains/{domain_id}/verify`, and
@@ -622,14 +632,14 @@ Code access is independent: owner-only `GET/PUT /v1/terminal-sessions/{session_i
 The default state is disabled, viewer, generation 0. PUT carries `expected_generation`,
 `enabled`, `role`, `expires_in_seconds` (3600, 28800, or 86400 when enabled), `reset`,
 and `confirm_interactive_access`. Activation/reset returns a random 12-character
-code once; GET never returns it. Only a terminal-bound hash is stored. Control requires
-explicit confirmation; code guests never receive owner authority. Reset, stop, or
-expiry invalidates old guest sessions and tickets without changing account policy.
-Owner GET also lists the admitted guest sessions (display name and expiry, at most the
-shared-terminal viewer cap),
-which is not live participant presence. Rotation/stop deletes these sessions and their
-tickets; expired identities fail authorization immediately and are removed on the
-next join/reset or terminal deletion.
+code once; GET never returns it. Only a terminal-bound hash, keyed with the server's key, is stored. Control requires
+explicit confirmation; code guests never receive owner authority. The expiry only stops
+new people from joining: `enabled` is then false, and connected guests stay until the
+owner resets or stops the code, removes them, or the terminal ends. Owner GET lists the
+guest sessions (display name and expiry, at most the shared-terminal viewer cap): while
+the code is open the ones who may connect, after its expiry the ones still connected.
+Reset/stop deletes these sessions and their tickets without changing account policy;
+so does ending the terminal's sharing (`pb session unshare`).
 
 The shared dashboard link is `/terminal/{session_id}`, outside the signed-in dashboard.
 `GET /v1/terminal-sessions/{session_id}/browser-session` tries current account access

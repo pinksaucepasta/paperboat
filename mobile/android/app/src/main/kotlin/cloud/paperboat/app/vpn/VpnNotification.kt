@@ -13,7 +13,8 @@ import cloud.paperboat.app.notify.Notices
 /**
  * The ongoing notification of the VPN service, which Android requires of a foreground service: says the VPN is on, for
  * which workspace, and what is wrong (starting, reconnecting); tapping it opens the app; "Disconnect" stops the VPN through the
- * service's own stop action (the one the app's toggle uses). As tailscale-android's App.buildStatusNotification
+ * service's own stop action (the one the app's toggle uses). While the exit node carries nothing it says that instead,
+ * and "Stop using it" gives the phone its own internet back. As tailscale-android's App.buildStatusNotification
  * (android/src/main/java/com/tailscale/ipn/App.kt:719-767).
  */
 object VpnNotification {
@@ -21,7 +22,13 @@ object VpnNotification {
     const val ID = 1
 
     fun build(context: Context): Notification {
-        val title = if (VpnStatus.phase == "starting") R.string.vpn_starting_title else R.string.vpn_on_title
+        // Without a network nothing is known of the exit node: that says "Reconnecting".
+        val blocked = VpnStatus.exit?.takeIf { it.blocked && VpnStatus.phase == "on" && VpnStatus.online }
+        val title = when {
+            blocked != null -> R.string.vpn_blocked_title
+            VpnStatus.phase == "starting" -> R.string.vpn_starting_title
+            else -> R.string.vpn_on_title
+        }
         val workspace = VpnStatus.workspace
         // The title already says the VPN is on, so "Connected" is not repeated; only a state that needs saying is.
         val status = if (VpnStatus.phase == "on" && VpnStatus.online) "" else status(context)
@@ -30,12 +37,14 @@ object VpnNotification {
             .setContentTitle(context.getString(title))
             .setContentText(
                 when {
+                    blocked != null -> blocked.why(context)
                     workspace.isEmpty() -> status.ifEmpty { null }
                     status.isEmpty() -> workspace
                     else -> context.getString(R.string.vpn_workspace_status, workspace, status)
                 },
             )
             .setContentIntent(openApp(context))
+            .apply { if (blocked != null) addAction(0, context.getString(R.string.vpn_exit_stop), stopExit(context)) }
             .addAction(0, context.getString(R.string.vpn_disconnect), stop(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -91,6 +100,10 @@ object VpnNotification {
 
     fun openApp(context: Context): PendingIntent =
         PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    /** The phone's internet traffic no longer goes through the exit node; the VPN stays on. */
+    fun stopExit(context: Context): PendingIntent =
+        PendingIntent.getService(context, 3, PaperboatVpnService.stopExitIntent(context), PendingIntent.FLAG_IMMUTABLE)
 
     private fun stop(context: Context): PendingIntent =
         PendingIntent.getService(context, 1, PaperboatVpnService.stopIntent(context), PendingIntent.FLAG_IMMUTABLE)

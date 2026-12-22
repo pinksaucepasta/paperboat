@@ -151,7 +151,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
 	}
 	if c.deviceName == "" {
-		c.deviceName = "Android device"
+		c.deviceName = "Android phone"
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)

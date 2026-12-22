@@ -22,8 +22,8 @@ func splitTunnelOrigin(value string) (string, string, error) {
 		return "", "", originUsage("the origin needs a scheme and an address, such as http://127.0.0.1:8080 or, for a TCP route, tcp://127.0.0.1:5432")
 	}
 	scheme := value[:at]
-	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" {
-		return "", "", originUsage("origin scheme must be http, https, h2c, unix, or tcp")
+	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" && scheme != "udp" {
+		return "", "", originUsage("origin scheme must be http, https, h2c, unix, tcp, or udp")
 	}
 	address := value[at+3:]
 	if address != strings.TrimSpace(address) || len(address) > 512 || strings.ContainsAny(address, "\x00\r\n\t@?#") {

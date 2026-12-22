@@ -57,7 +57,9 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	s := fmt.Sprint(time.Now().UnixNano())
 	user := "sv_user_" + s
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
-	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','outside-phone','app','android','{machines:connect}','active',now(),now())`, "app_"+uuid.NewString(), user)
+	phone, phoneSession := "machine_"+uuid.NewString(), "app_"+uuid.NewString()
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','outside-phone','app','android','{machines:connect}','active',now(),now())`, phoneSession, user)
+	exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'outside-phone','android',now())`, phone, user, phoneSession)
 	service := machineservices.New(store, "local.example.test")
 	type host struct{ id, terminal, preview, tunnel, lan, port string }
 	hosts := map[string]host{}
@@ -141,9 +143,9 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 	execID, execOnly := create("exec-only", `[{"dst":["machine:inside"],"allow":["exec"]}]`)
 	in, out := hosts["inside"], hosts["outside"]
 
-	lists := []string{"/v1/machines", "/v1/terminal-sessions", "/v1/services", "/v1/machine-services", "/v1/apps", "/v1/transfer-destination-default", "/v1/workspaces/personal/api-tokens", "/v1/workspaces",
+	lists := []string{"/v1/machines", "/v1/terminal-sessions", "/v1/services", "/v1/machine-services", "/v1/transfer-destination-default", "/v1/workspaces/personal/api-tokens", "/v1/workspaces",
 		"/v1/machines?q=outside", "/v1/services?q=outside", "/v1/machines/" + in.id + "/terminal-sessions"}
-	outsideNames := []string{"outside", out.id, out.terminal, out.lan, out.port, "192.168.1.11"}
+	outsideNames := []string{"outside", phone, out.id, out.terminal, out.lan, out.port, "192.168.1.11"}
 	for name, bearer := range map[string]string{"token": scoped, "pb session": session(scoped)} {
 		for _, path := range lists {
 			status, body := do(http.MethodGet, path, bearer, "")
@@ -261,8 +263,38 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 			t.Errorf("%s: the machine = %s", name, body)
 		}
 	}
+	// No scope covers a phone, not even one for every machine: it is in no list or count and its id answers like a missing one.
+	_, everyMachine := create("every-machine", `[{"dst":["machine:*"],"allow":["terminal","exec","files"]}]`)
+	for name, bearer := range map[string]string{"token": everyMachine, "pb session": session(everyMachine)} {
+		if status, body := do(http.MethodGet, "/v1/machines", bearer, ""); status != http.StatusOK || !strings.Contains(body, out.id) || strings.Contains(body, phone) {
+			t.Errorf("every machine, %s: the list = %d %s", name, status, body)
+		}
+		if _, body := do(http.MethodGet, "/v1/machines/summary", bearer, ""); !strings.Contains(body, `"total":2`) {
+			t.Errorf("every machine, %s: the summary counts the phone: %s", name, body)
+		}
+		for path, method := range map[string]string{"/v1/machines/%s": http.MethodGet, "/v1/machines/%s/exec-descriptor": http.MethodPost, "/v1/machines/%s/file-transfer-descriptor": http.MethodPost} {
+			request := ""
+			if method == http.MethodPost {
+				request = `{"schema":"paperboat.exec-descriptor-request/v1","operation_id":"op"}`
+			}
+			code := func(id string) string {
+				status, body := do(method, fmt.Sprintf(path, id), bearer, request)
+				if status < 400 || strings.Contains(body, "phone") {
+					t.Errorf("every machine, %s: %s %s = %d %s", name, method, path, status, body)
+				}
+				var e struct {
+					Error struct{ Code, Message string }
+				}
+				_ = json.Unmarshal([]byte(body), &e)
+				return fmt.Sprint(status, e.Error)
+			}
+			if a, b := code(phone), code("machine_"+uuid.NewString()); a != b {
+				t.Errorf("every machine, %s: %s: the phone %s, missing %s", name, path, a, b)
+			}
+		}
+	}
 	// An unscoped token sees what its creator sees.
-	for path, want := range map[string]string{"/v1/machines": out.id, "/v1/terminal-sessions": out.terminal, "/v1/services": "outside-nas", "/v1/apps": "outside-phone", "/v1/machine-services": out.id, "/v1/transfer-destination-default": out.id} {
+	for path, want := range map[string]string{"/v1/machines": out.id, "/v1/terminal-sessions": out.terminal, "/v1/services": "outside-nas", "/v1/machines?platform=android": "outside-phone", "/v1/machines/" + phone: "outside-phone", "/v1/machine-services": out.id, "/v1/transfer-destination-default": out.id} {
 		if status, body := do(http.MethodGet, path, free, ""); status != http.StatusOK || !strings.Contains(body, want) {
 			t.Errorf("unscoped: GET %s = %d without %s: %s", path, status, want, body)
 		}

@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -52,6 +53,7 @@ type productionNativePeerConfig struct {
 	dispatch                                 *server.NativeDispatchClient
 	privateCurrent                           server.NativePrivateTCPCurrent
 	privateDial                              func(context.Context, nativeprivate.Binding) (net.Conn, error)
+	privateUDP                               server.NativePrivateUDPOpen
 	inspector                                http.Handler
 	inspectorStore                           *inspector.Store
 	usage                                    *bandwidth.Recorder
@@ -206,7 +208,7 @@ func bindingTCPDial(header streamauth.Header, dial func(context.Context, nativep
 }
 
 func productionNativePrivateDial(ctx context.Context, network, address string) (net.Conn, error) {
-	if ctx == nil || network != "tcp" {
+	if ctx == nil || network != "tcp" && network != "udp" {
 		return nil, server.ErrNativePrivateBinding
 	}
 	return dialLAN(ctx, network, address)
@@ -773,12 +775,15 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			return err
 		}
 		defer remote.Close()
-		if header.Consumer == "private_tcp" {
+		if header.Consumer == "private_tcp" || header.Consumer == "private_udp" {
 			// The worker refused the route: log it on the stream this carrier metered.
 			remote = server.ObservePrivateTCPRefusal(remote, func(reason string) { bandwidth.MarkDenied(stream, reason) })
 		}
 		stop := context.AfterFunc(ctx, func() { _ = remote.Close(); _ = stream.Close() })
 		defer stop()
+		if header.Consumer == "private_udp" {
+			return server.BridgeNativePrivateUDP(stream, remote, native.DatagramsFromContext(ctx), udpflow.IDOf(header.StreamID), server.CountPrivateUDP(stream, header.MaximumBytes))
+		}
 		return server.BridgeNativeDispatch(stream, remote)
 	}
 
@@ -805,6 +810,12 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			return ErrProductionInvalid
 		}
 		return server.ServeNativePrivateTCP(ctx, header, stream, s.config.privateCurrent, bindingTCPDial(header, s.config.privateDial))
+	case "private_udp":
+		mux := native.DatagramsFromContext(ctx)
+		if s.config.privateCurrent == nil || s.config.privateUDP == nil || mux == nil {
+			return ErrProductionInvalid
+		}
+		return server.ServeNativePrivateUDP(ctx, header, stream, mux, s.config.privateCurrent, s.config.privateUDP, server.CountPrivateUDP(stream, header.MaximumBytes))
 	default:
 		return ErrProductionInvalid
 	}

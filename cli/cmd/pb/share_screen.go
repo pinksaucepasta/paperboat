@@ -123,32 +123,12 @@ type shareData struct {
 	tunnelCursor  string
 }
 
-// shareState hands the data between the menu's refresh and the screen.
-type shareState struct {
-	mu   sync.Mutex
-	data shareData
-}
-
-func (s *shareState) get() shareData {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.data
-}
-
-// set keeps the data unless the menu that asked for it is gone.
-func (s *shareState) set(ctx context.Context, data shareData) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ctx.Err() == nil {
-		s.data = data
-	}
-}
-
 func (d *shareData) loadServices(ctx context.Context) {
 	services, err := machineservices.Snapshot(ctx)
 	if err != nil {
 		return // typing a port still works
 	}
+	services = slices.DeleteFunc(services, func(s machineservices.Service) bool { return s.UDP }) // a preview or tunnel made here is TCP
 	ports := make([]uint16, 0, len(services))
 	for _, service := range services {
 		ports = append(ports, service.Port)
@@ -271,11 +251,22 @@ func (d *shareData) items() []selector.Item {
 }
 
 func shareTypedRows(value string) []selector.Item {
+	value = strings.TrimSpace(value)
+	udp := func(target, label string) selector.Item {
+		return selector.Item{ID: "udp:" + target, Title: "Share UDP " + label, Description: "Makes a public host name and port; anyone can send to it", Action: true}
+	}
+	if scheme, address, err := splitTunnelOrigin(value); err == nil && scheme == "udp" {
+		return []selector.Item{udp(value, address)}
+	}
 	target, err := parsePreviewTarget(value)
 	if err != nil {
 		return nil
 	}
-	return []selector.Item{{ID: "app:" + strings.TrimSpace(value), Title: "Share " + targetLabel(target), Description: "Makes a link and copies it", Action: true}}
+	rows := []selector.Item{{ID: "app:" + value, Title: "Share " + targetLabel(target), Description: "Makes a link and copies it", Action: true}}
+	if port, err := strconv.ParseUint(value, 10, 16); err == nil && port != 0 {
+		rows = append(rows, udp(fmt.Sprintf("udp://127.0.0.1:%d", port), "port "+value))
+	}
+	return rows
 }
 
 // targetLabel names an app the way a person would: its port when it is a local one.
@@ -289,8 +280,11 @@ func targetLabel(target preview.LeaseTarget) string {
 // actionShare is the one screen for links: the apps running here, and every link there is. Enter on an app
 // makes a link with the workspace's default access and copies it; Tab asks who, how long and under which name first.
 func actionShare(command *cobra.Command) error {
-	state := &shareState{data: shareData{filters: url.Values{}}}
-	if err := homeLoading(command, "Share a port", "Looking for apps on this computer", func(ctx context.Context) error {
+	home, _ := command.Context().Value(homeDataKey{}).(*homeData)
+	state := &latest[shareData]{value: shareData{filters: url.Values{}}}
+	if known, ok := home.lastRows("share").(shareData); ok {
+		state.value = known
+	} else if err := homeLoading(command, "Share a port", "Looking for apps on this computer", func(ctx context.Context) error {
 		data := state.get()
 		data.loadServices(ctx)
 		state.set(ctx, data)
@@ -298,6 +292,11 @@ func actionShare(command *cobra.Command) error {
 	}); err != nil {
 		return err
 	}
+	defer func() {
+		if data := state.get(); len(data.filters) == 0 {
+			home.keepRows("share", data)
+		}
+	}()
 	selected, loaded := "", false
 	for {
 		selection, err := homeDependenciesOf(command.Context()).menu(shareMenu(command, state, selected, !loaded))
@@ -316,7 +315,7 @@ func actionShare(command *cobra.Command) error {
 	}
 }
 
-func shareMenu(command *cobra.Command, state *shareState, selected string, now bool) selector.Options {
+func shareMenu(command *cobra.Command, state *latest[shareData], selected string, now bool) selector.Options {
 	data := state.get()
 	subtitle := "Enter makes a link and copies it; Tab first asks who can open it. Any port, URL or socket path can be typed."
 	if len(data.filters) > 0 {
@@ -338,14 +337,14 @@ func shareMenu(command *cobra.Command, state *shareState, selected string, now b
 		RefreshNow: now, RefreshEvery: homeServerEvery,
 		Keys: []selector.Key{
 			{Key: "tab", Action: "options", Desc: "options"},
-			{Key: "ctrl+y", Action: "copy", Desc: "copy link"},
+			{Key: "ctrl+y", Action: "copy", Desc: "copy link", Row: true},
 			{Key: "ctrl+l", Action: "filter", Desc: "filter links"},
 			{Key: "ctrl+r", Action: "refresh", Desc: "refresh"},
 		},
 	}
 }
 
-func runShareSelection(command *cobra.Command, state *shareState, selection selector.Result) error {
+func runShareSelection(command *cobra.Command, state *latest[shareData], selection selector.Result) error {
 	data := state.get()
 	kind, value, _ := strings.Cut(selection.Item.ID, ":")
 	reload := func(more bool) error {
@@ -370,6 +369,11 @@ func runShareSelection(command *cobra.Command, state *shareState, selection sele
 		return reload(false)
 	case kind == "more":
 		return reload(true)
+	case kind == "udp":
+		if err := executeInteractiveCommand(command, []string{"tunnel", "create", value}); err != nil {
+			return err
+		}
+		return reload(false)
 	case kind == "app" && selection.Action == "options":
 		if err := shareWithOptions(command, value, data.defaults); err != nil {
 			return err

@@ -72,6 +72,7 @@ export function RequestsMenu() {
         )}
       </PopoverTrigger>
       <PopoverContent
+        aria-label="Requests"
         align="end"
         className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-2rem))] gap-2 overflow-y-auto p-3 text-sm"
       >

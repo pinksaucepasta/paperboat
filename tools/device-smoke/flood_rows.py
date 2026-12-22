@@ -167,7 +167,7 @@ def main():
 
     try:
         cleanup.append(machine.start_origin(ORIGIN_PORT, 'flood-app'))
-        created = good('tunnel', 'create', name, '--port', ORIGIN_PORT, '--duration', '30m', '--wait', '--timeout', '90s', timeout=200)
+        created = good('tunnel', 'create', name, '--port', ORIGIN_PORT, '--ttl', '30m', '--wait', '--timeout', '90s', timeout=200)
         tunnel_id, url = created['tunnel']['id'], created['tunnel']['stable_endpoint']
 
         def delete():

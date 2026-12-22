@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -189,6 +191,13 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				return
 			}
 		}
+		if pin, pinned := workspace.Pinned(r.Context()); pinned {
+			if body.Workspace != "" && body.Workspace != pin.ID {
+				writeOtherWorkspace(w, r, pin)
+				return
+			}
+			body.Workspace = pin.ID
+		}
 		team := body.Workspace
 		if team == "personal" {
 			team = ""
@@ -351,7 +360,7 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows), tag (a
+// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android), tag (a
 // workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
 func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
@@ -372,7 +381,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	}
 	switch platform := values.Get("platform"); platform {
 	case "":
-	case "linux", "windows":
+	case "linux", "windows", "android":
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
@@ -560,6 +569,10 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusGone, "user_machine_removed", "This machine was removed from the account.")
 				return
 			}
+			if phone, err := service.Phone(r.Context(), p.User.ID, r.PathValue("machine_id")); err == nil {
+				writeJSON(w, http.StatusOK, SuccessResponse{Data: phone})
+				return
+			}
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 			return
 		}
@@ -575,7 +588,7 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-func userMachineRename(service *usermachines.Service) http.HandlerFunc {
+func userMachineRename(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
 	// Both fields are optional, at least one is required, and an explicit null is refused. device_type "" returns
 	// the machine to Automatic. Raw values tell an absent field from a null.
 	type request struct {
@@ -609,18 +622,36 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send an alias and/or a device_type, each a string.")
 			return
 		}
-		machine, err := service.Update(r.Context(), p.User.ID, r.PathValue("machine_id"), alias, deviceType)
+		if deviceType != nil && *deviceType != "" && !devicetype.Valid(*deviceType) {
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
+			return
+		}
+		id := r.PathValue("machine_id")
+		// A phone first: its name is not a hostname, so the rules for a computer's would refuse it.
+		name, err := service.PhoneName(r.Context(), p.User.ID, id)
+		var machine usermachines.UserMachine
 		switch {
+		case err == nil && deviceType != nil:
+			writeError(w, r, http.StatusConflict, "machine_is_a_phone", name+" is a phone: its type cannot be changed.")
+			return
+		case err == nil:
+			machine, err = service.RenamePhone(r.Context(), p.User.ID, id, *alias, devices.MaxClientLabelLength())
+		case errors.Is(err, usermachines.ErrNotFound):
+			machine, err = service.Update(r.Context(), p.User.ID, id, alias, deviceType)
+		}
+		switch {
+		case errors.Is(err, usermachines.ErrInvalidPhoneName):
+			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a short name without line breaks.")
 		case errors.Is(err, usermachines.ErrInvalidMachineName):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
 		case errors.Is(err, usermachines.ErrInvalidDeviceType):
-			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
 			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case err != nil && alias == nil:
-			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's device type.", err)
+			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's type.", err)
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_rename_failed", "Unable to rename this machine.", err)
 		default:
@@ -1098,14 +1129,23 @@ func userMachineReplace(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-func userMachineDelete(service *usermachines.Service) http.HandlerFunc {
+// userMachineDelete removes a machine. Removing a phone signs it out, so a client needs the scope that signs out others.
+func userMachineDelete(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if err := service.Delete(r.Context(), p.User.ID, r.PathValue("machine_id")); err != nil {
+		id := r.PathValue("machine_id")
+		err := service.Delete(r.Context(), p.User.ID, id)
+		if errors.Is(err, usermachines.ErrNotFound) && (p.Client == nil || p.Client.HasScope("clients:revoke")) {
+			session, phoneErr := service.PhoneSession(r.Context(), p.User.ID, id)
+			if phoneErr == nil {
+				err = devices.RevokeClient(r.Context(), p.User.ID, session, "user_revoked")
+			}
+		}
+		if err != nil {
 			if errors.Is(err, usermachines.ErrNotFound) {
 				writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 				return

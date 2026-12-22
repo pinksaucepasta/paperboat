@@ -541,7 +541,7 @@ func (h *FileTransferHandler) servePending(writer http.ResponseWriter, request *
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		transfers, err := h.config.Service.Pending(request.Context(), authorization.ClientID, sessionID, 10)
+		transfers, err := h.config.Service.Pending(request.Context(), collector(authorization), sessionID, 10)
 		if err != nil {
 			writeFileTransferError(request.Context(), "delivery", writer, requestID, err)
 			return
@@ -606,6 +606,15 @@ func validReceipt(code, path string) bool {
 	}
 }
 
+// collector is who the credential collects held files as: the phone a collection credential names, else the connected
+// client. An upload credential names a phone too, as who may collect, and must not collect as it.
+func collector(authorization Authorization) string {
+	if authorization.TransferDirection == "receive" {
+		return authorization.DeliveryClientID
+	}
+	return authorization.ClientID
+}
+
 func (h *FileTransferHandler) owned(writer http.ResponseWriter, request *http.Request, requestID string, authorization Authorization, id string) (store.FileTransfer, bool) {
 	transfer, err := h.config.Service.Get(request.Context(), id)
 	if err != nil {
@@ -616,7 +625,7 @@ func (h *FileTransferHandler) owned(writer http.ResponseWriter, request *http.Re
 		}
 		return store.FileTransfer{}, false
 	}
-	owned := transfer.DeliveryClientID != "" && transfer.DeliveryClientID == authorization.ClientID && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID)
+	owned := transfer.DeliveryClientID != "" && transfer.DeliveryClientID == collector(authorization) && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID)
 	if authorization.SourceMachineID != "" && transfer.SourceMachineID == authorization.SourceMachineID && (authorization.UserID == "" || transfer.InitiatingUserID == authorization.UserID) && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID) {
 		owned = true
 	}

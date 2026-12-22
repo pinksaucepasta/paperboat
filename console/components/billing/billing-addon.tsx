@@ -14,16 +14,11 @@ import {
 } from "@/lib/billing"
 import { Row, Section } from "@/components/section"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 const kinds: Addon[] = ["sso", "scim", "sso_scim"]
-
-/** The checkout consent of the Refund Policy (marketing legal/refunds, "Checkout consent"). */
-const consentText =
-  "Start the service now. I agree to the Terms of Service and the Refund Policy: the plan renews automatically until I cancel, cancelling stops the next renewal, and payments are not refunded except where the law requires it. I ask for the service to start during the 14-day withdrawal period and understand that if I withdraw, I pay for the service up to that point."
 
 /** Why the add-on cannot be changed right now, when it cannot. */
 function blocked(billing: BillingWorkspace, date: (iso: string) => string): string | undefined {
@@ -47,13 +42,11 @@ export function Addons({ workspace, billing }: { workspace: Workspace; billing: 
   const interval = billing.product?.interval ?? "month"
   const running: Addon = billing.addon && !billing.addon_until ? (billing.addon as Addon) : ""
   const [chosen, setChosen] = useShellState<Addon | undefined>("billing/billing-addon.tsx:chosen")
-  const [agreed, setAgreed] = useShellState("billing/billing-addon.tsx:agreed", false)
   const selected = chosen ?? running
   const save = useMutation({
     mutationFn: () => setAddon(workspace, selected),
     onSuccess: () => {
       setChosen(undefined)
-      setAgreed(false)
       return queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
     },
   })
@@ -85,20 +78,14 @@ export function Addons({ workspace, billing }: { workspace: Workspace; billing: 
         })}
       </div>
       {reason && <p className="py-2 text-sm text-muted-foreground">{reason}</p>}
-      {charged && (
-        <label className="flex items-start gap-3 py-3 text-sm">
-          <Checkbox checked={agreed} onCheckedChange={(on) => setAgreed(Boolean(on))} className="mt-0.5" />
-          <span className="text-muted-foreground">{consentText}</span>
-        </label>
-      )}
       {selected !== running && !reason && (
         <div className="flex items-center justify-between gap-3 py-2 text-sm">
           <span className="text-muted-foreground">
             {charged
-              ? `Charged now, prorated to the billing date${price ? `, then ${formatPrice(price)} each ${interval}` : ""}.`
+              ? `Charged now, prorated to the billing date${price ? `, then ${formatPrice(price)} each ${interval}` : ""}. The plan’s terms and refund policy apply.`
               : `${addonNames[running]} keeps working until the end of the paid period. No credit is given.`}
           </span>
-          <Button disabled={save.isPending || (charged && !agreed)} onClick={() => save.mutate()}>
+          <Button disabled={save.isPending} onClick={() => save.mutate()}>
             {!charged ? "Remove add-on" : running ? `Switch to ${addonNames[selected]}` : `Add ${addonNames[selected]}`}
           </Button>
         </div>

@@ -588,13 +588,13 @@ shell-plugin pattern.
 - F16-03: Locked vault, stopped daemon, no network and no pb login: the shell starts within the time budget, nothing is loaded, at most one short line on interactive shells.
 - F16-04: VS Code Remote-SSH terminals and tasks see the values after the documented reload step.
 
-### F17. Preview inspector in the console (maintainer, user decision 2026-10-22)
+### F17. Preview and tunnel inspector in the console (maintainer, user decision 2026-10-22)
 
-**What:** select a preview in the console and watch its captured requests live, with replay
+**What:** select a preview or tunnel in the console and watch its captured requests live, with replay
 (like ngrok's inspector: request list, headers/body view, replay, filters). Captures stay on
 the machine (`cli/internal/inspector`); the console reads them over the same end-to-end
 encrypted browser channel as the browser terminal, never through the server.
-**Surfaces:** console Previews → preview → Inspect; daemon browser capability; server
+**Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
 `pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
@@ -973,13 +973,14 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   and group counts, and the **group → role** mapping (owners/admins edit it; precedence admin >
   billing > auditor > member when someone is in several mapped groups; unmapped users get
   `member` unless the setting "Only provision mapped groups" is on).
-- **Provisioning:** an active directory user whose email matches a Paperboat account becomes a
-  member with the mapped role; without an account, a directory invitation is held (seat
+- **Provisioning:** an active directory user whose email is in a domain the team verified and matches a
+  Paperboat account becomes a member with the mapped role (anyone else gets an invitation they accept
+  or decline); without an account, a directory invitation is held (seat
   reserved, a welcome email sent) and turns into membership at their first sign-in with that
   email. Seats are added automatically when needed (charged as a normal seat change, F13).
 - Members provisioned by the directory are marked **managed by directory**: their role and
   membership change only through the directory (console and CLI refuse with
-  `directory_managed`). The owner is never removed or demoted by the directory (logged).
+  `directory_managed`), except that they can always leave themselves. The owner is never removed or demoted by the directory (logged).
 - **Deprovisioning:** a directory user deleted, suspended or (with "Only provision mapped
   groups") removed from every mapped group is removed from the team within one event poll,
   exactly like `pb team remove`: the membership generation advances so active sessions end

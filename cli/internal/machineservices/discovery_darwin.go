@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,11 +19,15 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // maximumNetstatBytes bounds what is read from netstat, which prints every TCP socket; only LISTEN lines are kept,
 // within maximumSnapshotBytes.
 const maximumNetstatBytes = 4 * maximumSnapshotBytes
+
+// ephemeralFrom is macOS' net.inet.ip.portrange.first.
+func ephemeralFrom() int { return 49152 }
 
 // snapshot reads every user's listeners from `netstat -anv -p tcp`, which names each socket's process without
 // privileges (lsof shows only the caller's own sockets), and their users from ps.
@@ -84,7 +87,7 @@ func guardSnapshot(ctx context.Context) ([]Service, error) {
 		if listener.IPv6 {
 			loopback = "::1"
 		}
-		services = append(services, Service{Port: listener.Port, Loopback: loopback, OtherUser: listener.Other})
+		services = append(services, Service{Port: listener.Port, Loopback: loopback, OtherUser: listener.Other, UDP: listener.UDP})
 	}
 	return services, nil
 }
@@ -102,7 +105,7 @@ func GuardLister() func(context.Context, uint32) ([]machineguard.TCPListener, er
 		}
 		listeners := make([]machineguard.TCPListener, 0, len(services))
 		for _, service := range services {
-			listeners = append(listeners, machineguard.TCPListener{Port: service.Port, IPv6: service.Loopback == "::1", Other: service.OtherUser})
+			listeners = append(listeners, machineguard.TCPListener{Port: service.Port, IPv6: service.Loopback == "::1", Other: service.OtherUser, UDP: service.UDP})
 		}
 		return listeners, nil
 	}
@@ -120,7 +123,37 @@ func tableSnapshot(ctx context.Context, uid uint64) ([]Service, error) {
 func readTable(runCtx context.Context, ownerUID uint64) ([]Service, error) {
 	runCtx, cancel := context.WithCancel(runCtx)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "/usr/sbin/netstat", "-anv", "-p", "tcp")
+	listening, err := netstatLines(runCtx, "tcp", " LISTEN ")
+	if err != nil {
+		return nil, err
+	}
+	if len(listening) == 0 {
+		return nil, errSocketTableHidden
+	}
+	unconnected, err := netstatLines(runCtx, "udp", " *.* ")
+	if err != nil {
+		return nil, err
+	}
+	listening = append(listening, unconnected...)
+	table := boundedBuffer{limit: maximumSnapshotBytes}
+	ps := exec.CommandContext(runCtx, "/bin/ps", psArguments...)
+	ps.Stdout = &table
+	if err := ps.Run(); errors.Is(table.err, ErrSnapshotTooLarge) {
+		return nil, table.err
+	} else if runCtx.Err() != nil {
+		return nil, runCtx.Err()
+	} else if err != nil {
+		// Without the process list another user's Paperboat listeners cannot be told apart: list nothing.
+		return nil, errors.Join(ErrDiscoveryUnavailable, err)
+	}
+	return parseNetstat(listening, parseProcesses(table.Bytes()), ownerUID), nil
+}
+
+// netstatLines returns the lines of netstat's table of one protocol that hold mark.
+func netstatLines(runCtx context.Context, protocol, mark string) ([]byte, error) {
+	runCtx, cancel := context.WithCancel(runCtx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "/usr/sbin/netstat", "-anv", "-p", protocol)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
@@ -128,7 +161,7 @@ func readTable(runCtx context.Context, ownerUID uint64) ([]Service, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
-	listening, readErr := listenLines(stdout)
+	lines, readErr := keepLines(stdout, mark)
 	if readErr != nil {
 		cancel()
 	}
@@ -142,21 +175,7 @@ func readTable(runCtx context.Context, ownerUID uint64) ([]Service, error) {
 	if err = errors.Join(readErr, err); err != nil {
 		return nil, errors.Join(ErrDiscoveryUnavailable, err)
 	}
-	if len(listening) == 0 {
-		return nil, errSocketTableHidden
-	}
-	table := boundedBuffer{limit: maximumSnapshotBytes}
-	ps := exec.CommandContext(runCtx, "/bin/ps", psArguments...)
-	ps.Stdout = &table
-	if err := ps.Run(); errors.Is(table.err, ErrSnapshotTooLarge) {
-		return nil, table.err
-	} else if runCtx.Err() != nil {
-		return nil, runCtx.Err()
-	} else if err != nil {
-		// Without the process list another user's Paperboat listeners cannot be told apart: list nothing.
-		return nil, errors.Join(ErrDiscoveryUnavailable, err)
-	}
-	return parseNetstat(listening, parseProcesses(table.Bytes()), ownerUID), nil
+	return lines, nil
 }
 
 // -ww: without a terminal ps cuts the path at about 79 columns, which loses the "pb" of an installed runtime.
@@ -216,12 +235,12 @@ func parseLsof(data []byte, loopback string) []Service {
 	return services
 }
 
-func listenLines(r io.Reader) ([]byte, error) {
+func keepLines(r io.Reader, mark string) ([]byte, error) {
 	limited := &io.LimitedReader{R: r, N: maximumNetstatBytes + 1}
 	scanner := bufio.NewScanner(limited)
 	var kept bytes.Buffer
 	for scanner.Scan() {
-		if !bytes.Contains(scanner.Bytes(), []byte(" LISTEN ")) {
+		if !bytes.Contains(scanner.Bytes(), []byte(mark)) {
 			continue
 		}
 		if kept.Len()+len(scanner.Bytes()) >= maximumSnapshotBytes {
@@ -258,20 +277,21 @@ func parseProcesses(data []byte) map[int]processInfo {
 	return processes
 }
 
-// The columns after LISTEN: "rxbytes txbytes rhiwat shiwat process:pid ..." (the name may hold spaces), or on
+// The columns after LISTEN (tcp) or the foreign address *.* (udp, which has no state): "rxbytes txbytes rhiwat shiwat process:pid ..." (the name may hold spaces), or on
 // earlier releases "rhiwat shiwat pid epid ...".
 var (
-	netstatNamedPID = regexp.MustCompile(`LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+\S.*?:(\d+)\s`)
-	netstatPID      = regexp.MustCompile(`LISTEN\s+\d+\s+\d+\s+(\d+)\s+\d+\s`)
+	netstatNamedPID = lazyre.New(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+\d+\s+\d+\s+\S.*?:(\d+)\s`)
+	netstatPID      = lazyre.New(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+(\d+)\s+\d+\s`)
 )
 
-// parseNetstat lists the wildcard or loopback listeners in `netstat -anv -p tcp` output (tcp46 listens on both
+// parseNetstat lists the wildcard or loopback listeners in `netstat -anv -p tcp` and `-p udp` output (tcp46 listens on both
 // families), except another user's Paperboat processes (the machine guard and other accounts' daemons).
 func parseNetstat(data []byte, processes map[int]processInfo, ownerUID uint64) []Service {
 	var services []Service
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 6 || !strings.HasPrefix(fields[0], "tcp") || fields[5] != "LISTEN" {
+		udp := len(fields) >= 6 && strings.HasPrefix(fields[0], "udp") && fields[4] == "*.*"
+		if !udp && (len(fields) < 6 || !strings.HasPrefix(fields[0], "tcp") || fields[5] != "LISTEN") {
 			continue
 		}
 		separator := strings.LastIndex(fields[3], ".")
@@ -280,7 +300,7 @@ func parseNetstat(data []byte, processes map[int]processInfo, ownerUID uint64) [
 		}
 		host := fields[3][:separator]
 		port, err := strconv.ParseUint(fields[3][separator+1:], 10, 16)
-		if err != nil || port == 0 {
+		if err != nil || port == 0 || udp && !udpService(uint16(port)) {
 			continue
 		}
 		pid := 0
@@ -294,14 +314,14 @@ func parseNetstat(data []byte, processes map[int]processInfo, ownerUID uint64) [
 		process, known := processes[pid]
 		other := !known || process.uid != ownerUID
 		// The machine guard is installed under its launchd label (machineguard/install_darwin.go), not as "pb".
-		if other && (process.name == "pb" || process.name == "io.paperboat.machineguard") {
+		if (other || udp) && (process.name == "pb" || process.name == "io.paperboat.machineguard") {
 			continue
 		}
-		if fields[0] != "tcp6" && (host == "*" || host == "127.0.0.1") {
-			services = append(services, Service{Port: uint16(port), Loopback: "127.0.0.1", OtherUser: other})
+		if !strings.HasSuffix(fields[0], "p6") && (host == "*" || host == "127.0.0.1") {
+			services = append(services, Service{Port: uint16(port), Loopback: "127.0.0.1", OtherUser: other, UDP: udp})
 		}
-		if fields[0] != "tcp4" && (host == "*" || host == "::1") {
-			services = append(services, Service{Port: uint16(port), Loopback: "::1", OtherUser: other})
+		if !strings.HasSuffix(fields[0], "p4") && (host == "*" || host == "::1") {
+			services = append(services, Service{Port: uint16(port), Loopback: "::1", OtherUser: other, UDP: udp})
 		}
 	}
 	return services

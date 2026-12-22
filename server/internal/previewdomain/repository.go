@@ -410,6 +410,14 @@ func lockLease(ctx context.Context, tx *db.Tx, accountID, previewID string) (Lea
 	if err != nil {
 		return LeaseContext{}, translate(err)
 	}
+	// Its domains belong to the tunnel it was made permanent as; they change there.
+	var permanent bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.preview_handovers WHERE preview_id=$1)`, previewID).Scan(&permanent); err != nil {
+		return LeaseContext{}, translate(err)
+	}
+	if permanent {
+		row.TerminalState = "permanent"
+	}
 	return LeaseContext{ID: row.ID, AccountID: row.AccountID, Generation: row.Generation, LeaseDeadline: row.LeaseDeadline,
 		UserDeadline: row.UserDeadline, AllocationState: row.AllocationState, EdgeState: row.EdgeState,
 		OriginState: row.OriginState, TerminalState: row.TerminalState, OwnerMachineID: row.OwnerMachineID,

@@ -174,8 +174,10 @@ func mePayload(user auth.User) map[string]any {
 
 func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := apiTokenPrincipal(r); ok {
-			next.ServeHTTP(w, r)
+		if p, ok := apiTokenPrincipal(r); ok {
+			if holdToCredential(w, r, p.User.ID, service) {
+				next.ServeHTTP(w, r)
+			}
 			return
 		}
 		if unsafeMethod(r.Method) {
@@ -227,7 +229,7 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := principalFromContext(r.Context()); ok && (p.APIToken != nil || p.MCP) {
-			if hideOutOfScope(w, r, machines) {
+			if holdToCredential(w, r, p.User.ID, machines) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -238,7 +240,8 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 				writeDeviceAuthenticationError(w, r, err)
 				return
 			}
-			if client.APITokenScoped && !admitScopedSession(w, r, client) {
+			if client.APITokenScoped && !scopedTokenRoute(r) {
+				writeOutsideTokenScope(w, r)
 				return
 			}
 			if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {
@@ -247,7 +250,7 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 			}
 			bindSupportOwner(r.Context(), client.User.ID)
 			r = r.WithContext(clientContext(r.Context(), client))
-			if hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
+			if holdToCredential(w, r, client.User.ID, machines, client.MachineID, client.SessionID) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -272,7 +275,8 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 			writeDeviceAuthenticationError(w, r, err)
 			return
 		}
-		if client.APITokenScoped && !admitScopedSession(w, r, client) {
+		if client.APITokenScoped && !scopedTokenRoute(r) {
+			writeOutsideTokenScope(w, r)
 			return
 		}
 		if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {
@@ -281,24 +285,14 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 		}
 		bindSupportOwner(r.Context(), client.User.ID)
 		r = r.WithContext(clientContext(r.Context(), client))
-		if hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
+		if holdToCredential(w, r, client.User.ID, machines, client.MachineID, client.SessionID) {
 			next.ServeHTTP(w, r)
 		}
 	})
 }
 
-// admitScopedSession holds a pb session of a scoped API token to the token's routes and, as apiTokenAuth does for the
-// token itself, to its workspace: no selector selects it (clientContext), another one is refused.
-func admitScopedSession(w http.ResponseWriter, r *http.Request, client auth.ClientPrincipal) bool {
-	if !scopedTokenRoute(r) {
-		writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
-		return false
-	}
-	if selected, present := workspace.FromContext(r.Context()); present && selected != teamOrPersonal(client.APITokenTeamID) {
-		writeWorkspaceError(w, r, workspace.ErrForbidden)
-		return false
-	}
-	return true
+func writeOutsideTokenScope(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
 }
 
 func writeDeviceAuthenticationError(w http.ResponseWriter, r *http.Request, err error) {
@@ -381,18 +375,20 @@ func unsafeMethod(method string) bool {
 }
 
 // clientContext carries an authenticated CLI session; a session started from a recipe also
-// carries the recipe, so machine authorizations check its reach, audit names it, and the session
-// acts only in the recipe's workspace.
+// carries the recipe, so machine authorizations check its reach and audit names it. A session made
+// from an API token has the token's workspace selected, as the token itself (apiTokenAuth).
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
 		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
+		pin := teamOrPersonal(client.APITokenTeamID)
+		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {
-			ctx = workspace.WithContext(auth.WithScopedToken(ctx, client.APITokenID), teamOrPersonal(client.APITokenTeamID))
+			ctx = auth.WithScopedToken(ctx, client.APITokenID)
 		}
 	}
 	if client.RecipeID != "" {
 		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)
-		ctx = context.WithValue(ctx, recipeWorkspaceKey{}, recipeWorkspace(&client))
+		ctx = workspace.WithPin(ctx, teamOrPersonal(client.RecipeTeamID))
 	}
 	return context.WithValue(ctx, authContextKey{}, principal{User: client.User, Client: &client})
 }

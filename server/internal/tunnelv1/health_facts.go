@@ -22,6 +22,8 @@ type HealthFacts struct {
 	PendingCertificates []string
 	// OriginReason is why the local app is unreachable (refused, timeout, unreachable, tls), or "".
 	OriginReason string
+	// UDPOverTCP reports a UDP route its machine serves over TCP, because UDP is blocked on that network.
+	UDPOverTCP bool
 	// BandwidthThrottled reports that the workspace used its fair-use bandwidth: its edge traffic is slowed, not stopped.
 	BandwidthThrottled bool
 	// HostConnected reports that the machine running the tunnel holds a live carrier to an edge.
@@ -56,6 +58,8 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
    AND n.registry_expires_at>$2 AND n.last_heartbeat_at>$3 AND n.drain_deadline IS NULL),
  coalesce((SELECT oh.code FROM tunnel_route_origin_health oh JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
    WHERE oh.tunnel_id=$1 AND oh.state='unreachable' AND oh.observed_at>$2::timestamptz-($4::double precision*interval '1 second') ORDER BY oh.observed_at DESC LIMIT 1),''),
+ EXISTS(SELECT 1 FROM tunnel_route_origin_health oh JOIN tunnel_routes r ON r.id=oh.route_id AND r.desired_state='active' AND r.deleted_at IS NULL
+   WHERE oh.tunnel_id=$1 AND oh.code='udp_over_tcp' AND oh.observed_at>$2::timestamptz-($4::double precision*interval '1 second')),
  EXISTS(SELECT 1 FROM endpoints e JOIN endpoint_edge_assignments x ON x.endpoint_id=e.id
    WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
  EXISTS(SELECT 1 FROM endpoints e JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id
@@ -66,7 +70,7 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
    JOIN endpoints e ON e.id=er.endpoint_id JOIN endpoint_edge_assignments x ON x.route_id=er.id
    WHERE e.tunnel_id=$1 AND er.hostname=rf.hostname AND x.edge_node_id=rf.edge_node_id)),0)`,
 		tunnelID, now, fresh, OriginHealthMaxAge.Seconds(), edgeRefusedSince(now)).
-		Scan(&facts.EdgeReady, &facts.OriginReason, &facts.EngineServed, &facts.HostConnected, &facts.EdgeRefused)
+		Scan(&facts.EdgeReady, &facts.OriginReason, &facts.UDPOverTCP, &facts.EngineServed, &facts.HostConnected, &facts.EdgeRefused)
 	if err != nil {
 		return HealthFacts{}, translate(err)
 	}
@@ -135,6 +139,12 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 		// Not a failure, but never silent: traffic to a remote origin can be intercepted unseen.
 		view.Dimensions.Origin = HealthDimension{Status: "degraded", Code: "origin_tls_unverified"}
 		view.RepairAction = "Route " + facts.InsecureRemoteRoute + " does not verify its origin's certificate, and the origin is not on this machine. Pin the certificate instead: `pb tunnel route update <tunnel> " + facts.InsecureRemoteRoute + " --tls-verification pinned`."
+		return view
+	}
+	if view.OverallCode == "ready" && facts.UDPOverTCP {
+		view.Dimensions.Edge = HealthDimension{Status: "degraded", Code: "udp_over_tcp"}
+		view.Summary = "The tunnel works, but slower: UDP is blocked on the network of the machine that runs it, so its packets travel over TCP and wait for each other when one is lost."
+		view.RepairAction = "Allow outgoing UDP on that network; the tunnel moves back to UDP by itself within minutes."
 		return view
 	}
 	switch view.OverallCode {

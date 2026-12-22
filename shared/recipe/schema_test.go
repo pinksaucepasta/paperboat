@@ -51,7 +51,7 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		  "reach": [{"dst": ["tag:ci"], "allow": ["exec", "files"]}, {"dst": ["machine:db"], "allow": ["private_access"], "ports": [5432, "8000-8100"]}],
 		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles"},
 		  "preview": [{"port": 3000, "ttl": "2h", "private": true, "host_header": "localhost:3000", "domain": "p.example.test"}],
-		  "tunnel": [{"name": "dash", "port": 8123, "duration": "7d"}, {"from": "http://localhost:80", "team": true}],}`,
+		  "tunnel": [{"name": "dash", "port": 8123, "ttl": "7d"}, {"from": "http://localhost:80", "team": true}],}`,
 		`{"services": [{"target": "192.168.1.10", "name": "nas", "ports": "22,443"}, {"target": "10.0.0.0/24"}, {"target": "3000", "name": "app"}], "exit_node": true}`,
 	}
 	invalid := []struct{ doc, want string }{
@@ -75,6 +75,8 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"config": {}}`, `"config" needs "repository"`},
 		{`{"preview": [{"ttl": "2h"}]}`, `a preview needs "port"`},
 		{`{"preview": [{"port": 70000}]}`, `port must be a port number`},
+		{`{"tunnel": [{"port": 80, "ttl": "366d"}]}`, `ttl must be a duration`},
+		{`{"tunnel": [{"port": 80, "duration": "2h"}]}`, `duration`},
 		{`{"preview": [{"port": 80, "ttl": "25h"}]}`, `ttl must be a duration`},
 		{`{"tunnel": [{"port": 1, "from": "http://x"}]}`, `a tunnel needs "port" or "from", not both`},
 		{`{"tunnel": [{}]}`, `a tunnel needs "port" or "from", not both`},

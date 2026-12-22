@@ -3,13 +3,14 @@
 import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { useWorkspace, type App, type Machine } from "@/lib/api"
+import { useWorkspace, type Machine } from "@/lib/api"
+import type { PhoneMachine } from "@/lib/phones"
 import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { fileKeys, readInboxFile, sendInboxFileToApp, type InboxFile } from "@/lib/files"
+import { fileKeys, readInboxFile, sendInboxFileToPhone, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
-import { appDestination, DestinationChips, useDestinations, type Destination } from "@/components/files/destinations"
+import { DestinationChips, phoneDestination, useDestinations, type Destination } from "@/components/files/destinations"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useShellState } from "@/lib/use-shell-state"
@@ -22,13 +23,13 @@ type Run = { destination: Destination; /** The machine that holds the files for 
 /** `choose`: no machine is in context (the Choose machine page), so none is picked until the person picks. */
 export function SendFilesButton({
   machine,
-  app,
+  phone,
   choose,
   variant,
 }: {
   machine?: Machine
   /** A phone to send to, already chosen. */
-  app?: App
+  phone?: PhoneMachine
   choose?: boolean
   variant?: "secondary"
 }) {
@@ -39,7 +40,7 @@ export function SendFilesButton({
         <UploadSimpleIcon data-icon="inline-start" />
         Send files
       </Button>
-      {open && <SendFilesDialog machine={machine} app={app} choose={choose} onClose={() => setOpen(false)} />}
+      {open && <SendFilesDialog machine={machine} phone={phone} choose={choose} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -78,18 +79,18 @@ const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 /** Sent files and failures across the runs, in the status line's words. */
 function statusLine(runs: Run[], busy: boolean) {
   if (runs.length > 1) {
-    if (busy) return `Sending to ${runs.length} devices…`
+    if (busy) return `Sending to ${runs.length} machines…`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
     return failed
-      ? `Sent to ${runs.length - failed} of ${runs.length} devices. ${failed} failed.`
-      : `Sent ${files(runs[0].uploads.length)} to ${runs.length} devices.`
+      ? `Sent to ${runs.length - failed} of ${runs.length} machines. ${failed} failed.`
+      : `Sent ${files(runs[0].uploads.length)} to ${runs.length} machines.`
   }
   const [{ destination, holder, uploads }] = runs
   if (busy) return `Sending to ${destination.label}…`
   const sent = uploads.filter((entry) => entry.state === "sent").length
   if (!sent) return `Nothing was sent to ${destination.label}.`
   // A closed phone has nothing yet: the line says where the files are and what brings them over.
-  if (destination.kind === "app" && !destination.online)
+  if (destination.kind === "phone" && !destination.online)
     return `${files(sent)} waiting on ${holder}. Open Paperboat on ${destination.label} to receive ${sent === 1 ? "it" : "them"}.`
   return `Sent ${sent} of ${uploads.length} to ${destination.label}’s Inbox.`
 }
@@ -162,8 +163,8 @@ function FileDropZone({
 }
 
 /**
- * Sends files to one or more devices' Inboxes. The destinations are one line above the drop zone ("To homelab ✕
- * Pixel 6a ✕ Add device ▾"), so dropping is the only step; each file shows its own progress. A machine takes the
+ * Sends files to one or more machines' Inboxes. The destinations are one line above the drop zone ("To homelab ✕
+ * Pixel 6a ✕ Add machine ▾"), so dropping is the only step; each file shows its own progress. A machine takes the
  * files over its encrypted terminal connection. A phone never listens: a machine holds its files ("Held on homelab ▾")
  * until Paperboat is open on it.
  *
@@ -173,14 +174,14 @@ function FileDropZone({
  */
 export function SendFilesDialog({
   machine,
-  app,
+  phone,
   inbox,
   choose,
   files: initialFiles,
   onClose,
 }: {
   machine?: Machine
-  app?: App
+  phone?: PhoneMachine
   inbox?: { machine: Pick<Machine, "id" | "alias">; file: InboxFile }
   choose?: boolean
   files?: File[]
@@ -194,17 +195,17 @@ export function SendFilesDialog({
   const canHold = Boolean(inbox || holder)
   const options = all.filter((entry) => entry.id !== inbox?.machine.id)
   // A phone opened from its own row or page is a destination before the list of phones has loaded.
-  if (app && !options.some((entry) => entry.id === app.id)) options.push(appDestination(app))
-  const usable = options.filter((entry) => (entry.kind === "app" ? canHold : holders.some((h) => h.id === entry.id)))
-  // Until the person changes it, the destination is the row's or page's own device. Only with none in context is it the
+  if (phone && !options.some((entry) => entry.id === phone.id)) options.push(phoneDestination(phone))
+  const usable = options.filter((entry) => (entry.kind === "phone" ? canHold : holders.some((h) => h.id === entry.id)))
+  // Until the person changes it, the destination is the row's or page's own machine. Only with none in context is it the
   // first machine that can take files: another machine than the one shown is never picked silently.
   const [picked, setPicked] = useShellState<string[]>("files/file-dialogs.tsx:picked")
-  const context = app?.id ?? machine?.id
+  const context = phone?.id ?? machine?.id
   const fallback =
     choose || inbox ? undefined : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine"))
   const selected = picked ? usable.filter((entry) => picked.includes(entry.id)) : fallback ? [fallback] : []
   const ids = selected.map((entry) => entry.id)
-  const phones = selected.filter((entry) => entry.kind === "app")
+  const phones = selected.filter((entry) => entry.kind === "phone")
   const [runs, setRuns] = useState<Run[]>([])
   const cancels = useRef<(() => void)[]>([])
 
@@ -222,17 +223,17 @@ export function SendFilesDialog({
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
     update(run, each({ state: "sending" }))
     try {
-      if (inbox && target.kind === "app") {
-        await sendInboxFileToApp(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
+      if (inbox && target.kind === "phone") {
+        await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
       } else {
         const chosen = await sources()
         // One connection per machine; it takes the files in batches, one after another, shown as one list.
         const upload = uploadToInbox(
-          target.kind === "app" ? holder! : target.machine,
+          target.kind === "phone" ? holder! : target.machine,
           workspace?.id ?? "personal",
           chosen,
           ({ transferredBytes, filesDone }) => update(run, fileStates(chosen, transferredBytes, filesDone)),
-          target.kind === "app" ? target : undefined,
+          target.kind === "phone" ? target : undefined,
         )
         cancels.current.push(upload.cancel)
         await upload.done
@@ -277,7 +278,7 @@ export function SendFilesDialog({
     void start([inbox.file], source).finally(() => read?.discard())
   }
 
-  // Files dropped on the page start as soon as there's a device to take them.
+  // Files dropped on the page start as soon as there's a machine to take them.
   const started = useRef(false)
   useEffect(() => {
     if (!initialFiles?.length || started.current || !selected.length) return
@@ -287,7 +288,7 @@ export function SendFilesDialog({
 
   const busy = runs.some((run) => run.uploads.some((entry) => entry.state === "waiting" || entry.state === "sending"))
   const several = runs.length > 1
-  // Dropped files wait in the drop zone until a device is chosen (then the effect above sends them).
+  // Dropped files wait in the drop zone until a machine is chosen (then the effect above sends them).
   const waiting = initialFiles?.length ?? 0
   const close = () => {
     cancels.current.forEach((cancel) => cancel())
@@ -346,7 +347,7 @@ export function SendFilesDialog({
               <FileDropZone
                 disabled={!selected.length}
                 title={waiting ? `${files(waiting)} waiting` : undefined}
-                hint={waiting ? "They send once you choose a device" : undefined}
+                hint={waiting ? "They send once you choose a machine" : undefined}
                 onFiles={(chosen) => void startFiles(chosen)}
               />
             )}
@@ -354,7 +355,7 @@ export function SendFilesDialog({
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                 <span>Held on</span>
                 <Choice
-                  name="files-app-holder"
+                  name="files-phone-holder"
                   label={holder.alias}
                   value={holder.id}
                   options={holders.map((entry) => ({ value: entry.id, label: entry.alias }))}
@@ -398,11 +399,11 @@ function SendNote({
   pending: boolean
   holder?: string
 }) {
-  const closed = selected.filter((entry) => entry.kind === "app" && !entry.online)
+  const closed = selected.filter((entry) => entry.kind === "phone" && !entry.online)
   const text = !selected.length
     ? pending || usable
       ? undefined
-      : "No device can receive files right now. Bring a machine online to send."
+      : "No machine can receive files right now. Bring a computer online to send."
     : closed.length
       ? `Paperboat is closed on ${closed.length === 1 ? closed[0].label : "some phones"}. Files wait up to 7 days; ${holder} must be online when you open it.`
       : selected.length === 1 && selected[0].kind === "machine"

@@ -176,10 +176,11 @@ type LANScanArgs struct {
 	Warm bool `json:"warm"`
 }
 
-// LANOpenArgs names one host this machine already admitted: TCP for a connection to it, or Wake for the socket its
+// LANOpenArgs names one host this machine already admitted: TCP or UDP for a socket connected to it, or Wake for the socket its
 // Wake-on-LAN packet is sent on. paperboatd checks the address again and answers with the socket itself.
 type LANOpenArgs struct {
 	TCP  netip.AddrPort `json:"tcp,omitzero"`
+	UDP  netip.AddrPort `json:"udp,omitzero"`
 	Wake netip.Addr     `json:"wake,omitzero"`
 }
 

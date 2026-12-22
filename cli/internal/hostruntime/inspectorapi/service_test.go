@@ -160,6 +160,13 @@ func TestInspectorsArePerPrincipal(t *testing.T) {
 		t.Fatalf("owner list = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	// Teammate lists with their own grant: same data, distinct principal.
+	for query, want := range map[string]int{"min_response_bytes=1000000": http.StatusOK, "min_response_bytes=big": http.StatusBadRequest, "min_request_bytes=-1": http.StatusBadRequest} {
+		recorder = httptest.NewRecorder()
+		service.ServeHTTP(recorder, testRequest(t, http.MethodGet, "/v1/inspector/records?resource=tun_01&route=rte_01&kind=tunnel&"+query, nil, "grant_owner"))
+		if recorder.Code != want || want == http.StatusOK && !strings.Contains(recorder.Body.String(), `"records":[]`) {
+			t.Fatalf("%s: %d %s", query, recorder.Code, recorder.Body.String())
+		}
+	}
 	recorder = httptest.NewRecorder()
 	service.ServeHTTP(recorder, testRequest(t, http.MethodGet, "/v1/inspector/records?resource=tun_01&route=rte_01&kind=tunnel&limit=10", nil, "grant_mate"))
 	if recorder.Code != http.StatusOK {

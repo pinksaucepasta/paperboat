@@ -53,7 +53,7 @@ export const sections = {
  */
 export const navigationGroups: { label?: string; items: Section[] }[] = [
   { items: [machinesSection] },
-  { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.files] },
+  { label: "Connect", items: [sections.terminals, sections.tunnels, sections.files] },
   { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
   { label: "Monitor", items: [sections.usage, sections.logs] },
   { label: "Workspace", items: [sections.team, sections.access, sections.agents, sections.billing] },
@@ -75,12 +75,15 @@ export const environmentTabs: { slug: string; title: string }[] = [
   { slug: "settings", title: "Settings" },
 ]
 
-/** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */
-export const machineTabs: { slug: string; title: string }[] = [
+/**
+ * Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page.
+ * One with `within` is a tab inside that tab, as Previews is in Tunnels (components/tunnels/tunnel-tabs.tsx).
+ */
+export const machineTabs: { slug: string; title: string; within?: string }[] = [
   { slug: "", title: "Overview" },
   { slug: "terminals", title: "Terminals" },
-  { slug: "previews", title: "Previews" },
   { slug: "tunnels", title: "Tunnels" },
+  { slug: "previews", title: "Previews", within: "tunnels" },
   { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },

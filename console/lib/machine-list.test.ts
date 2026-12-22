@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { sampleFor } from "@/lib/api-sample"
-import { parseQuery } from "@/lib/machine-filter"
+import { filterKeys, parseQuery } from "@/lib/machine-filter"
 import { machineListQuery } from "@/lib/machine-list"
 
 const realFetch = globalThis.fetch
@@ -29,8 +29,14 @@ describe("machine list tabs", () => {
     expect(new Set(keys).size).toBe(3)
   })
 
-  test("asking for phones asks the server for no machines: they are the apps listed beside them", async () => {
-    globalThis.fetch = (() => { throw new Error("asked") }) as unknown as typeof fetch
-    expect(await machineListQuery("personal", "", parseQuery("os:phone").filters, 1, "direct").queryFn!({ signal: new AbortController().signal } as never)).toEqual({ items: [], total: 0, page: 1 })
+  test("the Phone choice asks the server for its phones, as any other system", async () => {
+    let asked: URL | undefined
+    globalThis.fetch = (async (input: string) => {
+      asked = new URL(input, "http://console.test")
+      return Response.json({ data: sampleFor("GET /v1/machines", { items: [], total: 0 }) })
+    }) as unknown as typeof fetch
+    await machineListQuery("personal", "", parseQuery("os:android").filters, 1, "direct").queryFn!({ signal: new AbortController().signal } as never)
+    expect(filterKeys.os.options.android).toBe("Phone")
+    expect(asked?.searchParams.get("platform")).toBe("android")
   })
 })

@@ -51,7 +51,7 @@ func TestDarwinGuardOtherUser(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.253.68", machinePort), 250*time.Millisecond); err == nil {
+	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.68", machinePort), 250*time.Millisecond); err == nil {
 		connection.Close()
 		t.Fatal("other owner reached guarded listener")
 	}
@@ -60,18 +60,18 @@ func TestDarwinGuardOtherUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if listener, err := client.Acquire(ctx, "office.local.example.test", netip.MustParseAddr("127.100.253.68"), otherNumber); err == nil {
+	if listener, err := client.Acquire(ctx, "office.local.example.test", netip.MustParseAddr("127.100.23.68"), otherNumber); err == nil {
 		listener.Close()
 		t.Fatal("foreign name/address reservation stolen")
 	}
 	if _, err = client.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	listener, assigned, err := client.AcquireMachine(ctx, "account-2", "machine-2", "other.local.example.test", netip.MustParseAddr("127.100.253.69"), otherNumber)
+	listener, assigned, err := client.AcquireMachine(ctx, "account-2", "machine-2", "other.local.example.test", netip.MustParseAddr("127.100.23.69"), otherNumber)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if assigned.String() != "127.100.253.69" {
+	if assigned.String() != "127.100.23.69" {
 		t.Fatal("guard assigned another address", assigned)
 	}
 	if err = client.ApplyPolicy(ctx); err != nil {
@@ -85,7 +85,7 @@ func TestDarwinGuardOtherUser(t *testing.T) {
 			_, _ = io.Copy(connection, connection)
 		}
 	}()
-	connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.253.69", otherPort), time.Second)
+	connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.69", otherPort), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 		t.Fatal("root required")
 	}
 	darwinAnchor = "com.apple/000.paperboat-review-guard"
-	darwinPrefix = "{ 127.100.253.68 127.100.253.69 }"
+	darwinPrefix = "{ 127.100.23.68 127.100.23.69 }"
 	existing, checkErr := exec.Command("/sbin/pfctl", "-a", darwinAnchor, "-sr").Output()
 	if checkErr != nil || strings.TrimSpace(string(existing)) != "" {
 		t.Fatal("test anchor already exists or cannot be inspected", checkErr)
@@ -131,7 +131,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, address := range []string{"127.100.253.68", "127.100.253.69"} {
+		for _, address := range []string{"127.100.23.68", "127.100.23.69"} {
 			if exists, _ := darwinAliasExists(address); exists {
 				_, _ = darwinRun(ctx, "", "/sbin/ifconfig", "lo0", "-alias", address)
 			}
@@ -179,11 +179,11 @@ func TestDarwinGuardKernel(t *testing.T) {
 	}
 	ports := freeTCPPorts(t, 4)
 	port, otherPort, retainedPort, gatewayPort := ports[0], ports[1], ports[2], ports[3]
-	listener, address, err := client.AcquireMachine(ctx, "account-1", "machine-1", "office.local.example.test", netip.MustParseAddr("127.100.253.68"), port)
+	listener, address, err := client.AcquireMachine(ctx, "account-1", "machine-1", "office.local.example.test", netip.MustParseAddr("127.100.23.68"), port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if address.String() != "127.100.253.68" {
+	if address.String() != "127.100.23.68" {
 		t.Fatal("guard assigned another address", address)
 	}
 	if err = client.ApplyPolicy(ctx); err != nil {
@@ -205,7 +205,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 	}
 	echo := func() {
 		t.Helper()
-		connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.253.68", strconv.Itoa(port)), time.Second)
+		connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.68", strconv.Itoa(port)), time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,6 +281,14 @@ func TestDarwinGuardKernel(t *testing.T) {
 	if accepted.Load() != 2 { // the owner's two echoes
 		t.Fatal("foreign traffic reached accept", accepted.Load())
 	}
+	checkUDPLease(t, client, "office.local.example.test", address, port, func(udp string) {
+		child := exec.Command(os.Args[0], "-test.run=^TestGuardUDPForeignProbe$", "-test.v")
+		child.Env = append(os.Environ(), "PAPERBOAT_GUARD_UDP_PROBE="+udp)
+		child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 501, Gid: 20}}
+		if output, err := child.CombinedOutput(); err != nil {
+			t.Fatalf("other OS user over UDP: %v %s", err, output)
+		}
+	})
 	echo()
 	if err = listener.Close(); err != nil {
 		t.Fatal(err)
@@ -292,7 +300,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer wildcard.Close()
-	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.253.68", strconv.Itoa(port)), 250*time.Millisecond); err == nil {
+	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.68", strconv.Itoa(port)), 250*time.Millisecond); err == nil {
 		connection.Close()
 		t.Fatal("cached address reached wildcard replacement")
 	}
@@ -301,7 +309,7 @@ func TestDarwinGuardKernel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer retainedWildcard.Close()
-	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.253.67", strconv.Itoa(retainedPort)), 250*time.Millisecond); err == nil {
+	if connection, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.67", strconv.Itoa(retainedPort)), 250*time.Millisecond); err == nil {
 		connection.Close()
 		t.Fatal("retired lease address reached wildcard listener")
 	}

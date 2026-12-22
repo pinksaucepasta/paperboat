@@ -1,10 +1,10 @@
 package safe
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
@@ -19,20 +19,20 @@ const (
 )
 
 var secretStringRedactions = []redact.Rule{
-	{Pattern: regexp.MustCompile(`(?is)-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]* )?PRIVATE KEY-----`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?im)^\s*(?:authorization|proxy-authorization|cookie|set-cookie)\s*:\s*.*$`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?i)("(?:authorization|proxy_authorization|cookie|set_cookie|token|access_token|refresh_token|password|passwd|secret|api_key|client_secret|private_key|credential|credential_ref|credential_reference|secret_ref|token_ref|signed_url)"\s*:\s*)"[^"]*"`), Replacement: `${1}"` + RedactedValue + `"`},
-	{Pattern: regexp.MustCompile(`(?i)((?:authorization|proxy[_-]?authorization|cookie|set[_-]?cookie|token|access[_-]?token|refresh[_-]?token|password|passwd|secret|api[_-]?key|client[_-]?secret|private[_-]?key|credential(?:[_-]?(?:ref|reference))?|secret[_-]?ref|token[_-]?ref|signed[_-]?url)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`), Replacement: `${1}` + RedactedValue},
-	{Pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`\bgh[opusr]_[A-Za-z0-9]{20,}\b`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?is)-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]* )?PRIVATE KEY-----`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?im)^\s*(?:authorization|proxy-authorization|cookie|set-cookie)\s*:\s*.*$`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?i)("(?:authorization|proxy_authorization|cookie|set_cookie|token|access_token|refresh_token|password|passwd|secret|api_key|client_secret|private_key|credential|credential_ref|credential_reference|secret_ref|token_ref|signed_url)"\s*:\s*)"[^"]*"`), Replacement: `${1}"` + RedactedValue + `"`},
+	{Pattern: lazyre.New(`(?i)((?:authorization|proxy[_-]?authorization|cookie|set[_-]?cookie|token|access[_-]?token|refresh[_-]?token|password|passwd|secret|api[_-]?key|client[_-]?secret|private[_-]?key|credential(?:[_-]?(?:ref|reference))?|secret[_-]?ref|token[_-]?ref|signed[_-]?url)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`), Replacement: `${1}` + RedactedValue},
+	{Pattern: lazyre.New(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\bgh[opusr]_[A-Za-z0-9]{20,}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b`), Replacement: RedactedValue},
 }
 
 // emailRule is the one definition of an email address to mask.
-var emailRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), Replacement: RedactedValue}
+var emailRule = redact.Rule{Pattern: lazyre.New(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), Replacement: RedactedValue}
 
 // MaskEmails replaces every email address in value: an address is never kept in anything that leaves the machine.
 func MaskEmails(value string) string {
@@ -46,20 +46,20 @@ const firstTokenRule = 5
 
 var safeStringRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
 	emailRule,
-	{Pattern: regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s]+`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?i)\b[a-z][a-z0-9+.-]*://[^\s]+`), Replacement: RedactedValue},
 	homePathRule,
-	{Pattern: regexp.MustCompile(`\b(?:account|actor|assignment|certificate|connector|correlation|machine|domain|edge|host|operation|process|request|resource|route|session|tunnel)_[A-Za-z0-9_.:-]+\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\b(?:account|actor|assignment|certificate|connector|correlation|machine|domain|edge|host|operation|process|request|resource|route|session|tunnel)_[A-Za-z0-9_.:-]+\b`), Replacement: RedactedValue},
 	{Pattern: domainPattern, Replacement: RedactedValue},
 }...)
 
 // homePathRule is the one definition of a path under a user's home directory, which names the user.
-var homePathRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue}
+var homePathRule = redact.Rule{Pattern: lazyre.New(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue}
 
 // agentTextRedactions are Paperboat's own secret formats and the password in a URL: kept out of secretStringRedactions
 // because OpaqueID must still accept minted IDs, and these shapes could spell one.
 var agentTextRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
-	{Pattern: regexp.MustCompile(`\bpb(?:at|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue},
-	{Pattern: regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@`), Replacement: `${1}` + RedactedValue + `@`},
+	{Pattern: lazyre.New(`\bpb(?:at|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@`), Replacement: `${1}` + RedactedValue + `@`},
 }...)
 
 // RedactSecrets replaces secret-like values (keys, tokens, credentials, Paperboat's own tokens, URL passwords) in value
@@ -79,7 +79,7 @@ func RedactSecretsAndPaths(value string) string {
 }
 
 // domainPattern is the one definition of a word that reads as a domain or host name.
-var domainPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b`)
+var domainPattern = lazyre.New(`(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b`)
 
 // ReplaceDomains replaces every domain-shaped word in value with replace's answer.
 func ReplaceDomains(value string, replace func(string) string) string {
@@ -92,7 +92,9 @@ func BoundedString(value string, maximum int, required bool) (string, error) {
 	if maximum <= 0 || !utf8.ValidString(value) {
 		return "", NewError(ErrorInvalidString, "construct telemetry")
 	}
-	value, _ = redact.Apply(value, safeStringRedactions)
+	if !plainWords(value) {
+		value, _ = redact.Apply(value, safeStringRedactions)
+	}
 	value = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\r' || r == '\t':
@@ -114,6 +116,21 @@ func BoundedString(value string, maximum int, required bool) (string, error) {
 		}
 	}
 	return value, nil
+}
+
+// plainWords reports text no rule of safeStringRedactions can match: ASCII letters, digits and spaces, with one full stop at the
+// end. Every rule needs another character, except the Bearer/Basic and AWS key ones, whose words are ruled out here. The fixed
+// sentences programs log pass it: running all fifteen rules on them was 29% of an edge's CPU per request.
+func plainWords(value string) bool {
+	value = strings.TrimSuffix(value, ".")
+	for i := range len(value) {
+		c := value[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == ' ') {
+			return false
+		}
+	}
+	lower := strings.ToLower(value)
+	return !containsAny(lower, "bearer", "basic", "akia", "asia")
 }
 
 // OpaqueID validates bounded identity fields without interpreting their

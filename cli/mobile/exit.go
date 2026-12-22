@@ -4,6 +4,8 @@ package mobile
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -21,7 +24,7 @@ import (
 // While an exit node is selected the VPN also takes everything public, and every app's connections leave through that
 // machine. Names are resolved there too: the device's DNS answers a public name with a stand-in address
 // (198.18.0.0/15) and the connection to it asks the exit node for the name, so neither the network the device is on
-// nor a third resolver sees it. Private Access is TCP-only: other UDP is refused, and browsers then use TCP. While the
+// nor a third resolver sees it. UDP goes the same way (udp.go), except DNS, which the device answers. While the
 // exit node is offline or withdrawn its traffic is refused, never sent directly. The device's own network stays direct.
 
 const maxExitFlows = 512
@@ -208,6 +211,17 @@ func (g *gateway) exitTakes(name string) (takes, carried bool) {
 	return g.routes().ExitRoutes(name), nativeprivate.HostName(name)
 }
 
+// exitFailed reads the machines again when the exit node itself did not carry a connection, at most once per
+// inventoryRefresh: with the app in the background nothing else tells that it went offline or came back.
+func (v *vpnStack) exitFailed(err error) {
+	if errors.Is(err, lanroute.ErrNotAnswering) || !v.dns.refreshDue() { // the site's fault, through a working exit node
+		return
+	}
+	ctx, cancel := context.WithTimeout(v.ctx, listingWait)
+	defer cancel()
+	_ = v.listing.refresh(ctx) // the next failed connection asks again
+}
+
 // acceptExit carries a connection to a public address through the exit node. As for a machine's port, it is opened
 // before the app's handshake completes, so a refusal reaches the app at once.
 func (v *vpnStack) acceptExit(r *tcp.ForwarderRequest, dst netip.Addr, port uint16) {
@@ -226,6 +240,7 @@ func (v *vpnStack) acceptExit(r *tcp.ForwarderRequest, dst netip.Addr, port uint
 	if err != nil {
 		release()
 		r.Complete(true)
+		v.exitFailed(err)
 		return
 	}
 	var wq waiter.Queue

@@ -165,7 +165,7 @@ class Flow(unittest.TestCase):
     def test_skipping_pb_daemon_start_fails_the_recovery_step(self):
         events, t, problem = self.run_row('windows', broken='daemon-start-skipped')
         self.assertIsNotNone(problem)
-        self.assertNotIn('pb daemon start', events)
+        self.assertEqual(events.count('pb daemon start'), 1)  # the one after the clean stop
         self.assertNotIn('pb doctor --repair', events)
         self.assertTrue(t.steps[-1].startswith('back Online after pb daemon start'))
 

@@ -149,7 +149,7 @@ def main():
             if not args.transfer_only:
                 lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '40m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
                 preview_id, preview_url = lease['id'], receipt_value(lease, 'endpoint')
-                created = tunnel('create', name, '--port', str(port), '--duration', '40m', '--wait', '--timeout', '90s')
+                created = tunnel('create', name, '--port', str(port), '--ttl', '40m', '--wait', '--timeout', '90s')
                 tunnel_id, tunnel_url = created['tunnel']['id'], created['tunnel']['stable_endpoint']
                 wait_for(lambda: marker in body(preview_url), 'the preview to serve', 120)
                 wait_for(lambda: marker in body(tunnel_url), 'the tunnel to serve', 120)

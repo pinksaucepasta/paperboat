@@ -3606,11 +3606,8 @@ func (q *Queries) ListStaleControlTunnelNodesForUpdate(ctx context.Context, arg 
 
 const listTunnelEdgeRouteAssignmentsForNodeV1 = `-- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 WITH valid_carrier AS MATERIALIZED (
- -- runtime_carrier_valid and the account's edge eligibility run once per carrier and per account on this edge, not
- -- once per route (~1 ms per call each: 1,000 routes took 2 s).
- SELECT a.route_id FROM runtime_carrier_attachments a
- WHERE a.edge_node_id = $1 AND a.edge_process_epoch = $2
-   AND paperboat.runtime_carrier_valid(a.route_id, a.edge_node_id, a.edge_process_epoch, false)
+ -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
+ SELECT paperboat.runtime_carriers_valid($1, $2, false)::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -3642,7 +3639,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        x.edge_node_id AS edge_node_id,
        x.edge_process_epoch AS edge_process_epoch,
        node.failure_domain::text AS edge_failure_domain,
-       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
+       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'udp' THEN 'tunnel_udp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
        (CASE WHEN tr.match_type = 'one_label_wildcard' THEN '*.' || tr.wildcard_suffix
              WHEN tr.match_type = 'catch_all' THEN substring(t.stable_endpoint from 9)
              ELSE COALESCE(tr.match_hostname, '') END)::text AS public_host,
@@ -3709,7 +3706,7 @@ WHERE x.edge_node_id = $1
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > $3)
-  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'tls', 'private_tcp')
+  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
   AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > $3))

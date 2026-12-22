@@ -57,6 +57,21 @@ func WithContext(ctx context.Context, scope Scope) context.Context {
 	return context.WithValue(ctx, contextKey{}, scope)
 }
 
+type pinKey struct{}
+
+// WithPin marks ctx as a request that may act in scope only: one made with an API token, directly or through a pb
+// session made from it, or by a session paired from a recipe.
+func WithPin(ctx context.Context, scope Scope) context.Context {
+	return context.WithValue(ctx, pinKey{}, scope)
+}
+
+// Pinned is the only workspace the request may act in, when its credential has one. FromContext is what a request
+// asks for; this is what it may ask for.
+func Pinned(ctx context.Context) (Scope, bool) {
+	scope, ok := ctx.Value(pinKey{}).(Scope)
+	return scope, ok
+}
+
 // Validate checks current account status and exact team membership. Team
 // subscription entitlement is checked by each resource authority that uses it.
 //

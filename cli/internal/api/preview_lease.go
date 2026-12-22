@@ -200,6 +200,63 @@ func (c *Client) SetPreviewAccess(ctx context.Context, id, accessMode string) (P
 	return changed, nil
 }
 
+// MakePreviewPermanent turns a preview into a tunnel in place: its address, access and domains stay, its time limit goes.
+// An empty name lets the server take the first label of the address.
+func (c *Client) MakePreviewPermanent(ctx context.Context, lease PreviewLease, name, idempotencyKey string) (TunnelMutation, error) {
+	if err := validateMutationLease(lease, idempotencyKey); err != nil {
+		return TunnelMutation{}, err
+	}
+	if name != "" {
+		if err := validateTunnelName(name); err != nil {
+			return TunnelMutation{}, err
+		}
+	}
+	body := struct {
+		Name string `json:"name,omitempty"`
+	}{name}
+	var out TunnelMutation
+	for attempt := 0; ; attempt++ {
+		out = TunnelMutation{}
+		err := c.doTunnelRequest(ctx, http.MethodPost, "/v1/previews/"+url.PathEscape(lease.ID)+"/make-permanent", body, &out, http.Header{
+			"If-Match": []string{lease.ETag}, "Idempotency-Key": []string{idempotencyKey},
+		}, nil)
+		if err == nil {
+			break
+		}
+		var conflict *APIError
+		if !errors.As(err, &conflict) || conflict.Code != "generation_conflict" || attempt == 2 {
+			return TunnelMutation{}, err
+		}
+		// The owner's renewal can advance the lease between the read and this change, as for StopPreviewLease.
+		current, readErr := c.GetPreviewLease(ctx, lease.ID)
+		if readErr != nil {
+			return TunnelMutation{}, readErr
+		}
+		if !samePreviewLeaseIdentity(lease, current) {
+			return TunnelMutation{}, ErrPreviewLeaseInvalid
+		}
+		lease = current
+	}
+	if out.Tunnel.Schema == "" && out.Operation.Schema == "" {
+		return TunnelMutation{}, ErrUnsafeTunnelResponse
+	}
+	if out.Operation.Schema != "" {
+		id := out.Tunnel.ID
+		if id == "" {
+			id = out.Operation.ResourceID
+		}
+		if err := validateOperation(&out.Operation, "tunnel", id); err != nil {
+			return TunnelMutation{}, err
+		}
+	}
+	if out.Tunnel.Schema == "" {
+		tunnel, err := c.GetTunnelV1(ctx, out.Operation.ResourceID)
+		out.Tunnel = tunnel
+		return out, err
+	}
+	return out, validateTunnel(out.Tunnel)
+}
+
 // StopPreviewLease revokes the lease. Stop is intentionally idempotent at the
 // server; callers must reuse one idempotency key across retries.
 func (c *Client) StopPreviewLease(ctx context.Context, lease PreviewLease, idempotencyKey string) (PreviewLease, error) {

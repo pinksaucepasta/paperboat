@@ -81,7 +81,7 @@ JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge
  AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id
  AND a.agent_capabilities @> ARRAY['endpoints']::text[]
 WHERE x.edge_node_id=$1 AND x.edge_process_epoch=$2 AND x.desired='active' AND e.kind='preview' AND `+liveEndpoint+`
-AND paperboat.runtime_carrier_valid(a.route_id,a.edge_node_id,a.edge_process_epoch,false)
+AND a.route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))
 AND (x.carrier_session_id,x.route_id)>($4,$5)
 ORDER BY x.carrier_session_id,x.route_id LIMIT $3`, nodeID, epoch, limit+1, after.Session, after.Route)
 	if err != nil {

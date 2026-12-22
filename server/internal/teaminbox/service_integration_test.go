@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -108,6 +109,20 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	smtpConfig, err = service.SetTeamSMTP(ctx, recipient, team, SMTPConfig{Host: "smtp.example.test", Port: 587, Username: "team-user", Password: "team-password-secret", FromAddress: "receipts@example.test", TLSMode: "starttls"}, smtpConfig.Generation)
 	if err != nil || !smtpConfig.PasswordStored || smtpConfig.Password != "" {
 		t.Fatalf("set team SMTP=%+v err=%v", smtpConfig, err)
+	}
+	// Without the password again, only what is not the server or its user can change.
+	kept := SMTPConfig{Host: "smtp.example.test", Port: 587, Username: "team-user", FromAddress: "mail@example.test", TLSMode: "starttls"}
+	for name, change := range map[string]func(*SMTPConfig){
+		"host": func(c *SMTPConfig) { c.Host = "smtp.elsewhere.test" }, "port": func(c *SMTPConfig) { c.Port = 465 }, "username": func(c *SMTPConfig) { c.Username = "other" },
+	} {
+		moved := kept
+		change(&moved)
+		if _, err = service.SetTeamSMTP(ctx, recipient, team, moved, smtpConfig.Generation); !errors.Is(err, secrets.ErrAddressChanged) {
+			t.Errorf("the stored password followed a new %s: %v", name, err)
+		}
+	}
+	if smtpConfig, err = service.SetTeamSMTP(ctx, recipient, team, kept, smtpConfig.Generation); err != nil || smtpConfig.FromAddress != kept.FromAddress {
+		t.Fatalf("a new sender address with the stored password=%+v err=%v", smtpConfig, err)
 	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, recipient); err != nil {
 		t.Fatal(err)

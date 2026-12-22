@@ -62,8 +62,9 @@ func (s *EdgeService) OperationRevocations(ctx context.Context, environment stri
 }
 
 // UncollectableDeliveries answers which of the deliveries a host holds for apps nobody can collect any more, and forgets
-// their records: the app signed out, its person may no longer use files on the host, or no send is recorded under that
-// name. Only sessions of apps are answered for; anything else the host names is left alone.
+// their records: the phone's person may no longer use files on the host, or no send is recorded under that name. A
+// signed-out phone's files wait for its next sign-in, until they expire. Only phones are answered for; anything else the
+// host names is left alone.
 func (s *EdgeService) UncollectableDeliveries(ctx context.Context, environment string, held []operationrevocation.HeldDelivery) ([]string, error) {
 	if environment == "" {
 		return nil, operationrevocation.ErrHeldDeliveriesInvalid
@@ -76,18 +77,18 @@ func (s *EdgeService) UncollectableDeliveries(ctx context.Context, environment s
 		apps[i], deliveries[i] = d.AppID, d.DeliveryID
 	}
 	rows, err := s.store.SQL().QueryContext(ctx, `WITH held AS (
- SELECT h.app_id,h.delivery_id,m.id AS machine_id,s.state='active' AND s.revoked_at IS NULL AS signed_in
+ SELECT h.app_id,h.delivery_id,m.id AS machine_id
  FROM unnest($2::text[],$3::text[]) AS h(app_id,delivery_id)
  JOIN paperboat.user_machines m ON m.environment_id=$1
- JOIN paperboat.cli_client_sessions s ON s.id=h.app_id AND s.device_type='app'
+ JOIN paperboat.phones p ON p.id=h.app_id
 ), ended AS (
- DELETE FROM paperboat.app_deliveries d USING held h
- WHERE d.id=h.delivery_id AND d.app_session_id=h.app_id AND d.source_machine_id=h.machine_id
- AND (NOT h.signed_in OR NOT paperboat.machine_capability_allowed(d.user_id,d.source_machine_id,'files'))
+ DELETE FROM paperboat.phone_deliveries d USING held h
+ WHERE d.id=h.delivery_id AND d.phone_id=h.app_id AND d.source_machine_id=h.machine_id
+ AND NOT paperboat.machine_capability_allowed(d.user_id,d.source_machine_id,'files')
  RETURNING d.id
 )
 SELECT DISTINCT h.delivery_id FROM held h WHERE h.delivery_id IN (SELECT id FROM ended) OR NOT EXISTS(
- SELECT 1 FROM paperboat.app_deliveries d WHERE d.id=h.delivery_id AND d.app_session_id=h.app_id AND d.source_machine_id=h.machine_id)`, environment, apps, deliveries)
+ SELECT 1 FROM paperboat.phone_deliveries d WHERE d.id=h.delivery_id AND d.phone_id=h.app_id AND d.source_machine_id=h.machine_id)`, environment, apps, deliveries)
 	if err != nil {
 		return nil, err
 	}

@@ -90,6 +90,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
+    phone: undefined, // a computer: synth fills every optional field
     ownership: "personal", id, owner_account: "acct-flow", environment_id: "env-flow", alias, platform,
     architecture: "arm64", workspace_root: "/home/flow", state: "online", seat_state: "active",
     public_identity_key: "mock-key", can_manage: true, shared: false, online: true,
@@ -100,6 +101,8 @@ const machine = (id, alias, platform) =>
     tags: [],
   })
 const MACHINES = [machine("m-alpha", "flow-alpha", "linux"), machine("m-beta", "flow-beta", "darwin")]
+const phone = (id, alias, online) => ({ ...machine(id, alias, "android"), online, state: online ? "online" : "offline", device_type: "phone", phone: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [] } })
+const PHONES = [phone("m-pixel", "Pixel 9", true), phone("m-spare", "Spare phone", false)]
 let enrollment = null
 let terminalCount = 1
 const recipeSeed = () =>
@@ -132,13 +135,7 @@ const server = http.createServer((req, res) => {
       if (data && typeof data === "object" && !Array.isArray(data)) for (const k of Object.keys(data)) if (Array.isArray(data[k])) data[k] = []
       return send(200, { data: data ?? {} })
     }
-    if (method === "GET" && path === "machines" && !path.includes("/")) return send(200, { data: { items: MACHINES, pagination: synth({ $ref: "InventoryOffsetPagination" }), total: 2 } })
-    // Apps (phones, TVs) are devices of the Devices list; terminal sessions feed the terminal page's tabs.
-    if (method === "GET" && path === "apps")
-      return send(200, { data: { total: 2, items: [
-        { id: "app-pixel", label: "Pixel 9", platform: "android", online: true, last_seen_at: now(), signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], capabilities: ["file_receive"] },
-        { id: "app-tv", label: "Living room TV", platform: "android", online: false, last_seen_at: null, signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], capabilities: ["file_receive"] },
-      ] } })
+    if (method === "GET" && path === "machines" && !path.includes("/")) return send(200, { data: { items: [...MACHINES, ...PHONES], pagination: synth({ $ref: "InventoryOffsetPagination" }), total: 4 } })
     if (method === "POST" && (m = path.match(/^apps\/([^/]+)\/deliveries$/))) return send(200, { data: { delivery_id: JSON.parse(body || "{}").terminal_session_id, machine_id: "m-alpha" } })
     if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
       const id = `term-${++terminalCount}`
@@ -156,7 +153,7 @@ const server = http.createServer((req, res) => {
       return send(200, { data: enrollment })
     }
     if ((m = path.match(/^machines\/([^/]+)$/)) && method === "GET") {
-      const found = MACHINES.find((x) => x.id === m[1])
+      const found = [...MACHINES, ...PHONES].find((x) => x.id === m[1])
       return found ? send(200, { data: found }) : send(404, { error: { code: "not_found", message: "Not found." } })
     }
     if ((m = path.match(/^machine-enrollments\/([^/]+)$/)) && method === "GET") {

@@ -258,9 +258,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	}
 	authSource = authSource.WithContext(ctx)
 	source := &localdaemon.AuthenticatedMachineSource{ServerURL: cfg.ServerURL, Auth: authSource, SourceMachineID: machineID}
-	source.ReportPeerApprovalSignerUnavailable = localdaemon.RateLimitedPeerApprovalReporter(time.Now, time.Minute, func(issue localdaemon.PeerApprovalSignerUnavailableError) {
-		diagnosticlog.TryInfo("peer enrollment signer unavailable", "reason", "verifier_only", "pending_requests", issue.PendingRequests)
-	})
 	store, err := config.ProfileStoreFor(cfg)
 	if err != nil {
 		return coordinatorFailure("The daemon credential store could not be opened; run pb doctor before retrying.", err)
@@ -271,9 +268,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		return coordinatorFailure("The daemon credential profile could not be loaded; run pb doctor before retrying.", profileErr)
 	}
 	if profileErr == nil {
-		source.AutoApprovePeerEnrollments = func(ctx context.Context, client *api.Client, machines []api.UserMachine) error {
-			return localdaemon.ApproveOwnedPeerEnrollments(ctx, store, profile, client, machines)
-		}
 		executable, executableErr := cliExecutable()
 		if executableErr != nil {
 			return executableErr
@@ -333,19 +327,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if profileErr == nil {
 		coordinatorConfig.AccountID = profile.Account.ID
 		coordinatorConfig.AccountLabel = accountLabel(profile.Account)
-		coordinatorConfig.ApprovePeer = func(ctx context.Context, machineID string, approved bool) error {
-			credential, credentialErr := authSource.WithContext(ctx).Credential()
-			if credentialErr != nil {
-				return credentialErr
-			}
-			client := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
-			if !approved {
-				// Revoking an enrollment is a server-side, account-wide action. It lives only
-				// in `pb machine revoke`, which asks for a confirmation code.
-				return ErrRevokeIsMachineRevoke
-			}
-			return localdaemon.ApproveOwnedMachineEnrollment(ctx, store, profile, client, machineID)
-		}
 	}
 	if profileErr == nil {
 		coordinatorConfig.ConsoleURL = cachedConsoleURL(func(ctx context.Context) (string, error) {
@@ -358,13 +339,13 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		})
 	}
 	issuer := dynamicNativePrivateGrantIssuer{serverURL: cfg.ServerURL, auth: authSource, client: &http.Client{Transport: controlTransport}}
-	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession})
+	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession, DialPackets: peerTunnel.DialPrivatePackets})
 	if accessErr != nil {
 		return accessErr
 	}
 	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
-	lan := lanroute.NewRouter(access.DialLAN)
+	lan := lanroute.NewRouter(access.DialLAN).WithPackets(access.OpenLANPackets)
 	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
 	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
@@ -379,6 +360,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
 		coordinatorConfig.DialService = lan.OpenService
+		coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
+		coordinatorConfig.OpenServicePackets = lan.OpenServicePackets
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}

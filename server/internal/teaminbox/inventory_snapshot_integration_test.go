@@ -7,12 +7,23 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // Extend the actual request/approval owner with a concurrent creation/removal
 // boundary, without a query hook or a second set of authorization fixtures.
 func checkConcurrentInboxInventorySnapshot(t *testing.T, ctx context.Context, store *db.DB, service *Service, account, original string) {
 	t.Helper()
+	// A request of an API token lists its own workspace's transfers only.
+	var team string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT team_id FROM paperboat.team_inbox_requests WHERE request_id=$1`, original).Scan(&team); err != nil {
+		t.Fatal(err)
+	}
+	for pin, want := range map[string]int{team: 1, "": 0, "other-team": 0} {
+		if _, total, err := service.Inventory(workspace.WithPin(ctx, workspace.Scope{TeamID: pin}), account, original, "", "", 200, 0); err != nil || total != want {
+			t.Fatalf("inbox pinned to %q lists %d transfers, want %d: %v", pin, total, want, err)
+		}
+	}
 	id := "inventory_" + original
 	defer store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_inbox_requests WHERE request_id=$1`, id)
 	run, stop := context.WithCancel(ctx)

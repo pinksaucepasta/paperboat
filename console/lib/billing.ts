@@ -6,7 +6,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
-/** `limit` is null where the plan is unlimited (public_tcp: only on your own tunnel edge). */
+/** `limit` is null where the plan is unlimited (public_tcp and public_udp: only on your own tunnel edge). */
 type Limit = { used: number; limit: number | null; granted?: boolean; self_hosted?: boolean }
 /** The server's product caps. `seats` is a range (`min` to `limit`); it, `team_members` and `invitations` are on teams only. */
 type ProductLimitKind =
@@ -194,7 +194,7 @@ export function formatPrice(product: BillingProduct) {
 export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
   if (!plan) return []
   const team = catalog_type === "team_subscription"
-  const { machines, publications, browser_terminals, public_tcp } = plan.limits
+  const { machines, publications, browser_terminals, public_tcp, public_udp } = plan.limits
   const count = (limit: number | null, what: string) => `${limit === null ? "unlimited" : formatCount(limit)} ${what}`
   const counts = [
     count(machines, "machines"),
@@ -208,7 +208,7 @@ export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
           `${formatBytes(plan.allowance_bytes)} of traffic a month${team ? " per seat" : ""}, direct connections free`,
         ]),
     counts.charAt(0).toUpperCase() + counts.slice(1),
-    `Public links open without signing in, and ${count(public_tcp, "public TCP tunnels")}${team ? " per seat" : ""}`,
+    `Public links open without signing in, and ${count(public_tcp, "public TCP")} and ${count(public_udp, "UDP tunnels")}${team ? " per seat" : ""}`,
     `${formatSpeed(plan.relay_mbit)} through relays`,
     ...(team ? ["Shared machines, with a role for each member. SSO and SCIM are add-ons."] : []),
   ]

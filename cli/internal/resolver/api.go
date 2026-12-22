@@ -44,6 +44,11 @@ type userMachineCreateSessionClient interface {
 	UserMachineConnectionDescriptorWithSessionCreate(context.Context, string, string, string, bool) (api.ConnectionDescriptor, api.TerminalSession, error)
 }
 
+// phoneClient finds the account's phone of a name, to say what it is instead of "not found".
+type phoneClient interface {
+	FindPhone(context.Context, string) (*api.UserMachine, error)
+}
+
 type target struct {
 	kind       string
 	id         string
@@ -333,6 +338,11 @@ func (r *APIResolver) findTarget(ctx context.Context, requested string) (target,
 			ids = append(ids, machine.ID)
 		}
 		return target{}, fmt.Errorf("%w: %q matches machine IDs %s; connect using an exact ID", ErrMachineAmbiguous, requested, strings.Join(ids, ", "))
+	}
+	if phones, ok := r.client.(phoneClient); ok {
+		if phone, err := phones.FindPhone(ctx, want); err == nil && phone != nil {
+			return target{}, api.PhoneRefusal(*phone)
+		}
 	}
 	return target{}, fmt.Errorf("%w: %q", ErrMachineNotFound, requested)
 }

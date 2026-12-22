@@ -95,6 +95,11 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 	now := s.now()
 	var out ViewerPolicy
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if policy.Audience == AudienceTeam { // before the resource's row, in the order every other writer takes them
+			if err := teams.Lock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		target, err := loadPolicyTarget(ctx, tx, in.ResourceKind, in.ResourceID, in.RouteID, now)
 		if err != nil {
 			return err
@@ -141,7 +146,8 @@ ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE resource_kind=$1 AND resource_id=$2 AND route_id=$3 AND revoked_at IS NULL`, in.ResourceKind, in.ResourceID, in.RouteID, now)
+		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE revoked_at IS NULL AND (resource_kind=$1 AND resource_id=$2 AND route_id=$3
+ OR $1='tunnel' AND resource_kind='preview' AND resource_id=(SELECT preview_id FROM preview_handovers WHERE tunnel_id=$2))`, in.ResourceKind, in.ResourceID, in.RouteID, now)
 		if err != nil {
 			return err
 		}
@@ -247,7 +253,7 @@ func loadPolicyTarget(ctx context.Context, tx *db.Tx, kind, id, route string, no
 	case "tunnel":
 		err = tx.QueryRow(ctx, `SELECT t.account_id,t.access_mode,coalesce(t.owner_team_id,''),t.generation,r.generation,COALESCE(t.expires_at,$3::timestamptz+interval '100 years') FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http' FOR UPDATE OF t,r`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
 	case "preview":
-		err = tx.QueryRow(ctx, `SELECT p.account_id,p.access_mode,coalesce(p.owner_team_id,''),p.generation,x.route_generation,LEAST(p.lease_deadline,COALESCE(p.user_deadline,p.lease_deadline),x.expires_at) FROM preview_leases p JOIN preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id WHERE p.id=$1 AND x.route_id=$2 AND p.terminal_state='active' AND p.lease_deadline>$3 AND x.expires_at>$3 AND NOT EXISTS (SELECT 1 FROM lazy_access_policies lp WHERE 'https://'||lp.hostname=p.endpoint) FOR UPDATE OF p`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
+		err = tx.QueryRow(ctx, `SELECT p.account_id,p.access_mode,coalesce(p.owner_team_id,''),p.generation,x.route_generation,LEAST(p.lease_deadline,COALESCE(p.user_deadline,p.lease_deadline),x.expires_at) FROM preview_leases p JOIN preview_routes x ON x.preview_id=p.id AND x.account_id=p.account_id WHERE p.id=$1 AND x.route_id=$2 AND p.terminal_state='active' AND p.lease_deadline>$3 AND x.expires_at>$3 AND NOT EXISTS (SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) AND NOT EXISTS (SELECT 1 FROM lazy_access_policies lp WHERE 'https://'||lp.hostname=p.endpoint) FOR UPDATE OF p`, id, route, now).Scan(&target.owner, &target.mode, &target.ownerTeam, &target.resourceGeneration, &target.routeGeneration, &target.expires)
 	default:
 		return target, ErrInvalid
 	}
@@ -283,9 +289,6 @@ func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, kind, id, owner
 }
 
 func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, owner, team string) error {
-	if err := teams.Lock(ctx, tx); err != nil {
-		return err
-	}
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(
  SELECT 1 FROM teams t JOIN users u ON u.id=$1 AND u.status='active'

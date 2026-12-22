@@ -144,6 +144,11 @@
     "free": 0,
     "pro": 10,
     "team_per_seat": 10
+   },
+   "public_udp": {
+    "free": 0,
+    "pro": 10,
+    "team_per_seat": 10
    }
   },
   "fair_use": {

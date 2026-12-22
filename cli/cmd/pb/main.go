@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -161,6 +162,10 @@ func daemonLifecycle(command *cobra.Command) bool {
 }
 
 func processComponent(args []string) string {
+	// Asked several times by every command: building the whole command tree is only needed when the answer can differ.
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "daemon" || strings.HasPrefix(arg, "__runtime-") }) {
+		return "pb"
+	}
 	root := newRootCommand()
 	command, _, err := root.Find(args)
 	if err != nil || command == nil {
@@ -495,8 +500,8 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	addConnectFlags(connect)
 	root.AddCommand(connect)
 	newTerminal := &cobra.Command{
-		Use: "new", Short: "Open a fresh terminal on this device in the current directory",
-		Long: "Create and attach a fresh durable terminal on this enrolled device in the current directory. The device runtime must be running and the selected workspace must authorize this device. Use --name to name the new session; use pb session attach to reconnect later.",
+		Use: "new", Short: "Open a fresh terminal on this machine in the current directory",
+		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.",
 		Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateConnectInvocation(command); err != nil {
@@ -626,16 +631,6 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		return explainNoLocalService(configPathFlag(command), rejectDaemonAccount(resolveRun(command, args)))
 	}
 	root.AddCommand(resolve)
-	approve := daemoncmd.ApproveCommand()
-	approve.Args = commandArgs(approve.Args)
-	approveRun := approve.RunE
-	approve.RunE = func(command *cobra.Command, args []string) error {
-		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
-			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
-		}
-		return explainNoLocalService(configPathFlag(command), rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args))))
-	}
-	root.AddCommand(approve)
 	root.AddCommand(privilegedServiceOperationCommand())
 	root.AddCommand(platformInstallCommand())
 	root.AddCommand(platformUninstallHelperCommand())

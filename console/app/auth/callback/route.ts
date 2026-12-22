@@ -5,8 +5,8 @@ import {
   readCookie,
   redirectUri,
   relayCookies,
-  safeReturnPath,
 } from "@/lib/server/control-plane"
+import { safeReturnPath } from "@/lib/return-path"
 import { callbackRetry, callbackRetryPage } from "@/lib/auth-retry"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { outageOver, reportOutage } from "@/lib/outage-report"

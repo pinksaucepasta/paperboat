@@ -247,7 +247,7 @@ export function TerminalRoom({
   const [peopleChosen, setPeopleOpen] = useState<boolean>()
   const [othersAtStart, setOthersAtStart] = useState<boolean>()
   if (people && othersAtStart === undefined) setOthersAtStart(!guest && (!isOwner || people.length > 1))
-  // A closed terminal has nobody in it and nothing to share or close.
+  // A closed terminal has nobody in it and nothing to record, share or close.
   const over = connection.phase === "closed"
   const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone))
   const [shareOpen, setShareOpen] = useState(false)
@@ -265,7 +265,7 @@ export function TerminalRoom({
           <div className="flex items-center gap-1">
             {connection.recording && <RecChip className="mr-1" />}
             {/* Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key. */}
-            {isOwner && (
+            {isOwner && !over && (
               <Action
                 label={connection.recording ? "Stop recording" : "Start recording"}
                 disabled={connection.phase !== "attached"}
@@ -298,7 +298,7 @@ export function TerminalRoom({
               </Action>
             )}
             {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
-            {isOwner && (
+            {isOwner && !over && (
               <Action
                 label="Upload files"
                 disabled={connection.phase !== "attached" || connection.upload.busy}
@@ -307,7 +307,7 @@ export function TerminalRoom({
                 <UploadSimpleIcon />
               </Action>
             )}
-            {connection.role !== "viewer" && (
+            {connection.role !== "viewer" && !over && (
               <Action
                 label="Use my window size"
                 disabled={connection.phase !== "attached"}
@@ -417,7 +417,9 @@ export function TerminalRoom({
           onFiles={(files) => void connection.upload.start(files)}
         />
       )}
-      {isOwner && <TerminalShareDialog session={session} open={shareOpen} onOpenChange={setShareOpen} />}
+      {isOwner && (
+        <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
+      )}
       {closing && <CloseTerminal session={session} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )

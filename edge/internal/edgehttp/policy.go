@@ -773,7 +773,8 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	acquiredRoute:
 		defer lease.Close()
 		host, expectedKind, ok = matched.Host, string(matched.Rule.Kind), true
-		if expectedKind == string(route.TunnelHTTPSWSS) && (matched.Rule.MatchType == route.MatchManagedExact || strings.HasSuffix(host, "."+strings.ToLower(p.config.TunnelBaseDomain))) && !route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) {
+		if expectedKind == string(route.TunnelHTTPSWSS) && (matched.Rule.MatchType == route.MatchManagedExact || strings.HasSuffix(host, "."+strings.ToLower(p.config.TunnelBaseDomain))) &&
+			!route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) && !route.ValidManagedTunnelHostname(host, p.config.PreviewBaseDomain) { // a preview made permanent keeps its name
 			writeErrorPage(w, http.StatusNotFound, "")
 			return
 		}

@@ -52,7 +52,7 @@ func TestParseRejectsUnsafeConfiguration(t *testing.T) {
 // The name a visitor sees: a global node's server name (<region>-<label>, the first label of its advertised host), a
 // self-hosted node's installation name; never the internal node id.
 func TestNodeName(t *testing.T) {
-	cfg := Config{NodeID: "node_dad55bb5-558b-4813-8421-763ea85e6b8a", RelayRegion: "europe", RelayName: "helsinki-1"}
+	cfg := Config{NodeID: "node_11111111-2222-4333-8444-555555555555", RelayRegion: "europe", RelayName: "helsinki-1"}
 	if got := NodeName(cfg, Deployment{ConnectorAdvertiseHost: "europe-helsinki-1.example.test"}); got != "europe-helsinki-1" {
 		t.Fatalf("global node named %q, want europe-helsinki-1", got)
 	}

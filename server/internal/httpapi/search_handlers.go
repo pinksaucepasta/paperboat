@@ -40,7 +40,7 @@ type searchItem struct {
 	Detail    string     `json:"detail,omitempty"`     // a terminal's machine, a preview's target, a member's email, …
 	MachineID string     `json:"machine_id,omitempty"` // the machine a terminal, preview, tunnel or port name is on
 	Address   string     `json:"address,omitempty"`    // what a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host
-	Online    *bool      `json:"online,omitempty"`     // machines and phones
+	Online    *bool      `json:"online,omitempty"`     // machines
 	At        *time.Time `json:"at,omitempty"`         // when a recording started
 }
 
@@ -76,12 +76,6 @@ func searchSources(opts Options) []searchSource {
 		list, _, _, err := opts.Machines.ListInventory(ctx, s.account, usermachines.InventoryOptions{Limit: s.limit + 1, Q: s.q})
 		return searchItems(list, func(m usermachines.UserMachine) searchItem {
 			return searchItem{ID: m.ID, Name: m.Alias, Address: m.AssignedIP, Online: &m.Online}
-		}), err
-	})
-	add(opts.Machines != nil, "phone", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, _, _, err := opts.Machines.Apps(ctx, s.account, usermachines.AppListOptions{Limit: s.limit + 1, Q: s.q})
-		return searchItems(list, func(a usermachines.App) searchItem {
-			return searchItem{ID: a.ID, Name: a.Label, Online: &a.Online}
 		}), err
 	})
 	add(opts.Machines != nil, "terminal", func(ctx context.Context, s searchQuery) ([]searchItem, error) {

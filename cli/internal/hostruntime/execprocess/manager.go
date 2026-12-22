@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -195,7 +195,7 @@ type commandExitFailure struct{}
 
 func (commandExitFailure) Error() string { return "user command exited unsuccessfully" }
 
-var environmentKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var environmentKey = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const persistencePrefix = "exec:"
 

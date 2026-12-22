@@ -23,7 +23,7 @@ func telemetryDiagnostics(source *telemetry.Diagnostics) http.Handler {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("X-Content-Type-Options", "nosniff")
-		if request == nil || !diagnosticsLoopback(request) {
+		if !localCaller(request) {
 			writeDiagnosticsError(writer, request, http.StatusForbidden, "forbidden", "Diagnostics are available only from localhost.")
 			return
 		}
@@ -71,18 +71,21 @@ func writeDiagnosticsError(writer http.ResponseWriter, request *http.Request, st
 	writeError(writer, request, status, code, message, causes...)
 }
 
-func diagnosticsLoopback(request *http.Request) bool {
-	if request == nil {
+// localCaller reports whether a program on this host asked this server itself. A proxy on the same host also connects
+// from loopback, so a request that names another host or carries a forwarding header came from outside.
+func localCaller(request *http.Request) bool {
+	if request == nil || !loopbackHost(request.RemoteAddr) || !loopbackHost(request.Host) {
 		return false
 	}
-	remoteAddress := strings.TrimSpace(request.RemoteAddr)
-	if remoteAddress == "" {
-		return false
-	}
-	host, _, err := net.SplitHostPort(remoteAddress)
+	forwarded, _ := request.Context().Value(forwardedContextKey{}).(bool)
+	return !forwarded
+}
+
+func loopbackHost(address string) bool {
+	host, _, err := net.SplitHostPort(address)
 	if err != nil {
-		host = remoteAddress
+		host = address
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
-	return ip != nil && ip.IsLoopback()
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }

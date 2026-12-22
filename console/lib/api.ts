@@ -10,7 +10,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query"
 import { hashKey } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
+import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
 import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
@@ -20,6 +20,7 @@ import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
+import { isPhone } from "@/lib/phones"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 
@@ -237,6 +238,9 @@ export const ServerQueries = createContext<ReadonlySet<string>>(new Set())
  * loading, exactly as the server rendered; otherwise a response that lands before React
  * hydrates a boundary would make the client markup differ from the server's. Data the server
  * prefetched is the exception: both sides render it, so it shows from the first paint.
+ *
+ * A read that failed with nothing to show stays failed while it is tried again. react-query reports "pending" for
+ * each new try, so a polled list would swap its error for placeholders every few seconds.
  */
 export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
@@ -244,16 +248,21 @@ export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, 
   const hydrated = useHydrated()
   const fromServer = useContext(ServerQueries).has(hashKey(options.queryKey))
   const query = useQuery(options)
-  if (hydrated || fromServer) return query
-  return {
-    ...query,
-    data: undefined,
-    error: null,
-    status: "pending",
-    isPending: true,
-    isError: false,
-    isSuccess: false,
-  } as UseQueryResult<TData, TError>
+  const [failure, setFailure] = useState<TError | null>(null)
+  if (query.error && query.error !== failure) setFailure(query.error)
+  if (!hydrated && !fromServer)
+    return withFields(query, { data: undefined, error: null, status: "pending", isPending: true, isError: false, isSuccess: false })
+  if (failure && query.data === undefined && query.isPending && query.errorUpdateCount)
+    return withFields(query, { error: failure, status: "error", isPending: false, isError: true })
+  return query
+}
+
+/**
+ * `query` with some fields replaced. Not a copy: react-query re-renders a component for the fields it read, and
+ * spreading reads them all, so every background refresh would draw the page twice more with nothing changed.
+ */
+export function withFields<T extends object>(query: T, fields: Record<string, unknown>): T {
+  return new Proxy(query, { get: (target, key) => (key in fields ? fields[key as string] : Reflect.get(target, key)) })
 }
 
 /** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
@@ -274,9 +283,6 @@ export type Me = Data<"/v1/me">
 
 export type Machine = Schemas["Machine"]
 export type MachineState = Machine["state"]
-
-/** A phone or TV signed in with the Paperboat app: one row of GET /v1/apps. */
-export type App = Data<"/v1/apps">["items"][number]
 
 export type MachineOverview = Data<"/v1/machines/overview">
 
@@ -373,7 +379,11 @@ export const machinesQuery = (workspace: string) =>
     // Every machine of the workspace: read for names, so not at the rate presence is (useMachines(true) asks for that).
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
+    select: computers,
   })
+
+/** A list to pick a machine for a terminal, port or folder from: phones host none. */
+const computers = (page: MachinePage): MachinePage => ({ ...page, items: page.items.filter((machine) => !isPhone(machine)) })
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
 export type MachineSummary = Data<"/v1/machines/summary">
@@ -391,6 +401,7 @@ export const machineSearchQuery = (workspace: string, q: string) =>
   queryOptions({
     queryKey: ["machines", workspace, "search", q],
     queryFn: ({ signal }) => fetchMachines({ limit: "20", workspace, q }, signal),
+    select: computers,
     staleTime: 30_000,
   })
 
@@ -565,7 +576,7 @@ export function useWorkspace(): Workspace | undefined {
 }
 
 /**
- * The workspace's machines in use, all of them: for a list to choose from. `live` while that list is on screen and says
+ * The workspace's computers in use, all of them: for a list to choose from. `live` while that list is on screen and says
  * which are online. A page about one machine uses `useMachine`.
  */
 export function useMachines(live = false) {
@@ -574,7 +585,17 @@ export function useMachines(live = false) {
     ...machinesQuery(workspace?.id ?? ""),
     ...(live && { refetchInterval: MACHINE_PRESENCE_POLL_MS }),
     enabled: Boolean(workspace),
-    select: (page: MachinePage) => page.items,
+    select: (page: MachinePage) => computers(page).items,
+  })
+}
+
+/** The phones of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
+export function usePhones(enabled: boolean) {
+  return useApiQuery({
+    ...machinesQuery("personal"),
+    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    enabled,
+    select: (page: MachinePage) => page.items.filter(isPhone),
   })
 }
 

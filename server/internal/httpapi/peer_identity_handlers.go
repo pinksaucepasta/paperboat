@@ -18,16 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
-type endpointCertificateRegistrar interface {
-	Register(context.Context, peeridentity.RegisterRequest) (wire.Certificate, error)
-}
-
 type e2eeBootstrapper interface {
 	Bootstrap(context.Context, peeridentity.BootstrapRequest) (wire.Certificate, error)
-}
-
-type e2eeRootReader interface {
-	Root(context.Context, string) (peeridentity.AccountRoot, error)
 }
 
 type transportKeyReader interface {
@@ -36,34 +28,6 @@ type transportKeyReader interface {
 
 type endpointCertificateReader interface {
 	Get(context.Context, string, string, uint64, time.Time) (wire.Certificate, error)
-}
-
-type endpointCertificateRevoker interface {
-	Revoke(context.Context, string, string, string, uint64, uint64, string, time.Time) (wire.Certificate, error)
-}
-
-func e2eeRootGet(service e2eeRootReader) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := principalFromContext(r.Context())
-		if !ok || principal.Client == nil {
-			writeError(w, r, http.StatusUnauthorized, "authentication_required", "CLI authentication is required.")
-			return
-		}
-		root, err := service.Root(r.Context(), principal.User.ID)
-		if err != nil {
-			status, code := http.StatusServiceUnavailable, "temporarily_unavailable"
-			switch {
-			case expectedHTTPErrorOnly(err, peeridentity.ErrUnavailable):
-				status, code = http.StatusNotFound, "not_found"
-			case expectedHTTPErrorOnly(err, wire.ErrInvalid):
-				status, code = http.StatusBadRequest, "invalid_request"
-			}
-			logIdentityRejection(r, status, err)
-			writeError(w, r, status, code, "E2EE root could not be retrieved.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: wire.RootDocument{Version: 1, TrustedKeys: trustedKeyDocuments(root)}})
-	}
 }
 
 func transportKeysGet(service transportKeyReader) http.HandlerFunc {
@@ -106,7 +70,7 @@ func e2eeBootstrap(service e2eeBootstrapper) http.HandlerFunc {
 			writeErrorDetails(w, r, http.StatusBadRequest, "invalid_request", "E2EE bootstrap request is invalid.", map[string]any{"stage": stage})
 			return
 		}
-		value, err := service.Bootstrap(r.Context(), peeridentity.BootstrapRequest{RegisterRequest: peeridentity.RegisterRequest{OperationID: operationID, UserID: principal.User.ID, KeyID: document.Certificate.KeyID, Certificate: certificate, Expected: wire.Expected{AccountID: principal.User.ID, Role: wire.RoleCLI, EndpointID: principal.Client.SessionID, Generation: 1, Serial: document.Certificate.Serial}, ExpectedRootFingerprint: rootFingerprint, ExpectedCertificateFingerprint: certificateFingerprint, ExpectedIssuedAt: issuedAt, ExpectedExpiresAt: expiresAt, Now: time.Now().UTC()}, CLIClientSessionID: principal.Client.SessionID, RootPublicKey: rootPublic, AllowRootReplacement: r.Header.Get("X-Paperboat-Fresh-Enrollment") == "1"})
+		value, err := service.Bootstrap(r.Context(), peeridentity.BootstrapRequest{RegisterRequest: peeridentity.RegisterRequest{OperationID: operationID, UserID: principal.User.ID, KeyID: document.Certificate.KeyID, Certificate: certificate, Expected: wire.Expected{AccountID: principal.User.ID, Role: wire.RoleCLI, EndpointID: principal.Client.SessionID, Generation: 1, Serial: document.Certificate.Serial}, ExpectedRootFingerprint: rootFingerprint, ExpectedCertificateFingerprint: certificateFingerprint, ExpectedIssuedAt: issuedAt, ExpectedExpiresAt: expiresAt, Now: time.Now().UTC()}, CLIClientSessionID: principal.Client.SessionID, RootPublicKey: rootPublic})
 		if err != nil {
 			status, code := http.StatusServiceUnavailable, "temporarily_unavailable"
 			switch {
@@ -127,21 +91,12 @@ func e2eeBootstrap(service e2eeBootstrapper) http.HandlerFunc {
 			return
 		}
 		trustedKeys := []wire.TrustedKeyDocument{{KeyID: value.KeyID, PublicKey: base64.RawURLEncoding.EncodeToString(rootPublic), Fingerprint: hex.EncodeToString(rootFingerprint[:]), Generation: 1}}
-		if r.Header.Get("X-Paperboat-Fresh-Enrollment") == "1" {
-			if reader, ok := service.(transportKeyReader); ok {
-				if keys, keysErr := reader.TransportKeys(r.Context(), principal.User.ID, time.Now().UTC()); keysErr == nil {
-					trustedKeys = trustedKeyDocuments(keys)
-				} else {
-					ctx := supportreport.WithFailureIdentity(r.Context(), principal.User.ID, requestIDFromContext(r.Context()), supportReference(r.Context()))
-					supportreport.ObserveFromContext(ctx, "paperboat-server", supportOperation(r.URL.Path), "service_error", "temporarily_unavailable", keysErr)
-				}
-			}
-		} else if reader, ok := service.(e2eeRootReader); ok {
-			if root, rootErr := reader.Root(r.Context(), principal.User.ID); rootErr == nil {
-				trustedKeys = trustedKeyDocuments(root)
+		if reader, ok := service.(transportKeyReader); ok {
+			if keys, keysErr := reader.TransportKeys(r.Context(), principal.User.ID, time.Now().UTC()); keysErr == nil {
+				trustedKeys = trustedKeyDocuments(keys)
 			} else {
 				ctx := supportreport.WithFailureIdentity(r.Context(), principal.User.ID, requestIDFromContext(r.Context()), supportReference(r.Context()))
-				supportreport.ObserveFromContext(ctx, "paperboat-server", supportOperation(r.URL.Path), "service_error", "temporarily_unavailable", rootErr)
+				supportreport.ObserveFromContext(ctx, "paperboat-server", supportOperation(r.URL.Path), "service_error", "temporarily_unavailable", keysErr)
 			}
 		}
 		writeJSON(w, http.StatusCreated, SuccessResponse{Data: wire.BootstrapDocument{KeyID: value.KeyID, TrustedKeys: trustedKeys, Certificate: certificateDocument(value)}})
@@ -206,58 +161,6 @@ func e2eeBootstrapErrorClass(err error) string {
 	}
 }
 
-func endpointCertificateRegister(service endpointCertificateRegistrar) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "authentication_required", "Authentication is required.")
-			return
-		}
-		var document wire.CertificateDocument
-		if !decodeStrictJSON(w, r, &document) {
-			return
-		}
-		operationID := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-		generation, generationErr := strconv.ParseUint(r.PathValue("generation"), 10, 64)
-		role := endpointRole(document.Role)
-		certificate, certificateErr := decodeCanonicalBase64URL(document.Certificate)
-		rootFingerprint, rootErr := peeridentity.FingerprintForKeyID(document.KeyID)
-		certificateFingerprint, fingerprintErr := decodeFingerprint(document.CertificateFingerprint)
-		issuedAt, issuedErr := parseCanonicalTime(document.IssuedAt)
-		expiresAt, expiresErr := parseCanonicalTime(document.ExpiresAt)
-		if operationID == "" || document.Version != 1 || document.AccountID != principal.User.ID ||
-			document.EndpointID != r.PathValue("endpoint_id") || generationErr != nil || generation != document.Generation ||
-			role.String() == "" || certificateErr != nil || rootErr != nil || fingerprintErr != nil || issuedErr != nil || expiresErr != nil {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Endpoint certificate request is invalid.")
-			return
-		}
-		value, err := service.Register(r.Context(), peeridentity.RegisterRequest{
-			OperationID: operationID, UserID: principal.User.ID, KeyID: document.KeyID, Certificate: certificate,
-			Expected:                wire.Expected{AccountID: document.AccountID, Role: role, EndpointID: document.EndpointID, Generation: document.Generation, Serial: document.Serial},
-			ExpectedRootFingerprint: rootFingerprint, ExpectedCertificateFingerprint: certificateFingerprint,
-			ExpectedIssuedAt: issuedAt, ExpectedExpiresAt: expiresAt, Now: time.Now().UTC(),
-		})
-		if err != nil {
-			status, code := http.StatusServiceUnavailable, "temporarily_unavailable"
-			switch {
-			case expectedHTTPErrorOnly(err, peeridentity.ErrConflict):
-				status, code = http.StatusConflict, "operation_conflict"
-			case expectedHTTPErrorOnly(err, peeridentity.ErrUnavailable):
-				status, code = http.StatusServiceUnavailable, "temporarily_unavailable"
-			case expectedHTTPErrorOnly(err, wire.ErrNotCurrent):
-				code = "certificate_expired"
-				status = http.StatusBadRequest
-			case expectedHTTPErrorOnly(err, wire.ErrInvalid, wire.ErrIdentity, wire.ErrSignature, wire.ErrUnsupportedVersion):
-				status, code = http.StatusBadRequest, "invalid_certificate"
-			}
-			logIdentityRejection(r, status, err)
-			writeError(w, r, status, code, "Endpoint certificate could not be registered.", err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: certificateDocument(value)})
-	}
-}
-
 func endpointCertificateGet(service endpointCertificateReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
@@ -277,35 +180,6 @@ func endpointCertificateGet(service endpointCertificateReader) http.HandlerFunc 
 			}
 			logIdentityRejection(r, status, err)
 			writeError(w, r, status, code, "Endpoint certificate could not be retrieved.", err)
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: certificateDocument(value)})
-	}
-}
-
-func endpointCertificateRevoke(service endpointCertificateRevoker) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := principalFromContext(r.Context())
-		generation, generationErr := strconv.ParseUint(r.PathValue("generation"), 10, 64)
-		operationID := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-		serial, serialErr := parseQuotedSerial(r.Header.Get("If-Match"))
-		if !ok || generationErr != nil || operationID == "" || serialErr != nil {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Endpoint certificate revocation request is invalid.")
-			return
-		}
-		value, err := service.Revoke(r.Context(), operationID, principal.User.ID, r.PathValue("endpoint_id"), generation, serial, "endpoint_removed", time.Now().UTC())
-		if err != nil {
-			status, code := http.StatusServiceUnavailable, "temporarily_unavailable"
-			switch {
-			case expectedHTTPErrorOnly(err, peeridentity.ErrConflict):
-				status, code = http.StatusConflict, "operation_conflict"
-			case expectedHTTPErrorOnly(err, peeridentity.ErrUnavailable):
-				status, code = http.StatusNotFound, "not_found"
-			case expectedHTTPErrorOnly(err, wire.ErrInvalid):
-				status, code = http.StatusBadRequest, "invalid_request"
-			}
-			logIdentityRejection(r, status, err)
-			writeError(w, r, status, code, "Endpoint certificate could not be revoked.", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: certificateDocument(value)})
@@ -332,17 +206,6 @@ func trustedKeyDocuments(root peeridentity.AccountRoot) []wire.TrustedKeyDocumen
 	return documents
 }
 
-func endpointRole(value string) wire.Role {
-	switch value {
-	case "cli":
-		return wire.RoleCLI
-	case "machine":
-		return wire.RoleMachine
-	default:
-		return 0
-	}
-}
-
 func decodeCanonicalBase64URL(value string) ([]byte, error) {
 	decoded, err := base64url.Decode(value)
 	if err != nil || base64.RawURLEncoding.EncodeToString(decoded) != value {
@@ -367,13 +230,6 @@ func parseCanonicalTime(value string) (time.Time, error) {
 		return time.Time{}, errors.New("invalid timestamp")
 	}
 	return parsed, nil
-}
-
-func parseQuotedSerial(value string) (uint64, error) {
-	if len(value) < 3 || value[0] != '"' || value[len(value)-1] != '"' {
-		return 0, errors.New("invalid serial etag")
-	}
-	return strconv.ParseUint(value[1:len(value)-1], 10, 64)
 }
 
 func logIdentityRejection(r *http.Request, status int, err error) {

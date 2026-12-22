@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
@@ -14,7 +15,7 @@ import (
 // also needs files on that machine in its scope or reach. The Inbox itself is never
 // stored here: the machine answers live.
 func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID string) error {
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	var found bool
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT true FROM user_machines m
  WHERE m.id=$1 AND m.deleted_at IS NULL AND machine_management_allowed($2,m.id)
@@ -25,7 +26,7 @@ func (s *Service) CanManageInbox(ctx context.Context, userID, userMachineID stri
 	if err != nil {
 		return err
 	}
-	return heldToCredential(ctx, s.db.Queries(), userMachineID, "files")
+	return machineaccess.HeldToCredential(ctx, s.db.Queries(), userMachineID, "files")
 }
 
 // MachineChannel is what the console's encrypted channel to a machine may carry for one person.
@@ -66,21 +67,20 @@ func (s *Service) ResolveMachineChannel(ctx context.Context, userID, machineID s
 // InboxStream mints the app's native stream to a machine whose Inbox it manages. It is an app collection credential
 // (direction "receive") for a session no files are held for, so the stream reaches the host but no transfer on it; each
 // Inbox operation on the stream carries its own single-use Inbox credential (inboxdispatch.Credentials).
-func (s *Service) InboxStream(ctx context.Context, userID, appID, machineID string) (AppDeliveryGrant, error) {
+func (s *Service) InboxStream(ctx context.Context, userID, session, machineID string) (AppDeliveryGrant, error) {
 	if s.controlSigner == nil {
 		return AppDeliveryGrant{}, ErrNotFound
 	}
 	if err := s.CanManageInbox(ctx, userID, machineID); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	if app, err := s.appSession(ctx, userID, appID); err != nil {
+	phone, err := s.PhoneOf(ctx, userID, session)
+	if err != nil {
 		return AppDeliveryGrant{}, err
-	} else if !app {
-		return AppDeliveryGrant{}, ErrNotFound
 	}
 	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	return s.appDeliveryGrant(ctx, userID, machine, newID("inbox"), appID, mint.CredentialInput{SourceMachineID: appID, CLIClientSessionID: appID, TransferDirection: "receive"})
+	return s.appDeliveryGrant(ctx, userID, machine, newID("inbox"), phone, mint.CredentialInput{SourceMachineID: phone, CLIClientSessionID: session, DeliveryClientID: phone, TransferDirection: "receive"})
 }

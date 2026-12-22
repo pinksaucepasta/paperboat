@@ -1948,6 +1948,7 @@ type MachineServiceSnapshot struct {
 	Services               []byte
 	ExpiresAt              time.Time
 	UpdatedAt              time.Time
+	UdpServices            []byte
 }
 
 type MachineSshHostKey struct {
@@ -2386,6 +2387,31 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type Phone struct {
+	ID               string
+	UserID           string
+	InstallationHash string
+	SessionID        sql.NullString
+	Name             string
+	Os               string
+	Model            sql.NullString
+	OsVersion        sql.NullString
+	AppVersion       sql.NullString
+	CreatedAt        time.Time
+}
+
+type PhoneDelivery struct {
+	ID              string
+	UserID          string
+	PhoneID         string
+	SourceMachineID string
+	BatchID         string
+	FileCount       int32
+	TotalBytes      int64
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
 type PolicyEnvMigration struct {
 	TeamID    string
 	AccountID string
@@ -2439,6 +2465,16 @@ type PreviewDomain struct {
 	DeletedAt                     sql.NullTime
 	QuarantineUntil               sql.NullTime
 	WorkspaceDomainID             sql.NullString
+}
+
+type PreviewHandover struct {
+	PreviewID              string
+	TunnelID               string
+	PolicyGeneration       int64
+	TunnelPolicyGeneration int64
+	CreatedXid             int64
+	CreatedAt              time.Time
+	EndsAt                 sql.NullTime
 }
 
 type PreviewLease struct {
@@ -3065,7 +3101,6 @@ type TeamInboxRequest struct {
 	DestinationMachineID   string
 	BatchID                string
 	ManifestDigest         string
-	Manifest               []byte
 	Status                 string
 	DecisionKind           string
 	PolicyGeneration       int64
@@ -3092,6 +3127,8 @@ type TeamInboxRequest struct {
 	SealedManifest         []byte
 	FileCount              sql.NullInt32
 	TotalBytes             sql.NullInt64
+	SealedKeys             []byte
+	WriterPublic           []byte
 }
 
 type TeamInboxSenderPolicy struct {
@@ -3511,6 +3548,11 @@ type TunnelPlatformCertificateTarget struct {
 	UpdatedAt                     time.Time
 }
 
+type TunnelPublicPort struct {
+	Port     int32
+	TunnelID string
+}
+
 type TunnelRoute struct {
 	ID                      string
 	TunnelID                string
@@ -3544,6 +3586,7 @@ type TunnelRoute struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
+	ProxyProtocol           string
 	SealedRules             []byte
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -278,86 +279,64 @@ func TestCovR2HomeBPromptInventoryFiltersCancelReturnsNil(t *testing.T) {
 	}
 }
 
-func TestCovR2HomeBTunnelInventoryDomainDetailShowsDNSTarget(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
+// inventoryScript runs a tunnel's routes or domains screen against pages the server gives by cursor.
+func inventoryScript(t *testing.T, kind string, script *menuScript, page func(cursor string) any) error {
+	t.Helper()
+	script.t = t
 	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		rec.recordCursor(r.URL.Query().Get("cursor"))
-		covR2HomeBWriteData(w, api.TunnelDomainPage{Items: []api.TunnelDomain{covR2HomeBDomain()}})
+		covR2HomeBWriteData(w, page(r.URL.Query().Get("cursor")))
 	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{{pick: "domain_1"}, {err: selector.ErrCanceled}}}
-	confirmer := &covR2HomeBConfirmer{t: t}
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, nil))
-	err := actionHomeTunnelInventory(cmd, client, "tun_1", "domain")
-	if !errors.Is(err, selector.ErrCanceled) {
-		t.Fatalf("err = %v, want selector.ErrCanceled (menu exit)", err)
-	}
-	if len(chooser.offers) != 2 {
-		t.Fatalf("choose calls = %d, want 2", len(chooser.offers))
-	}
-	covR2HomeBAssertIDs(t, "domain inventory", chooser.offers[0], []string{"domain_1", "refresh"})
-	if len(rec.shown) != 1 {
-		t.Fatalf("shown = %+v, want exactly the domain detail", rec.shown)
-	}
-	want := covR2HomeBShown{title: "app.example.test", content: "ready · certificate ready\nDNS target: edge.example.test\nID: domain_1"}
-	if rec.shown[0] != want {
-		t.Errorf("detail = %+v, want %+v", rec.shown[0], want)
-	}
-	// Showing a detail returns to the loop, which reloads the same first page.
-	if got := rec.snapshotCursors(); !slices.Equal(got, []string{"", ""}) {
-		t.Errorf("requested cursors = %q, want two first-page loads", got)
-	}
+	return actionHomeTunnelInventory(script.command(t.Context()), client, "tun_1", kind)
 }
 
-func TestCovR2HomeBTunnelInventoryRouteDetailShowsHostMatch(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
-	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		covR2HomeBWriteData(w, api.TunnelRoutePage{Items: []api.TunnelRoute{covR2HomeBRoute()}})
-	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{{pick: "route_1"}, {err: selector.ErrCanceled}}}
-	confirmer := &covR2HomeBConfirmer{t: t}
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, nil))
-	err := actionHomeTunnelInventory(cmd, client, "tun_1", "route")
-	if !errors.Is(err, selector.ErrCanceled) {
-		t.Fatalf("err = %v, want selector.ErrCanceled (menu exit)", err)
-	}
-	if len(rec.shown) != 1 {
-		t.Fatalf("shown = %+v, want exactly the route detail", rec.shown)
-	}
-	want := covR2HomeBShown{title: "api", content: "http · active · http://127.0.0.1:8080\nID: route_1\nHost match: catch_all "}
-	if rec.shown[0] != want {
-		t.Errorf("detail = %+v, want %+v", rec.shown[0], want)
-	}
-}
-
-func TestCovR2HomeBTunnelInventoryPaginationGuard(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
-	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		cursor := r.URL.Query().Get("cursor")
-		rec.recordCursor(cursor)
-		next := ""
-		if cursor == "" {
-			next = "cursor_2"
-		} else if cursor == "cursor_2" {
-			next = "cursor_2" // the server repeats the cursor: the loop must refuse to follow it
+// The only domain or route opens its details at once: a list of one would say no more.
+func TestTunnelInventoryShowsTheOnlyRowAtOnce(t *testing.T) {
+	for kind, page := range map[string]any{
+		"domain": api.TunnelDomainPage{Items: []api.TunnelDomain{covR2HomeBDomain()}},
+		"route":  api.TunnelRoutePage{Items: []api.TunnelRoute{covR2HomeBRoute()}},
+	} {
+		script := &menuScript{}
+		if err := inventoryScript(t, kind, script, func(string) any { return page }); err != nil {
+			t.Fatal(err)
 		}
-		covR2HomeBWriteData(w, api.TunnelDomainPage{Items: []api.TunnelDomain{covR2HomeBDomain()}, NextCursor: next})
+		want := map[string]string{
+			"domain": "ready · certificate ready\nDNS target: edge.example.test\nID: domain_1",
+			"route":  "http · active · http://127.0.0.1:8080\nID: route_1\nHost match: catch_all ",
+		}[kind]
+		if len(script.menus) != 0 || !slices.Equal(script.texts, []string{want}) {
+			t.Errorf("%s: menus %v, shown %q, want %q", kind, script.titles, script.texts, want)
+		}
+	}
+}
+
+func TestTunnelInventoryListsPagesAndSaysHowToAdd(t *testing.T) {
+	second := covR2HomeBDomain()
+	second.ID = "domain_2"
+	script := &menuScript{steps: []menuStep{{pick: "domain_2"}}}
+	wantCanceled(t, inventoryScript(t, "domain", script, func(string) any {
+		return api.TunnelDomainPage{Items: []api.TunnelDomain{covR2HomeBDomain(), second}}
+	}))
+	if len(script.texts) != 1 || !strings.Contains(script.texts[0], "ID: domain_2") {
+		t.Errorf("shown %q", script.texts)
+	}
+	script = &menuScript{}
+	wantCanceled(t, inventoryScript(t, "route", script, func(string) any { return api.TunnelRoutePage{} }))
+	if len(script.menus[0].Items) != 0 || !strings.Contains(script.menus[0].Empty, "pb tunnel route add") {
+		t.Errorf("without routes the screen says %q", script.menus[0].Empty)
+	}
+}
+
+func TestTunnelInventoryPaginationGuard(t *testing.T) {
+	var cursors []string
+	script := &menuScript{steps: []menuStep{{pick: "domain_1", key: "right"}, {pick: "domain_1", key: "right"}}}
+	err := inventoryScript(t, "domain", script, func(cursor string) any {
+		cursors = append(cursors, cursor)
+		return api.TunnelDomainPage{Items: []api.TunnelDomain{covR2HomeBDomain()}, NextCursor: "cursor_2"} // the server repeats the cursor
 	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{{pick: "next"}, {pick: "next"}}}
-	confirmer := &covR2HomeBConfirmer{t: t}
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, nil))
-	err := actionHomeTunnelInventory(cmd, client, "tun_1", "domain")
 	if err == nil || err.Error() != "tunnel pagination did not advance" {
-		t.Fatalf("err = %v, want %q", err, "tunnel pagination did not advance")
+		t.Fatalf("err = %v", err)
 	}
-	if len(rec.shown) != 0 {
-		t.Errorf("shown = %+v, want nothing displayed on the guard refusal", rec.shown)
+	if !slices.Equal(cursors, []string{"", "cursor_2"}) || len(script.menus) != 2 || len(script.menus[1].Keys) != 3 {
+		t.Errorf("cursors %q, menus %v", cursors, script.titles)
 	}
-	if got := rec.snapshotCursors(); !slices.Equal(got, []string{"", "cursor_2"}) {
-		t.Errorf("requested cursors = %q, want [\"\" cursor_2]", got)
-	}
-	if len(chooser.offers) != 2 {
-		t.Fatalf("choose calls = %d, want 2", len(chooser.offers))
-	}
-	covR2HomeBAssertIDs(t, "first page", chooser.offers[0], []string{"domain_1", "refresh", "next"})
-	covR2HomeBAssertIDs(t, "second page", chooser.offers[1], []string{"domain_1", "refresh", "previous", "next"})
 }

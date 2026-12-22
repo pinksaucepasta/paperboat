@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -26,7 +25,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
 func TestAuthStatusRejectsProfileWithMissingSecret(t *testing.T) {
@@ -64,46 +62,6 @@ func TestAuthStatusRejectsProfileWithMissingSecret(t *testing.T) {
 				t.Fatal("missing account token did not retain its cause and safe sign-in recovery")
 			}
 		})
-	}
-}
-
-func TestAuthStatusPublishesOnlyLocallyTrustedBrowserPairingRoot(t *testing.T) {
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.json")
-	serverURL := "https://api.example.test"
-	isolateCommandCredentialLocation(t, dir)
-	profileDir := filepath.Join(dir, "credentials")
-	configJSON := `{"server_url":` + quote(serverURL) + `,"auth":{"allow_file_fallback":true,"profile_dir":` + quote(profileDir) + `}}`
-	if err := os.WriteFile(configPath, []byte(configJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
-	expires := time.Now().Add(time.Hour)
-	accountID := "account_browser_pairing"
-	if err := store.Save(config.Profile{Issuer: serverURL, Account: config.Account{ID: accountID}, CLIClientSessionID: "cls_test", AccessExpiresAt: expires},
-		config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
-	public := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
-	if err := store.SavePeerAccountRootPublic(serverURL, accountID, public); err != nil {
-		t.Fatal(err)
-	}
-	root := newApp()
-	var output bytes.Buffer
-	root.Writer = &output
-	if err := root.Run([]string{"pb", "--config", configPath, "auth", "status", "--json"}); err != nil {
-		t.Fatal(err)
-	}
-	var document struct {
-		Root        string `json:"trusted_root_public_key"`
-		Fingerprint string `json:"trusted_root_fingerprint"`
-	}
-	if err := json.Unmarshal(output.Bytes(), &document); err != nil {
-		t.Fatal(err)
-	}
-	wantFingerprint, _ := endpointidentity.RootFingerprint(public)
-	if document.Root != base64.RawURLEncoding.EncodeToString(public) || document.Fingerprint != wantFingerprint {
-		t.Fatalf("trusted browser pairing identity was not exported from local CLI state: %#v", document)
 	}
 }
 

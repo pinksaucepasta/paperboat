@@ -101,7 +101,7 @@ export const netbird: Product = {
     },
     {
       title: "Tunnels and your own domains",
-      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP.",
+      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP.",
     },
     {
       title: "New machines in one command",
@@ -111,7 +111,7 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP only. Its Android app is early, and it has no iOS app yet.",
+      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
       source: sources.repo,
     },
     {
@@ -154,7 +154,8 @@ export const netbird: Product = {
     private_network: ["Yes, a WireGuard mesh", "how"],
     private_names: ["A DNS name per peer", "dns"],
     no_client: ["No, each machine runs the NetBird client", "install"],
-    containers: ["Needs NET_ADMIN; a rootless image works only via a proxy", "docker"],
+    // 752646a: client/Dockerfile-rootless (NB_DISABLE_DNS), client/internal/dns/server.go:459 (no DNS in netstack mode)
+    containers: ["Needs NET_ADMIN; the rootless image reaches peers only through a SOCKS proxy, without DNS", "docker"],
     setup_one_line: ["A setup key per machine, groups assigned", "setupKeys"],
     encryption_native: ["End to end (WireGuard)", "how"],
     encryption_public: ["TLS ends at the proxy, or passes through", "proxy"],

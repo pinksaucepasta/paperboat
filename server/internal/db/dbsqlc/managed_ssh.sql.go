@@ -688,7 +688,9 @@ JOIN user_machines m ON m.id = h.machine_id
 LEFT JOIN cli_client_sessions session ON session.id = h.cli_client_session_id AND session.user_id = h.user_id
   AND session.state = 'active' AND session.revoked_at IS NULL
 WHERE h.machine_id = $1 AND h.valid_before > $2
-AND (session.id IS NULL OR NOT machine_capability_allowed(h.user_id, m.id, 'managed_ssh'))
+AND (session.id IS NULL OR NOT machine_capability_allowed(h.user_id, m.id, 'managed_ssh')
+  OR session.api_token_id IS NOT NULL AND NOT api_token_scope_allows(session.api_token_id, m.id, 'managed_ssh', NULL)
+  OR session.recipe_id IS NOT NULL AND session.user_machine_id IS DISTINCT FROM m.id AND NOT recipe_reach_allows(session.recipe_id, m.id, 'managed_ssh', NULL))
 ORDER BY h.cli_client_session_id
 `
 

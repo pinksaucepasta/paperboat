@@ -54,7 +54,8 @@ type homeData struct {
 	view     homeView
 	client   *api.Client
 	loadedAt time.Time
-	running  chan struct{} // closed when the load in progress ends
+	running  chan struct{}  // closed when the load in progress ends
+	rows     map[string]any // what each list screen showed last
 }
 
 type homeDataKey struct{}
@@ -181,7 +182,7 @@ func (h *homeData) reset() {
 	h.expire()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.client, h.view = nil, homeView{}
+	h.client, h.view, h.rows = nil, homeView{}, nil
 }
 
 func (h *homeData) age() time.Duration {
@@ -317,8 +318,12 @@ func (v homeView) session(id string) (machineSession, bool) {
 func homeRows(ctx context.Context, view homeView) []selector.Item {
 	doc := preferences.FromContext(ctx)
 	var rows []selector.Item
-	if row, needed := homeProblemRow(view); needed {
+	row, needed := homeProblemRow(view)
+	if needed {
 		rows = append(rows, row)
+	}
+	if row.ID == "login" { // everything else needs an account
+		return append(rows, slices.DeleteFunc(personalizedHomeItems(doc), func(item selector.Item) bool { return item.ID != "doctor" && item.ID != "settings" })...)
 	}
 	for _, item := range personalizedHomeItems(doc) {
 		switch item.ID {
@@ -399,10 +404,19 @@ func homeMachineItems(ctx context.Context, view homeView) []selector.Item {
 		return nil // the problem row says why
 	}
 	if view.currentMachine == "" {
-		items = append(items, selector.Item{ID: "setup", Group: group, Title: "Set up this computer", Description: "Reach it from your other machines and share its ports", Action: true})
+		setup := setupItem
+		setup.Group = group
+		items = append(items, setup)
 	}
-	return append(items, selector.Item{ID: "add-machine", Group: group, Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true})
+	add := addMachineItem
+	add.Group = group
+	return append(items, add)
 }
+
+var (
+	setupItem      = selector.Item{ID: "setup", Title: "Set up this computer", Description: "Reach it from your other machines and share its ports", Action: true}
+	addMachineItem = selector.Item{ID: "add-machine", Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true}
+)
 
 // machineItems lists machines: pinned, online, by name; this computer last.
 func machineItems(ctx context.Context, view homeView) []selector.Item {
@@ -427,6 +441,8 @@ func platformLabel(platform string) string {
 		return "Linux"
 	case "windows":
 		return "Windows"
+	case "android":
+		return "Android"
 	}
 	return platform
 }

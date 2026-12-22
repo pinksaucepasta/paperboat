@@ -28,8 +28,8 @@ func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (ad
 	return adminapi.LANScan{Items: items}, err
 }
 
-// lanOpenTCP and lanOpenWake are lanscan's (test seams).
-var lanOpenTCP, lanOpenWake = lanscan.OpenTCP, lanscan.OpenWake
+// lanOpenTCP, lanOpenUDP and lanOpenWake are lanscan's (test seams).
+var lanOpenTCP, lanOpenUDP, lanOpenWake = lanscan.OpenTCP, lanscan.OpenUDP, lanscan.OpenWake
 
 // LANOpen is OpLANOpen, on a Mac only, for the same reason as LANScan. Who may reach the host was decided by the server and
 // the worker's dialer before this; paperboatd repeats the address checks, opens the socket and never sees the traffic.
@@ -39,6 +39,9 @@ func (d *paperboatd) LANOpen(args adminapi.LANOpenArgs) (*os.File, error) {
 	}
 	if args.Wake.IsValid() {
 		return lanOpenWake(args.Wake)
+	}
+	if args.UDP.IsValid() {
+		return lanOpenUDP(args.UDP)
 	}
 	return lanOpenTCP(args.TCP)
 }

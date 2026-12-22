@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"golang.org/x/sys/unix"
 )
 
@@ -50,6 +50,14 @@ func peerUID(conn *net.UnixConn) (uint32, error) {
 }
 
 func listenProtected(ctx context.Context, address, loopbackCIDR string) (net.Listener, error) {
+	return listenDarwin(ctx, unix.SOCK_STREAM, address, loopbackCIDR)
+}
+
+func listenProtectedUDP(ctx context.Context, address, loopbackCIDR string) (net.Listener, error) {
+	return listenDarwin(ctx, unix.SOCK_DGRAM, address, loopbackCIDR)
+}
+
+func listenDarwin(ctx context.Context, kind int, address, loopbackCIDR string) (net.Listener, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || !validProtectedBindAddress(address, loopbackCIDR) {
 		return nil, errors.New("invalid protected listener address")
@@ -60,7 +68,7 @@ func listenProtected(ctx context.Context, address, loopbackCIDR string) (net.Lis
 	// Close-on-exec under ForkLock (macOS has no SOCK_CLOEXEC): a guard socket is never inherited by the host or
 	// sessions child, whose login-user process would otherwise hold a uid-0 socket the pf rules pass (L9 D1).
 	syscall.ForkLock.RLock()
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+	fd, err := unix.Socket(unix.AF_INET, kind, 0)
 	if err == nil {
 		unix.CloseOnExec(fd)
 	}
@@ -68,12 +76,12 @@ func listenProtected(ctx context.Context, address, loopbackCIDR string) (net.Lis
 	if err != nil {
 		return nil, err
 	}
-	return bindDarwinSocket(ctx, fd, address, loopbackCIDR)
+	return bindDarwinSocket(ctx, fd, kind, address, loopbackCIDR)
 }
 
-// bindDarwinSocket binds and listens on an unbound IPv4 TCP socket created by this root process; pf identifies the
+// bindDarwinSocket binds an unbound IPv4 socket of kind, and listens on a TCP one, created by this root process; pf identifies the
 // guard's sockets by their creator uid (guardSocketUID).
-func bindDarwinSocket(ctx context.Context, fd int, address, loopbackCIDR string) (net.Listener, error) {
+func bindDarwinSocket(ctx context.Context, fd, want int, address, loopbackCIDR string) (net.Listener, error) {
 	file := os.NewFile(uintptr(fd), "protected-socket")
 	if file == nil {
 		return nil, errors.New("invalid protected socket")
@@ -86,10 +94,10 @@ func bindDarwinSocket(ctx context.Context, fd int, address, loopbackCIDR string)
 		return nil, errors.New("invalid protected listener address")
 	}
 	kind, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
-	if err != nil || kind != unix.SOCK_STREAM {
-		return nil, errors.New("protected receiver returned a non-TCP socket")
+	if err != nil || kind != want {
+		return nil, errors.New("protected receiver returned a socket of another kind")
 	}
-	if _, err = unix.GetsockoptInt(fd, unix.IPPROTO_TCP, unix.TCP_NODELAY); err != nil {
+	if _, err = unix.GetsockoptInt(fd, unix.IPPROTO_TCP, unix.TCP_NODELAY); err != nil && want == unix.SOCK_STREAM {
 		return nil, errors.New("protected receiver returned a non-TCP socket")
 	}
 	bound, err := unix.Getsockname(fd)
@@ -110,11 +118,20 @@ func bindDarwinSocket(ctx context.Context, fd int, address, loopbackCIDR string)
 	}
 	target := &unix.SockaddrInet4{Port: port}
 	copy(target.Addr[:], ip)
-	if err = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
-		return nil, err
+	if want == unix.SOCK_STREAM { // on a UDP socket it would let another program bind the same address
+		if err = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
+			return nil, err
+		}
 	}
 	if err = unix.Bind(fd, target); err != nil {
 		return nil, classifyProtectedBindError(err)
+	}
+	if want == unix.SOCK_DGRAM {
+		conn, err := net.FilePacketConn(file)
+		if err != nil {
+			return nil, err
+		}
+		return &udpSocket{UDPConn: conn.(*net.UDPConn)}, nil
 	}
 	if err = unix.Listen(fd, unix.SOMAXCONN); err != nil {
 		return nil, err
@@ -129,7 +146,7 @@ func shutdownListener(listener net.Listener) error {
 	if route, ok := listener.(*gatewayRoute); ok { // the last route also closes the shared gateway socket, as on Linux
 		return route.release()
 	}
-	socket, ok := listener.(*net.TCPListener)
+	socket, ok := listener.(syscall.Conn) // *net.TCPListener or *udpSocket
 	if !ok {
 		return listener.Close()
 	}
@@ -155,7 +172,7 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 	// pf needs translation before filter rules; the filter sees the high port after the rewrite on lo0 input.
 	redirected := map[string]bool{} // gateway leases of several uids share one port
 	for _, lease := range leases {
-		rule := fmt.Sprintf("rdr on lo0 inet proto tcp from any to %s port %d -> %s port %d\n", lease.ip, lease.port, lease.ip, leaseListenPort(lease))
+		rule := fmt.Sprintf("rdr on lo0 inet proto %s from any to %s port %d -> %s port %d\n", lease.protocol(), lease.ip, lease.port, lease.ip, leaseListenPort(lease))
 		if leaseListenPort(lease) != lease.port && !redirected[rule] {
 			redirected[rule] = true
 			b.WriteString(rule)
@@ -183,11 +200,16 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 		if gatewayRouting && lease.ip == splitdns.BrowserGatewayIP {
 			client = ""
 		}
-		fmt.Fprintf(&b, "pass out quick on lo0 inet proto tcp from any to %s port %d%s no state\n", lease.ip, lease.port, client)
+		fmt.Fprintf(&b, "pass out quick on lo0 inet proto %s from any to %s port %d%s no state\n", lease.protocol(), lease.ip, lease.port, client)
 		listen := leaseListenPort(lease)
-		fmt.Fprintf(&b, "pass out quick on lo0 inet proto tcp from %s port %d to any user %d no state\n", lease.ip, listen, broker)
-		fmt.Fprintf(&b, "pass in quick on lo0 inet proto tcp from any to %s port %d user %d flags S/SA keep state\n", lease.ip, listen, broker)
-		fmt.Fprintf(&b, "pass in quick on lo0 inet proto tcp from %s port %d to any%s no state\n", lease.ip, lease.port, client)
+		state := "flags S/SA keep state"
+		if lease.udp {
+			// PF ends a UDP state after 60 s of silence; an answer may come as late as our flows last (udpflow Idle).
+			state = "keep state (udp.multiple 300)"
+		}
+		fmt.Fprintf(&b, "pass out quick on lo0 inet proto %s from %s port %d to any user %d no state\n", lease.protocol(), lease.ip, listen, broker)
+		fmt.Fprintf(&b, "pass in quick on lo0 inet proto %s from any to %s port %d user %d %s\n", lease.protocol(), lease.ip, listen, broker, state)
+		fmt.Fprintf(&b, "pass in quick on lo0 inet proto %s from %s port %d to any%s no state\n", lease.protocol(), lease.ip, lease.port, client)
 	}
 	for _, prefix := range prefixes {
 		fmt.Fprintf(&b, "block drop out quick inet from any to %s\nblock drop out quick inet from %s to any\nblock drop in quick inet from any to %s\nblock drop in quick inet from %s to any\n", prefix, prefix, prefix, prefix)
@@ -196,7 +218,7 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 }
 
 // pfNoise is pfctl's ALTQ banner, printed on every call and never the cause.
-var pfNoise = regexp.MustCompile(`(?m)^(No ALTQ support in kernel|ALTQ related functions disabled)\n?`)
+var pfNoise = lazyre.New(`(?m)^(No ALTQ support in kernel|ALTQ related functions disabled)\n?`)
 
 // darwinRun runs pfctl and ifconfig; tests replace it (both need root).
 var darwinRun = darwinExec

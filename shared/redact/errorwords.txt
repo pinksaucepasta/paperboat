@@ -69,7 +69,6 @@ account_config_generation
 account_deletion_console_only
 account_deletion_jobs
 account_demand
-account_e2ee_root
 account_email
 account_events_limit
 account_id
@@ -81,8 +80,6 @@ account_mismatch
 account_not_found
 account_owns_team
 account_platform
-account_root_public
-account_root_seed
 account_sessions_revoke
 account_suspended
 account_sweep
@@ -100,6 +97,7 @@ accounts_mid_rotation
 accounts_with_ssh_ca
 achieved_rps
 ack_failed
+acknowledge_abuse_risk
 acknowledged
 acknowledgement
 acknowledgements
@@ -336,7 +334,6 @@ api_tokens_live_name
 api_version
 apitokens
 app
-app_deliveries
 app_delivery_limit
 app_id
 app_not_found
@@ -365,13 +362,11 @@ apply_configuration
 apply_state
 applying
 approval
-approval_ambiguous
 approval_denied
 approval_id
 approval_not_pending
 approval_pending
 approval_required
-approval_signer_unavailable
 approval_too_long
 approval_ttl
 approval_unavailable
@@ -382,7 +377,6 @@ approve_new_machines
 approved
 approved_at
 approved_version
-approves
 apps
 apps_unavailable
 architecture
@@ -749,6 +743,7 @@ browser_login_extra_origins
 browser_login_origin
 browser_lookup
 browser_machine_credentials
+browser_machine_operation
 browser_only
 browser_port_listener
 browser_proxy
@@ -1156,12 +1151,14 @@ client_helper_read
 client_id
 client_ip
 client_label
+client_limit
 client_name
 client_refresh_redemptions
 client_report
 client_secret
 client_session
 client_session_touch_interval
+client_starts
 client_terminal_read
 client_terminal_write_end
 client_terminal_write_start
@@ -1201,6 +1198,7 @@ cloudflare_api_url
 cname
 code
 code_verifier
+codes
 codes_left
 codesign
 cohort_seed
@@ -1327,6 +1325,7 @@ configured
 configured_capabilities
 configuring
 confirm
+confirm_abused_service
 confirm_email
 confirm_interactive_access
 confirm_total_loss
@@ -1598,6 +1597,7 @@ csrf
 csrf_failed
 csrf_token
 csv
+curl
 currency
 current
 current_descriptors
@@ -1866,6 +1866,7 @@ directory_url
 disable
 disable_action
 disabled
+disagree
 disappeared
 discard
 disco
@@ -2129,6 +2130,9 @@ edgeports
 edges
 edgeset
 edit
+edit_header
+edit_path
+edit_path_outside
 edited
 ee
 effect
@@ -2195,7 +2199,6 @@ endpoint_quic_port
 endpoint_quic_seed
 endpoint_released
 endpoint_removal_reason_failed
-endpoint_removed
 endpoint_route_removed
 endpoint_signing_seed
 endpoint_state
@@ -2595,6 +2598,7 @@ floor_rollback
 floor_version
 flow
 flow_control_stall
+flow_limit
 flow_parameters
 flow_retention_free
 flow_retention_pro
@@ -2669,6 +2673,7 @@ fresh
 freshness
 from
 from_address
+from_preview
 from_segment
 from_sequence
 from_sshd
@@ -2939,6 +2944,7 @@ host_identity
 host_key_conflict
 host_key_generation
 host_key_set
+host_keys
 host_keys_observe
 host_keys_promote
 host_keys_shared
@@ -2982,7 +2988,6 @@ hostservice
 hoststate
 hour
 hours
-how
 html_url
 http
 http/1.0
@@ -3104,6 +3109,7 @@ inbound
 inbox
 inbox_delete
 inbox_file
+inbox_file_changed
 inbox_file_not_found
 inbox_hold
 inbox_items
@@ -3112,8 +3118,11 @@ inbox_list
 inbox_path
 inbox_paths
 inbox_preserved
+inbox_range_end
 inbox_read
+inbox_request
 inbox_requests
+inbox_size
 inbox_state
 inbox_unavailable
 inboxdispatch
@@ -3390,7 +3399,6 @@ invalid_terminal_action
 invalid_terminal_code_access
 invalid_terminal_dimensions
 invalid_terminal_payload
-invalid_terminal_session_cwd
 invalid_terminal_session_name
 invalid_terminal_workspace
 invalid_time
@@ -3423,6 +3431,7 @@ invoice_id
 invoking
 io
 ip
+ip-rules
 ip_block
 ip_block_add
 ip_block_remove
@@ -3499,7 +3508,6 @@ kernel
 key
 key_authorization
 key_authorization_required
-key_compromise
 key_count
 key_epoch
 key_generation
@@ -3588,6 +3596,7 @@ lazy_policy
 lazy_registration_denied
 lazy_runtime
 lazyaccess
+lazyre
 leading
 leads
 leaf
@@ -3748,7 +3757,6 @@ local_transport_unavailable
 localapi
 localappdata
 localdaemon
-locally
 localmachine
 localsystem
 localtestroot
@@ -3835,12 +3843,12 @@ machine_device_type_failed
 machine_edge_unavailable
 machine_enrolled
 machine_enrollment
-machine_enrollment_client
 machine_environment_unavailable
 machine_events
 machine_events_answer
 machine_events_forbidden
 machine_exit
+machine_failed
 machine_generation
 machine_get
 machine_grant
@@ -3867,10 +3875,12 @@ machine_ids
 machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
+machine_is_a_phone
 machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
+machine_lan_discoveries
 machine_lan_service
 machine_lifetime
 machine_limit
@@ -3948,8 +3958,10 @@ machine_update_required
 machine_usage_upload_burst
 machine_usage_upload_per_minute
 machine_version_skew
+machineaccess
 machineaddress
 machinealias
+machinechannel
 machinecontrol
 machineevents
 machineguard
@@ -3978,6 +3990,7 @@ maintenance_approval_not_found
 maintenance_approval_unavailable
 maintenance_busy
 make
+make-permanent
 makes
 making
 malformed
@@ -4026,6 +4039,7 @@ manifest_digest
 manifest_health
 manifest_id
 manifest_invalid
+manifest_key
 manifest_max_bytes
 manifest_max_lines
 manifest_max_pattern_bytes
@@ -4202,6 +4216,8 @@ milestones_ms
 min
 min_generation
 min_push_interval
+min_request_bytes
+min_response_bytes
 min_version
 minimum
 minimum_1200
@@ -4362,6 +4378,8 @@ never
 never_seen
 new
 new-name
+new-root
+new_flow_rate
 new_key_missing
 new_owner
 new_set_id
@@ -4386,6 +4404,7 @@ next_payment_attempt
 next_retry_at
 next_sequence
 next_window
+nf_tables
 nft
 nftables
 nginx
@@ -4403,6 +4422,7 @@ no_daemon
 no_desktop
 no_edge_decision
 no_eligible_path
+no_flow
 no_fresh_probe
 no_heartbeat
 no_holder
@@ -4601,7 +4621,6 @@ one-shot
 one-time
 one_label_wildcard
 one_time
-ones
 online
 online_machines
 online_window
@@ -4613,6 +4632,7 @@ open_at_login
 open_ports
 open_ssh
 open_streams
+open_udp_ports
 openat
 opened
 opener
@@ -4852,8 +4872,10 @@ package_id
 packet
 packet-too-big
 packet_number
+packet_rate
 packet_transport_close
 packet_type
+packets
 page
 page_404
 pages
@@ -4943,6 +4965,7 @@ paperboat_edge_traffic_bytes_total
 paperboat_edge_update_operations_total
 paperboat_edge_visitor_errors_total
 paperboat_edge_watchdog_failures_total
+paperboat_encryption_key
 paperboat_github_client_id
 paperboat_github_client_secret
 paperboat_machine_id
@@ -5064,7 +5087,6 @@ parsing
 part
 participant
 participants_available
-participants_invalid
 parts
 party
 pass
@@ -5127,8 +5149,6 @@ pbt
 pcblist_n
 peer
 peer_account_id
-peer_approval
-peer_approve
 peer_authority
 peer_authority_failed
 peer_authority_lookup
@@ -5139,7 +5159,6 @@ peer_endpoint_certificate
 peer_endpoint_certificate_operations
 peer_endpoint_certificate_revocations
 peer_endpoint_certificates
-peer_endpoint_enrollment
 peer_endpoint_id
 peer_endpoint_publication
 peer_endpoints_failed
@@ -5147,7 +5166,6 @@ peer_found
 peer_identity
 peer_label
 peer_lookup
-peer_machines
 peer_mesh_log
 peer_mesh_log_removed
 peer_mesh_log_superseded
@@ -5159,16 +5177,13 @@ peer_network_denied
 peer_network_too_large
 peer_network_unavailable
 peer_paths
-peer_pending
 peer_probe
 peer_probe_unavailable
 peer_quic
 peer_reachability
 peer_restarted
 peer_role
-peer_root
 peer_setup_unconfirmed
-peer_signer
 peer_start_unheard
 peer_stream
 peer_stream_opened
@@ -5189,7 +5204,6 @@ pending_dns
 pending_domain_operations_failed
 pending_epoch
 pending_invites
-pending_requests
 pending_revocation
 pending_usage
 people
@@ -5207,6 +5221,7 @@ perf
 period
 period_end
 period_start
+permanent
 permission
 permission_denied
 permissions
@@ -5235,6 +5250,8 @@ pg_advisory_xact_lock_shared
 pg_constraint
 pg_table
 pgx
+phone
+phone_deliveries
 phrase
 pick
 picked_up
@@ -5425,6 +5442,7 @@ preview_domain
 preview_domain_binding
 preview_domain_required
 preview_domains
+preview_ended
 preview_expires_at
 preview_forwarded
 preview_generation
@@ -5440,6 +5458,7 @@ preview_list
 preview_manage
 preview_not_active
 preview_not_found
+preview_not_permanent
 preview_observation
 preview_observation_failed
 preview_open
@@ -5557,6 +5576,7 @@ private_tcp
 private_tcp_access
 private_tcp_access_heartbeat
 private_tcp_access_request
+private_udp
 privateaccess
 privatepreviewproxy
 privateproxyconfig
@@ -5638,6 +5658,7 @@ protocol_error
 protocol_incompatible
 protocol_rejected
 protocol_version
+protocols
 prove
 proven
 provide
@@ -5662,7 +5683,9 @@ provisional
 provisioning
 proxies
 proxy
+proxy-protocol
 proxy_authorization
+proxy_protocol
 proxycommand
 pto_count
 pty
@@ -5707,6 +5730,11 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
+public_udp
+public_udp_channel
+public_udp_clients
+public_udp_limit_reached
+public_udp_packets_refused
 public_wildcard
 publication
 publication_block
@@ -5821,7 +5849,6 @@ rate_limits
 ratelimit
 raw
 raw_disabled
-raw_expired
 raw_frames
 raw_missing
 raw_too_large
@@ -5993,18 +6020,14 @@ recovered_checkout
 recovery
 recovery-file
 recovery-input-file
-recovery-key
-recovery-output
 recovery_actions
 recovery_codes
 recovery_enabled
 recovery_file
 recovery_on_crash
-recovery_output
 recovery_required
 recovery_reset
 recovery_unavailable
-recoverykey
 recurring
 recv
 recvfrom
@@ -6224,6 +6247,7 @@ repeatedly
 repeats
 replace
 replaced
+replaced_by_quic
 replaced_machine_id
 replacement
 replaces_machine_id
@@ -6241,6 +6265,7 @@ replays
 replica
 replica_dsn
 reply
+reply_limit
 repo
 report
 report_cleanup
@@ -6300,6 +6325,7 @@ request_hash
 request_headers
 request_headers_too_large
 request_id
+request_ids
 request_incomplete
 request_limit
 request_match
@@ -6502,7 +6528,6 @@ revoke_failed_release
 revoked
 revoked_at
 revoked_key_ids
-revoking
 rewind
 rewrite
 rewrite-path
@@ -6768,6 +6793,7 @@ sealed_keys
 sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
+sealed_rules
 search
 search_burst
 search_path
@@ -6787,6 +6813,7 @@ secret_base64url
 secret_cipher
 secret_ciphertext
 secret_ref
+secret_required
 secrets
 sections
 secure
@@ -6847,12 +6874,14 @@ selfupdate
 send
 send_invoice
 send_mode_changed
+send_origin_acknowledge_abuse_risk
 send_valid_idempotency_key
 sender
 sender_account
 sender_generation
 sender_writer_public
 sending
+sendlist
 sends
 sendto
 sent
@@ -7328,7 +7357,6 @@ stop_recording
 stopped
 stopped_by_owner
 stopping
-stops
 storage
 storage_failures
 storage_unavailable
@@ -7391,7 +7419,6 @@ structure
 structured
 stun
 sub_profile
-subcommand
 subdomain
 subdomain_reserved
 subdomain_taken
@@ -7630,6 +7657,7 @@ terminal_code_access_changed
 terminal_code_rate_limited
 terminal_code_unavailable
 terminal_create_failed
+terminal_details
 terminal_edge_node_ids
 terminal_guest_capacity
 terminal_handed_over
@@ -7686,6 +7714,7 @@ terminal_state
 terminal_stream_end
 terminal_stream_id_failed
 terminal_unavailable
+terminaldetails
 terminalend
 terminalprotocol
 terminals
@@ -7909,6 +7938,7 @@ transport_fallback
 transport_lost
 transport_status
 transport_unavailable
+travel
 traverse
 tray
 traybin
@@ -7930,8 +7960,6 @@ trusted
 trusted-root
 trusted_keys
 trusted_proxy_cidrs
-trusted_root_fingerprint
-trusted_root_public_key
 trustedkeys
 trusts
 try
@@ -8000,6 +8028,7 @@ tunnel_status
 tunnel_tcp
 tunnel_tls
 tunnel_transport
+tunnel_udp
 tunnel_unavailable
 tunnel_update
 tunnelcert
@@ -8028,10 +8057,16 @@ ubuntu
 udp
 udp4
 udp6
+udp_forward
 udp_ipv4
 udp_ipv6
+udp_over_tcp
+udp_public
+udp_services
 udp_write_end
 udp_write_start
+udpflow
+udplink
 udpsocket
 ufw
 uid
@@ -8361,7 +8396,6 @@ verification_url
 verified
 verified_edge
 verifier
-verifier_only
 verify
 verify-ingress
 verify-published

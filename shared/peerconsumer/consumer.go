@@ -15,6 +15,7 @@ const (
 	FileTransfer    = "file_transfer"
 	Inspector       = "inspector"
 	PrivateTCP      = "private_tcp"
+	PrivateUDP      = "private_udp"
 	PrivateHTTP     = "private_http"
 	// HealthProbe opens a native session and no stream: no credential, no scope, no usage.
 	HealthProbe = "health_probe"
@@ -39,6 +40,7 @@ var consumers = map[string]consumer{
 	FileTransfer:    {network: "file_transfer", protocol: "file-transfer.v1"},
 	Inspector:       {network: "inspector", protocol: "inspector.v1"},
 	PrivateTCP:      {network: "private_access", protocol: "private.access.v1"},
+	PrivateUDP:      {network: "private_access", protocol: "private.access.v1"},
 	PrivateHTTP:     {network: "private_access", protocol: "private.access.v1"},
 	HealthProbe:     {daemon: true},
 }

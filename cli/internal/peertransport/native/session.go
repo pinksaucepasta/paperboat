@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 )
@@ -188,11 +189,25 @@ func (s *Session) Path() string {
 // Peer is the account and endpoint a native session proved.
 type Peer struct{ AccountID, EndpointID string }
 
+// Datagrams is what the UDP channels of this session's QUIC association share; nil when it carries none.
+func (s *Session) Datagrams() *udpflow.Mux { return s.quic.Datagrams() }
+
 type peerContextKey struct{}
+
+type datagramsContextKey struct{}
 
 // ContextWithPeer names the session's peer in ctx, for the host application that serves its streams.
 func ContextWithPeer(ctx context.Context, s *Session) context.Context {
+	ctx = context.WithValue(ctx, datagramsContextKey{}, s)
 	return context.WithValue(ctx, peerContextKey{}, Peer{AccountID: s.binding.AccountID, EndpointID: s.binding.EndpointID})
+}
+
+// DatagramsFromContext is Datagrams of the session ContextWithPeer named.
+func DatagramsFromContext(ctx context.Context) *udpflow.Mux {
+	if s, ok := ctx.Value(datagramsContextKey{}).(*Session); ok {
+		return s.Datagrams()
+	}
+	return nil
 }
 
 // PeerFromContext returns the peer ContextWithPeer named.

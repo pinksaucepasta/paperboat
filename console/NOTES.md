@@ -70,10 +70,9 @@ owns it.
 - **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath (`pb preview` = `pb tunnel
-  --ephemeral`), but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console keeps two sections over one shared
-  implementation filtered by lifecycle. The API still has separate `/v1/previews` and
+- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
+  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
+  turns a preview into a tunnel. The API still has separate `/v1/previews` and
   `/v1/tunnels`.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both
@@ -276,6 +275,8 @@ Server gaps the UI works around:
   each machine over the page's encrypted channel (six connections at most), and fills the held places in; every 15 s, or
   60 s with more than six machines on the page. An open terminal is told on its own stream. The server gives the owner
   the names behind the account ids (`people` of `/sharing`); a guest or viewer sees "Owner" and "Participant 9f3a".
+- **Guests in the People panel.** While the code is open, code access lists admitted guests, not who is connected;
+  `participants[]` does not say whether guests appear there.
 - **Reading the join code back.** The code comes back only in the response that creates it, so
   the owner's browser keeps it until it expires (`lib/terminal/invite.ts`); another browser can
   only show it by making a new one, which disconnects guests who used the old one. Needed: an
@@ -359,8 +360,8 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 The server can still ask a machine for one Inbox file's size (the limit of a share link) and ask it to hold one for the app.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
-files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine and every phone
-signed in with the app; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
+files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
+included; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
 through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
@@ -447,7 +448,7 @@ Both regions of a pair serve at once and every machine stays connected to both, 
 panel lists nodes. Gaps:
 
 - Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  `paperboat-private/dashboard-regions-plan.md`. The dialog's steps are command, pair, wait.
+  the operators' notes. The dialog's steps are command, pair, wait.
 - Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
   takes the slug, not an internal ID.
 - Installations carry no region-level health, so the list can't show it; `ready`

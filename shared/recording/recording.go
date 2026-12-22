@@ -9,13 +9,13 @@ import (
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
@@ -172,8 +172,8 @@ type Report struct {
 }
 
 var (
-	idPattern          = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-	recordingIDPattern = regexp.MustCompile(`^rec_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	idPattern          = lazyre.New(`^[A-Za-z0-9_.:-]{1,128}$`)
+	recordingIDPattern = lazyre.New(`^rec_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // ValidRecordingID reports whether id has the host's rec_<uuid> form.

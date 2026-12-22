@@ -142,7 +142,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	if c.session != s { // signed out while the terminal was being created
 		c.mu.Unlock()
 		t.cancel()
-		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	// A switch closes the terminals it finds after it changes the selection; one registered under the old selection
 	// after that would be missed and keep running there. The session stays on the machine, listed in its workspace.

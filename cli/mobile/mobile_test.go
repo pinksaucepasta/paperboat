@@ -447,7 +447,7 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 
 func TestSignedInDeviceRefusesASecondSignIn(t *testing.T) {
 	c := testCore(t)
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +556,7 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -812,20 +812,20 @@ func TestVPNStateNamesPrivateDNS(t *testing.T) {
 // reference, gone once a collection connects again or the account signs out.
 func TestReceiveFailureShowsInTheInboxWithItsStep(t *testing.T) {
 	c := testCore(t)
-	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This phone tries again on its own.", syscall.ETIMEDOUT))
 	listed, err := c.inboxList(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text, _ := listed.(map[string]any)["error"].(string)
-	if !strings.HasPrefix(text, "Paperboat could not connect to box. This device tries again on its own.") || !strings.Contains(text, "Support reference: support_") {
+	if !strings.HasPrefix(text, "Paperboat could not connect to box. This phone tries again on its own.") || !strings.Contains(text, "Support reference: support_") {
 		t.Fatalf("inbox error = %q", text)
 	}
 	c.receiveFailed(t.Context(), nil)
 	if listed, _ := c.inboxList(nil); listed.(map[string]any)["error"] != nil {
 		t.Fatalf("a started collection left the error: %v", listed)
 	}
-	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+	c.receiveFailed(t.Context(), connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This phone tries again on its own.", syscall.ETIMEDOUT))
 	if _, err := c.signOut(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -866,7 +866,7 @@ func TestConnectFailureNamesOnlyAKnownPath(t *testing.T) {
 		want   string
 	}{
 		{"relays unusable here says nothing of the machine", relaysUnusable, stagedFailure("peer_connect"), plain},
-		{"relay up on this device says nothing of the machine", wss, stagedFailure("peer_connect"), plain},
+		{"relay up on this phone says nothing of the machine", wss, stagedFailure("peer_connect"), plain},
 		{"active path dropped", active, context.DeadlineExceeded, "Paperboat could not connect to box: the direct connection dropped. Retry."},
 		// Phone test 2026-12-16: the phone reached the relay; the machine never did (private addresses only).
 		{"machine not on the relay", offRelay, stagedFailure("peer_connect"), "Paperboat could not connect to box: the machine has not connected to Paperboat's relay, so it may be offline or its network blocks it. Retry."},
@@ -897,7 +897,7 @@ func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
 	c.mu.Lock()
 	go func() {
 		defer close(done)
-		c.receiveFailed(parent, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This device tries again on its own.", syscall.ETIMEDOUT))
+		c.receiveFailed(parent, connectFailure(relaysUnusable, "m_box", "Paperboat could not connect to box", "This phone tries again on its own.", syscall.ETIMEDOUT))
 	}()
 	time.Sleep(50 * time.Millisecond) // past its first stopped check, waiting for the lock
 	stop()

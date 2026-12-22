@@ -356,7 +356,9 @@ type PlanLimits struct {
 	// and is the only limit such a workspace meets (user decision 2026-11-19).
 	SelfHostedCeiling int `json:"self_hosted_ceiling"`
 	// PublicTCP bounds concurrent public raw-TCP tunnels (user decision 2026-10-27).
-	PublicTCP PublicTCPLimit `json:"public_tcp"`
+	PublicTCP PublicPortLimit `json:"public_tcp"`
+	// PublicUDP bounds concurrent public UDP tunnels, counted apart from TCP (user decision 2026-12-22).
+	PublicUDP PublicPortLimit `json:"public_udp"`
 }
 
 // SDKLimits counts live token sessions per creator and token, and outstanding operation reservations
@@ -372,14 +374,18 @@ func (l SDKLimits) valid() bool {
 	return l.SessionsPerToken > 0 && l.SessionsPerAccount >= l.SessionsPerToken && l.OperationsPerToken > 0 && l.OperationsPerAccount >= l.OperationsPerToken
 }
 
-// PublicTCPLimit is the concurrent public raw-TCP tunnel limit: Free and Pro per personal workspace, a team
+// PublicPortLimit is the limit on concurrent public TCP, or public UDP, tunnels: Free and Pro per personal workspace, a team
 // gets TeamPerSeat for every paid seat, pooled. A workspace on its own (self-hosted) edge is not limited.
-// Free is 0 by default (user decision 2026-11-28): public TCP tunnels need Pro; Free uses private access through pb.
-// Only new ones are refused: a Free workspace's public TCP tunnels made before keep serving until stopped.
-type PublicTCPLimit struct {
+// Free is 0 by default (user decision 2026-11-28): they need Pro; Free uses private access through pb.
+// Only new ones are refused: a Free workspace's tunnels made before keep serving until stopped.
+type PublicPortLimit struct {
 	Free        int `json:"free"`
 	Pro         int `json:"pro"`
 	TeamPerSeat int `json:"team_per_seat"`
+}
+
+func (l PublicPortLimit) valid() bool {
+	return l.Free >= 0 && l.Pro >= max(l.Free, 1) && l.TeamPerSeat >= 1
 }
 
 func (l PlanLimit) valid() bool {
@@ -759,7 +765,7 @@ func Default() Config {
 		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, ApprovalTTL: 10 * time.Minute, MaxPendingApprovals: 20, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
-		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, PublicTCP: PublicTCPLimit{Free: limits.Default(limits.Free).PublicTCP, Pro: limits.Default(limits.Pro).PublicTCP, TeamPerSeat: limits.Default(limits.Team).PublicTCP}}},
+		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, PublicTCP: PublicPortLimit{Free: limits.Default(limits.Free).PublicTCP, Pro: limits.Default(limits.Pro).PublicTCP, TeamPerSeat: limits.Default(limits.Team).PublicTCP}, PublicUDP: PublicPortLimit{Free: limits.Default(limits.Free).PublicUDP, Pro: limits.Default(limits.Pro).PublicUDP, TeamPerSeat: limits.Default(limits.Team).PublicUDP}}},
 		Business:          defaultBusiness(),
 		WorkspacePolicy:   defaultWorkspacePolicy(),
 		RuntimeBaseDomain: "localhost",
@@ -967,7 +973,7 @@ func (c Config) Validate() error {
 	if !c.Billing.FairUse.valid() {
 		errs = append(errs, fmt.Errorf("billing fair-use speeds are invalid"))
 	}
-	if l := c.Billing.Limits; !l.Machines.valid() || !l.Publications.valid() || !l.BrowserTerminals.valid() || l.ViewersPerSharedTerminal < 1 || l.SelfHostedCeiling < l.Publications.TeamCeiling || l.PublicTCP.Free < 0 || l.PublicTCP.Pro < 1 || l.PublicTCP.Pro < l.PublicTCP.Free || l.PublicTCP.TeamPerSeat < 1 {
+	if l := c.Billing.Limits; !l.Machines.valid() || !l.Publications.valid() || !l.BrowserTerminals.valid() || l.ViewersPerSharedTerminal < 1 || l.SelfHostedCeiling < l.Publications.TeamCeiling || !l.PublicTCP.valid() || !l.PublicUDP.valid() {
 		errs = append(errs, fmt.Errorf("billing.limits: each plan limit needs free > 0, pro >= free and team_ceiling >= pro, and viewers_per_shared_terminal > 0"))
 	}
 	if c.UserMachines.ExpiredAccessSessionRetention < time.Hour {

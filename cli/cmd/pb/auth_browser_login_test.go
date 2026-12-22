@@ -349,7 +349,7 @@ func acceptBrowserPeerEnrollment(t *testing.T, w http.ResponseWriter, r *http.Re
 		w.WriteHeader(400)
 		return
 	}
-	if r.Header.Get("X-Paperboat-Fresh-Enrollment") != "1" || r.Header.Get("Idempotency-Key") == "" {
+	if r.Header.Get("Idempotency-Key") == "" {
 		t.Error("missing protected enrollment request")
 	}
 	digest := sha256.Sum256(public)

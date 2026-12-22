@@ -4,8 +4,8 @@ List your machines (short for pb machine list)
 
 ### Synopsis
 
-The same as pb machine list. List enrolled machines, one per line: name, state, operating system, owner (personal or
-team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+The same as pb machine list. List your machines, phones included, online ones first, one per line: name,
+state, operating system, owner (personal or team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 

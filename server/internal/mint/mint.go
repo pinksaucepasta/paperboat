@@ -1320,8 +1320,8 @@ func validateNativePrivateClaims(claims CredentialClaims) error {
 }
 
 func validateNativePrivateValues(account, machine, user, operation, resourceKind, resourceID, routeID, protocol, scheme, address string, resourceGeneration, routeGeneration, targetGeneration int64) error {
-	validScheme := protocol == "http" && (scheme == "http" || scheme == "https" || scheme == "h2c") || protocol == "tcp" && scheme == "tcp"
-	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || !nativeFencedKind(resourceKind) || protocol != "tcp" || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || !ValidNativeTarget(resourceKind, address) {
+	validScheme := protocol == "http" && (scheme == "http" || scheme == "https" || scheme == "h2c") || (protocol == "tcp" || protocol == "udp") && scheme == protocol
+	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || !nativeFencedKind(resourceKind) || (protocol != "tcp" && protocol != "udp") || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || !ValidNativeTarget(resourceKind, address) {
 		return errors.New("native private target is invalid")
 	}
 	return nil
@@ -1514,7 +1514,7 @@ func validateMachineServiceFields(kind, machine, resource, route, protocol, addr
 		return nil
 	}
 	_, port, e := net.SplitHostPort(address)
-	if e != nil || resource != machine || route != "tcp:"+port || protocol != "tcp" || installation < 1 || len(boot) < 16 || len(boot) > 64 || strings.ContainsAny(boot, "\x00\r\n") || policy < 1 || announcement < 1 {
+	if e != nil || resource != machine || protocol != "tcp" && protocol != "udp" || route != protocol+":"+port || installation < 1 || len(boot) < 16 || len(boot) > 64 || strings.ContainsAny(boot, "\x00\r\n") || policy < 1 || announcement < 1 {
 		return errors.New("invalid machine service fields")
 	}
 	return nil

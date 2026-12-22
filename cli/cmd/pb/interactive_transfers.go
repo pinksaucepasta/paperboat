@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
+	"io"
 	"os"
 )
 
@@ -17,11 +18,14 @@ func actionHomeSentFiles(command *cobra.Command) error {
 			return err
 		}
 		items := receiverItems(command.Context(), view)
-		choice, err := chooseHomeActionIn(command, "Sent files", "To which machine?", items)
+		choice, only, err := pickIn(command, selector.Options{Title: "Sent files", Subtitle: "To which machine?", Items: items, Empty: "No other machine can receive files yet. Add one with pb machine add."})
 		if err != nil {
 			return err
 		}
 		err = actionHomeTransferHistory(command, choice.ID, choice.Title)
+		if only {
+			return err
+		}
 		if err != nil && !interactiveCanceled(err) {
 			if err := showHomeFailure(command, err); err != nil {
 				return err
@@ -49,8 +53,17 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 	if err := command.Flags().Set("on", machineID); err != nil {
 		return err
 	}
-	client, _, lease, err := transferClientForCommand(command, nil)
-	if err != nil {
+	var client transferHistory
+	var lease io.Closer
+	// The connection outlives the loading page, so only leaving that page early ends it.
+	connected, disconnect := context.WithCancel(parent.Context())
+	defer disconnect()
+	command.SetContext(connected)
+	if err := homeLoading(parent, "Sent files", "Connecting to "+title, func(ctx context.Context) (err error) {
+		defer context.AfterFunc(ctx, disconnect)()
+		client, _, lease, err = transferClientForCommand(command, nil)
+		return err
+	}); err != nil {
 		return err
 	}
 	defer lease.Close()
@@ -72,14 +85,14 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 			byID[item.TransferID] = item
 		}
 		// Refresh, search, paging and the default destination are keys, not list rows.
-		keys := []selector.Key{{Key: "ctrl+r", Action: "refresh", Desc: "refresh"}, {Key: "ctrl+l", Action: "filter", Desc: "search all"}, {Key: "ctrl+d", Action: "default", Desc: "make default"}}
+		keys := []selector.Key{{Key: "ctrl+r", Action: "refresh", Desc: "refresh"}, {Key: "ctrl+l", Action: "filter", Desc: "search all"}, {Key: "ctrl+d", Action: "default", Desc: "make default", Row: true}}
 		if page.Pagination.NextOffset != nil {
 			keys = append(keys, selector.Key{Key: "right", Action: "next", Desc: "next page"})
 		}
 		if len(history) > 0 {
 			keys = append(keys, selector.Key{Key: "left", Action: "previous", Desc: "previous page"})
 		}
-		selection, err := homeDependenciesOf(parent.Context()).menu(selector.Options{Context: parent.Context(), Title: "Files sent to " + title, Subtitle: "Newest first", Items: items, Empty: "No files sent to " + title + " yet.", Select: "open", Keys: keys, Stdin: os.Stdin, Output: parent.ErrOrStderr()})
+		selection, err := homeDependenciesOf(parent.Context()).menu(selector.Options{Context: parent.Context(), Title: "Files sent to " + title, Subtitle: "Newest first", Items: items, Empty: "No files sent to " + title + " yet. Send files on Home sends some.", Select: "open", Keys: keys, Stdin: os.Stdin, Output: parent.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
@@ -125,7 +138,7 @@ func actionHomeTransferHistory(parent *cobra.Command, machineID, title string) e
 			if item.State == "created" || item.State == "uploading" || item.State == "pending" {
 				actions = append(actions, selector.Item{ID: "cancel", Title: "Cancel", Description: "Stop sending the whole batch"})
 			}
-			action, err := chooseHomeAction(parent, item.Basename, actions)
+			action, _, err := pickIn(parent, selector.Options{Title: item.Basename, Items: actions})
 			if interactiveCanceled(err) {
 				continue
 			}

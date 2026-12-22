@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/term"
@@ -41,7 +41,7 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 	}
 	var err error
 	if selector.ScreenActive() {
-		err = selector.Loading(ctx, title, "Loading environments", os.Stdin, os.Stderr, load)
+		err = selector.Loading(ctx, title, "Loading your machines", os.Stdin, os.Stderr, load)
 	} else {
 		err = load(ctx)
 	}
@@ -56,7 +56,10 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 		}
 		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine"})
 	}
-	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "no terminal-capable machines are available; run `pb setup` or `pb machine add`", Stdin: os.Stdin, Output: os.Stderr})
+	if len(items) == 1 {
+		return items[0].ID, nil
+	}
+	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "No machine is online with its terminal on. Add one with pb machine add.", Stdin: os.Stdin, Output: os.Stderr})
 	return selected.ID, err
 }
 
@@ -88,7 +91,7 @@ func selectSession(ctx context.Context, client *api.Client, target environmentTa
 		}
 		return updated, nil
 	}
-	selected, err := selector.Choose(selector.Options{Context: ctx, Refresh: refresh, Title: title, Subtitle: target.name + "  ·  " + target.kind, Items: items, Empty: "no terminal sessions are available", Stdin: os.Stdin, Output: os.Stderr})
+	selected, err := selector.Choose(selector.Options{Context: ctx, Refresh: refresh, Title: title, Subtitle: target.name + "  ·  " + target.kind, Items: items, Empty: "No sessions on this machine. pb connect starts one.", Stdin: os.Stdin, Output: os.Stderr})
 	return byID[selected.ID], err
 }
 
@@ -182,8 +185,11 @@ func resolveTerminalTargetOrDefault(ctx context.Context, commandContext *command
 		}
 	}
 	machine, err := resolveUserMachineIn(machines, bareMachineName(ctx, client, requested))
-	if err != nil {
+	if machine, err = phoneIfNotFound(ctx, client, requested, machine, err); err != nil {
 		return environmentTarget{}, err
+	}
+	if machine.Phone != nil {
+		return environmentTarget{}, api.PhoneRefusal(machine)
 	}
 	if err := terminalHostError(machine); err != nil {
 		return environmentTarget{}, err
@@ -260,7 +266,18 @@ func resolveEnvironmentTargetWithMachine(ctx context.Context, client *api.Client
 	return environmentTarget{kind: environmentUserMachine, id: machine.ID, name: machine.Alias}, machine, nil
 }
 
+// resolveUserMachine finds the computer a person named. A phone's name is refused in plain words.
 func resolveUserMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
+	machine, err := resolveMachineOrPhone(ctx, client, requested)
+	if err == nil && machine.Phone != nil {
+		return api.UserMachine{}, api.PhoneRefusal(machine)
+	}
+	return machine, err
+}
+
+// resolveMachineOrPhone is resolveUserMachine for a command a phone takes too. A computer goes before a phone of the
+// same name, so a phone's name never takes a command away from a computer.
+func resolveMachineOrPhone(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
 	requested = bareMachineName(ctx, client, requested)
 	// The server filters by a case-insensitive substring of name and ID, so a machine named or
 	// identified exactly by requested is always in this page; the account is not listed in full
@@ -271,9 +288,24 @@ func resolveUserMachine(ctx context.Context, client *api.Client, requested strin
 	}
 	machine, err := resolveUserMachineIn(machines, requested)
 	if err != nil {
-		return resolveInOtherWorkspaces(ctx, client, requested, err)
+		machine, err = resolveInOtherWorkspaces(ctx, client, requested, err)
 	}
-	return machine, nil
+	return phoneIfNotFound(ctx, client, requested, machine, err)
+}
+
+// phoneIfNotFound answers with the account's phone of that name or id when no computer has it.
+func phoneIfNotFound(ctx context.Context, client *api.Client, requested string, machine api.UserMachine, err error) (api.UserMachine, error) {
+	if !errors.Is(err, resolver.ErrMachineNotFound) {
+		return machine, err
+	}
+	phone, phoneErr := client.FindPhone(ctx, requested)
+	if api.IsPhoneRefusal(phoneErr) {
+		return api.UserMachine{}, phoneErr // two phones have the name
+	}
+	if phone == nil {
+		return api.UserMachine{}, err
+	}
+	return *phone, nil
 }
 
 // bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
@@ -504,7 +536,7 @@ func resolveTerminalSession(ctx context.Context, client *api.Client, target envi
 	return api.TerminalSession{}, localArgumentError(message)
 }
 
-var automaticSessionNamePattern = regexp.MustCompile(`^shell-[0-9]+$`)
+var automaticSessionNamePattern = lazyre.New(`^shell-[0-9]+$`)
 
 func validateSessionNameOptional(name string) error {
 	if name == "" {

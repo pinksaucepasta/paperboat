@@ -304,7 +304,7 @@
           "type": "string"
         },
         "ports": {
-          "description": "The ports of a LAN host or range, like 22,80,8000-8100; left out, a host gets the common ports its machine finds open and you add the rest.",
+          "description": "The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest.",
           "examples": [
             "22,443",
             "8000-8100"
@@ -368,14 +368,6 @@
           "minLength": 1,
           "type": "string"
         },
-        "duration": {
-          "$ref": "#/$defs/durationTunnel",
-          "description": "How long the tunnel stays open; until the machine is removed when left out.",
-          "examples": [
-            "2h",
-            "7d"
-          ]
-        },
         "from": {
           "description": "A local address to open a tunnel to, like http://localhost:8123, instead of a port; a tunnel has port or from, not both.",
           "examples": [
@@ -415,6 +407,14 @@
             true
           ],
           "type": "boolean"
+        },
+        "ttl": {
+          "$ref": "#/$defs/durationTunnel",
+          "description": "How long the tunnel stays open; until the machine is removed when left out.",
+          "examples": [
+            "2h",
+            "7d"
+          ]
         }
       },
       "type": "object"

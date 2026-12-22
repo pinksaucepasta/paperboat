@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // TestInspectorAuthorizationPostgres proves end-to-end inspector authorization
@@ -126,6 +127,16 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 
 	svc := NewService(store)
 	svc.now = func() time.Time { return now }
+	// An API token or recipe pinned to another workspace finds no target, whoever its creator is.
+	for _, c := range []struct {
+		account, pin string
+		found        bool
+	}{{owner, "", true}, {owner, team, true}, {mate, team, true}, {mate, "", false}, {owner, "other-team", false}} {
+		_, e := svc.Targets(workspace.WithPin(ctx, workspace.Scope{TeamID: c.pin}), c.account, tunnel, "inspect")
+		if c.found && e != nil || !c.found && e != ErrNotAuthorized {
+			t.Fatalf("targets of %s pinned to %q = %v", c.account, c.pin, e)
+		}
+	}
 	issue := func(account, kind, id, route, action string) (IssueResult, error) {
 		return svc.Issue(ctx, IssueRequest{AccountID: account, ResourceKind: kind, ResourceID: id, RouteID: route, Action: action, TTL: 5 * time.Minute})
 	}
@@ -187,7 +198,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	}
 
 	// Console inspector channel (F17): a credential resolves only for its own
-	// holder, only for previews, to the preview's machine.
+	// holder, to the machine that serves the preview or tunnel.
 	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerPreview.CredentialID)
 	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 7 || ownerBrowser.OwnerAccountID != owner {
 		t.Fatalf("owner browser credential=%+v err=%v", ownerBrowser, err)
@@ -204,9 +215,20 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if d, err := authorize(owner, ownerTunnel.Token, "tunnel", tunnel, route, "inspect"); err != nil || d.ResourceGeneration != 7 || d.RouteGeneration != 7 {
 		t.Fatalf("after a rename: %+v, %v", d, err)
 	}
-	if _, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != ErrNotAuthorized {
-		t.Fatalf("tunnel credential opened a console inspector channel: %v", err)
+	if b, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != nil || b.MachineID != machine || b.WorkspaceID != "personal" || b.RouteID != route || b.ResourceGeneration != 7 {
+		t.Fatalf("tunnel browser credential=%+v err=%v", b, err)
 	}
+	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerTunnel.CredentialID); err != ErrNotAuthorized {
+		t.Fatalf("another user's tunnel credential resolved: %v", err)
+	}
+	if renewed, err := svc.Renew(ctx, owner, ownerTunnel.CredentialID, 5*time.Minute); err != nil || renewed.Before(ownerTunnel.ExpiresAt) {
+		t.Fatalf("tunnel renew=%v err=%v", renewed, err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
+	if _, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != ErrNotAuthorized {
+		t.Fatalf("a paused tunnel's credential opened a console inspector channel: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 
 	// Renewal keeps an open channel's credential alive in place: same ID and token, later expiry; others and the dead are refused.
 	renewable, err := issue(owner, "preview", lease, lease, "inspect")

@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 var (
@@ -106,10 +107,22 @@ func ScopedToken(ctx context.Context) sql.NullString {
 	return sql.NullString{String: id, Valid: id != ""}
 }
 
-// ScopeSees reports whether an API token's scope covers one thing (kind: machine, terminal, service, preview, tunnel, env).
-func (s *DeviceService) ScopeSees(ctx context.Context, tokenID, kind, id string) (bool, error) {
-	var sees bool
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_sees_item($1,$2,$3)`, tokenID, kind, id).Scan(&sees)
+// CredentialSees reports whether the request's own credential covers one thing of account: it belongs to the workspace
+// the request is pinned to, and to the API token's scope when it has one (kinds: workspace_sees_item,
+// api_token_scope_sees_item).
+func (s *DeviceService) CredentialSees(ctx context.Context, account, kind, id string) (bool, error) {
+	return credentialSees(ctx, s.db, account, kind, id)
+}
+
+// CredentialSees is DeviceService.CredentialSees for the console's routes, which an API token may also call.
+func (s *Service) CredentialSees(ctx context.Context, account, kind, id string) (bool, error) {
+	return credentialSees(ctx, s.db, account, kind, id)
+}
+
+func credentialSees(ctx context.Context, store *db.DB, account, kind, id string) (sees bool, err error) {
+	pin, _ := workspace.Pinned(ctx)
+	err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,nullif($2,''),$3,$4) AND ($5::text IS NULL OR paperboat.api_token_scope_sees_item($5,$3,$4))`,
+		account, pin.TeamID, kind, id, ScopedToken(ctx)).Scan(&sees)
 	return sees, err
 }
 

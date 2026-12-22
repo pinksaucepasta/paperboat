@@ -544,6 +544,8 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 					return server.ErrNativePrivateBinding
 				}
 				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, bindingTCPDial(header, dispatchConfig.DialPrivate))
+			case "private_udp":
+				return server.ServeNativePrivateUDP(streamCtx, header, conn, nil, dispatchConfig.Current, dispatchConfig.OpenPrivateUDP, nil)
 			default:
 				return ErrHostInvalid
 			}

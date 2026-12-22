@@ -51,7 +51,8 @@ android {
 
     buildTypes {
         release {
-            // Alpha: signed with the debug key so the APK installs. A real release key replaces this.
+            // Always the debug key here: release.yml replaces the signature with the release key (mobile/tool/sign-apk.sh),
+            // so the key never enters a Gradle build.
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

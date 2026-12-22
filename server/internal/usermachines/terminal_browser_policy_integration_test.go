@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 )
 
 func TestTerminalBrowserAccessPolicyPostgres(t *testing.T) {
@@ -83,6 +85,8 @@ VALUES($1,'terminal_session',$2,$3,1)`, team, session, owner)
 	// machine's account, not the shell owner's (a member's console terminal never attached).
 	insert(`INSERT INTO paperboat.user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
 VALUES($1,$2,$3,$4,'team-host','linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'])`, teamMachine, owner, team, "env_team_"+suffix)
+	insert(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, teamMachine, owner)
+	teamstest.SetMachineAccess(t, store, team, teamMachine, "", "terminal")
 	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state)
 VALUES($1,$2,$3,$4,'member','open','running')`, teamSession, teamMachine, teamMember, team)
 	if decision, err := service.ResolveTerminalBrowserRole(ctx, teamMember, teamSession); err != nil || decision.Role != TerminalBrowserRoleOwner ||

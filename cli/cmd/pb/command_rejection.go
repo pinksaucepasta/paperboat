@@ -39,7 +39,6 @@ const (
 	commandRejectTermsNotAccepted
 	commandRejectDaemonAccount
 	commandRejectInspector
-	commandRejectApproval
 	commandRejectUpdateSource
 	commandRejectCustomUpdate
 	commandRejectAdministrator
@@ -109,11 +108,6 @@ func (e commandRejection) Error() string {
 		var needed *localdaemon.AdministratorRequiredError
 		if errors.As(e.cause, &needed) {
 			return needed.Error()
-		}
-	case commandRejectApproval:
-		var refusal *daemoncmd.ApprovalRefusal
-		if errors.As(e.cause, &refusal) {
-			return refusal.Error()
 		}
 	case commandRejectInspector:
 		var daemonErr *inspectorDaemonError
@@ -219,15 +213,6 @@ func rejectDaemonAccount(err error) error {
 	var mismatch daemoncmd.ErrDaemonAccountMismatch
 	if errors.As(err, &mismatch) {
 		return commandRejection{reason: commandRejectDaemonAccount, cause: err}
-	}
-	return err
-}
-
-// rejectApprovalRefusal presents the daemon's reason for not approving a machine.
-func rejectApprovalRefusal(err error) error {
-	var refusal *daemoncmd.ApprovalRefusal
-	if errors.As(err, &refusal) {
-		return commandRejection{reason: commandRejectApproval, cause: err}
 	}
 	return err
 }

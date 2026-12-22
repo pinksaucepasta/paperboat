@@ -6,7 +6,7 @@ export default function TerminalLayout({ children }: { children: React.ReactNode
   return (
     <>
       <Suspense>
-        <AnalyticsPageviews />
+        <AnalyticsPageviews guests />
       </Suspense>
       {children}
     </>

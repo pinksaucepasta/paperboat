@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// ErrPreviewAccessOwnerOnly means someone who manages a preview for its account may close it, not open it to more people.
+// ErrPreviewAccessOwnerOnly refuses someone who is not the owner: someone who manages a preview for its account may close it, not open it to more people.
 var ErrPreviewAccessOwnerOnly = errors.New("only the preview's own account may open it to more people")
 
 type SetPreviewAccessV1Input struct {
@@ -50,7 +50,7 @@ func (s *Store) SetPreviewAccessV1(ctx context.Context, input SetPreviewAccessV1
 			}
 		}
 		var previous, state, machine string
-		err := tx.QueryRow(ctx, `SELECT access_mode,terminal_state,owner_machine_id FROM preview_leases WHERE id=$1 AND account_id=$2
+		err := tx.QueryRow(ctx, `SELECT access_mode,CASE WHEN EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=preview_leases.id) THEN 'permanent' ELSE terminal_state END,owner_machine_id FROM preview_leases WHERE id=$1 AND account_id=$2
 AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_management_allowed($3,$5,id)) FOR UPDATE`,
 			input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&previous, &state, &machine)
 		if err != nil {

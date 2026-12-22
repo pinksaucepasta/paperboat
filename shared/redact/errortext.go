@@ -18,10 +18,12 @@ import (
 	_ "embed"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // MaxErrorText bounds the text ErrorText returns.
@@ -43,9 +45,12 @@ var errorWordList string
 //go:embed gopackages.txt
 var goPackageList string
 
-// goPackages holds the import paths; goPackageNames their last elements, as in "context.Canceled"; ownPackageNames
-// the last elements of the programs' own packages.
-var goPackages, goPackageNames, ownPackageNames = func() (map[string]bool, map[string]bool, map[string]bool) {
+// packageNames: paths holds the import paths; names their last elements, as in "context.Canceled"; own the last elements
+// of the programs' own packages.
+type packageNames struct{ paths, names, own map[string]bool }
+
+// goPackages and errorWords are read at the first error text: most runs of pb report none.
+var goPackages = sync.OnceValue(func() packageNames {
 	paths, names, own := make(map[string]bool, 512), make(map[string]bool, 512), make(map[string]bool, 512)
 	for _, path := range strings.Fields(goPackageList) {
 		name := path[strings.LastIndexByte(path, '/')+1:]
@@ -54,8 +59,8 @@ var goPackages, goPackageNames, ownPackageNames = func() (map[string]bool, map[s
 			own[name] = true
 		}
 	}
-	return paths, names, own
-}()
+	return packageNames{paths, names, own}
+})
 
 // hostSuffixes are endings host names are written with: those of local networks and common top-level domains. Every
 // two-letter ending is one too (countries). A word that ends in one is never read as "package.function".
@@ -64,7 +69,7 @@ var hostSuffixes = wordSet("arpa box corp example fritz home internal intranet i
 	" online org pro shop site space store tech top vip website work xyz")
 
 // shortSymbol is "package.function", with the numbers of its closures, at the start of a word.
-var shortSymbol = regexp.MustCompile(`^([a-z][a-z0-9]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:\.(?:func)?[0-9]+)*`)
+var shortSymbol = lazyre.New(`^([a-z][a-z0-9]*)\.([A-Za-z_][A-Za-z0-9_]*)(?:\.(?:func)?[0-9]+)*`)
 
 func hostSuffix(word string) bool {
 	word = strings.ToLower(word)
@@ -74,7 +79,7 @@ func hostSuffix(word string) bool {
 // ownSymbol reports a function of one of the programs' own packages by its short name, as in "datacarrier.open".
 func ownSymbol(word string) bool {
 	parts := shortSymbol.FindStringSubmatch(word)
-	return parts != nil && len(parts[0]) == len(word) && ownPackageNames[parts[1]] && !hostSuffix(parts[2])
+	return parts != nil && len(parts[0]) == len(word) && goPackages().own[parts[1]] && !hostSuffix(parts[2])
 }
 
 // symbolField reads a field that is "package.function" where only Go writes one, whatever the package: before the
@@ -114,9 +119,9 @@ var (
 	// nonce, invitation and the like) and user IDs are not listed.
 	ownIDPattern = `(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|preview|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
 		uuidPattern + `|operation_[0-9a-f]{32}|rte_tunnel_` + uuidPattern + `_default)`
-	ownID        = regexp.MustCompile(`^` + ownIDPattern + `$`)
-	goIdentifier = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*|\(\*?[A-Za-z_][A-Za-z0-9_]*\))$`)
-	goClosure    = regexp.MustCompile(`^(?:func)?[0-9]+$`)
+	ownID        = lazyre.New(`^` + ownIDPattern + `$`)
+	goIdentifier = lazyre.New(`^(?:[A-Za-z_][A-Za-z0-9_]*|\(\*?[A-Za-z_][A-Za-z0-9_]*\))$`)
+	goClosure    = lazyre.New(`^(?:func)?[0-9]+$`)
 )
 
 // goName reports a Go import path of a listed package, alone or before a symbol, or a symbol after a listed package's
@@ -126,7 +131,7 @@ func goName(word string) bool {
 	if !isASCII(word) {
 		return false
 	}
-	if strings.Contains(word, "/") && goPackages[word] {
+	if strings.Contains(word, "/") && goPackages().paths[word] {
 		return true
 	}
 	slash := strings.LastIndexByte(word, '/')
@@ -136,7 +141,7 @@ func goName(word string) bool {
 	}
 	pkg, symbol := word[:slash+1+dot], word[slash+2+dot:]
 	full := slash >= 0
-	if full && !goPackages[pkg] || !full && !goPackageNames[pkg] {
+	if full && !goPackages().paths[pkg] || !full && !goPackages().names[pkg] {
 		return false
 	}
 	if pkg == "main" && (symbol == "main" || symbol == "run" || symbol == "init") || ownSymbol(word) {
@@ -159,13 +164,13 @@ func goName(word string) bool {
 	return true
 }
 
-var errorWords = func() map[string]bool {
+var errorWords = sync.OnceValue(func() map[string]bool {
 	words := make(map[string]bool, 4096)
 	for _, word := range strings.Fields(errorWordList) {
 		words[word] = true
 	}
 	return words
-}()
+})
 
 const (
 	redactedWord = "<redacted>"
@@ -201,10 +206,10 @@ var (
 var (
 	// A quoted value, or an opening quote with nothing to close it: the rest of the text is then the value. A single
 	// quote only opens after a space or bracket, so an apostrophe ("can't") is not one.
-	quoted     = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*(?:\"|\\\\?$)|`[^`]*(?:`|$)")
-	singleQuot = regexp.MustCompile(`(^|[\s(\[{=:])'[^']*(?:'|$)`)
-	hostName   = regexp.MustCompile(`^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?\.)+[A-Za-z][A-Za-z0-9-]*\.?$`)
-	hostPort   = regexp.MustCompile(`^[A-Za-z0-9_.-]*:[0-9]{1,5}$`)
+	quoted     = lazyre.New("\"(?:[^\"\\\\]|\\\\.)*(?:\"|\\\\?$)|`[^`]*(?:`|$)")
+	singleQuot = lazyre.New(`(^|[\s(\[{=:])'[^']*(?:'|$)`)
+	hostName   = lazyre.New(`^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?\.)+[A-Za-z][A-Za-z0-9-]*\.?$`)
+	hostPort   = lazyre.New(`^[A-Za-z0-9_.-]*:[0-9]{1,5}$`)
 )
 
 // ErrorText is the form of an error's text that may be reported: the programs' own wording and IP addresses, with
@@ -389,7 +394,7 @@ func redactCore(core string) string {
 	switch {
 	case len(core) > maxErrorWord:
 		return redactedWord
-	case isASCII(core) && errorWords[lower] && !shouted(core), ownID.MatchString(core), goName(core):
+	case isASCII(core) && errorWords()[lower] && !shouted(core), ownID.MatchString(core), goName(core):
 		return core
 	case isNumber(core):
 		// Status codes, small counts and exit codes; anything longer may identify something.
@@ -478,7 +483,7 @@ func redactPathPart(part string) string {
 
 func ownPathWord(name string) bool {
 	lower := strings.ToLower(name)
-	return isASCII(name) && !shouted(name) && (errorWords[lower] || pathWords[lower])
+	return isASCII(name) && !shouted(name) && (errorWords()[lower] || pathWords[lower])
 }
 
 // address reports an IP address, with or without a port, brackets or prefix length, and gives the form to keep: the

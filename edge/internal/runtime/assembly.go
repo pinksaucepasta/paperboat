@@ -39,6 +39,7 @@ type AssemblySpec struct {
 	GatewayHandler        http.Handler
 	GatewayTLS            *tls.Config
 	HTTP3Admit            func(host string) bool // the names this node serves itself; HTTP/3 refuses others (nil admits all)
+	HTTP3Datagrams        DatagramPeers          // peer edges' UDP connections on the HTTP/3 port; nil when this node does not forward
 	GatewayMaxHeaderBytes int
 	GatewayWrapListener   func(net.Listener) (net.Listener, error)
 	PrivateAddress        string
@@ -85,6 +86,7 @@ func NewAssembly(spec AssemblySpec) (*Assembly, error) {
 	}
 	http3Server.Reporter = spec.Reporter
 	http3Server.Admit = spec.HTTP3Admit
+	http3Server.Datagrams = spec.HTTP3Datagrams
 	dataPlane, err := NewDataPlane(DataPlaneSpec{
 		Persistence:     spec.Persistence,
 		Control:         spec.Control,

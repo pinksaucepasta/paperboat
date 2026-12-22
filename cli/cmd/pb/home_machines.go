@@ -33,11 +33,19 @@ func machinesMenu(command *cobra.Command, home *homeData) error {
 		}
 		ctx := command.Context()
 		rows := func() []selector.Item {
-			return append(machineItems(ctx, home.snapshot()), selector.Item{ID: "add-machine", Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true})
+			view := home.snapshot()
+			items := machineItems(ctx, view)
+			if view.currentMachine == "" {
+				items = append(items, setupItem)
+			}
+			return append(items, addMachineItem)
 		}
 		subtitle := "Enter opens a terminal"
 		if len(view.machines) == 0 {
 			subtitle = "No machines yet. Add this or another computer."
+		}
+		if items := rows(); len(items) == 1 {
+			return runHomeSelection(command, home, selector.Result{Item: items[0]})
 		}
 		selection, err := homeDependenciesOf(ctx).menu(selector.Options{
 			Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: "Machines", Subtitle: subtitle, Items: rows(), Selected: selected, Select: "connect",
@@ -45,8 +53,8 @@ func machinesMenu(command *cobra.Command, home *homeData) error {
 				err := home.refresh(refreshCtx)
 				return rows(), err
 			},
-			RefreshEvery: homeRefreshEvery,
-			Keys:         []selector.Key{{Key: "tab", Action: "actions", Desc: "actions"}, {Key: "ctrl+t", Action: "send", Desc: "send files"}, {Key: "ctrl+f", Action: "pin", Desc: "pin"}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
+			RefreshEvery: homeRefreshEvery, RefreshNow: true,
+			Keys: []selector.Key{{Key: "tab", Action: "actions", Desc: "actions", Row: true}, {Key: "ctrl+t", Action: "send", Desc: "send files"}, {Key: "ctrl+f", Action: "pin", Desc: "pin", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
 		})
 		if err != nil {
 			return err
@@ -70,13 +78,21 @@ func chooseTerminalMachine(command *cobra.Command, title string) (string, error)
 		return "", friendlyCommandError(err)
 	}
 	view.machines = terminalHostMachines(view.machines)
-	choice, err := homeDependenciesOf(command.Context()).menu(selector.Options{Context: command.Context(), Title: title, Items: machineItems(command.Context(), view), Empty: "No machine is online with its terminal on. See pb ls, or add one with pb machine add.", Select: "connect", Stdin: os.Stdin, Output: command.ErrOrStderr()})
-	return strings.TrimPrefix(choice.Item.ID, "machine:"), err
+	choice, _, err := pickIn(command, selector.Options{Title: title, Items: machineItems(command.Context(), view), Empty: "No machine is online with its terminal on. See pb ls, or add one with pb machine add.", Select: "connect"})
+	return strings.TrimPrefix(choice.ID, "machine:"), err
 }
 
-// waitForHome shows the loading screen only while the first load runs.
+// waitForHome shows the loading page only while the first load runs. Trying again after a failure asks again.
 func waitForHome(command *cobra.Command, home *homeData, title string) (homeView, error) {
-	return homeLoad(command, title, "Loading machines", home.wait)
+	failed := false
+	return homeLoad(command, title, "Loading your machines", func(ctx context.Context) (homeView, error) {
+		if failed {
+			home.reset()
+		}
+		view, err := home.wait(ctx)
+		failed = err != nil
+		return view, err
+	})
 }
 
 // openMachine opens a terminal on a machine that can give one, and its menu otherwise or when asked.
@@ -107,78 +123,84 @@ func actionHomeSessions(command *cobra.Command) error {
 	})
 }
 
+// sessionRows is what the sessions screen lists.
+type sessionRows struct {
+	own       []machineSession
+	shared    []api.SharedTerminalSession // what teammates share with this account
+	favorites favoriteSet
+}
+
+const sharedSessionPrefix = "shared:"
+
 // sessionsMenu lists sessions from one source: Enter goes back to a session, Tab opens its actions.
 func sessionsMenu(command *cobra.Command, client *api.Client, title, subtitle string, withShared bool, load func(context.Context) ([]machineSession, error)) error {
-	for {
-		var favorites favoriteSet
-		sessions, err := homeLoad(command, title, "Loading sessions", func(ctx context.Context) (sessions []machineSession, err error) {
+	return listScreen[sessionRows]{
+		id: "sessions/" + title, title: title, detail: "Loading sessions", every: homeServerEvery,
+		load: func(ctx context.Context) (rows sessionRows, err error) {
 			var group sync.WaitGroup
-			var favoritesErr error
-			group.Go(func() { favorites, favoritesErr = loadFavorites(ctx, client) })
-			sessions, err = load(ctx)
-			group.Wait()
-			return sessions, cmp.Or(err, favoritesErr)
-		})
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		selection, err := homeDependenciesOf(command.Context()).menu(sessionsMenuOptions(command, title, subtitle, withShared, sessions, favorites, load))
-		if err != nil {
-			return err
-		}
-		if err = runSessionSelection(command, client, sessions, favorites, selection); errors.Is(err, selector.ErrInterrupted) {
-			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
+			var favoritesErr, sharedErr error
+			group.Go(func() { rows.favorites, favoritesErr = loadFavorites(ctx, client) })
+			if withShared {
+				group.Go(func() {
+					rows.shared, sharedErr = client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"shared"}, "live": {"false"}})
+				})
 			}
-		}
-	}
-}
-
-func sessionsMenuOptions(command *cobra.Command, title, subtitle string, withShared bool, sessions []machineSession, favorites favoriteSet, load func(context.Context) ([]machineSession, error)) selector.Options {
-	rows := func(sessions []machineSession) []selector.Item {
-		sessions = slices.Clone(sessions)
-		slices.SortStableFunc(sessions, func(a, b machineSession) int {
-			return cmp.Or(compareFavorites(a.session.State == "running", b.session.State == "running"),
-				compareFavorites(favorites.IsFavorite("session", machineSessionFavoriteID(a)), favorites.IsFavorite("session", machineSessionFavoriteID(b))))
-		})
-		items := make([]selector.Item, 0, len(sessions)+1)
-		for _, entry := range sessions {
-			items = append(items, machineSessionIdentificationItem(command.Context(), entry, favorites))
-		}
-		if withShared {
-			items = append(items, sharedWithMeItem)
-		}
-		return items
-	}
-	return selector.Options{
-		Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: title, Subtitle: subtitle, Items: rows(sessions), Select: "resume",
-		Empty: "No sessions yet. Open a terminal on a machine to start one.",
-		Refresh: func(ctx context.Context) ([]selector.Item, error) {
-			fresh, err := load(ctx)
-			return rows(fresh), err
+			rows.own, err = load(ctx)
+			group.Wait()
+			return rows, cmp.Or(err, sharedErr, favoritesErr)
 		},
-		RefreshEvery: homeServerEvery,
-		Keys:         []selector.Key{{Key: "tab", Action: "actions", Desc: "actions"}, {Key: "ctrl+f", Action: "pin", Desc: "pin"}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
-	}
+		menu: func(rows sessionRows) selector.Options {
+			return selector.Options{
+				Title: title, Subtitle: subtitle, Items: sessionItems(command.Context(), rows), Select: "resume",
+				Empty: "No sessions yet. Open a terminal on a machine to start one.",
+				Keys:  []selector.Key{{Key: "tab", Action: "actions", Desc: "actions", Row: true}, {Key: "ctrl+f", Action: "pin", Desc: "pin", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
+			}
+		},
+		act: func(rows sessionRows, selection selector.Result) error {
+			return runSessionSelection(command, client, rows, selection)
+		},
+	}.run(command)
 }
 
-func runSessionSelection(command *cobra.Command, client *api.Client, sessions []machineSession, favorites favoriteSet, selection selector.Result) error {
-	if selection.Item.ID == sharedWithMeItem.ID {
-		return actionHomeSharedSessions(command)
+// sessionItems lists the caller's sessions, running and pinned ones first, then the ones teammates share.
+func sessionItems(ctx context.Context, rows sessionRows) []selector.Item {
+	sessions := slices.Clone(rows.own)
+	slices.SortStableFunc(sessions, func(a, b machineSession) int {
+		return cmp.Or(compareFavorites(a.session.State == "running", b.session.State == "running"),
+			compareFavorites(rows.favorites.IsFavorite("session", machineSessionFavoriteID(a)), rows.favorites.IsFavorite("session", machineSessionFavoriteID(b))))
+	})
+	items := make([]selector.Item, 0, len(sessions)+len(rows.shared))
+	for _, entry := range sessions {
+		item := machineSessionIdentificationItem(ctx, entry, rows.favorites)
+		if len(rows.shared) > 0 {
+			item.Group = "Yours"
+		}
+		items = append(items, item)
 	}
-	index := slices.IndexFunc(sessions, func(entry machineSession) bool { return machineSessionFavoriteID(entry) == selection.Item.ID })
-	if selection.Action == "refresh" || index < 0 { // the menu reloads; a row that came with a refresh is there the next time
-		return nil
+	for _, session := range rows.shared {
+		items = append(items, selector.Item{ID: sharedSessionPrefix + session.ID, Group: "Shared with you", Title: session.Name, Description: facts(session.Target.Name, session.Role, session.Sharing.Audience), Search: "shared teammates"})
 	}
-	entry := sessions[index]
+	return items
+}
+
+func runSessionSelection(command *cobra.Command, client *api.Client, rows sessionRows, selection selector.Result) error {
+	if id, shared := strings.CutPrefix(selection.Item.ID, sharedSessionPrefix); shared {
+		if selection.Action == "pin" {
+			selector.SetNotice("Only your own sessions can be pinned.")
+			return selector.ErrCanceled
+		}
+		return sharedSessionMenu(command, id, selection.Item.Title)
+	}
+	index := slices.IndexFunc(rows.own, func(entry machineSession) bool { return machineSessionFavoriteID(entry) == selection.Item.ID })
+	if index < 0 {
+		return selector.ErrCanceled
+	}
+	entry := rows.own[index]
 	id := machineSessionFavoriteID(entry)
 	switch {
 	case selection.Action == "pin":
 		return homeLoading(command, "Pin", "Saving", func(ctx context.Context) error {
-			return setFavorite(ctx, client, "session", id, !favorites.IsFavorite("session", id))
+			return setFavorite(ctx, client, "session", id, !rows.favorites.IsFavorite("session", id))
 		})
 	case selection.Action == "actions" || entry.session.State == "closed":
 		return actionHomeSessionActions(command, entry.target, entry.session)
@@ -246,9 +268,6 @@ func (s machineSession) activity() time.Time {
 	return s.session.CreatedAt
 }
 
-// sharedWithMeItem ends the all-sessions list: sessions teammates shared with you.
-var sharedWithMeItem = selector.Item{ID: "shared-with-me", Title: "Shared with me", Description: "Sessions teammates shared with you", Action: true}
-
 func machineSessionFavoriteID(entry machineSession) string {
 	return entry.target.id + ":" + entry.session.ID
 }
@@ -256,7 +275,7 @@ func machineSessionFavoriteID(entry machineSession) string {
 // machineMenu is everything one machine can do.
 func machineMenu(command *cobra.Command, client *api.Client, machine api.UserMachine) error {
 	for {
-		action, err := chooseMachineHomeAction(command, machine)
+		action, only, err := chooseMachineHomeAction(command, machine)
 		if errors.Is(err, selector.ErrCanceled) {
 			return nil
 		}
@@ -264,6 +283,9 @@ func machineMenu(command *cobra.Command, client *api.Client, machine api.UserMac
 			return err
 		}
 		err = runMachineAction(command, client, &machine, action.ID)
+		if only {
+			return err
+		}
 		if errors.Is(err, selector.ErrInterrupted) {
 			return err
 		}
@@ -338,7 +360,7 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
-	if machine.Reach != nil { // seen only to reach its ports, services or exit node: nothing here to manage
+	if !machine.CanManage {
 		return actions
 	}
 	// One toggle row: selecting it switches to the other mode.
@@ -350,12 +372,16 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	return append(actions, selector.Item{ID: "rename", Title: "Rename", Description: "Change the name shown everywhere"})
 }
 
-func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (selector.Item, error) {
+func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (item selector.Item, only bool, err error) {
 	subtitle := machineStatusSummary(machine)
 	if platform := platformLabel(machine.Platform); platform != "" {
 		subtitle += " · " + platform
 	}
-	return chooseHomeActionIn(command, machine.Alias, subtitle, machineHomeActions(machine))
+	empty := "You may not use anything on this machine yet. Ask its owner for access."
+	if machine.Reach != nil {
+		empty = "No terminal or files are shared with you here; the line above says what is."
+	}
+	return pickIn(command, selector.Options{Title: machine.Alias, Subtitle: subtitle, Items: machineHomeActions(machine), Empty: empty})
 }
 
 // machineStatusSummary also names what is allowed on a machine someone else manages.
@@ -389,7 +415,7 @@ func machineListState(machine api.UserMachine) string {
 		return "online"
 	}
 	state := machine.State
-	if machine.Availability.DesiredMode == "allow_sleep" && state != "revoked" && state != "deleted" {
+	if machine.Availability.DesiredMode == "allow_sleep" && machine.Phone == nil && state != "revoked" && state != "deleted" {
 		return "offline (allowed to sleep)"
 	}
 	return state
@@ -432,9 +458,26 @@ func defaultHomeLoading(command *cobra.Command, title, detail string, work func(
 	return selector.Loading(command.Context(), title, detail, os.Stdin, command.ErrOrStderr(), work)
 }
 
-// homeLoad runs one slow read behind the TUI spinner and returns its value.
+// homeLoad runs one read behind the loading page and returns its value. When it fails the page says why and offers to
+// try again, so only use it for work that may run twice.
 func homeLoad[T any](command *cobra.Command, title, detail string, work func(context.Context) (T, error)) (T, error) {
-	var value T
-	err := homeLoading(command, title, detail, func(ctx context.Context) (err error) { value, err = work(ctx); return err })
-	return value, err
+	for {
+		var value T
+		err := homeLoading(command, title, detail, func(ctx context.Context) (err error) { value, err = work(ctx); return err })
+		if err == nil || command.Context().Err() != nil || interactiveCanceled(err) || errors.Is(err, selector.ErrInterrupted) {
+			return value, err
+		}
+		if err := homeDependenciesOf(command.Context()).loadFailed(command, title, err); err != nil {
+			return value, err
+		}
+	}
+}
+
+// defaultLoadFailed gives the error back when no screen is open: the command then ends with it.
+func defaultLoadFailed(command *cobra.Command, title string, err error) error {
+	if !selector.ScreenActive() {
+		return err
+	}
+	observeHomeFailure(command, err)
+	return selector.LoadFailed(command.Context(), title, homeFailureMessage(command, err), os.Stdin, command.ErrOrStderr())
 }

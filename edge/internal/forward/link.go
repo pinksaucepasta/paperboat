@@ -350,6 +350,7 @@ func (m *Mesh) linkDown(l *link) {
 	key := Source{Node: l.peer.NodeID, Instance: l.instance}
 	if m.links[key] == l {
 		delete(m.links, key)
+		m.dropCompanions(key)
 		m.dir.DropLink(key)
 	}
 }

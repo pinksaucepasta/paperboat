@@ -77,7 +77,8 @@ type Caller struct {
 
 // Workspace is the workspace every tool that reads or changes a workspace's records takes.
 type Workspace struct {
-	Workspace string `json:"workspace,omitempty" jsonschema:"personal or a team's ID from overview; the default is the person's current workspace"`
+	// Not named Workspace: the schema is made with Go's visibility rules, and the embedded struct would hide it.
+	InWorkspace string `json:"workspace,omitempty" jsonschema:"personal or a team's ID from overview; the default is the person's current workspace"`
 }
 
 // New completes a tool with its typed input: the input schema comes from In's json and jsonschema tags, and enum gives
@@ -128,7 +129,12 @@ func New[In any](t Tool, enum map[string][]string, ask func(In) string, run func
 			if err != nil {
 				return err.Error()
 			}
-			return ask(in)
+			why := ask(in)
+			var named Workspace
+			if why != "" && json.Unmarshal(raw, &named) == nil && named.InWorkspace != "" {
+				why += " This is in the workspace " + named.InWorkspace + "."
+			}
+			return why
 		}
 	}
 	t.run = func(ctx context.Context, c *Caller, raw json.RawMessage) (any, error) {
@@ -196,8 +202,8 @@ func (t Tool) Run(ctx context.Context, c *Caller, arguments json.RawMessage) (st
 		return "", err
 	}
 	scoped := *c
-	if named.Workspace != "" {
-		scoped.Workspace = named.Workspace
+	if named.InWorkspace != "" {
+		scoped.Workspace = named.InWorkspace
 	}
 	out, err := t.run(ctx, &scoped, arguments)
 	if err != nil {

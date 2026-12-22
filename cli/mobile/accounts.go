@@ -178,7 +178,7 @@ func newSlotSecrets(dataDir string, platform Platform, id string) slotSecrets {
 
 // errSecretUnreadable: Android's Keystore could not be used right now (busy, or not unlocked yet after a reboot). A
 // key that is gone for good is not this: Kotlin forgets that secret and answers "not found" (signed out).
-var errSecretUnreadable = errors.New("the device's secure storage could not be read")
+var errSecretUnreadable = errors.New("the phone's secure storage could not be read")
 
 func (s slotSecrets) Get(ref string) (string, error) {
 	value, err := s.platform.SecretGet(s.prefix + ref)
@@ -266,7 +266,7 @@ func (c *Core) accountSwitch(a arguments) (any, error) {
 	}
 	if id != "" {
 		if _, ok := loadSlot(c.dataDir, c.platform, id); !ok {
-			return nil, failure("not_found", "This account is no longer signed in on this device. Sign in to it again.", nil)
+			return nil, failure("not_found", "This account is no longer signed in on this phone. Sign in to it again.", nil)
 		}
 	}
 	c.mu.Lock()

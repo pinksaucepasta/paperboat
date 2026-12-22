@@ -267,13 +267,34 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<String> deviceName() async => 'Pixel 9';
+  Future<String> deviceName() async => ownPhone.alias;
+
+  /// The phone in hand, which the server lists with the account's machines.
+  Machine ownPhone = const Machine(
+    id: 'machine_own',
+    alias: 'Pixel 9',
+    online: true,
+    platform: 'android',
+    deviceType: 'phone',
+    canManage: true,
+    version: '1.0.0',
+    phone: PhoneInfo(own: true, model: 'Google Pixel 9', osVersion: '16'),
+  );
 
   @override
   Future<String> renameDevice(String name) async {
     calls.add('device.rename $name');
     final error = renameError;
     if (error != null) throw error;
+    ownPhone = Machine(
+      id: ownPhone.id,
+      alias: name.trim(),
+      online: true,
+      platform: 'android',
+      deviceType: 'phone',
+      canManage: true,
+      phone: ownPhone.phone,
+    );
     return name.trim();
   }
 
@@ -321,7 +342,7 @@ class FakeCore implements Core {
       ];
       throw failure(
         'not_found',
-        'This account is no longer signed in on this device.',
+        'This account is no longer signed in on this phone.',
       );
     }
     return state = next;
@@ -396,8 +417,12 @@ class FakeCore implements Core {
   Object? renameError;
 
   @override
-  Future<String> renameMachine(String machineId, String name) async {
-    calls.add('machine.rename $machineId $name');
+  Future<String> renameMachine(
+    String machineId,
+    String name, {
+    bool phone = false,
+  }) async {
+    calls.add('machine.rename $machineId $name${phone ? ' (phone)' : ''}');
     final error = renameError;
     if (error != null) throw error;
     return name;
@@ -434,13 +459,17 @@ class FakeCore implements Core {
     // Like the core, the reply names the workspace it was asked in, even when it arrives after a switch.
     final workspace = workspaceCurrent;
     final list = await onMachines();
-    return list.workspace != null
-        ? list
-        : MachineList(
-            list.machines,
-            localDomain: list.localDomain,
-            workspace: workspace,
-          );
+    // As the server: the phone is in the personal list, online machines come first, then by name.
+    final rows = [...list.machines, if (workspace == personal.id) ownPhone];
+    rows.sort((a, b) {
+      if (a.online != b.online) return a.online ? -1 : 1;
+      return a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
+    });
+    return MachineList(
+      rows,
+      localDomain: list.localDomain,
+      workspace: list.workspace ?? workspace,
+    );
   }
 
   @override

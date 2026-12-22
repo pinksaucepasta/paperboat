@@ -82,9 +82,6 @@ export function MachineOverview() {
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
           </Detail>
-          <Detail label="Identity key" mono copy={machine.public_identity_key}>
-            {machine.public_identity_key}
-          </Detail>
         </dl>
       </Section>
       <Network />
@@ -100,7 +97,7 @@ function OverviewSkeleton() {
       <Section title="Details">
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {detailLabels.map((label) => (
-            <Detail key={label} label={label}>
+            <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
               <Skeleton className="h-4 w-32 max-w-full" />
             </Detail>
           ))}
@@ -130,7 +127,6 @@ const detailLabels = [
   "Added",
   "Last seen",
   "Machine ID",
-  "Identity key",
 ]
 
 /**
@@ -162,7 +158,10 @@ function Network() {
   const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured, isPending: measuring } = useApiQuery({ ...machineLatencyQuery(machine.id), enabled: !loading })
+  const { data: measured, isPending: measuring } = useApiQuery({
+    ...machineLatencyQuery(machine.id),
+    enabled: !loading,
+  })
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -194,7 +193,8 @@ function Network() {
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Edge regions
             <InfoTip label="About edge regions">
-              Terminals in the browser, previews and tunnels come through these. {used.length > 1 && "The machine stays connected to both."}
+              Terminals in the browser, previews and tunnels come through these.{" "}
+              {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
           {!isPending && shown.length === 0 && (
@@ -203,21 +203,23 @@ function Network() {
             </InPlaceOf>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
-            {isPending ? tilesLoading : shown.map((tile) => (
-              <EdgeTile
-                key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
-                name={tile.name}
-                status={tile.status}
-                latency={edgeLatency.get(tile.id)?.rtt_ms}
-                selfHosted={edgeLatency.get(tile.id)?.self_hosted}
-              />
-            ))}
+            {isPending
+              ? tilesLoading
+              : shown.map((tile) => (
+                  <EdgeTile
+                    key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
+                    name={tile.name}
+                    status={tile.status}
+                    latency={edgeLatency.get(tile.id)?.rtt_ms}
+                    selfHosted={edgeLatency.get(tile.id)?.self_hosted}
+                  />
+                ))}
           </div>
         </div>
         <div className="flex flex-col gap-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Relay regions
-            <InfoTip label="About relay regions">Used when your devices can’t reach this machine directly.</InfoTip>
+            <InfoTip label="About relay regions">Used when your machines can’t reach this machine directly.</InfoTip>
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />

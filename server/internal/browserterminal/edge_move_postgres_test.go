@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -39,6 +40,35 @@ func (hostSnapshotAuthorizer) SnapshotProcess(context.Context, Decision) (int64,
 // activation and browser terminal decision: the route's applied edge moves while the terminal is attached on the
 // first edge; the terminal stays through two rechecks; revoking the machine still ends it within one.
 func TestHeldBrowserTerminalSurvivesItsRouteMovingEdgesPostgres(t *testing.T) {
+	testHeldBrowserTerminal(t, nil, func(exec func(string, ...any), account, machine string) {
+		exec(`UPDATE user_machines SET revoked_at=now() WHERE id=$1`, machine)
+	})
+}
+
+// A member's shell on a team machine stayed open and operating after they were removed from the team: the 2 s recheck
+// asked only whether the terminal was theirs.
+func TestHeldBrowserTerminalEndsWhenItsOwnerLeavesTheTeamPostgres(t *testing.T) {
+	testHeldBrowserTerminal(t, func(database *db.DB, exec func(string, ...any), account, machine string) {
+		team := account + "-team"
+		exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, account)
+		exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team, account)
+		exec(`INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+		exec(`UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, machine, team)
+		exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, machine, account)
+		teamstest.SetMachineAccess(t, database, team, machine, "", "terminal")
+		t.Cleanup(func() {
+			for _, query := range []string{`UPDATE user_machines SET owner_team_id=NULL WHERE owner_team_id=$1`, `DELETE FROM team_resource_bindings WHERE team_id=$1`, `DELETE FROM billing_workspaces WHERE team_id=$1`, `DELETE FROM team_members WHERE team_id=$1`, `DELETE FROM teams WHERE team_id=$1`} {
+				_, _ = database.SQL().ExecContext(context.Background(), query, team)
+			}
+		})
+	}, func(exec func(string, ...any), account, machine string) {
+		exec(`UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE account_id=$1`, account)
+	})
+}
+
+// testHeldBrowserTerminal holds a browser terminal over a move of its route; setup prepares the machine before it is
+// attached, and end must close it within one recheck.
+func testHeldBrowserTerminal(t *testing.T, setup func(*db.DB, func(string, ...any), string, string), end func(func(string, ...any), string, string)) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated PostgreSQL")
@@ -95,6 +125,10 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 			node, epochs[node], "region-"+string(rune('a'+i)), "edge-"+string(rune('a'+i))+".example.test", "sha256:"+strings.Repeat(string(rune('1'+i)), 64))
 	}
 	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,'held','open','running')`, session, machine, account)
+
+	if setup != nil {
+		setup(database, exec, account, machine)
+	}
 
 	// The worker attaches its carriers; both edges observe them; the route is applied to the active one.
 	carriers := &runtimeattachment.Service{DB: database}
@@ -203,17 +237,17 @@ VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRA
 	heartbeat("the route moved to another edge (1st recheck)")
 	heartbeat("the route moved to another edge (2nd recheck)")
 
-	// Revocation still wins: the next recheck ends the terminal.
-	exec(`UPDATE user_machines SET revoked_at=now() WHERE id=$1`, machine)
+	// Losing the access still wins: the next recheck ends the terminal.
+	end(exec, account, machine)
 	readCtx, done := context.WithTimeout(ctx, 3*time.Second)
 	defer done()
 	for {
 		kind, message, err := connection.Read(readCtx)
 		if err == nil && kind == websocket.MessageText && string(message) == "ok" {
-			continue // a heartbeat already on its way when the machine was revoked
+			continue // a heartbeat already on its way when the access ended
 		}
 		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
-			t.Fatalf("a revoked machine's held terminal: %v, want a policy close within one recheck", err)
+			t.Fatalf("a held terminal whose access ended: %v, want a policy close within one recheck", err)
 		}
 		break
 	}

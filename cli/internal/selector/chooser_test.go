@@ -211,7 +211,10 @@ func TestReopenedMenuStartsOnTheRowItRan(t *testing.T) {
 	}
 }
 
-func TestQuickWorkShowsNoLoadingScreen(t *testing.T) {
+// A load that is done before loadingDelay draws nothing; one that takes longer draws the page and keeps it for
+// loadingMinimum.
+func TestOnlySlowWorkShowsTheLoadingPage(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -219,14 +222,67 @@ func TestQuickWorkShowsNoLoadingScreen(t *testing.T) {
 	defer reader.Close()
 	defer writer.Close()
 	var drawn strings.Builder
-	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { return nil }); err != nil || drawn.Len() != 0 {
+	persistentScreen.Store(1)
+	defer persistentScreen.Store(0)
+	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { time.Sleep(loadingDelay / 3); return nil }); err != nil || drawn.Len() != 0 {
 		t.Fatalf("quick work drew %q, err=%v", drawn.String(), err)
 	}
 	failed := errors.New("no")
 	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { return failed }); !errors.Is(err, failed) {
 		t.Fatalf("quick failure lost: %v", err)
 	}
-	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { time.Sleep(3 * loadingGrace); return nil }); err != nil || drawn.Len() == 0 {
-		t.Fatalf("slow work drew nothing, err=%v", err)
+	start := time.Now()
+	if err := Loading(context.Background(), "Machines", "Loading", reader, &drawn, func(context.Context) error { time.Sleep(loadingDelay + 20*time.Millisecond); return nil }); err != nil || !strings.Contains(drawn.String(), "Machines") {
+		t.Fatalf("slow work drew %q, err=%v", drawn.String(), err)
+	}
+	if took := time.Since(start); took < loadingDelay+loadingMinimum {
+		t.Fatalf("the loading page flashed: the whole load took %s", took)
+	}
+}
+
+func TestLongLoadSaysWhatItWaitsFor(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	model := loadingModel{title: "Services", detail: "Loading services", width: 80, height: 24, shown: time.Now().Add(-7 * time.Second)}
+	if view := ansi.Strip(model.render()); !strings.Contains(view, "Loading services · still waiting, 7 s") || !strings.Contains(view, "Esc") {
+		t.Fatalf("a long load shows\n%s", view)
+	}
+}
+
+func TestFailedLoadSaysWhyAndTriesAgain(t *testing.T) {
+	model := loadFailedModel{title: "Services", reason: "Paperboat cannot be reached.\nCheck your connection.", width: 80, height: 24}
+	if view := ansi.Strip(model.render()); !strings.Contains(view, "Paperboat cannot be reached.") || !strings.Contains(view, "Enter try again") || strings.Count(view, "\n") != 23 {
+		t.Fatalf("a failed load shows\n%s", view)
+	}
+	for press, again := range map[rune]bool{tea.KeyEnter: true, tea.KeyEscape: false} {
+		next, command := model.Update(tea.KeyPressMsg{Code: press})
+		if command == nil || next.(loadFailedModel).again != again {
+			t.Errorf("key %v: again=%v", press, next.(loadFailedModel).again)
+		}
+	}
+}
+
+func TestHeaderFollowsTheHeight(t *testing.T) {
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	options := Options{Header: strings.Join(Boat, "\n"), ShortHeader: "Paperboat 1", Items: []Item{{ID: "a", Title: "A"}}}
+	if tall := RenderFrame(options, 80, tallScreen); !strings.Contains(tall, Boat[0]) {
+		t.Fatalf("a tall terminal shows no boat:\n%s", tall)
+	}
+	if short := RenderFrame(options, 80, 24); strings.Contains(short, Boat[0]) || !strings.HasPrefix(short, "Paperboat 1") {
+		t.Fatalf("a short terminal shows\n%s", short)
+	}
+	t.Setenv("LC_ALL", "C")
+	if ascii := RenderFrame(options, 80, 40); !strings.HasPrefix(ascii, "Paperboat 1") {
+		t.Fatalf("a terminal without UTF-8 shows\n%s", ascii)
+	}
+}
+
+func TestEmptyMenuNamesNoRowKeys(t *testing.T) {
+	model := newChooser(Options{Empty: "Nothing here yet.", Select: "open", Keys: []Key{{Key: "tab", Action: "actions", Desc: "actions", Row: true}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}}})
+	model.width, model.height = 80, 24
+	if footer := model.footer(); strings.Contains(footer, "open") || strings.Contains(footer, "actions") || !strings.Contains(footer, "refresh") {
+		t.Fatalf("footer of an empty menu: %s", footer)
+	}
+	if model, _ = press(t, model, tea.KeyPressMsg{Code: tea.KeyTab}); model.confirmed {
+		t.Fatal("a key that needs a row left an empty menu")
 	}
 }

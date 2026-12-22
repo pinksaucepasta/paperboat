@@ -38,8 +38,8 @@ func activityMetadata(input map[string]any, strict bool) (map[string]any, error)
 					return nil, ErrInvalid
 				}
 			}
-		case []any:
-			if key != "capabilities" || len(v) > 32 {
+		case []any: // a list read back from the stored event
+			if len(v) > 32 {
 				return nil, ErrInvalid
 			}
 			for _, item := range v {

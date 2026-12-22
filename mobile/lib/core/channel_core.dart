@@ -152,11 +152,16 @@ class ChannelCore implements Core {
   );
 
   @override
-  Future<String> renameMachine(String machineId, String name) async =>
+  Future<String> renameMachine(
+    String machineId,
+    String name, {
+    bool phone = false,
+  }) async =>
       asText(
         (await _call('machine.rename', {
           'machineId': machineId,
           'name': name,
+          if (phone) 'phone': true,
         }))['name'],
       ) ??
       name;

@@ -12,9 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// A signed-in app sends as itself: its source endpoint is its cli session id. It sends without approval to its
+// A signed-in app sends as itself: its source is its machine id. It sends without approval to its
 // account's own machines and through the recipient's approval to a teammate's team machine; an app of another
-// account, a desktop session posing as a source and a signed-out app are refused.
+// account, a session id or a desktop session posing as a source and a signed-out app are refused.
 func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 	store := inboxTestStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -30,6 +30,12 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 	}
 	for _, s := range []struct{ id, account, kind string }{{ownerApp, owner, "app"}, {memberApp, member, "app"}, {strangerApp, stranger, "app"}, {desktop, member, "desktop"}} {
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','Pixel 9',$3,'android','{machines:connect}','active',now(),now())`, s.id, s.account, s.kind); err != nil {
+			t.Fatal(err)
+		}
+		if s.kind != "app" {
+			continue
+		}
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Pixel 9','android',now())`, "machine_"+s.id, s.account, s.id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,11 +74,11 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 		}
 		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, SealedManifest: list, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	}
-	if request, err := send(owner, ownerApp, "own"); err != nil || request.Status != "not_required" {
+	if request, err := send(owner, "machine_"+ownerApp, "own"); err != nil || request.Status != "not_required" {
 		t.Fatalf("app send to the account's own machine = %+v, %v; want not_required", request, err)
 	}
-	request, err := send(member, memberApp, "team")
-	if err != nil || request.Status != "pending" || request.RecipientAccount != owner || request.SourceMachineID != memberApp || request.SourceMachineName != "Pixel 9" {
+	request, err := send(member, "machine_"+memberApp, "team")
+	if err != nil || request.Status != "pending" || request.RecipientAccount != owner || request.SourceMachineID != "machine_"+memberApp || request.SourceMachineName != "Pixel 9" {
 		t.Fatalf("app send to a teammate's machine = %+v, %v; want pending from the app", request, err)
 	}
 	decided, err := service.Decide(ctx, owner, request.RequestID, "approved", request.DecisionGeneration)
@@ -80,9 +86,10 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 		t.Fatalf("approve an app send = %+v, %v", decided, err)
 	}
 	for _, refused := range []struct{ name, sender, source string }{
-		{"another account's app", member, ownerApp},
+		{"another account's app", member, "machine_" + ownerApp},
+		{"a session id", member, memberApp},
 		{"a desktop session as source", member, desktop},
-		{"an app outside the team", stranger, strangerApp},
+		{"an app outside the team", stranger, "machine_" + strangerApp},
 	} {
 		if _, err := send(refused.sender, refused.source, strings.NewReplacer(" ", "_", "'", "").Replace(refused.name)); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("%s: %v, want forbidden", refused.name, err)
@@ -91,7 +98,7 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, ownerApp); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := send(owner, ownerApp, "revoked"); !errors.Is(err, ErrForbidden) {
+	if _, err := send(owner, "machine_"+ownerApp, "revoked"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("signed-out app: %v, want forbidden", err)
 	}
 }

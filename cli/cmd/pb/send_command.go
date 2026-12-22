@@ -79,19 +79,15 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	}
 	var destination api.UserMachine
 	if strings.TrimSpace(destinationRef) != "" {
-		destination, err = resolveUserMachine(ctx.Context, client, destinationRef)
-		if errors.Is(err, resolver.ErrMachineNotFound) && dependencies.peerLocal != nil {
-			// Not a machine: one of the account's apps may carry that name.
-			if apps, listErr := client.ListApps(ctx.Context); listErr == nil {
-				if app, appErr := resolveAppIn(apps, strings.TrimSpace(destinationRef)); appErr == nil {
-					return runSendToApp(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, app, paths, jsonOutput)
-				} else if !errors.Is(appErr, errAppNotFound) {
-					return appErr
-				}
-			}
-		}
+		destination, err = resolveMachineOrPhone(ctx.Context, client, destinationRef)
 		if err != nil {
 			return friendlyCommandError(err)
+		}
+		if destination.Phone != nil {
+			if dependencies.peerLocal == nil {
+				return errors.New("local daemon transport is unavailable for native file transfer")
+			}
+			return runSendToApp(ctx.Context, cobraCommand, client, dependencies.peerLocal, sourceMachineID, destination, paths, jsonOutput)
 		}
 	} else {
 		var configured api.TransferDestinationDefault

@@ -180,7 +180,7 @@ export const deleteInboxFile = (machineId: string, workspace: string, fileId: st
   machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
 /** Sends an Inbox file to one of the account's phones: the machine keeps a copy until the phone collects it. */
-export const sendInboxFileToApp = (machineId: string, fileId: string, appId: string, workspace: string) =>
+export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: string, workspace: string) =>
   post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
     `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
     { app_id: appId },

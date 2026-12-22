@@ -3,12 +3,12 @@ package usermachines
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -19,7 +19,7 @@ type InventoryOptions struct {
 	MachineID       string // the terminal catalog's machine filter
 	// After is the machine list's keyset cursor: the page starts after this machine's Position.
 	After *InventoryPosition
-	// Platform (linux, darwin, windows) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
+	// Platform (linux, darwin, windows, android) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
 	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
 	Source string
@@ -29,13 +29,9 @@ type InventoryOptions struct {
 // alias) and the id.
 type InventoryPosition struct{ Key, ID string }
 
-// Position is where the machine stands in the machine list, the same key listInventory sorts by.
+// Position is where a listed machine stands in the machine list: the key listInventory sorted it by.
 func (m UserMachine) Position() InventoryPosition {
-	key := "1"
-	if m.Online {
-		key = "0"
-	}
-	return InventoryPosition{Key: key + strings.ToLower(m.Alias), ID: m.ID}
+	return InventoryPosition{Key: m.sortKey, ID: m.ID}
 }
 
 // ListInventory selects the authorized filtered page before describing runtime access; more reports whether
@@ -78,29 +74,43 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	if opts.After != nil {
 		afterKey, afterID = opts.After.Key, opts.After.ID
 	}
-	n := len(args)
+	n := len(args) + 1
+	seen := s.phoneSeen()
+	// Phones are a branch of their own, only ever the account's own: the access rules above never see them.
+	rowsOf := `(SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,false AS phone` + predicate + fmt.Sprintf(`
+ UNION ALL SELECT p.id,CASE WHEN s.last_used_at>$%d THEN '0' ELSE '1' END||lower(p.name),true`, n) + phoneFilter(fmt.Sprintf("$%d", n)) + `) i`
+	args = append(args, seen)
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
 	var loaded []dbsqlc.UserMachine
+	phonesByID := map[string]UserMachine{}
+	keys := map[string]string{}
 	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
+		phoneIDs := []string{}
+		clear(phonesByID)
 		clear(recipes)
-		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),'') FROM (SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
+		clear(keys)
+		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),''),x.k,x.phone FROM (SELECT i.*,count(*) OVER () AS total FROM `+rowsOf+page,
 			append(args, afterKey, afterID, opts.Limit+1, opts.Offset)...)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id, recipe string
-			if err := rows.Scan(&id, &total, &recipe); err != nil {
+			var id, recipe, key string
+			var phone bool
+			if err := rows.Scan(&id, &total, &recipe, &key, &phone); err != nil {
 				rows.Close()
 				return err
 			}
-			ids = append(ids, id)
-			// The recipe each machine was paired from (the console's Recipe machines tab), read in the page's own query.
+			ids, keys[id] = append(ids, id), key
+			if phone {
+				phoneIDs = append(phoneIDs, id)
+			}
+			// The recipe each machine was paired from (the console's From recipes tab), read in the page's own query.
 			if recipe != "" {
 				recipes[id] = recipe
 			}
@@ -110,7 +120,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 			return err
 		}
 		if total < 0 && (opts.Offset != 0 || opts.After != nil) {
-			if err := tx.QueryRow(ctx, with+"SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
+			if err := tx.QueryRow(ctx, with+"SELECT count(*) FROM "+rowsOf, args...).Scan(&total); err != nil {
 				return err
 			}
 		}
@@ -119,7 +129,13 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		}
 		// One query for the rows and one for their access description, not a Get (two queries, ~15 function calls
 		// per machine) for each of up to 200 machines: an account with ~50 machines paid seconds per list.
-		loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids)
+		if loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids); err != nil || len(phoneIDs) == 0 {
+			return err
+		}
+		found, err := phones(ctx, tx, account, phoneIDs, seen)
+		for _, phone := range found {
+			phonesByID[phone.ID] = phone
+		}
 		return err
 	})
 	if err != nil {
@@ -134,17 +150,22 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	}
 	out := make([]UserMachine, 0, len(ids))
 	for _, id := range ids {
-		row, ok := byID[id]
+		machine, ok := phonesByID[id]
+		if row, computer := byID[id]; computer {
+			machine, ok = mapMachine(row), true
+			machine.Recipe = recipes[id]
+		}
 		if !ok {
 			return nil, 0, fmt.Errorf("machine inventory changed: %w", ErrNotFound)
 		}
-		machine := mapMachine(row)
-		machine.Recipe = recipes[id]
+		machine.sortKey = keys[id]
 		out = append(out, machine)
 	}
-	items := make([]*UserMachine, len(out))
+	items := make([]*UserMachine, 0, len(out))
 	for i := range out {
-		items[i] = &out[i]
+		if out[i].Phone == nil {
+			items = append(items, &out[i])
+		}
 	}
 	if err := s.describeMachineAccess(ctx, account, items...); err != nil {
 		return nil, 0, err
@@ -153,6 +174,15 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		return nil, 0, err
 	}
 	return out, total, nil
+}
+
+// phoneFilter is the machine list's filters ($1..$10, inventoryFilter) over the account's own signed-in phones: personal,
+// never in a team's list, for a scoped token ($10), without tags and not from a recipe. seen is the parameter phoneSeen is in.
+func phoneFilter(seen string) string {
+	return ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND $3::text IS NULL
+ AND ($4='' OR position(lower($4) in lower(p.name||' '||p.id))>0)
+ AND ($5='' OR $5=CASE WHEN s.last_used_at>` + seen + ` THEN 'online' ELSE 'offline' END)
+ AND $6 IN ('','mine',$1) AND $7 IN ('',p.os) AND $8='' AND $9<>'recipe' AND $10::text IS NULL`
 }
 
 func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, machineID string, opts InventoryOptions) ([]TerminalSession, int, error) {
@@ -173,7 +203,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	if !terminalAllowed {
 		return []TerminalSession{}, 0, nil
 	}
-	scoped, team := workspaceTeamArgument(ctx)
+	scoped, team := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if team.Valid {
 		teamID = team.String
@@ -238,7 +268,7 @@ const teamManager = `EXISTS(SELECT 1 FROM teams mt JOIN team_members mm ON mm.te
 // inventoryFilter is the machine list's authorization and filters ($1..$10) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
-	scoped, team := workspaceTeamArgument(ctx)
+	scoped, team := machineaccess.WorkspaceTeam(ctx)
 	var teamID any
 	if team.Valid {
 		teamID = team.String

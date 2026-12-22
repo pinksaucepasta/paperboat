@@ -278,7 +278,7 @@ func editPreferenceOrder(c *cobra.Command, title string, all []string, labels ma
 		if len(actions) == 0 {
 			continue
 		}
-		action, err := chooseHomeAction(c, choice.Title, actions)
+		action, _, err := pickIn(c, selector.Options{Title: choice.Title, Items: actions})
 		if interactiveCanceled(err) {
 			continue
 		}
@@ -418,12 +418,15 @@ func editPreferenceShortcuts(c *cobra.Command, doc *preferences.Document) error 
 			s := doc.Shortcuts[name]
 			items = append(items, selector.Item{ID: name, Title: "pb " + name, Description: "pb " + formatPreferenceArgs(append(append([]string{}, s.Command...), s.Args...))})
 		}
-		item, err := chooseHomeAction(c, "Shortcuts", items)
+		item, only, err := pickIn(c, selector.Options{Title: "Shortcuts", Items: items})
 		if err != nil {
 			return err
 		}
 		if item.ID == "+" {
 			err = addPreferenceShortcut(c, doc)
+			if only && (err != nil || len(doc.Shortcuts) == 0) {
+				return err
+			}
 		} else {
 			action, e := chooseHomeAction(c, item.Title, []selector.Item{{ID: "edit", Title: "Edit argument template"}, {ID: "favorite", Title: "Toggle home favorite"}, {ID: "remove", Title: "Remove shortcut"}})
 			if interactiveCanceled(e) {
@@ -575,7 +578,7 @@ func editPreferenceDefaults(c *cobra.Command, doc *preferences.Document) error {
 		for _, name := range sortedPreferenceNames(doc.Defaults) {
 			items = append(items, selector.Item{ID: name, Title: "pb " + name, Description: fmt.Sprintf("%d flag defaults", len(doc.Defaults[name]))})
 		}
-		item, err := chooseHomeAction(c, "Command defaults", items)
+		item, only, err := pickIn(c, selector.Options{Title: "Command defaults", Items: items})
 		if err != nil {
 			return err
 		}
@@ -583,7 +586,7 @@ func editPreferenceDefaults(c *cobra.Command, doc *preferences.Document) error {
 		if path == "+" {
 			choice, e := chooseHomeAction(c, "Choose a command", preferenceCommandItems())
 			if e != nil {
-				if interactiveCanceled(e) {
+				if interactiveCanceled(e) && !only {
 					continue
 				}
 				return e
@@ -620,7 +623,7 @@ func editPreferenceDefaults(c *cobra.Command, doc *preferences.Document) error {
 			}
 			continue
 		}
-		selected, e := chooseHomeAction(c, "Defaults for pb "+path, flags)
+		selected, _, e := pickIn(c, selector.Options{Title: "Defaults for pb " + path, Items: flags})
 		if interactiveCanceled(e) {
 			continue
 		}

@@ -177,7 +177,11 @@ func terminalSharingCommand(action string) *cobra.Command {
 			return terminalSharingOutputFailure(err)
 		}
 		for _, p := range state.Participants {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\t%s\n", p.AccountID, p.Role, p.ClientID, p.AttachmentID); err != nil {
+			guest := ""
+			if p.Kind == "guest" { // stays after the join code expires, until removed or unshared
+				guest = "\tguest " + selector.SanitizeText(p.DisplayName)
+			}
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\t%s%s\n", p.AccountID, p.Role, p.ClientID, p.AttachmentID, guest); err != nil {
 				return terminalSharingOutputFailure(err)
 			}
 		}

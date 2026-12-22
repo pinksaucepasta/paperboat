@@ -282,7 +282,7 @@ def flows(run, rigged, outside, token):
 
     def tunnel():
         code, out = rigged.pb_run('tunnel', 'create', 'pbrig-' + secrets.token_hex(3), '--port', str(WEB_PORT),
-                                  '--duration', '30m', '--wait', '--timeout', '120s', '--json', timeout=300)
+                                  '--ttl', '30m', '--wait', '--timeout', '120s', '--json', timeout=300)
         found = re.search(r'"stable_endpoint"\s*:\s*"(https://[^"]+)"', out)
         if code or not found:
             return False, out

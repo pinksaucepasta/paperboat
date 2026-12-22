@@ -359,7 +359,7 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	t.mu.Unlock()
 	dir := c.inboxDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return failure("inbox", "Paperboat could not prepare this device's Inbox. Restart the app.", err)
+		return failure("inbox", "Paperboat could not prepare this phone's Inbox. Restart the app.", err)
 	}
 	remaining := size - offset
 	c.mu.Lock()
@@ -372,11 +372,11 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		c.mu.Unlock()
 	}()
 	if free, err := availableSpace(dir); err != nil || free < uint64(others+remaining)+freeReserve {
-		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
+		return failure("refused", "This phone has no room for "+t.name+". Free some space, then tap Retry.", err)
 	}
 	temp, err := t.openStage(dir, offset)
 	if err != nil {
-		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
+		return failure("inbox", "Paperboat could not write to this phone's Inbox. Restart the app.", err)
 	}
 	c.transferEvent(t, "sending", offset, "")
 	reader := &progressBody{ReadCloser: &idleBody{ReadCloser: body, timer: idle}, report: func(n int64) { c.transferProgress(t, n) }, sent: offset}
@@ -393,12 +393,12 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	case written != remaining:
 		return failure("server", fmt.Sprintf("The machine sent %d bytes of %s instead of %d. Tap Retry.", offset+written, t.name, size), nil)
 	case closeErr != nil:
-		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
+		return failure("inbox", "Paperboat could not save "+t.name+" on this phone. Free some space, then tap Retry.", closeErr)
 	}
 	defer t.dropStage() // published or not, a complete file is not resumed
 	saved, err := inbox.Publish(dir, temp.Name(), t.name)
 	if err != nil {
-		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Tap Retry.", err)
+		return failure("inbox", "Paperboat could not save "+t.name+" on this phone. Tap Retry.", err)
 	}
 	t.mu.Lock()
 	t.saved = filepath.Base(saved)
@@ -776,7 +776,7 @@ func shareFailure(step string, err error) error {
 		case "file_too_large":
 			return failure("file_too_large", step+": only small files can be shared as a link. Download this one instead.", err)
 		case "insufficient_scope":
-			return failure("forbidden", step+": sign out and sign in again on this device to share files.", err)
+			return failure("forbidden", step+": sign out and sign in again on this phone to share files.", err)
 		}
 	}
 	return remoteFailure(step, err)

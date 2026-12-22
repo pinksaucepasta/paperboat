@@ -325,24 +325,30 @@ func TestListenRefusesAWritableRunDir(t *testing.T) {
 func TestRoleForUID(t *testing.T) {
 	previousUID := installUID
 	t.Cleanup(func() { installUID = previousUID })
-	installUID = func() (int, error) { return 501, nil }
+	reads := 0
+	installUID = func() (int, error) { reads++; return 501, nil }
 	t.Setenv(usermode.Env, "")
 	// 80 is the macOS admin group's typical member range: no group membership makes an account admin.
 	cases := map[int]Role{0: RoleAdmin, 501: RoleUser, 502: RoleOther, 80: RoleOther}
 	for uid, want := range cases {
-		if got := roleForUID(uid); got != want {
-			t.Errorf("uid %d: want %s, got %s", uid, want, got)
+		reads = 0
+		got, loginUser := roleForUID(uid)
+		if got != want || loginUser != (uid == 501) {
+			t.Errorf("uid %d: want %s, got %s (login user %v)", uid, want, got, loginUser)
+		}
+		if reads != 1 {
+			t.Errorf("uid %d: the install record was read %d times, want once per call", uid, reads)
 		}
 	}
 	// No install record: nobody but root/admin is the user.
 	installUID = func() (int, error) { return -1, errors.New("not installed") }
-	if got := roleForUID(501); got != RoleOther {
+	if got, loginUser := roleForUID(501); got != RoleOther || loginUser {
 		t.Errorf("no record: want other, got %s", got)
 	}
 	// User mode: the service's own account is admin (and so also the login user).
 	if os.Geteuid() != 0 {
 		t.Setenv(usermode.Env, "1")
-		if got := roleForUID(os.Geteuid()); got != RoleAdmin {
+		if got, loginUser := roleForUID(os.Geteuid()); got != RoleAdmin || !loginUser {
 			t.Errorf("user mode own uid: want admin, got %s", got)
 		}
 	}

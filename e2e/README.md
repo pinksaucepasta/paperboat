@@ -468,7 +468,7 @@ within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/e
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
 
 G-35 also checks the recipe machine list (L7): before the pairing `GET /v1/machines?source=recipe` is empty and the console's machine list shows no
-"Recipe machines" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
+"From recipes" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
 recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-machine-tab`, `data-count`)
 and not under the default "Machines" tab. `console_machines.mjs` takes `recipe: true` to look for a row under that tab.
 
@@ -843,7 +843,7 @@ the device, its approval link is approved as the owner (`approve_cli_login`), an
 The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
 non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
 
-Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--recovery-output`, foreground)
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, foreground)
 have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
 logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
 

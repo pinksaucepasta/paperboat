@@ -28,6 +28,8 @@ type SharedTerminalParticipant struct {
 	AccountID    string `json:"account_id"`
 	ClientID     string `json:"client_id"`
 	Role         string `json:"role"`
+	Kind         string `json:"kind"` // "member", or "guest" for someone who joined with the code
+	DisplayName  string `json:"display_name,omitempty"`
 }
 type TerminalSharingGrant struct {
 	Audience   string `json:"audience"`
@@ -71,7 +73,9 @@ type SharedTerminalSession struct {
 		Grants              []TerminalSharingGrant `json:"grants"`
 		RecentOutputWarning string                 `json:"recent_output_warning"`
 	} `json:"sharing"`
-	Participants          []SharedTerminalParticipant `json:"participants"`
+	Participants []SharedTerminalParticipant `json:"participants"`
+	// People names, for the session's owner, who may be attached; the machine says who is, by account ID.
+	People                []SharedTerminalParticipant `json:"people,omitempty"`
 	ParticipantsAvailable bool                        `json:"participants_available"`
 }
 
@@ -83,7 +87,11 @@ func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
 	}
 	s.State, s.ParticipantsAvailable = attachedState(s.State, len(*details.Participants)), true
 	for _, p := range *details.Participants {
-		s.Participants = append(s.Participants, SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role})
+		one := SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role}
+		if i := slices.IndexFunc(s.People, func(person SharedTerminalParticipant) bool { return person.AccountID == p.AccountID }); i >= 0 {
+			one.Kind, one.DisplayName = s.People[i].Kind, s.People[i].DisplayName
+		}
+		s.Participants = append(s.Participants, one)
 	}
 }
 
