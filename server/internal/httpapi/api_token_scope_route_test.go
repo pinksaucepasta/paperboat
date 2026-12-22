@@ -3,8 +3,6 @@ package httpapi
 import (
 	"net/http/httptest"
 	"testing"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 )
 
 // A scoped API token reads and changes only what its scope is checked on; a route nobody listed is refused.
