@@ -85,3 +85,14 @@ func TestMachineListShowsTheLastKnownRowsOnlyWhileTheServerIsUnreachable(t *test
 		}
 	}
 }
+
+// Offering an exit node looked the machine up on the server first; the service knows its ID, and the server still
+// decides whether this person may offer it.
+func TestExitOfferAsksTheServerOnce(t *testing.T) {
+	names, _, err := runCounted(t, []localapi.MachineStatus{readableMachine()}, map[string]http.HandlerFunc{
+		"PUT /v1/machines/machine_destination/exit-node": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+	}, "exit", "offer", "destination")
+	if err != nil || !slices.Equal(names, []string{"PUT /v1/machines/machine_destination/exit-node"}) {
+		t.Fatalf("requests=%q err=%v, want the offer only", names, err)
+	}
+}

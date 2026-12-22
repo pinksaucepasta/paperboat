@@ -103,7 +103,7 @@ their exit node send through it is blocked at once, until they run pb exit off. 
 			if err != nil {
 				return err
 			}
-			machine, err := resolveUserMachine(command.Context(), client, args[0])
+			machine, err := resolveMachineWarmFirst(command.Context(), args[0], func() (*api.Client, error) { return client, nil })
 			if err != nil {
 				return friendlyCommandError(err)
 			}
