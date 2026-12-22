@@ -174,15 +174,20 @@ const own = /\S+-of-personal\S*/
 try {
   const checkList = async ({ path, to = path, rows = true }) => {
     const fresh = await open(to, "acme")
-    const expected = await settled(fresh)
-    await fresh.context().close()
+    let expected = await settled(fresh)
     const page = await open(path, "personal")
     const first = await settled(page)
     if (rows) log(own.test(first), `${path}: Personal shows Personal's rows`, first.slice(0, 160))
     const during = await change(page)
     log(!own.test(during), `${path}: no Personal row under Acme while it loads`, during.match(own)?.[0])
     await page.waitForTimeout(1000)
-    const after = await settled(page)
+    let after = await settled(page)
+    // A slow answer can still be on its way in either window: read both again until they agree, for 30 seconds.
+    for (let i = 0; i < 60 && after !== expected; i++) {
+      await page.waitForTimeout(500)
+      ;[after, expected] = await Promise.all([main(page), main(fresh)])
+    }
+    await fresh.context().close()
     if (rows) log(/-of-acme/.test(after), `${path}: Acme's rows`, after.match(own)?.[0] ?? after.slice(0, 160))
     const differs = [...after].findIndex((char, i) => char !== expected[i])
     log(after === expected, `${path}: reads as opened in Acme`, `…${after.slice(Math.max(0, differs - 30), differs + 60)}… not …${expected.slice(Math.max(0, differs - 30), differs + 60)}…`)

@@ -422,6 +422,11 @@ function answer(path, url, scenario, wrote) {
       return paged(own.filter((row) => !q || row.alias.includes(q)), url)
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
+    case "machines/summary": {
+      const online = own.filter((row) => row.online).length
+      const on = (platform) => own.filter((row) => row.platform === platform).length
+      return { total: own.length, by_state: { online, offline: own.length - online, pending: 0 }, by_platform: { linux: on("linux"), macos: on("darwin"), windows: on("windows") } }
+    }
     case "apps":
       return { total: 0, items: [] }
     case "previews": {
