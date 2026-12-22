@@ -39,7 +39,7 @@ func buildMetrics() ([]schema.Metric, error) {
 // platform counters.
 func verifyHandler(schema.Document) error {
 	router := httpapi.NewRouter(httpapi.Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	request := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/metrics", nil)
 	request.RemoteAddr = "127.0.0.1:1234"
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)

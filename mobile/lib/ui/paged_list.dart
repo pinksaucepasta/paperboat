@@ -567,7 +567,10 @@ class _Row extends StatelessWidget {
                   value: _LinkAction.copy,
                   child: Text(opens ? 'Copy link' : 'Copy address'),
                 ),
-                const PopupMenuItem(value: _LinkAction.share, child: Text('Share')),
+                const PopupMenuItem(
+                  value: _LinkAction.share,
+                  child: Text('Share'),
+                ),
               ],
             ),
       child: Row(
