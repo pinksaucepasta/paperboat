@@ -2,7 +2,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { safeReturnPath } from "@/lib/return-path"
-import { prefetchSession, type PageRead } from "@/lib/server/prefetch"
+import { prefetchSession, type PageReads } from "@/lib/server/prefetch"
 import { ServerData } from "@/components/server-data"
 import { ShellScope } from "@/lib/use-shell-state"
 
@@ -16,7 +16,7 @@ export function WithSession({
   reads,
   children,
 }: {
-  reads?: (workspace: string) => PageRead[]
+  reads?: PageReads
   children: React.ReactNode
 }) {
   return (
@@ -34,7 +34,8 @@ export function WithSession({
   )
 }
 
-async function Session({ reads, children }: { reads?: (workspace: string) => PageRead[]; children: React.ReactNode }) {
+/** `WithSession` without its shell, for a page whose children must not run before their data (a terminal connects). */
+export async function Session({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   const { state, workspace, viewer, ended } = await prefetchSession(reads)
   // An expired cookie still passes the proxy; send it to sign-in now, not after the page loads.
   if (ended) {

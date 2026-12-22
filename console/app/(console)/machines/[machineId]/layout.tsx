@@ -6,6 +6,7 @@ import { CrumbLink, PageHeader } from "@/components/page-header"
 import { WithSession } from "@/components/with-session"
 import { ShellScope } from "@/lib/use-shell-state"
 import { queryKeys } from "@/lib/query-keys"
+import { readMachine } from "@/lib/server/prefetch"
 
 export default function MachineLayout({ params, children }: LayoutProps<"/machines/[machineId]">) {
   return (
@@ -20,7 +21,7 @@ async function Machine({ params, children }: Pick<LayoutProps<"/machines/[machin
   // Read on the server, the machine's header and tabs are in the first HTML.
   // The workspace's tags decide whether the header offers "Edit tags"; read together so it doesn't pop in.
   const reads = (workspace: string) => [
-    { key: queryKeys.machine(machineId), path: `machines/${encodeURIComponent(machineId)}` },
+    readMachine(machineId),
     { key: queryKeys.tags(workspace), path: `workspaces/${encodeURIComponent(workspace)}/tags` },
   ]
   return (

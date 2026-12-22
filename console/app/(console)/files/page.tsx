@@ -5,16 +5,19 @@ import { UrlScope } from "@/components/list-toolbar"
 import { SectionPage } from "@/components/section-page"
 import { FileList } from "@/components/files/file-list"
 import { WithSession } from "@/components/with-session"
+import { readMachine, readMachines, type PageReads } from "@/lib/server/prefetch"
 
 export const metadata: Metadata = { title: sections.files.title }
 
 // Requests and transfers sit above the Inbox; read on the server, they don't push it down on load.
-const reads = (workspace: string) => [
+const reads: PageReads = (workspace, search) => [
   {
     key: queryKeys.inboxRequests(workspace),
     path: `team-inbox/requests?${new URLSearchParams({ workspace })}`,
     field: "requests",
   },
+  readMachines(workspace),
+  ...(search.get("machine") ? [readMachine(search.get("machine")!)] : []),
 ]
 
 export default function Page() {

@@ -19,7 +19,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const terminalKeys = {
   list: ["terminal-sessions"] as const,
   details: ["terminal-details"] as const,
-  session: (id: string) => ["terminal-sessions", id] as const,
+  session: queryKeys.terminal,
   policy: (id: string) => ["terminal-sessions", id, "policy"] as const,
   code: (id: string) => ["terminal-sessions", id, "code-access"] as const,
 }

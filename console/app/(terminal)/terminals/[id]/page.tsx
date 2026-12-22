@@ -1,5 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import { Session } from "@/components/with-session"
+import { queryKeys } from "@/lib/query-keys"
 import { TerminalTabs } from "@/components/terminal/terminal-tabs"
 
 export const metadata: Metadata = { title: "Terminal" }
@@ -16,5 +18,9 @@ export default function Page({ params }: PageProps<"/terminals/[id]">) {
 
 async function Terminal({ params }: Pick<PageProps<"/terminals/[id]">, "params">) {
   const { id } = await params
-  return <TerminalTabs id={id} />
+  return (
+    <Session reads={() => [{ key: queryKeys.terminal(id), path: `terminal-sessions/${encodeURIComponent(id)}/sharing` }]}>
+      <TerminalTabs id={id} />
+    </Session>
+  )
 }
