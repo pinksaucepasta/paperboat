@@ -294,3 +294,27 @@ func TestReconcilingReadsTheGrantsOnce(t *testing.T) {
 		t.Fatalf("%d requests in a row, want the grants and the scopes together: %q", inRow, names)
 	}
 }
+
+// A machine removed after its upload was saved answers 404 for ever. That left every later ENV change refused behind an
+// unfinished one that no resume could finish.
+func TestAnUploadForARemovedMachineDoesNotBlockLaterChanges(t *testing.T) {
+	v, c := newCountedVault(t, 2)
+	c.refuse["machine_1"] = func(func()) error { return errors.New("connection lost") }
+	if _, err := v.RefreshSource(t.Context(), "personal", v.AccountID, ""); err == nil {
+		t.Fatal("lost upload hidden")
+	}
+	c.refuse["machine_1"] = func(func()) error { return &api.APIError{Status: 404, Code: "not_found"} }
+	// Still listed, so nothing proves that the machine is gone: the upload stays saved.
+	var pending *LayerPublicationPending
+	if err := v.Resume(t.Context()); !errors.As(err, &pending) {
+		t.Fatalf("an unproven 404 ended the upload: %v", err)
+	}
+	c.recipients = c.recipients[:1]
+	var refused *LayerRefreshConflict
+	if err := v.Resume(t.Context()); !errors.As(err, &refused) {
+		t.Fatalf("resume=%v, want the removed machine's upload ended", err)
+	}
+	if err := v.SetScopeVariable(t.Context(), "personal", v.AccountID, "", "SECOND", []byte("two")); err != nil {
+		t.Fatalf("the next change: %v", err)
+	}
+}

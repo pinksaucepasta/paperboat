@@ -251,7 +251,8 @@ func (v PasswordVault) publishLayer(ctx context.Context, client VaultLayerClient
 		if errors.As(err, &rejected) && (rejected.Status == 403 && rejected.Code == "forbidden" || rejected.Status == 409 && rejected.Code == "rotation_required") {
 			return &LayerRefreshConflict{Cause: err, AuthorityRevoked: rejected.Status == 403, RotationRequired: rejected.Code == "rotation_required"}
 		}
-		if errors.As(err, &rejected) && rejected.Status == 409 && rejected.Code == "version_conflict" {
+		// 404: the machine, or the scope, is gone. The inventory says which: a retry for a removed machine never succeeds.
+		if errors.As(err, &rejected) && rejected.Status == 409 && rejected.Code == "version_conflict" || vaultAPIResourceAbsentOnly(err) {
 			return v.reconcileLayerConflict(ctx, local, upload, err)
 		}
 		return &LayerPublicationPending{Cause: err}
