@@ -14,7 +14,7 @@ import { NewTunnelButton } from "@/components/tunnels/new-tunnel"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { TunnelStatus } from "@/components/tunnels/tunnel-status"
-import { SearchField, useListScope } from "@/components/list-toolbar"
+import { ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus } from "@/components/row-menus"
 import { Badge } from "@/components/ui/badge"
@@ -35,7 +35,8 @@ export function MachineTunnels() {
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
-  const { scope, machine, aliasOf } = useListScope(tabMachine)
+  const { scope, machine } = useListScope(tabMachine)
+  const aliasOf = useMachineAlias()
   const [search, setSearch] = useShellState("tunnels/tunnel-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -74,12 +75,9 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
 
   const list = (
     <section className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <SearchField value={search} onChange={setSearch} placeholder="Search tunnels" />
-        <div className="ml-auto">
-          <NewTunnelButton machine={machine} />
-        </div>
-      </div>
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tunnels" }}>
+        <NewTunnelButton machine={machine} />
+      </ListToolbar>
 
       <div>
         <table className="w-full table-fixed text-sm">

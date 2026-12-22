@@ -1,8 +1,8 @@
 "use client"
 
-import { InfoIcon } from "@phosphor-icons/react"
+import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/info-tip"
 import { cn } from "@/lib/utils"
 
 type Heading = {
@@ -16,31 +16,26 @@ type Heading = {
 }
 
 /**
- * A section's title row (32 px, the title on its cap height, an optional ⓘ and action). Section uses
+ * A section's title row (32 px, the title on its cap height, an optional ⓘ and action). The title in lower case with
+ * dashes is its anchor (`/account#file-transfers`), which search links to (lib/settings-index.ts). Section uses
  * it; a section whose body is a table, a panel or cards uses it alone over that body.
  */
 export function SectionHeading({ title, id, info, action, className }: Heading & { className?: string }) {
+  const anchor = title.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+  const row = useRef<HTMLDivElement>(null)
+  // A section drawn after its page (its data had to load) is reached here: the browser looked for the hash too early.
+  useEffect(() => {
+    if (window.location.hash === `#${anchor}`) row.current?.scrollIntoView()
+  }, [anchor])
   return (
-    <div className="flex min-h-8 items-center gap-1.5">
+    <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 items-center gap-1.5">
       <h2 id={id} className={cn("flex items-center gap-1.5 text-sm font-medium", className)}>
         <span className="trim-cap">{title}</span>
         {info && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className="inline-flex text-muted-foreground hover:text-foreground"
-                  aria-label={`About ${title.toLowerCase()}`}
-                />
-              }
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-72 flex-col items-start gap-1 py-2">
-              <span className="font-medium">{info.title}</span>
-              <span className="opacity-80">{info.body}</span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTip label={`About ${title.toLowerCase()}`}>
+            <span className="font-medium">{info.title}</span>
+            <span className="text-muted-foreground">{info.body}</span>
+          </InfoTip>
         )}
       </h2>
       {action && <div className="ml-auto">{action}</div>}

@@ -58850,17 +58850,222 @@
         ]
       }
     },
-    "/v1/policy/schema": {
+    "/v1/schemas/{name}": {
       "get": {
-        "operationId": "get_v1_policy_schema",
-        "summary": "Workspace policy JSON Schema",
+        "operationId": "get_v1_file_schema",
+        "summary": "JSON Schema of a file users write",
+        "description": "Public, for editors and AI agents; the policy, recipe or config sync file schema of this server's release, the same as pb policy schema, pb recipe schema and pb config sync schema print.",
         "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "policy",
+                "recipe",
+                "config-sync"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "JSON Schema 2020-12 of the policy file (application/schema+json)."
+            "description": "The JSON Schema 2020-12 document itself (application/json), without the data envelope."
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
-        },
-        "description": "Public; the policy file schema of this server's release, the same as pb policy schema prints."
+        }
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "operationId": "get_v1_search",
+        "summary": "Search everything the reader can open in a workspace",
+        "description": "One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. Ask again with type and a larger limit for more of one type.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes, ignoring case. Required unless type is given."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only these types, comma-separated."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 5
+            },
+            "description": "Items of each type."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches, grouped by type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "groups",
+                        "failed"
+                      ],
+                      "properties": {
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "type",
+                              "items",
+                              "more"
+                            ],
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "machine",
+                                  "phone",
+                                  "terminal",
+                                  "preview",
+                                  "tunnel",
+                                  "domain",
+                                  "port_name",
+                                  "recording",
+                                  "recipe",
+                                  "api_token",
+                                  "member"
+                                ]
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ],
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "detail": {
+                                      "type": "string",
+                                      "description": "What tells namesakes apart: a terminal's machine, a preview's target, a member's email."
+                                    },
+                                    "machine_id": {
+                                      "type": "string"
+                                    },
+                                    "address": {
+                                      "type": "string",
+                                      "description": "What a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host."
+                                    },
+                                    "online": {
+                                      "type": "boolean"
+                                    },
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "description": "When a recording started."
+                                    }
+                                  }
+                                }
+                              },
+                              "more": {
+                                "type": "boolean",
+                                "description": "More of this type match."
+                              }
+                            }
+                          }
+                        },
+                        "failed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "machine",
+                              "phone",
+                              "terminal",
+                              "preview",
+                              "tunnel",
+                              "domain",
+                              "port_name",
+                              "recording",
+                              "recipe",
+                              "api_token",
+                              "member"
+                            ]
+                          },
+                          "description": "Types that could not be searched this time."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/workspaces/{ws}/policy": {
@@ -59537,6 +59742,16 @@
               ]
             },
             "description": "Only live tokens (active) or only revoked and expired ones (ended). Omitted lists every token. A cursor works only with the state it came from."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes. Matches the token's name, ignoring case; the totals count matches."
           }
         ],
         "responses": {

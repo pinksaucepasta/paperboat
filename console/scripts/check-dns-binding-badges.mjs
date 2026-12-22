@@ -166,7 +166,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
     const page = await context.newPage()
-    await page.goto(`${origin}/network`, { timeout: 120_000 })
+    await page.goto(`${origin}/network/addresses`, { timeout: 120_000 })
     await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 })
     const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: 60_000 })
     const header = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))

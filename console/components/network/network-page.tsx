@@ -4,7 +4,7 @@ import { useWorkspace } from "@/lib/api"
 import { networkTabs } from "@/lib/sections"
 import { Addresses } from "@/components/network/addresses"
 import { DomainList } from "@/components/domains/domain-list"
-import { MachineTabs } from "@/components/machine-shell"
+import { PageTabs } from "@/components/page-tabs"
 import { PortNames } from "@/components/network/port-names"
 import { RegionsSection } from "@/components/network/regions-section"
 import { RoutingSection } from "@/components/network/routing-section"
@@ -20,8 +20,12 @@ export function NetworkPage({ tab }: { tab: "" | "addresses" | "port-names" }) {
   const workspace = useWorkspace()
 
   return (
-    <div className="flex flex-col gap-8">
-      <MachineTabs base="/network" tab={tab} tabs={networkTabs} />
+    <div className="flex flex-col gap-6">
+      <PageTabs
+        label="Network"
+        value={tab}
+        tabs={networkTabs.map(({ slug, title }) => ({ id: slug, title, href: slug ? `/network/${slug}` : "/network" }))}
+      />
       {tab === "" && (
         <>
           <RegionsSection workspace={workspace} />

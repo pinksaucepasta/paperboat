@@ -3,7 +3,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { ApiError, checked, confirmSession, currentPage, idempotencyKey, send, type Data, type Schemas } from "@/lib/api"
-import { queryKeys } from "@/lib/query-keys"
+import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 // Workspace policy and API tokens: types from the OpenAPI document; contract: shared/policy/README.md "HTTP API".
 
@@ -187,11 +187,11 @@ export function explainPolicy(
  * A workspace's API tokens in one `state` (live, or revoked and expired), newest first, one server page at
  * a time (load more until the server's total). Every page also carries both states' totals.
  */
-export const apiTokensQuery = (workspace: string, state: "active" | "ended", enabled = true) =>
+export const apiTokensQuery = (workspace: string, state: "active" | "ended", q = "", enabled = true) =>
   infiniteQueryOptions({
-    queryKey: queryKeys.apiTokens(workspace, state),
+    queryKey: queryKeys.apiTokens(workspace, state, q),
     queryFn: async ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ limit: "50", state, ...(pageParam && { cursor: pageParam }) })
+      const query = new URLSearchParams({ limit: "50", state, ...(q && { q }), ...(pageParam && { cursor: pageParam }) })
       return call<Data<"/v1/workspaces/{ws}/api-tokens">>(
         "Loading API tokens",
         `${ws(workspace)}/api-tokens?${query}`,
@@ -201,6 +201,7 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", ena
     initialPageParam: "",
     getNextPageParam: (page) => page.next_cursor || undefined,
     enabled: Boolean(workspace) && enabled,
+    placeholderData: keepWithinWorkspace(workspace),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
 

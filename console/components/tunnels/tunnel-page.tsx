@@ -14,7 +14,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
-import { useApiQuery, useMachines } from "@/lib/api"
+import { useApiQuery, useMachine } from "@/lib/api"
 import { toast } from "sonner"
 import { addressChangeReason, hostOf, patchTunnel, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
@@ -50,6 +50,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 
@@ -60,6 +61,7 @@ import { GatedNote, gatedNote, isGated, publicLabel, upgradeHref, useBrowserGate
 export function TunnelPage({ id }: { id: string }) {
   const query = useApiQuery(tunnelQuery(id))
   const tunnel = query.data
+  useRemember(tunnel && { type: "tunnel", id: tunnel.id, name: tunnel.name, href: `/tunnels/${tunnel.id}` })
 
   return (
     <>
@@ -145,8 +147,7 @@ function TunnelSkeleton() {
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
   const { toggle, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
-  const machines = useMachines()
-  const machine = machines.data?.find((entry) => entry.id === tunnel.created_by_host_id)
+  const machine = useMachine(tunnel.created_by_host_id).data
 
   return (
     <>

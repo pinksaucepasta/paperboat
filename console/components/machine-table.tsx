@@ -1,10 +1,9 @@
 "use client"
 
 import { DeviceIcon } from "@/components/device-icon"
-import { InfoIcon, LaptopIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
+import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
-import { cn } from "@/lib/utils"
 import {
   useApiQuery,
   machineOwner,
@@ -16,10 +15,9 @@ import {
   type Me,
   type RunningCounts,
 } from "@/lib/api"
-import { formatCount } from "@/lib/billing"
 import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { parseQuery, type FilterKey, type Filters } from "@/lib/machine-filter"
+import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { appListQuery } from "@/lib/app-list"
 import { shownTabs } from "@/lib/machine-tab"
@@ -33,10 +31,11 @@ import { AppRow } from "@/components/app-rows"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { useMachineQuery, useMachineUrl, type MachineTab } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
-import { FilterButton, FilterChip } from "@/components/machine-filters"
+import { InfoTip } from "@/components/info-tip"
+import { ListToolbar } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -74,9 +73,9 @@ export function MachineTable() {
   // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
   const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
   const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
-  const appRows = !recipeTab && lastPage ? (apps.data?.items ?? []) : []
+  const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
   const titles = { direct: "Devices", recipes: "Recipe machines" }
-  const totals = { direct: direct.data && direct.data.total + (apps.data?.total ?? 0), recipes: recipe.data?.total }
+  const totals = { direct: direct.data && direct.data.total + (apps?.total ?? 0), recipes: recipe.data?.total }
   const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
     id,
     title: titles[id],
@@ -89,192 +88,123 @@ export function MachineTable() {
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
-  const lastRows = useLastCount(`machines:${workspaceId}:${tab}:${query}:${pages.page}`, shown && shown.length + appRows.length)
+  const lastRows = useLastCount(
+    `machines:${workspaceId}:${tab}:${query}:${pages.page}`,
+    shown && shown.length + appRows.length,
+  )
   const total = list.data?.total ?? 0
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
-          {/* Same type and icon size as the header's search, so the two read as one control. */}
-          <InputGroupAddon>
-            <MagnifyingGlassIcon className="size-4" />
-          </InputGroupAddon>
-          <InputGroupInput
-            className="md:text-sm"
-            placeholder="Search devices"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            spellCheck={false}
-          />
-          {query && (
-            <InputGroupAddon align="inline-end">
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-                className="text-muted-foreground outline-none hover:text-foreground"
-              >
-                <XIcon className="size-3.5" />
-              </button>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-        <FilterButton query={query} keys={keys} filters={parsed.filters} onQuery={setQuery} tags={tags} />
-        <div className="ml-auto">
-          <AddMachineDialog />
-        </div>
-      </div>
-      {filtered && list.data && (
-        <div className="flex flex-wrap items-center gap-2">
-          {applied.map(([key, value]) => (
-            <FilterChip key={key} name={key} value={value} query={query} onQuery={setQuery} tags={tags} />
-          ))}
-          <span className="px-1 text-xs text-muted-foreground">
-            {total} {total === 1 ? "machine" : "machines"}
-          </span>
-        </div>
-      )}
-
       {showTabs && (
-        <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto border-b border-divider" role="tablist">
-          {tabs.map(({ id, title, count }, index) => (
-            <button
-              key={id}
-              id={`machines-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-controls={`machines-panel-${id}`}
-              data-machine-tab={id}
-              data-count={count}
-              aria-selected={tab === id}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(event) => {
-                const step = tabStep(event.key, index, tabs.length)
-                if (step === undefined) return
-                event.preventDefault()
-                setTab(tabs[step].id)
-                document.getElementById(`machines-tab-${tabs[step].id}`)?.focus()
-              }}
-              className={cn(
-                "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                tab === id && "border-foreground text-foreground",
-              )}
-            >
-              {title}
-              {count !== undefined && <span className="ml-1.5 tabular-nums text-muted-foreground">{formatCount(count)}</span>}
-            </button>
-          ))}
-        </nav>
+        <div className="mb-3">
+          <PageTabs id="machines" label="Devices" tabs={tabs} value={tab} onChange={setTab} />
+        </div>
       )}
-
-      <div
-        id={`machines-panel-${tab}`}
-        role={showTabs ? "tabpanel" : undefined}
-        aria-labelledby={showTabs ? `machines-tab-${tab}` : undefined}
-        tabIndex={showTabs ? 0 : undefined}
+      <ListToolbar
+        search={{ value: query, onChange: setQuery, placeholder: "Search devices" }}
+        filters={keys.map((key) => ({
+          key,
+          label: filterKeys[key].label,
+          value: parsed.filters[key],
+          options: key === "tag" ? tags : filterKeys[key].options,
+          onChange: (value) => setQuery(withFilter(query, key, value)),
+        }))}
+        summary={list.data && `${total} ${total === 1 ? "machine" : "machines"}`}
       >
+        <AddMachineDialog />
+      </ListToolbar>
+
+      <div {...(showTabs && tabPanelProps(tab, "machines"))}>
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
         <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col />
-              {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-              <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
-              <col className="hidden w-[20%] lg:table-column" />
-              <col className="hidden w-[15%] lg:table-column" />
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Machine</th>
-                {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
-                <th className="hidden md:table-cell">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="trim-cap">Address</span>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            className="inline-flex text-muted-foreground hover:text-foreground"
-                            aria-label="About addresses"
-                          />
-                        }
-                      >
-                        <InfoIcon className="size-3.5" />
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-64">
-                        Open it from any of your machines with Paperboat, by name or IP.
-                      </TooltipContent>
-                    </Tooltip>
-                  </span>
-                </th>
-                <th className="hidden lg:table-cell">Running</th>
-                <th className="hidden lg:table-cell">Version</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider">
-              {isPending && (
-                <TableRowsSkeleton
-                  rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
-                  columns={[
-                    { bar: "w-28", dot: true },
-                    ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                    { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
-                    { className: "hidden lg:table-cell", bar: "w-32" },
-                    { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
-                    { empty: true },
-                  ]}
-                />
-              )}
-              {shown?.map((machine) => (
-                <MachineRow
-                  key={machine.id}
-                  machine={machine}
-                  me={me}
-                  showRecipe={recipeTab}
-                  running={runningFailed ? null : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))}
-                />
-              ))}
-              {appRows.map((app) => (
-                <AppRow key={app.id} app={app} />
-              ))}
-            </tbody>
+          <colgroup>
+            <col />
+            {recipeTab && <col className="hidden w-[16%] md:table-column" />}
+            <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
+            <col className="hidden w-[20%] lg:table-column" />
+            <col className="hidden w-[15%] lg:table-column" />
+            <col className="w-12" />
+          </colgroup>
+          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <th>Machine</th>
+              {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
+              <th className="hidden md:table-cell">
+                <span className="inline-flex items-center gap-1">
+                  <span className="trim-cap">Address</span>
+                  <InfoTip label="About addresses">
+                    Open it from any of your machines with Paperboat, by name or IP.
+                  </InfoTip>
+                </span>
+              </th>
+              <th className="hidden lg:table-cell">Running</th>
+              <th className="hidden lg:table-cell">Version</th>
+              <th className="w-12" aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-divider">
+            {isPending && (
+              <TableRowsSkeleton
+                rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
+                columns={[
+                  { bar: "w-28", dot: true },
+                  ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
+                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
+                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
+                  { empty: true },
+                ]}
+              />
+            )}
+            {shown?.map((machine) => (
+              <MachineRow
+                key={machine.id}
+                machine={machine}
+                me={me}
+                showRecipe={recipeTab}
+                running={
+                  runningFailed
+                    ? null
+                    : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))
+                }
+              />
+            ))}
+            {appRows.map((app) => (
+              <AppRow key={app.id} app={app} />
+            ))}
+          </tbody>
         </table>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {list.data && total === 0 && !filtered && !apps.data?.total && (
+        {list.data && total === 0 && !filtered && !apps?.total && (
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
         {list.data && total === 0 && filtered && !appRows.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            No machines match these filters
-          </p>
+          <p className="py-12 text-center text-sm text-muted-foreground">No machines match these filters</p>
         )}
       </div>
     </section>
   )
 }
 
-function useMachineList(workspace: string | undefined, text: string, filters: Filters, page: number, source: MachineSource) {
+function useMachineList(
+  workspace: string | undefined,
+  text: string,
+  filters: Filters,
+  page: number,
+  source: MachineSource,
+) {
   return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
 }
 
 function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
-  return useApiQuery({ ...appListQuery(workspace ?? "", text), enabled: enabled && Boolean(workspace) })
+  const { data } = useApiQuery({ ...appListQuery(workspace ?? "", text), enabled: enabled && Boolean(workspace) })
+  // A query that is off still returns what it loaded before: phones would stay under a filter they do not match.
+  return enabled ? data : undefined
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
-
-/** The tab an arrow, Home or End key moves to (wrapping at the ends), or undefined for other keys. */
-function tabStep(key: string, index: number, count: number): number | undefined {
-  if (key === "ArrowLeft") return (index + count - 1) % count
-  if (key === "ArrowRight") return (index + 1) % count
-  if (key === "Home") return 0
-  if (key === "End") return count - 1
-  return undefined
-}
 
 function MachineRow({
   machine,
@@ -299,10 +229,7 @@ function MachineRow({
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
               <DeviceIcon type={machine.device_type} />
-              <Link
-                href={`/machines/${machine.id}`}
-                className="min-w-0 font-medium after:absolute after:inset-0"
-              >
+              <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
                 <span className="block truncate-x trim-cap">{machine.alias}</span>
               </Link>
               <MachineDot machine={machine} />
@@ -381,7 +308,8 @@ function Running({ counts }: { counts: RunningCounts | null | undefined }) {
 /** The empty tab with no search: the first-machine prompt only when the account has no machines at all. */
 function NoMachinesInTab({ tab, otherTotal }: { tab: MachineTab; otherTotal: number }) {
   if (tab === "direct" && otherTotal === 0) return <NoMachines />
-  const text = tab === "direct" ? "All your machines were added through recipes" : "No machines were added through a recipe"
+  const text =
+    tab === "direct" ? "All your machines were added through recipes" : "No machines were added through a recipe"
   return <p className="py-12 text-center text-sm text-muted-foreground">{text}</p>
 }
 

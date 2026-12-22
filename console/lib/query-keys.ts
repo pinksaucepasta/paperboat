@@ -17,9 +17,9 @@ export const queryKeys = {
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],
   inboxRequests: (workspace: string) => ["team-inbox", workspace],
-  /** A workspace's API tokens, all or one `state`; without `state` it is the prefix of every state (to invalidate). */
-  apiTokens: (workspace: string, state?: "active" | "ended") =>
-    state ? (["api-tokens", workspace, state] as const) : (["api-tokens", workspace] as const),
+  /** A workspace's API tokens of one `state`, searched by `q`; without `state` it is the prefix of every list (to invalidate). */
+  apiTokens: (workspace: string, state?: "active" | "ended", q = "") =>
+    state ? (["api-tokens", workspace, state, q] as const) : (["api-tokens", workspace] as const),
   /** A workspace's recipes (the list), or one recipe by name; `["recipes", workspace]` is the prefix of both. */
   recipes: (workspace: string, name?: string) =>
     name ? (["recipes", workspace, name] as const) : (["recipes", workspace] as const),

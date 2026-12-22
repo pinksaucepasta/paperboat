@@ -108,7 +108,7 @@ try {
       const seen = []
       page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
       page.on("response", (response) => response.status() >= 400 && seen.push(`${response.status()} ${new URL(response.url()).pathname}`))
-      await page.goto(`${origin}/network`, { timeout: 120_000 })
+      await page.goto(`${origin}/network/addresses`, { timeout: 120_000 })
       const clicked = await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
       const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
       const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 300))} | ${[...new Set(seen)].join(", ")}`

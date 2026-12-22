@@ -3305,6 +3305,7 @@ invalid_retry
 invalid_return_to
 invalid_root
 invalid_scope
+invalid_search
 invalid_selection
 invalid_server_response
 invalid_signature
@@ -5173,6 +5174,7 @@ port
 port_action
 port_answering
 port_in_use
+port_name
 port_names
 port_not_allowed
 port_probe_unavailable
@@ -6599,6 +6601,7 @@ sealed_keys
 sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
+search
 search_path
 seat
 seat_required
