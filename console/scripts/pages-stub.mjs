@@ -128,6 +128,8 @@ const previews = [
   preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null }),
   preview("p3", "misty-harbor-88", { owner_machine_id: "m3", state: "origin_unavailable", origin_state: "unavailable", target: { scheme: "http", address: "localhost:8080" }, user_deadline: ahead(7 * hour) }),
 ]
+/** A shared Inbox file, opened by its address only (/previews/preview_file): it cannot be made permanent. */
+const sharedFile = preview("file", "paper-crane-12", { target: { scheme: "file", address: "/home/ana/Inbox/report.html" } })
 const endedPreviews = Array.from({ length: 6 }, (_, i) =>
   preview(`e${i}`, `ended-reef-${i}`, { state: "stopped", endpoint_state: "ended", endpoint: "", user_deadline: ago((i + 1) * 9 * hour), lease_deadline: ago((i + 1) * 9 * hour), last_renewed_at: ago((i + 1) * 9 * hour) }),
 )
@@ -552,10 +554,10 @@ function answer(path, url, scenario, wrote) {
     const rows = pick(recordings, manyRecordings, (row) => row.machine_id).filter((row) => !kind || row.kind === kind)
     return { recordings: paged(rows, url).items, total: rows.length }
   }
-  if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
+  if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...state.permanent, sharedFile, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
-  if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return paged(routeDomains.filter((row) => row.tunnel_id === m[1]), url)
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
@@ -572,7 +574,7 @@ function answer(path, url, scenario, wrote) {
   return wrote ? {} : answerFor(path)
 }
 
-const state = { previews: [...previews], rules: {}, manualStart: "anyone", policy: {}, shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })) }
+const state = { previews: [...previews], /** Those made into tunnels: read by ID, in no list. */ permanent: [], rules: {}, manualStart: "anyone", policy: {}, shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })) }
 const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
@@ -584,6 +586,24 @@ function change(method, path, body) {
     state.lastPreview = body
     return created
   }
+  if (method === "POST" && (m = path.match(/^previews\/([^/]+)\/make-permanent$/))) {
+    const row = [...state.previews, sharedFile].find((each) => each.id === m[1])
+    if (!row || row.state === "stopped") return { refused: 409, code: "preview_ended", message: "This preview has ended. Start a new one." }
+    if (row.target.scheme === "file") return { refused: 409, code: "preview_not_permanent", message: "A shared file can't be made permanent." }
+    if (tunnels.some((each) => each.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    if (body.name === "over-limit") return { refused: 409, code: "preview_limit_reached", message: "This workspace has reached its plan's limit of 5 active previews and tunnels. Stop one you no longer need, or upgrade your plan." }
+    const made = tunnel(`kept${tunnels.length}`, body.name, { access_mode: row.access_mode, created_by_host_id: row.owner_machine_id, stable_endpoint: row.endpoint, created_at: row.created_at })
+    tunnels.unshift(made)
+    routes.push(route(`r_${made.id}`, { type: "managed_exact", hostname: row.endpoint.slice(8) }, { tunnel_id: made.id, origin: { ...row.target, preserve_host: false } }))
+    state.previews = state.previews.filter((each) => each !== row)
+    state.permanent.push({ ...row, tunnel_id: made.id })
+    return made
+  }
+  if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
+    if (body.hostname.startsWith("taken.")) return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
+    routeDomains.push(named("TunnelDomain", { id: `d${routeDomains.length + 1}`, tunnel_id: m[1], route_id: body.route_id, hostname: body.hostname, match_type: "exact", state: "ready", etag: '"1"' }))
+    return routeDomains.at(-1)
+  }
   if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(state.previews.find((row) => row.id === m[1]), body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
@@ -591,7 +611,7 @@ function change(method, path, body) {
     const udp = body.origin.scheme === "udp"
     if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return { refused: 409, code: "confirm_abused_service", message: "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to." }
-    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
+    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString(), expires_at: body.expires_at ?? null })
     tunnels.unshift(created)
     routes.push(route(`r_${created.id}`, { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` }, { tunnel_id: created.id, protocol: udp ? "udp" : "http", origin: body.origin, ...(udp && { public_udp_port: 24567 }) }))
     setTimeout(() => (created.summary_code = "ready"), 1500)

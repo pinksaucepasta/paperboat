@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -152,7 +153,7 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 	for code, want := range map[string]string{
 		"tunnel_name_conflict":  "A tunnel with this name already exists. Choose another name.",
 		"preview_ended":         "This preview has ended",
-		"preview_not_permanent": "A shared file cannot be made permanent.",
+		"preview_not_permanent": "a tunnel does not serve a shared file",
 		"preview_limit_reached": "plan limit for running previews and tunnels is reached",
 	} {
 		_, err := runMakePermanent(t, &permanentAPI{refusal: code}, "prv_1")
@@ -243,6 +244,25 @@ func (c *watchingCarrier) Run(ctx context.Context, lease preview.Lease, ready fu
 	return c.end(ctx, c.reader, lease.ID)
 }
 
+// ownedCarrier is served by this computer's service, as in production.
+type ownedCarrier struct{ *watchingCarrier }
+
+func (ownedCarrier) NeedsOwnerSessionLease() bool { return true }
+
+func newOwnerLeases(t *testing.T) http.Handler {
+	t.Helper()
+	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Close(); _ = registry.Close() })
+	return manager
+}
+
 // A foreground `pb preview` whose preview became a tunnel ends with exit 0 and says so, whichever part of it notices
 // first; any other end stays the failure it was.
 func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
@@ -275,7 +295,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("ETag", permanentETag(1))
 				w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_cli_1")
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewCommandLease("prv_1", "machine_cli", owner, "foreground", "http", "127.0.0.1:3000", "connecting")})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewCommandLease("prv_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")})
 			}))
 			defer created.Close()
 			client := api.New(created.URL, config.Credential{AccessToken: "token"}, created.Client())
@@ -283,8 +303,16 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
 			deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
-				return &watchingCarrier{end: test.end}, nil
+				return ownedCarrier{&watchingCarrier{end: test.end}}, nil
 			}
+			owners := &recordingOwnerLeaseHandler{next: newOwnerLeases(t)}
+			ownerServer := httptest.NewServer(owners)
+			defer ownerServer.Close()
+			ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
 			command := previewCobraCommandV1()
 			var output, errors bytes.Buffer
 			command.SetOut(&output)
@@ -294,7 +322,11 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				args = append(args, "--json")
 			}
 			command.SetArgs(args)
-			err := command.ExecuteContext(context.WithValue(t.Context(), previewDependenciesKey{}, deps))
+			err = command.ExecuteContext(context.WithValue(t.Context(), previewDependenciesKey{}, deps))
+			// Handed to this computer's service, which serves on until the tunnel does, instead of ended here.
+			if handed := owners.count(http.MethodPatch) == 1; handed != test.permanent {
+				t.Fatalf("owner lease calls %v", owners.methods())
+			}
 			said := "the link stays up as tunnel web."
 			switch {
 			case !test.permanent:

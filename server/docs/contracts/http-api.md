@@ -375,7 +375,7 @@ never replaces exact-resource authorization, revocation or readiness.
   shares; only the time limit goes. One transaction checks everything creating a tunnel
   checks (the preview's place in the plan passes to the tunnel) and changes nothing on a
   refusal: the plan limit error, `tunnel_name_conflict`, `preview_ended`,
-  `preview_owner_required`, `preview_not_permanent` (a shared file, a Unix socket, a TCP
+  `preview_owner_required`, `preview_not_permanent` (a shared file, or a TCP
   preview with a list of people). The preview serves next to the tunnel until every edge
   serves the tunnel, and streams open on it get 15 more minutes; a later change to the
   tunnel's access, routes or domains ends it at once. It is in no list any more, and a

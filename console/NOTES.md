@@ -72,8 +72,8 @@ owns it.
   it so the CLI and other clients can honor it too.
 - **Previews and tunnels.** One tunnel resource underneath (`pb preview` = `pb tunnel
   --ephemeral`), but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console keeps two sections over one shared
-  implementation filtered by lifecycle. The API still has separate `/v1/previews` and
+  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
+  turns a preview into a tunnel. The API still has separate `/v1/previews` and
   `/v1/tunnels`.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both

@@ -225,7 +225,15 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		defer ownerLeaseMu.Unlock()
 		if ownerLeaseClient != nil && ownerLease.ID != "" && !retainOwnerLease {
 			releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(command.Context()), 2*time.Second)
-			releaseErr = ownerLeaseClient.Release(releaseCtx, ownerLease)
+			// Made permanent: this computer's service goes on serving the preview until its tunnel is up everywhere and
+			// the open streams had their time; the server ends it then.
+			permanent := madeHere || domainClient.permanentTunnel() != ""
+			if permanent {
+				_, releaseErr = ownerLeaseClient.TransferBackground(releaseCtx, ownerLease, time.Now().UTC().Add(time.Hour))
+			}
+			if !permanent || releaseErr != nil {
+				releaseErr = ownerLeaseClient.Release(releaseCtx, ownerLease)
+			}
 			releaseCancel()
 		}
 		if heartbeatErr != nil {

@@ -261,15 +261,20 @@ func TestFirstTunnelPolicyEndsThePreviewSignInsPostgres(t *testing.T) {
 // What has no tunnel counterpart is refused with its own reason.
 func TestMakePreviewPermanentRefusesOtherTargetsPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
-	for name, set := range map[string]string{
-		"file": `target_scheme='file',target_address='file_00000000-0000-4000-8000-000000000001'`,
-		"unix": `target_scheme='unix',target_address='/run/app.sock'`,
-	} {
-		id, _ := f.previewAt(name, "private", "", "foreground", "")
-		f.exec(`UPDATE paperboat.preview_leases SET `+set+` WHERE id=$1`, id)
-		if _, err := f.makePermanent(f.owner, id, "", name+f.suffix); !errors.Is(err, tunnelv1.ErrPreviewNotPermanent) {
-			t.Errorf("%s: %v", name, err)
+	for scheme, address := range map[string]string{"file": "file_00000000-0000-4000-8000-000000000001", "unix": "/run/app.sock"} {
+		id, _ := f.previewAt(scheme, "private", "", "foreground", "")
+		f.exec(`UPDATE paperboat.preview_leases SET target_scheme=$2,target_address=$3 WHERE id=$1`, id, scheme, address)
+		tunnel, err := f.makePermanent(f.owner, id, "", scheme+f.suffix)
+		if scheme == "file" {
+			if !errors.Is(err, tunnelv1.ErrPreviewNotPermanent) {
+				t.Errorf("file: %v", err)
+			}
+			continue
 		}
+		if err != nil {
+			t.Fatalf("unix: %v", err)
+		}
+		f.want("unix origin", "unix /run/app.sock", `SELECT origin_scheme||' '||origin_address FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
 	}
 	ended, _ := f.previewAt("ended", "private", "", "foreground", "")
 	f.exec(`UPDATE paperboat.preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, ended)

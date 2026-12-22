@@ -26,8 +26,8 @@ func (s *Service) MakePreviewPermanent(ctx context.Context, request previewtunne
 		return MutationResult{}, err
 	}
 	switch source.Scheme {
-	case "http", "https", "h2c", "tcp":
-	default: // a shared file or a Unix socket: no tunnel serves one
+	case "http", "https", "h2c", "unix", "tcp":
+	default: // a shared file: no tunnel serves one
 		return MutationResult{}, ErrPreviewNotPermanent
 	}
 	origin := OriginRequest{Scheme: source.Scheme, Address: source.Address}

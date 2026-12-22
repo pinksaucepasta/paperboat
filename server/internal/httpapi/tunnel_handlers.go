@@ -583,7 +583,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrPreviewOwnerOnly):
 		writePreviewTunnelError(w, r, http.StatusForbidden, "preview_owner_required", "Only the person who shared this preview can make it permanent.", "unchanged", false, "ask_preview_owner", err)
 	case errors.Is(err, tunnelv1.ErrPreviewNotPermanent):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "preview_not_permanent", "This preview cannot be made permanent: a tunnel serves a port on your machine, not a shared file or a Unix socket, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
+		writePreviewTunnelError(w, r, http.StatusBadRequest, "preview_not_permanent", "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNameConflict):
 		writePreviewTunnelError(w, r, http.StatusConflict, "tunnel_name_conflict", "A tunnel with this name already exists in the account.", "unchanged", false, "choose_another_name", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTerminalState):

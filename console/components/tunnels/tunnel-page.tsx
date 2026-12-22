@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { useApiQuery } from "@/lib/api"
 import { toast } from "sonner"
-import { addressChangeReason, hostOf, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import { addressChangeReason, hostOf, originLabel, routesQuery, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
@@ -62,7 +62,7 @@ export function TunnelPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !tunnel ? (
-          <LinkPageSkeleton titled details={["Created", "Expires", "Tunnel ID"]} />
+          <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
@@ -74,6 +74,7 @@ export function TunnelPage({ id }: { id: string }) {
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
   const { toggle, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
 
   return (
     <>
@@ -124,11 +125,19 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <Detail label="Forwards to" mono>
+            {routes.isPending ? (
+              <Skeleton className="h-4 w-32 max-w-full" />
+            ) : (
+              // One per service: hostnames of a tunnel can lead to several.
+              [...new Set(routes.data?.map((route) => originLabel(route.origin)))].join(", ")
+            )}
+          </Detail>
           <Detail label="Created">
             <Time iso={tunnel.created_at} />
           </Detail>
-          <Detail label="Expires">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
-          <Detail label="Tunnel ID" mono copy={tunnel.id}>
+          <Detail label="Ends">{tunnel.expires_at ? <Time iso={tunnel.expires_at} /> : "Never"}</Detail>
+          <Detail label="ID" mono copy={tunnel.id}>
             {tunnel.id}
           </Detail>
         </dl>
