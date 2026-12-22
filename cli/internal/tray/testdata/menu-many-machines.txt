@@ -103,6 +103,12 @@ Machines (27 online)  >
         Show in Console  <machine-page:m_22>
     ----
     Show All 40 in Console…  <machines>
+Exit Node: None  >
+    [x] None  <exit-node:>
+    ----
+    [ ] hermes  <exit-node:m_hermes>
+    [ ] studio  <exit-node:m_studio>
+    [ ] win-box (offline)  (disabled)
 ----
 Settings  >
     [x] Open at Login  <open-at-login>

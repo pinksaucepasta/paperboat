@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -360,7 +361,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
 	lan := lanroute.NewRouter(access.DialLAN)
-	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
+	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
+	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
@@ -478,7 +480,11 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if email == "" {
 				email = profile.Account.DisplayName
 			}
-			return teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			account, err := teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			if account != nil { // this computer is no exit node of its own
+				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
+			}
+			return account, err
 		}
 		var workspaceProblem string // logged once per change
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{

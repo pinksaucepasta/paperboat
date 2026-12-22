@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
@@ -60,6 +61,7 @@ type State struct {
 	Update        *Update
 	Updating      bool // an Update now call runs
 	Inbox         int  // incoming files waiting in the active workspace
+	Exit          Exit // the exit node this account chose; the ones it may use are in Snapshot.Account
 	// TrustPending: the machine guard serves browser HTTPS but its certificate was not approved (pb trust).
 	TrustPending bool
 	// Controls is false for a local account that is not the installation's login user: paperboatd lets it read
@@ -71,6 +73,14 @@ type State struct {
 	Report      Report // the last "Report a Problem" run
 	Version     string // this app's version
 	Now         time.Time
+}
+
+// Exit is this account's exit node choice (exitnode.Load, what pb exit use saves) and this computer's system proxy
+// setting (privateproxyconfig.Browser), read only while one is chosen.
+type Exit struct {
+	Selection exitnode.Selection
+	Selected  bool
+	Browser   string
 }
 
 // Report is where a problem report stands: running, sent (its support reference) or failed (why). The zero value is
@@ -131,6 +141,7 @@ const (
 	ActionMachinePage = "machine-page"
 	ActionMachines    = "machines"
 	ActionInbox       = "inbox"
+	ActionExitNode    = "exit-node" // + ":" + machine id; nothing after the colon is None
 	ActionUpdate      = "update"
 	ActionTrust       = "trust"
 	ActionOpenAtLogin = "open-at-login"
@@ -147,7 +158,7 @@ func sep() Item { return Item{Separator: true} }
 // Build turns a state into the menu. It is a pure function: same state, same menu.
 func Build(s State) Menu {
 	status, icon := headline(s)
-	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status}
+	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s)}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
 	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
 	// or disconnects. Where there is nothing to switch the status is a plain label.
@@ -164,6 +175,9 @@ func Build(s State) Menu {
 	for _, line := range healthLines(s) {
 		add(Item{Title: line, Disabled: true})
 	}
+	if warning := exitWarning(s); warning.Title != "" {
+		add(warning)
+	}
 
 	switch {
 	case s.Service == ServiceMissing:
@@ -179,6 +193,9 @@ func Build(s State) Menu {
 			add(sep())
 		}
 		add(machineItems(s)...)
+		if s.SignedIn && s.Service == ServiceReady {
+			add(exitNodeItem(s))
+		}
 		if s.Inbox > 0 {
 			add(Item{ID: ActionInbox, Title: fmt.Sprintf("Inbox: %d waiting", s.Inbox)})
 		}
@@ -211,9 +228,15 @@ func headline(s State) (string, Icon) {
 	if s.Snapshot.OfflineOnly() {
 		status, icon = "Reconnecting…", IconConnecting
 	}
+	// Blocked web browsing comes first; an exit node in use hides only news the menu itself tells, so the user always
+	// knows where their browsing goes.
 	switch {
-	case hasError(s.Snapshot) || rolledBack(s.Update):
+	case exitBlocked(s):
+		icon = IconExitBlocked
+	case hasError(s.Snapshot) || rolledBack(s.Update) || exitUnused(s):
 		icon = IconAttention
+	case exitStatus(s).State == exitnode.Active:
+		icon = IconExit
 	case s.Updating || pendingUpdate(s.Update) != "" || availableUpdate(s) != "":
 		icon = IconUpdate
 	case s.Inbox > 0 && icon == IconConnected:

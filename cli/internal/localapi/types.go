@@ -421,7 +421,18 @@ type AccountStatus struct {
 	Email      string            `json:"email,omitempty"`
 	ConsoleURL string            `json:"console_url,omitempty"`
 	Workspaces []WorkspaceStatus `json:"workspaces"`
+	// ExitNodes are the machines this account may use as exit node now, in any workspace.
+	ExitNodes []ExitNode `json:"exit_nodes,omitempty"`
 }
+
+// ExitNode is a machine offered as an exit node that the policy lets this account use.
+type ExitNode struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+func (n ExitNode) valid() bool { return safeValue(n.ID) && safeText(n.Name) }
 
 // WorkspaceStatus is one workspace (personal or a team) as `pb switch` names it, its machines under their names
 // there (id: name) and the Team Inbox requests waiting for this account in it.
@@ -437,8 +448,13 @@ type WorkspaceStatus struct {
 const maxWorkspaces = 64
 
 func (a AccountStatus) validate() bool {
-	if a.Email != "" && !safeText(a.Email) || a.ConsoleURL != "" && !validConsoleURL(a.ConsoleURL) || len(a.Workspaces) > maxWorkspaces {
+	if a.Email != "" && !safeText(a.Email) || a.ConsoleURL != "" && !validConsoleURL(a.ConsoleURL) || len(a.Workspaces) > maxWorkspaces || len(a.ExitNodes) > maxMachines {
 		return false
+	}
+	for _, node := range a.ExitNodes {
+		if !node.valid() {
+			return false
+		}
 	}
 	for _, workspace := range a.Workspaces {
 		if !safeValue(workspace.ID) || !safeText(workspace.Name) || !safeValue(workspace.Kind) || len(workspace.Machines) > maxMachines || workspace.Inbox < 0 {
@@ -462,6 +478,11 @@ func (a AccountStatus) Sanitized() AccountStatus {
 	}
 	if out.ConsoleURL != "" && !validConsoleURL(out.ConsoleURL) {
 		out.ConsoleURL = ""
+	}
+	for _, node := range a.ExitNodes {
+		if len(out.ExitNodes) < maxMachines && node.valid() {
+			out.ExitNodes = append(out.ExitNodes, node)
+		}
 	}
 	for _, workspace := range a.Workspaces {
 		if len(out.Workspaces) == maxWorkspaces {

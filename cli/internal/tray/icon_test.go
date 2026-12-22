@@ -65,17 +65,25 @@ func TestTrayIconsAtEveryTraySize(t *testing.T) {
 			t.Errorf("%d px: connecting should dim the sail and keep the hull", size)
 		}
 		// Badges change only the top-right corner and cut a glyph out of their disc.
-		for _, state := range []Icon{IconAttention, IconUpdate, IconInbox} {
+		for _, state := range []Icon{IconAttention, IconUpdate, IconInbox, IconExit, IconExitBlocked} {
 			badged := Render(state, size, white)
 			for y := 0; y < size; y++ {
 				for x := 0; x < size; x++ {
-					if (x < size/2 || y > size/2) && alphaAt(badged, x, y) != alphaAt(connected, x, y) {
+					boat := connected
+					if state == IconExitBlocked { // the one badge on a dimmed boat
+						boat = Render(IconOff, size, white)
+					}
+					if (x < size/2 || y > size/2) && alphaAt(badged, x, y) != alphaAt(boat, x, y) {
 						t.Fatalf("%d px %s: changed (%d,%d), outside the badge corner", size, state, x, y)
 					}
 				}
 			}
 			b := newBadge(state, size)
-			if state != IconInbox && alphaAt(badged, int(b.cx), int(b.cy)-1) != 0 && alphaAt(badged, int(b.cx)-1, int(b.cy)-1) != 0 {
+			if state >= IconExit { // the arrow's stem and the cross meet in the disc's centre
+				if a := alphaAt(badged, int(b.cx), int(b.cy)); a != 0 {
+					t.Errorf("%d px %s: no glyph cut out at the disc centre (alpha %d)", size, state, a)
+				}
+			} else if state != IconInbox && alphaAt(badged, int(b.cx), int(b.cy)-1) != 0 && alphaAt(badged, int(b.cx)-1, int(b.cy)-1) != 0 {
 				t.Errorf("%d px %s: no glyph cut out at the disc centre", size, state)
 			}
 		}
@@ -83,7 +91,7 @@ func TestTrayIconsAtEveryTraySize(t *testing.T) {
 }
 
 func TestMenuBarTemplate(t *testing.T) {
-	for state := IconConnected; state <= IconInbox; state++ {
+	for state := IconConnected; state <= IconExitBlocked; state++ {
 		img := RenderMenuBar(state)
 		if img.Bounds() != image.Rect(0, 0, MenuBarWidth, MenuBarHeight) {
 			t.Fatalf("%s: bounds %v", state, img.Bounds())
@@ -111,6 +119,13 @@ func TestMenuBarTemplate(t *testing.T) {
 		}
 		if margin := MenuBarWidth - 1 - right; left != margin {
 			t.Errorf("%s: %d px empty on the left and %d on the right, want the boat centred", state, left, margin)
+		}
+	}
+	// The exit node icons: a glyph in the disc's centre, and a dimmed boat only while browsing is blocked.
+	for state, boat := range map[Icon]uint8{IconExit: 255, IconExitBlocked: uint8(math.Ceil(dim * 255))} {
+		img := RenderMenuBar(state)
+		if a, hull := alphaAt(img, 38, 11), alphaAt(img, 10, 28); a > 64 || hull > boat || hull < boat-1 {
+			t.Errorf("%s: disc centre alpha %d, hull alpha %d (want %d)", state, a, hull, boat)
 		}
 	}
 	// The update arrow and attention mark are stroked out of the disc: its centre column is clear above the middle.
