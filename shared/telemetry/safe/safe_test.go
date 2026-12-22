@@ -122,3 +122,17 @@ func TestRedactSecretsKeepsPathsAndHidesCredentials(t *testing.T) {
 		t.Errorf("RedactSecrets removed the path: %s", got)
 	}
 }
+
+// TestRedactSecretsHidesPaperboatTokensAndURLPasswords: `exec env` output reaches the agent.
+func TestRedactSecretsHidesPaperboatTokensAndURLPasswords(t *testing.T) {
+	text := "PB_RECIPE=pbr_" + strings.Repeat("a", 40) + "\nDATABASE_URL=postgres://dbuser:hunter2@db.internal/app\nbare pbat_" + strings.Repeat("B", 43) + " end"
+	got := RedactSecrets(text)
+	for _, secret := range []string{strings.Repeat("a", 40), "hunter2", strings.Repeat("B", 43)} {
+		if strings.Contains(got, secret) {
+			t.Errorf("RedactSecrets kept %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "db.internal/app") {
+		t.Errorf("RedactSecrets removed more than the password: %s", got)
+	}
+}

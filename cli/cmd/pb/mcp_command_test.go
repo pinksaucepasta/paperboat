@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -27,6 +29,14 @@ func actAsForMCPTest(mode string) int {
 	case "hang": // ignores the interrupt: only a kill ends it
 		signal.Ignore(os.Interrupt)
 		time.Sleep(time.Hour)
+	case "holder": // succeeds at once but leaves a process holding its output pipes for a few seconds
+		executable, _ := os.Executable()
+		holder := exec.Command(executable)
+		holder.Env = append(os.Environ(), "PB_TEST_ACT_AS=sleep")
+		holder.Stdout, holder.Stderr = os.Stdout, os.Stderr
+		_ = holder.Start()
+	case "sleep":
+		time.Sleep(3 * time.Second)
 	case "stdin":
 		data, _ := io.ReadAll(os.Stdin)
 		fmt.Printf("{\"schema_version\":\"1.0\",\"ok\":true,\"data\":{\"stdin_bytes\":%d}}\n", len(data))
@@ -264,8 +274,10 @@ func TestMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 	runner := mcpTestRunner(t, "pb")
 	runner.executable = filepath.Join(t.TempDir(), "no-such-pb")
 	result := mcpTestCall(t, mcpTestSession(t, runner, options, nil), "machine_revoke", arguments)
-	if text := mcpResultText(result); !result.IsError || !strings.Contains(text, "needs your approval") || strings.Contains(text, "could not run") {
+	if text := mcpResultText(result); !result.IsError || !strings.Contains(text, "needs the person's approval") || strings.Contains(text, "could not run") {
 		t.Errorf("no elicitation: isError=%v %s", result.IsError, text)
+	} else if strings.Contains(text, "--yes") || strings.Contains(text, "--json") {
+		t.Errorf("the refusal hands the agent a ready-to-run command: %s", text)
 	}
 
 	var asked []string
@@ -282,8 +294,16 @@ func TestMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 			t.Errorf("%s: isError=%v %s", action, result.IsError, text)
 		}
 	}
-	if len(asked) != 2 || !strings.Contains(asked[0], "machine revoke studio --yes") {
-		t.Fatalf("approval requests = %q (they must show the exact command, with --yes)", asked)
+	if len(asked) != 2 || !strings.Contains(asked[0], "pb machine revoke studio") || strings.Contains(asked[0], "--yes") {
+		t.Fatalf("approval requests = %q (they must show the command the person approves, without the words the server adds)", asked)
+	}
+	if risk, command := strings.Index(asked[0], "deletes"), strings.Index(asked[0], "pb machine revoke"); risk < 0 || risk > command {
+		t.Errorf("the risk must come before the command, which a client may clip: %q", asked[0])
+	}
+	// A command too long to show whole is refused, not shown clipped.
+	long := mcpTestCall(t, session, "machine_revoke", map[string]any{"machine": strings.Repeat("a", 2000)})
+	if text := mcpResultText(long); !long.IsError || !strings.Contains(text, "too long") || len(asked) != 2 {
+		t.Errorf("long command: isError=%v asked=%d %s", long.IsError, len(asked), text)
 	}
 
 	// Approved: the command runs (here it cannot start, which proves it got past the approval).
@@ -308,6 +328,30 @@ func TestMCPApprovalRequestCannotHideAnArgument(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "machine rename studio ") {
 		t.Errorf("plain words were quoted: %q", got)
+	}
+	if got := mcpShellWords([]string{"machine", "revoke", "рrod"}); strings.Contains(got, "р") { // Cyrillic er
+		t.Errorf("a look-alike letter is shown as itself: %q", got)
+	}
+	shown := mcpShownArgv([]string{"machine", "revoke", "m", "--yes", "--json", "--no-customization", "--", "--yes", "x"})
+	if strings.Join(shown, " ") != "machine revoke m -- --yes x" {
+		t.Errorf("shown argv = %q (only the server's own words go, never the program's)", shown)
+	}
+}
+
+// TestMCPCallThatSucceededIsNotReportedAsNotRun: a process left holding the output pipes makes exec wait out its
+// delay and fail with ErrWaitDelay; the command still ran and exited 0, and the agent must not retry a risky call.
+func TestMCPCallThatSucceededIsNotReportedAsNotRun(t *testing.T) {
+	old := mcpStopGrace
+	mcpStopGrace = 200 * time.Millisecond
+	defer func() { mcpStopGrace = old }()
+	if code, err := mcpTestRunner(t, "holder").run(context.Background(), nil, io.Discard, io.Discard); err != nil || code != 0 {
+		t.Fatalf("code %d, error %v", code, err)
+	}
+}
+
+func TestMCPClientNameIsBounded(t *testing.T) {
+	if got := mcpBoundedName(strings.Repeat("é", 100) + "\xff"); len(got) > mcpMaxClientName || !utf8.ValidString(got) || got == "" {
+		t.Errorf("name = %d bytes, valid=%v", len(got), utf8.ValidString(got))
 	}
 }
 

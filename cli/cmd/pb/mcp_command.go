@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -308,6 +309,8 @@ func (s *mcpServer) run(ctx context.Context, args []string, stdout, stderr io.Wr
 		return 0, nil
 	case errors.As(err, &exit):
 		return exit.ExitCode(), nil
+	case errors.Is(err, exec.ErrWaitDelay): // exited 0 but something it started still held the pipes: the command ran
+		return 0, nil
 	case ctx.Err() != nil: // stopped at the deadline: the result says so
 		return -1, nil
 	}
@@ -345,9 +348,13 @@ const mcpApprovalID = "approve"
 // shortcut: this trusts the MCP client to really ask a person, as every elicitation does; a script that plays the
 // client can approve for itself. The hosted server's approval link is for exactly that case.
 func (s *mcpServer) approve(request *mcp.CallToolRequest, tool mcpcatalog.Tool, argv []string) *mcp.CallToolResult {
-	line := "pb " + mcpShellWords(argv)
+	line := "pb " + mcpShellWords(mcpShownArgv(argv))
+	// The agent is not handed a command to run (never with --yes): the person decides whether to run it.
 	cannot := func(why string) *mcp.CallToolResult {
-		return mcpToolError(fmt.Sprintf("%s needs your approval, and %s. Run it yourself if you want it:\n  %s", tool.Name, why, line))
+		return mcpToolError(fmt.Sprintf("%s needs the person's approval, and %s. Nothing was run. Tell the person what you wanted to do; they can run it themselves:\n  %s", tool.Name, why, line))
+	}
+	if len(line) > mcpMaxApprovalLine { // a long line is clipped by clients, and what is clipped cannot be approved
+		return mcpToolError(fmt.Sprintf("%s needs the person's approval, but the command is too long to show them (over %d bytes). Nothing was run: shorten the arguments.", tool.Name, mcpMaxApprovalLine))
 	}
 	session := request.Session
 	if session == nil {
@@ -361,7 +368,8 @@ func (s *mcpServer) approve(request *mcp.CallToolRequest, tool mcpcatalog.Tool, 
 		return &mcp.CallToolResult{
 			RequestState: s.approvals.issue(tool.Name, argv),
 			InputRequests: mcp.InputRequestMap{mcpApprovalID: &mcp.ElicitParams{
-				Message:         fmt.Sprintf("An AI agent wants to run this on your computer with your Paperboat login:\n\n  %s\n\n%s\n\n%s", line, tool.Title, mcpRiskSentence(tool)),
+				// What the person must weigh comes first and the (bounded) command last, so clipping never hides the risk.
+				Message:         fmt.Sprintf("An AI agent wants to: %s\n%s\nIt would run this on your computer with your Paperboat login:\n\n  %s", tool.Title, mcpRiskSentence(tool), line),
 				RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			}},
 		}
@@ -453,16 +461,36 @@ func mcpRiskSentence(tool mcpcatalog.Tool) string {
 
 var mcpPlainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./~-]+$`)
 
+// mcpMaxApprovalLine bounds the command line shown to the person.
+const mcpMaxApprovalLine = 1024
+
+// mcpShownArgv is argv as the person should read it: without the words the server adds (--yes after approval, --json,
+// --no-customization), which come before the "--" that starts the program's own arguments.
+func mcpShownArgv(argv []string) []string {
+	shown := make([]string, 0, len(argv))
+	own := true
+	for _, word := range argv {
+		switch {
+		case word == "--":
+			own = false
+		case own && (word == "--yes" || word == "--json" || word == "--no-customization"):
+			continue
+		}
+		shown = append(shown, word)
+	}
+	return shown
+}
+
 // mcpShellWords renders a command line the person can read and paste: a word with anything but plain characters is
-// quoted with every control character escaped, so an argument cannot hide a line break or a terminal escape in the
-// approval request.
+// quoted in ASCII with every control character and look-alike letter escaped, so an argument cannot hide a line
+// break, a terminal escape or a spoofed name in the approval request.
 func mcpShellWords(words []string) string {
 	quoted := make([]string, len(words))
 	for i, word := range words {
 		if mcpPlainWord.MatchString(word) {
 			quoted[i] = word
 		} else {
-			quoted[i] = strconv.Quote(word)
+			quoted[i] = strconv.QuoteToASCII(word)
 		}
 	}
 	return strings.Join(quoted, " ")
@@ -663,7 +691,19 @@ func mcpClientName(request *mcp.CallToolRequest) string {
 		return ""
 	}
 	if params := request.Session.InitializeParams(); params != nil && params.ClientInfo != nil {
-		return params.ClientInfo.Name
+		return mcpBoundedName(params.ClientInfo.Name)
 	}
 	return ""
 }
+
+func mcpBoundedName(name string) string {
+	name = strings.ToValidUTF8(name, "")
+	for len(name) > mcpMaxClientName { // cut on a character boundary
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return name
+}
+
+// mcpMaxClientName bounds the client's own name, which it chose, before it reaches the activity log.
+const mcpMaxClientName = 64
