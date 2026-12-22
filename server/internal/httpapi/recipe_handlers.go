@@ -114,6 +114,17 @@ func recipeRequest(w http.ResponseWriter, r *http.Request) (string, workspace.Sc
 	return p.User.ID, ws, true
 }
 
+// recipeWrite is recipeRequest for what makes or widens a recipe's access. A recipe's own token lives on when an API token
+// ends, so an API token, or a session made from one, may not make, change or rotate one; revoking only narrows.
+func recipeWrite(w http.ResponseWriter, r *http.Request) (string, workspace.Scope, bool) {
+	if withAPIToken(r) {
+		noStore(w)
+		writeError(w, r, http.StatusForbidden, "forbidden", "API tokens cannot create, change or rotate recipes. Sign in to do it.")
+		return "", workspace.Scope{}, false
+	}
+	return recipeRequest(w, r)
+}
+
 type recipeFileBody struct {
 	Name      string              `json:"name"`
 	Source    string              `json:"source"`
@@ -125,7 +136,7 @@ type recipeFileBody struct {
 
 func recipeCreate(service *recipes.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		account, ws, ok := recipeRequest(w, r)
+		account, ws, ok := recipeWrite(w, r)
 		if !ok {
 			return
 		}
@@ -145,7 +156,7 @@ func recipeCreate(service *recipes.Service) http.HandlerFunc {
 
 func recipeUpdate(service *recipes.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		account, ws, ok := recipeRequest(w, r)
+		account, ws, ok := recipeWrite(w, r)
 		if !ok {
 			return
 		}
@@ -216,7 +227,7 @@ func recipeGet(service *recipes.Service) http.HandlerFunc {
 
 func recipeRotate(service *recipes.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		account, ws, ok := recipeRequest(w, r)
+		account, ws, ok := recipeWrite(w, r)
 		if !ok {
 			return
 		}

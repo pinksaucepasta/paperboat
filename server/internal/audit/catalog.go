@@ -165,8 +165,6 @@ func init() {
 			"route.created":                       "added the route",
 			"route.updated":                       "changed the route",
 			"route.deleted":                       "removed the route",
-			"route.intent_created":                "asked to change the route",
-			"route.intent_transitioned":           "moved on a change of the route",
 			"domain.created":                      "added the domain",
 			"domain.deleted":                      "removed the domain",
 			"operation.cancelled":                 "cancelled an operation on",

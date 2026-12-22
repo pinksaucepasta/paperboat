@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../widgets/copy.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'open_url.dart';
@@ -202,7 +203,9 @@ class TunnelsList extends StatelessWidget {
         final (state, tone) = tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
         final url = t.state == 'active' ? t.url : '';
-        final opens = url.startsWith('https://'); // else the host:port of a TCP or UDP tunnel
+        final opens = url.startsWith(
+          'https://',
+        ); // else the host:port of a TCP or UDP tunnel
         return ListItem(
           title: t.name.isEmpty ? _bareUrl(t.url) : t.name,
           subtitle: t.name.isEmpty ? '' : _bareUrl(t.url),
