@@ -653,7 +653,7 @@ VALUES('foreground',$1,'https://pv-'||$4||'.preview.example.test',$2,$2,$3,'s','
 	check("before", "preview", preview, f.other, none)
 
 	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,updated_at)
-VALUES($1,$2,$1,'active','team',1,$4,'https://pv-'||$5||'.preview.example.test',$3,$2,now(),now())`, tunnel, f.owner, f.db1, "endpoint_00000000-0000-4000-8000-"+hex, hex)
+VALUES($1,$2,$1,'active','team',1,$4,'https://tn-'||$5||'.preview.example.test',$3,$2,now(),now())`, tunnel, f.owner, f.db1, "endpoint_00000000-0000-4000-8000-"+hex, hex)
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, f.team, tunnel, f.owner)
 	f.exec(`INSERT INTO paperboat.preview_handovers(preview_id,tunnel_id,policy_generation) VALUES($1,$2,1)`, preview, tunnel)
 	check("both serve", "tunnel", tunnel, f.other, none)

@@ -11429,6 +11429,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;

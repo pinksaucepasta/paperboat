@@ -4750,7 +4750,8 @@
           },
           "stable_endpoint": {
             "type": "string",
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
           },
           "created_by_host_id": {
             "type": "string",
@@ -4853,8 +4854,7 @@
                 "stable_endpoint": {
                   "type": "string",
                   "minLength": 1,
-                  "format": "uri",
-                  "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
+                  "pattern": "^(?:https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[1-9][0-9]{3,4})$"
                 }
               }
             }

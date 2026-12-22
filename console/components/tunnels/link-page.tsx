@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Fragment, type ReactNode } from "react"
 import { useMachine } from "@/lib/api"
-import { hostOf } from "@/lib/tunnels"
+import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Detail } from "@/components/machine-overview"
 import { SectionHeading } from "@/components/section"
@@ -43,8 +43,18 @@ export function LinkHeader({
   )
 }
 
-/** The address, opened on click. */
+/** The address, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
+  // A long address breaks after a dot, not inside a word.
+  const text = hostOf(href)
+    .split(/(?<=\.)/)
+    .map((part, index) => (
+      <Fragment key={index}>
+        {part}
+        <wbr />
+      </Fragment>
+    ))
+  if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
   return (
     <a
       href={href}
@@ -52,15 +62,7 @@ export function LinkAddress({ href, className }: { href: string; className?: str
       rel="noopener"
       className={`min-w-0 font-mono wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
     >
-      {/* A long address breaks after a dot, not inside a word. */}
-      {hostOf(href)
-        .split(/(?<=\.)/)
-        .map((part, index) => (
-          <Fragment key={index}>
-            {part}
-            <wbr />
-          </Fragment>
-        ))}
+      {text}
     </a>
   )
 }
@@ -72,12 +74,14 @@ export function LinkActions({ href }: { href: string }) {
     <>
       <Button variant="secondary" size="lg" onClick={copy}>
         <CopyIcons copied={copied} />
-        {copied ? "Copied" : "Copy link"}
+        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : "Copy address"}
       </Button>
-      <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
-        <ArrowSquareOutIcon data-icon="inline-start" />
-        Open
-      </Button>
+      {isWebAddress(href) && (
+        <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
+          <ArrowSquareOutIcon data-icon="inline-start" />
+          Open
+        </Button>
+      )}
     </>
   )
 }

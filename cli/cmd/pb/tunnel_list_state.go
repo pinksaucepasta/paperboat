@@ -11,7 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// tunnelAddress is the tunnel's stable public address, shown next to its name.
+// tunnelAddress is the tunnel's stable public address, shown next to its name: an https link, or host:port when it
+// serves only TCP or UDP ports.
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {

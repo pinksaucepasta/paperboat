@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -74,8 +73,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	}
 	if result.Route != nil && result.Route.PublicTCPPort != 0 {
 		if result.Tunnel.StableEndpoint != "" {
-			host, _ := url.Parse(result.Tunnel.StableEndpoint)
-			fmt.Fprintf(&output, "TCP endpoint: %s\n", net.JoinHostPort(host.Hostname(), strconv.Itoa(int(result.Route.PublicTCPPort))))
+			fmt.Fprintf(&output, "TCP endpoint: %s\n", net.JoinHostPort(result.Route.HostMatch.Hostname, strconv.Itoa(int(result.Route.PublicTCPPort))))
 		} else {
 			fmt.Fprintln(&output, "TCP endpoint: waiting for a verified customer domain")
 		}
@@ -236,6 +234,7 @@ func tunnelCreateCommand() *cobra.Command {
 				return localArgumentError("--domain is for HTTP tunnels; clients reach a UDP tunnel at its host name and port")
 			}
 			mode = "public"
+			fmt.Fprintln(command.ErrOrStderr(), "This address will be open to everyone: anyone can send to a UDP tunnel, without signing in, whatever your workspace's default access is. Limit who can with `pb tunnel ip-rules`.")
 		}
 		acknowledged, err := confirmAbusedUDP(command, scheme, address)
 		if err != nil {
