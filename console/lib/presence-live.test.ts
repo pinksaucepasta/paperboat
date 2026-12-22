@@ -8,7 +8,7 @@ import { followPresence } from "@/lib/presence-live"
 
 let visible = "visible"
 const page = new EventTarget() as Document
-Object.defineProperty(page, "visibilityState", { get: () => visible })
+Object.defineProperties(page, { visibilityState: { get: () => visible }, readyState: { value: "complete" } })
 const real = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
 Object.assign(globalThis, { window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }), document: page })
 afterAll(() => void Object.assign(globalThis, real))
@@ -104,7 +104,7 @@ test("a hidden tab waits for nothing; what it missed is read when it is shown", 
   const known = String(generation - 1)
   visible = "visible"
   page.dispatchEvent(new Event("visibilitychange"))
-  expect((await advance(0.5)).reads).toBeGreaterThanOrEqual(1)
+  expect((await advance(2)).reads).toBeGreaterThanOrEqual(1)
   expect(waits.some((wait) => wait.known === known)).toBe(true)
 })
 

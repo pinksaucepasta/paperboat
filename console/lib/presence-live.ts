@@ -16,6 +16,9 @@ async function follow(client: QueryClient, signal: AbortSignal) {
   // Read with the page, then what the tab last heard, also from before it was hidden: a change since is answered at once.
   let generation = client.getQueryData<string>(queryKeys.presence) ?? ""
   if (generation) setPresenceLive(true)
+  // The page's own reads and files go first. Nothing is missed meanwhile: the wait names the generation read with them.
+  do await pause(second, signal)
+  while (!signal.aborted && (document.readyState !== "complete" || client.isFetching() > 0))
   for (let failures = 0; !signal.aborted; ) {
     const asked = Date.now()
     try {
