@@ -97,6 +97,10 @@ func TestEveryToolIsWellFormed(t *testing.T) {
 				t.Errorf("%s leaves out %s, which clients read as true", tool.Name, hint)
 			}
 		}
+		// Only these work on no single workspace, or name the team themselves.
+		if !slices.Contains([]string{"team_get", "team_invite"}, tool.Name) && !strings.Contains(string(listed), `"workspace":{`) {
+			t.Errorf("%s takes no workspace: a team's records are out of reach", tool.Name)
+		}
 		if tool.ReadOnly() != slices.Contains(reads, tool.Scope) {
 			t.Errorf("%s: kind %d does not fit scope %q", tool.Name, tool.Kind, tool.Scope)
 		}
@@ -152,6 +156,7 @@ func TestQuestionsShowWhatIsStored(t *testing.T) {
 	for _, c := range []struct{ tool, arguments, shows string }{
 		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, "to " + machinename.Sanitize("p\u0430yroll") + "."},
 		{"access_set", `{"link":"a","add_people":["*@\u0435xample.test"]}`, "*@xn--"},
+		{"machine_revoke", `{"machine":"a","workspace":"team_1"}`, "in the workspace team_1."},
 	} {
 		tool := tool(t, c.tool)
 		args, err := tool.Arguments(json.RawMessage(c.arguments))
