@@ -120,7 +120,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261209-browser-resume`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-output-lag`, {
     type: "module",
     name: "paperboat-terminal",
   })
@@ -234,8 +234,8 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
             )
               api.leave(event.connection_id ?? "")
           }
-        } catch {
-          fail("callback-error")
+        } catch (error) {
+          fail("callback-error", String(error))
           return
         }
         worker.postMessage({ type: "consumed", callbackID: data.callbackID, id: data.batch.id })
