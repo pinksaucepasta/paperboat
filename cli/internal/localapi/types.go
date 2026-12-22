@@ -341,6 +341,7 @@ type MachineStatus struct {
 	// snapshot without listing the account's machines again.
 	Ownership    string `json:"ownership,omitempty"`
 	OwnerAccount string `json:"owner_account,omitempty"`
+	OwnerTeamID  string `json:"owner_team_id,omitempty"`
 	// Tags are the machine's tags in the account's policy (tag:<name>), for pb status.
 	Tags           []string   `json:"tags,omitempty"`
 	Platform       string     `json:"platform,omitempty"`

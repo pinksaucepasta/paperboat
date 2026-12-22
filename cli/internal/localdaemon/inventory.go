@@ -635,6 +635,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			Alias:             machine.Alias,
 			Ownership:         machine.Ownership,
 			OwnerAccount:      machine.OwnerAccount,
+			OwnerTeamID:       machine.OwnerTeamID,
 			Tags:              machine.Tags,
 			Platform:          machine.Platform,
 			Eligible:          generation > 0 && machine.State != "revoked" && machine.State != "deleted",

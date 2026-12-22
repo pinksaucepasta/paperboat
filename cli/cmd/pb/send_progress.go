@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // transferProgressInterval is the most often a sending transfer reports committed bytes; state changes
@@ -75,6 +76,9 @@ func (p *transferProgress) drain() {
 		}
 		p.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if next.TransferState == "done" || next.TransferState == "failed" {
+			ctx = localapi.AfterCommand(ctx)
+		}
 		_ = p.report(ctx, *next)
 		cancel()
 	}

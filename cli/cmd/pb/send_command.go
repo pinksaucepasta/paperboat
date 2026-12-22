@@ -78,8 +78,11 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return fmt.Errorf("prepare local peer transport: %w", err)
 	}
 	var destination api.UserMachine
+	known := false // from the daemon's snapshot: the server decides on the prepare call, and is asked why it refused
 	if strings.TrimSpace(destinationRef) != "" {
-		destination, err = resolveMachineOrPhone(ctx.Context, client, destinationRef)
+		if destination, known = resolveWarmUserMachine(ctx.Context, destinationRef); !known {
+			destination, err = resolveMachineOrPhone(ctx.Context, client, destinationRef)
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -135,14 +138,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return localArgumentError("Name the receiving machine with --to <machine> (or set a default with `pb send destination set <machine>`).")
 		}
 	}
-	if destination.State == "revoked" || destination.State == "disconnected" || destination.State == "deleted" {
-		return errors.New("destination machine is revoked")
-	}
-	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
-	}
-	if sessionID == "" && destination.PolicyOff("files") {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+	if !known {
+		if err := destinationRefusal(destination, sessionID); err != nil {
+			return err
+		}
 	}
 
 	if !jsonOutput {
@@ -153,7 +152,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		warmPeerSessionBeforeDescriptor(ctx.Context, dependencies.peerLocal, destination)
 	}
 	var sendMode <-chan sendModeAnswer
-	if destination.ID != sourceMachineID {
+	if account := signedInAccount(cobraCommand).ID; destination.ID != sourceMachineID && account != "" && destination.OwnerAccount == account {
+		sendMode = ownSendMode()
+	} else if destination.ID != sourceMachineID {
 		sendMode = askSendMode(ctx.Context, client, sourceMachineID, destination.ID)
 	}
 	preparedPaths := make([]string, len(paths))
@@ -212,6 +213,16 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	if err != nil {
 		if limit := serverTransferLimit(err, prepared.Sources); limit != nil {
 			return limit
+		}
+		if known && !machineOfflineError(err) && !api.Unreachable(err) {
+			// The machine as the server has it now says more than the refusal: revoked, or its policy turned files off.
+			current, currentErr := client.GetUserMachine(ctx.Context, destination.ID)
+			if currentErr == nil {
+				currentErr = destinationRefusal(current, sessionID)
+			}
+			if currentErr != nil {
+				return friendlyCommandError(currentErr)
+			}
 		}
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
@@ -392,7 +403,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		}
 	}
 	if acceptance.Status == "approved" {
-		if err := client.CompleteTeamInboxRequest(ctx.Context, acceptance.RequestID, acceptance.ManifestDigest); err != nil {
+		if err := client.CompleteTeamInboxRequest(localapi.AfterCommand(ctx.Context), acceptance.RequestID, acceptance.ManifestDigest); err != nil {
 			reportDeliveredReceiptFailure(ctx.Context, cobraCommand.ErrOrStderr(), jsonOutput, err)
 		}
 	}
@@ -532,8 +543,23 @@ func unlimitedFlagMode(command *cobra.Command) string {
 	return ""
 }
 
+// destinationRefusal is why this machine takes no send, or nil.
+func destinationRefusal(destination api.UserMachine, sessionID string) error {
+	if destination.State == "revoked" || destination.State == "disconnected" || destination.State == "deleted" {
+		return errors.New("destination machine is revoked")
+	}
+	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
+	}
+	if sessionID == "" && destination.PolicyOff("files") {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+	}
+	return nil
+}
+
 // The transfer's result is independent of releasing its short-lived credentials.
 func releaseTransferAccess(ctx context.Context, client *api.Client, ids []string) {
+	ctx = localapi.AfterCommand(ctx)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = client.ReleaseFileTransferSessions(ctx, ids)
