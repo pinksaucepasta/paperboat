@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -173,6 +175,11 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 		response = handle(ctx, who, request, sup, ops)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if response.file != nil {
+		_ = writeWithFile(conn, response)
+		_ = response.file.Close()
+		return
+	}
 	_ = writeMessage(conn, response)
 }
 
@@ -246,7 +253,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 // never runs beside a set-user or an uninstall.
 func concurrent(op Op) bool {
 	switch op {
-	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute, OpLANScan:
+	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute, OpLANScan, OpLANOpen:
 		return true
 	}
 	return false
@@ -263,6 +270,7 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	defer cancel()
 	type outcome struct {
 		result json.RawMessage
+		file   *os.File
 		err    error
 	}
 	if !concurrent(request.Op) {
@@ -278,11 +286,16 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := dispatch(opCtx, request, sup)
+		var out outcome
+		if request.Op == OpLANOpen {
+			out.result, out.file, out.err = lanOpen(request, sup)
+		} else {
+			out.result, out.err = dispatch(opCtx, request, sup)
+		}
 		if !concurrent(request.Op) {
 			<-ops // freed before the answer: a caller's next change right after it never finds the lock held
 		}
-		done <- outcome{result, err}
+		done <- out
 	}()
 	select {
 	case out := <-done:
@@ -292,10 +305,25 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 			response.Result = out.result
 			return response
 		}
-		return Response{OK: true, Result: out.result}
+		return Response{OK: true, Result: out.result, file: out.file}
 	case <-opCtx.Done():
 		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb service status before you retry"}
 	}
+}
+
+// lanOpen opens the socket; an error the system gave travels as its number.
+func lanOpen(request Request, sup Supervisor) (json.RawMessage, *os.File, error) {
+	var args LANOpenArgs
+	if err := decodeValidated(request.Args, &args); err != nil {
+		return nil, nil, err
+	}
+	file, err := sup.LANOpen(args)
+	var number syscall.Errno
+	if errors.As(err, &number) {
+		result, err := json.Marshal(LANOpened{Errno: int(number)})
+		return result, nil, err
+	}
+	return nil, file, err
 }
 
 func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMessage, error) {
@@ -483,7 +511,7 @@ func refusal(who peer, op Op, sup Supervisor) (Response, bool) {
 		return Response{Code: CodeRoleRequired, RoleRequired: RoleUser, LoginUser: sup.LoginUser(),
 			Error: "managed SSH follows the sign-in of this computer's Paperboat user: run pb login as that user, not elevated as another"}, false
 	}
-	if op == OpLANScan && !(from.loginUser && sup.HostWorker(from.pid)) {
+	if (op == OpLANScan || op == OpLANOpen) && !(from.loginUser && sup.HostWorker(from.pid)) {
 		return Response{Code: CodeRoleRequired, RoleRequired: RoleUser, LoginUser: sup.LoginUser(),
 			Error: "only this computer's Paperboat service may ask for this"}, false
 	}

@@ -16,6 +16,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"os"
 	"time"
 
 	services "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -45,6 +47,7 @@ const (
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.
 	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (takes only warm; macOS only)
+	OpLANOpen Op = "lan-open" // open a socket to one host of this Mac's own networks and hand it over (macOS only)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall  Op = "uninstall"   // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
 	OpSetUser    Op = "set-user"    // change the login user: stop children, chown user/, record, start
@@ -67,7 +70,7 @@ var Required = map[Op]Role{
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
-	OpBindOwner: RoleUser, OpLANScan: RoleUser,
+	OpBindOwner: RoleUser, OpLANScan: RoleUser, OpLANOpen: RoleUser,
 }
 
 // Allowed reports whether role may run op.
@@ -173,6 +176,19 @@ type LANScanArgs struct {
 	Warm bool `json:"warm"`
 }
 
+// LANOpenArgs names one host this machine already admitted: TCP for a connection to it, or Wake for the socket its
+// Wake-on-LAN packet is sent on. paperboatd checks the address again and answers with the socket itself.
+type LANOpenArgs struct {
+	TCP  netip.AddrPort `json:"tcp,omitzero"`
+	Wake netip.Addr     `json:"wake,omitzero"`
+}
+
+// LANOpened is OpLANOpen's result when the system refused the connection at once: its error number, for the worker to
+// name the reason as if it had dialed itself.
+type LANOpened struct {
+	Errno int `json:"errno,omitempty"`
+}
+
 // LANScan is OpLANScan's result, bounded by lanscan.MaxItems and lanscan.MaxReport.
 type LANScan struct {
 	Items []services.Neighbor `json:"items"`
@@ -186,6 +202,8 @@ type Response struct {
 	RoleRequired Role            `json:"role_required,omitempty"`
 	LoginUser    string          `json:"login_user,omitempty"` // set on role_required, for "Paperboat on this computer is used by X"
 	Result       json.RawMessage `json:"result,omitempty"`
+
+	file *os.File // OpLANOpen's socket, sent beside the answer
 }
 
 // Status is OpStatus's result.
@@ -226,6 +244,7 @@ type Supervisor interface {
 	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
 	Trust(ctx context.Context) error
 	LANScan(ctx context.Context, args LANScanArgs) (LANScan, error)
+	LANOpen(args LANOpenArgs) (*os.File, error)
 	LoginUser() string
 	// HostWorker reports whether pid is a process of the running host child itself (not a command it started for a user).
 	HostWorker(pid int) bool

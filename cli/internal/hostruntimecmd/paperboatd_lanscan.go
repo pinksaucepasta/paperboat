@@ -3,6 +3,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -25,6 +26,21 @@ func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (ad
 	defer d.scanning.Unlock()
 	items, err := lanScan(ctx, args.Warm)
 	return adminapi.LANScan{Items: items}, err
+}
+
+// lanOpenTCP and lanOpenWake are lanscan's (test seams).
+var lanOpenTCP, lanOpenWake = lanscan.OpenTCP, lanscan.OpenWake
+
+// LANOpen is OpLANOpen, on a Mac only, for the same reason as LANScan. Who may reach the host was decided by the server and
+// the worker's dialer before this; paperboatd repeats the address checks, opens the socket and never sees the traffic.
+func (d *paperboatd) LANOpen(args adminapi.LANOpenArgs) (*os.File, error) {
+	if runtime.GOOS != "darwin" || !d.platform.Root() {
+		return nil, adminapi.ErrNotRoot
+	}
+	if args.Wake.IsValid() {
+		return lanOpenWake(args.Wake)
+	}
+	return lanOpenTCP(args.TCP)
 }
 
 // HostWorker: the host child leads its own process group and its worker stays in it; a command or shell it starts for

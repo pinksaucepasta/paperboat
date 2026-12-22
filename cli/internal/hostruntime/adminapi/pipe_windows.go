@@ -87,6 +87,9 @@ func roleForClient(identity clientIdentity) Role {
 	return RoleOther
 }
 
+// writeWithFile: only a Mac hands sockets over.
+func writeWithFile(net.Conn, Response) error { return ErrNotRoot }
+
 func platformConnPeer(conn net.Conn) (peer, error) {
 	identity, err := pipeClientIdentity(conn)
 	if err != nil {

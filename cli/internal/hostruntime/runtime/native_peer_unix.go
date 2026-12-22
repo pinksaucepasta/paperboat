@@ -208,7 +208,7 @@ func productionNativePrivateDial(ctx context.Context, network, address string) (
 	if ctx == nil || network != "tcp" {
 		return nil, server.ErrNativePrivateBinding
 	}
-	return (&net.Dialer{}).DialContext(ctx, network, address)
+	return dialLAN(ctx, network, address)
 }
 
 func newProductionNativePeerService(config productionNativePeerConfig) (*productionNativePeerService, error) {

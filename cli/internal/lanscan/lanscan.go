@@ -296,25 +296,38 @@ func wakeRoute(target netip.Addr, own []netip.Prefix) (netip.Addr, netip.Addr, e
 // Wake sends a magic packet for mac to the broadcast address of this machine's subnet that holds target, UDP port 9.
 // Prior art: tailscale feature/wakeonlan (source bound to the interface address, one packet per interface).
 func Wake(mac net.HardwareAddr, target netip.Addr) error {
+	conn, err := dialWake(target)
+	if err != nil {
+		return err
+	}
+	return SendWake(conn, mac)
+}
+
+// SendWake sends the packet for mac on a socket OpenWake or dialWake opened, and closes it.
+func SendWake(conn net.Conn, mac net.HardwareAddr) error {
+	defer conn.Close()
 	packet, err := MagicPacket(mac)
 	if err != nil {
 		return err
 	}
+	if _, err := conn.Write(packet); err != nil {
+		return fmt.Errorf("send the Wake-on-LAN packet to %s: %w", conn.RemoteAddr(), err)
+	}
+	return nil
+}
+
+func dialWake(target netip.Addr) (*net.UDPConn, error) {
 	own, err := InterfacePrefixes()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	source, broadcast, err := wakeRoute(target, own)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	conn, err := net.DialUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(source, 0)), net.UDPAddrFromAddrPort(netip.AddrPortFrom(broadcast, 9)))
 	if err != nil {
-		return fmt.Errorf("open the Wake-on-LAN socket on %s: %w", source, err)
+		return nil, fmt.Errorf("open the Wake-on-LAN socket on %s: %w", source, err)
 	}
-	defer conn.Close()
-	if _, err := conn.Write(packet); err != nil {
-		return fmt.Errorf("send the Wake-on-LAN packet to %s: %w", broadcast, err)
-	}
-	return nil
+	return conn, nil
 }

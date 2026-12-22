@@ -4,22 +4,18 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	goruntime "runtime"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -55,30 +51,12 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	// The scan itself is bounded by lanscan.MaxDuration; requests by the client timeout.
 	client := api.New(base.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect})
 	client.SetMachineAuth(credentials)
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: lanscan.NewProber().Probe, wake: lanscan.Wake,
+	prober := lanscan.NewProber()
+	prober.Dial = dialLAN
+	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}
-}
-
-// scanLAN runs one scan: on a Mac paperboatd's (root) does it, because macOS shows this process no neighbours.
-func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
-	if goruntime.GOOS != "darwin" || usermode.Enabled() {
-		return lanscan.Scan(ctx, warm)
-	}
-	args, err := json.Marshal(adminapi.LANScanArgs{Warm: warm})
-	if err != nil {
-		return nil, err
-	}
-	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpLANScan, Args: args})
-	if err != nil {
-		return nil, fmt.Errorf("scan this Mac's network: %w", err)
-	}
-	var found adminapi.LANScan
-	if err := json.Unmarshal(response.Result, &found); err != nil {
-		return nil, fmt.Errorf("read the scan of this Mac's network: %w", err)
-	}
-	return found.Items, nil
 }
 
 func (s *lanRequestService) Start(ctx context.Context) error {

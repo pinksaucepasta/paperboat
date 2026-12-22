@@ -24,6 +24,7 @@ type fakeSupervisor struct {
 	hold  chan struct{}   // SSHAuthorizedKeys waits for it when set
 	state json.RawMessage // UpdateState's result when set
 	warm  bool            // LANScan's last argument
+	file  *os.File        // LANOpen's socket
 }
 
 func (f *fakeSupervisor) record(op Op) error {
@@ -89,6 +90,9 @@ func (f *fakeSupervisor) LANScan(_ context.Context, args LANScanArgs) (LANScan, 
 	f.warm = args.Warm
 	return LANScan{}, f.record(OpLANScan)
 }
+func (f *fakeSupervisor) LANOpen(LANOpenArgs) (*os.File, error) {
+	return f.file, f.record(OpLANOpen)
+}
 func (f *fakeSupervisor) HostWorker(pid int) bool { return pid == hostWorkerPID }
 func (f *fakeSupervisor) LoginUser() string       { return "alice" }
 
@@ -102,6 +106,8 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
 		return json.RawMessage(`{"signed":"header.claims.signature"}`)
+	case OpLANOpen:
+		return json.RawMessage(`{"tcp":"192.168.1.20:22"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpSetRoute:
@@ -169,6 +175,11 @@ func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
 // The scan runs as root and gets around macOS's own permission, so only the host worker may ask for it: another program of
 // the login user, or an administrator, is refused, and nothing but warm can be chosen.
 func TestOnlyTheHostWorkerMayScanAndOnlyChoosesWarm(t *testing.T) {
+	stranger := caller{role: RoleUser, loginUser: true, pid: hostWorkerPID + 1}
+	sup := &fakeSupervisor{}
+	if response := handle(context.Background(), func() caller { return stranger }, Request{Op: OpLANOpen, Args: validArgs(OpLANOpen)}, sup, make(chan struct{}, 1)); response.Code != CodeRoleRequired || len(sup.called()) != 0 {
+		t.Errorf("another program got a LAN socket: %+v calls %v", response, sup.called())
+	}
 	serve := func(who caller, args string) (Response, *fakeSupervisor) {
 		sup := &fakeSupervisor{}
 		return handle(context.Background(), func() caller { return who }, Request{Op: OpLANScan, Args: json.RawMessage(args)}, sup, make(chan struct{}, 1)), sup
@@ -250,6 +261,9 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
 		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"LAN open nothing":  {Op: OpLANOpen, Args: json.RawMessage(`{}`)},
+		"LAN open a name":   {Op: OpLANOpen, Args: json.RawMessage(`{"tcp":"nas.example.test:22"}`)},
+		"LAN open both":     {Op: OpLANOpen, Args: json.RawMessage(`{"tcp":"192.168.1.20:22","wake":"192.168.1.20"}`)},
 		"bad route":         {Op: OpSetRoute, Args: json.RawMessage(`{"route":"Next!"}`)},
 		"update url":        {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
 		"relative bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
