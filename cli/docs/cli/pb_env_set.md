@@ -16,6 +16,13 @@ JSON output is supported with --json.
 pb env set <name> [flags]
 ```
 
+### Examples
+
+```
+  pb env set API_URL --value-file api-url.txt
+  pb env set API_URL
+```
+
 ### Options
 
 ```

@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb env team grant <team> <account> [flags]
 ```
 
+### Examples
+
+```
+  pb env team grant team_abc123 account_abc123
+```
+
 ### Options
 
 ```

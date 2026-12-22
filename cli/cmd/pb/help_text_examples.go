@@ -10,6 +10,8 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config conflict resolve": {Example: `
   pb config conflict resolve homelab .zshrc --keep machine
   pb config conflict resolve homelab .zshrc --keep repository`},
+	"pb config customize explain": {Example: `
+  pb config customize explain -- connect homelab`},
 	"pb config customize import": {Example: `
   pb config customize import preferences.json`},
 	"pb config force": {Example: `

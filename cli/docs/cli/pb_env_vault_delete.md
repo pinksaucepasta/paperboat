@@ -13,6 +13,12 @@ JSON output is supported with --json.
 pb env vault delete <vault> [flags]
 ```
 
+### Examples
+
+```
+  pb env vault delete staging
+```
+
 ### Options
 
 ```

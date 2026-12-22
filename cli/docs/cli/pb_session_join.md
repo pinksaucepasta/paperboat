@@ -16,6 +16,12 @@ This command does not support --json output; it rejects that mode before executi
 pb session join <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session join session_abc123
+```
+
 ### Options
 
 ```

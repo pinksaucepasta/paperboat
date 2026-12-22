@@ -6,7 +6,7 @@ pb-config-unassign - Remove a config repository assignment
 
 
 .SH SYNOPSIS
-\fBpb config unassign <environment> [flags]\fP
+\fBpb config unassign <machine> [flags]\fP
 
 
 .SH DESCRIPTION
@@ -50,6 +50,12 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb config unassign homelab
+.EE
 
 
 .SH SEE ALSO

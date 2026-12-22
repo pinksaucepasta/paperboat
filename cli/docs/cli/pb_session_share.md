@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session share <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session share session_abc123 --member account_abc123
+```
+
 ### Options
 
 ```

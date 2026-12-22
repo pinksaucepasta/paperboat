@@ -16,6 +16,13 @@ JSON output is supported with --json.
 pb env unset <name> [flags]
 ```
 
+### Examples
+
+```
+  pb env unset API_URL
+  pb env unset API_URL --yes
+```
+
 ### Options
 
 ```
