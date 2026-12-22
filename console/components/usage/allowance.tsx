@@ -27,6 +27,9 @@ export function useHostedSplit(billing: BillingWorkspace | undefined, workspace:
 }
 type Split = ReturnType<typeof useHostedSplit>
 
+/** The split before it is known. */
+export const allowanceLoading: Split = { byPath: undefined, state: "loading", retry: () => {}, retrying: false }
+
 /** What is left of the one pool; once it is used up, the slowed state (nothing is cut off) in its place. */
 export function AllowanceHeadline({ fair, until, speed }: { fair: Fair; until?: string; speed: string }) {
   return (

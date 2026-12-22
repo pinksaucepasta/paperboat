@@ -115,6 +115,11 @@ try {
     await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
   }
   const edit = async (id) => {
+    // The server's rows show before the development build's scripts run: a click counts once React holds the button.
+    await page.waitForFunction((label) => {
+      const button = document.querySelector(`[aria-label="${label}"]`)
+      return button && Object.keys(button).some((key) => key.startsWith("__reactProps$"))
+    }, `Actions for box-${id}`)
     await page.getByRole("button", { name: `Actions for box-${id}` }).click()
     await page.getByRole("menuitem", { name: "Edit…" }).click()
     return page.getByRole("dialog")

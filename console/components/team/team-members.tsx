@@ -84,6 +84,38 @@ function useRefreshTeam(teamId: string) {
     ])
 }
 
+type TeamTab = "members" | "security" | "recordings" | "storage"
+const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+
+/**
+ * The tabs a role sees. Security (SSO, directory) and recording settings are for the owner and admins to change and
+ * auditors to see; the team's bucket is for the owner and admins only.
+ */
+function teamTabs(role: TeamRole): TeamTab[] {
+  if (role === "owner" || role === "admin")
+    return teamLive.security ? ["members", "security", "recordings", "storage"] : ["members", "recordings", "storage"]
+  if (role === "auditor") return teamLive.security ? ["members", "security", "recordings"] : ["members", "recordings"]
+  return ["members"]
+}
+
+function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: TeamTab }) {
+  const tabs = teamTabs(role)
+  if (tabs.length < 2) return null
+  return (
+    <div className="-mb-4">
+      <PageTabs
+        label="Team"
+        value={tab}
+        tabs={tabs.map((id) => ({
+          id,
+          title: tabTitles[id],
+          href: id === "members" ? "/team" : `/team?team=${encodeURIComponent(team)}&tab=${id}`,
+        }))}
+      />
+    </div>
+  )
+}
+
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
@@ -103,7 +135,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   }
   const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
 
-  if (team.isPending || me.isPending) return <TeamSkeleton />
+  if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
 
@@ -129,26 +161,13 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
-  // Security (SSO, directory) is for the owner and admins to change and auditors to see.
-  const securityTab = teamLive.security && ["owner", "admin", "auditor"].includes(actor)
-  // Recording settings: owners and admins change them, auditors see them.
-  const recordingsTab = ["owner", "admin", "auditor"].includes(actor)
-  // The team's bucket: owners and admins connect and change it.
-  const storageTab = admin
-  const tabs = (["members", "security", "recordings", "storage"] as const).filter(
-    (value) =>
-      value === "members" || (value === "security" ? securityTab : value === "recordings" ? recordingsTab : storageTab),
-  )
-  const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+  const tabs = teamTabs(actor)
+  const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-4">
-        <Avatar className="size-12 rounded-lg">
-          <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary dark:text-foreground">
-            {name.slice(0, 1).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
+        <TeamAvatar name={name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
@@ -176,24 +195,12 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
       {team.data.suspended && <SuspendedNotice owner={actor === "owner"} />}
 
-      {tabs.length > 1 && (
-        <div className="-mb-4">
-          <PageTabs
-            label="Team"
-            value={tab}
-            tabs={tabs.map((id) => ({
-              id,
-              title: tabTitles[id],
-              href: id === "members" ? "/team" : `/team?team=${encodeURIComponent(team.data.team_id)}&tab=${id}`,
-            }))}
-          />
-        </div>
-      )}
-      {securityTab && tab === "security" ? (
+      <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
+      {shows("security") ? (
         <TeamSecurity team={team.data} emails={emails} />
-      ) : recordingsTab && tab === "recordings" ? (
+      ) : shows("recordings") ? (
         <RecordingSettings team={team.data} emails={emails} admin={admin} owner={actor === "owner"} />
-      ) : storageTab && tab === "storage" ? (
+      ) : shows("storage") ? (
         <TeamStorage team={team.data.team_id} admin={admin} />
       ) : (
         <>
@@ -258,38 +265,58 @@ function SuspendedNotice({ owner }: { owner: boolean }) {
   )
 }
 
-/**
- * The team header (avatar, name and detail line at their sizes; Invite members, which owners and
- * admins have) over the members toolbar as it is and member rows as placeholders.
- */
-function TeamSkeleton() {
+/** The team's name, your role and its tabs, which the workspace already says, over placeholders for the rest. */
+function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }) {
+  const role = workspace.role as TeamRole
+  const admin = role === "owner" || role === "admin"
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-4">
-        <Skeleton className="size-12 rounded-lg" />
+        <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <Skeleton className="my-1 h-6 w-48 max-w-full" />
-          <Skeleton className="my-0.5 h-4 w-64 max-w-full" />
+          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+            <Skeleton className="my-1 h-3 w-48" />
+            <span aria-hidden className="max-sm:hidden">·</span>
+            <span>Your role: {roleLabels[role]}</span>
+          </p>
         </div>
-        <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-          Invite members
-        </Button>
+        {admin && (
+          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            Invite members
+          </Button>
+        )}
       </header>
-      <section className="flex flex-col gap-6">
-        <PageTabs
-          label="People"
-          value="members"
-          tabs={[
-            { id: "members", title: "Members", count: undefined },
-            { id: "invitations", title: "Invitations", count: undefined },
-          ]}
-        />
-        <div className="flex flex-col gap-3">
-          <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-          <ListSkeleton rows={4} />
-        </div>
-      </section>
+      <TeamTabs team={workspace.id} role={role} tab={tab} />
+      {tab === "members" ? (
+        <section className="flex flex-col gap-6">
+          <PageTabs
+            label="People"
+            value="members"
+            tabs={[
+              { id: "members", title: "Members", count: undefined },
+              ...(admin ? [{ id: "invitations", title: "Invitations", count: undefined }] : []),
+            ]}
+          />
+          <div className="flex flex-col gap-3">
+            <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
+            <ListSkeleton rows={4} />
+          </div>
+        </section>
+      ) : (
+        <ListSkeleton rows={4} />
+      )}
     </div>
+  )
+}
+
+function TeamAvatar({ name }: { name: string }) {
+  return (
+    <Avatar className="size-12 rounded-lg">
+      <AvatarFallback className="rounded-lg bg-primary/12 text-lg font-semibold text-primary dark:text-foreground">
+        {name.slice(0, 1).toUpperCase()}
+      </AvatarFallback>
+    </Avatar>
   )
 }
 

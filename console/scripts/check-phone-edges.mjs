@@ -210,9 +210,13 @@ try {
         await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
         const bar = page.locator("header:visible").first()
         await bar.getByRole("link", { name: /a-long-preview/ }).waitFor()
-        const last = await bar.getByText("Requests", { exact: true }).boundingBox()
-        const bell = await bar.locator("nav[aria-label=breadcrumb] ~ *").first().boundingBox()
-        check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, last.width > 55 && last.x + last.width <= bell.x, `${last.x + last.width} ${bell.x}`)
+        // Measured in one go on the header that shows: the server's page may replace it between two reads.
+        const [width, end, bell] = await page.waitForFunction(() => {
+          const path = [...document.querySelectorAll("header nav[aria-label=breadcrumb]")].find((each) => each.checkVisibility({ visibilityProperty: true }))
+          const last = [...(path?.querySelectorAll("[data-slot=breadcrumb-page]") ?? [])].at(-1)?.getBoundingClientRect()
+          return last?.width && path.querySelector("a[href*='/previews/preview_1']") && [last.width, last.right, path.nextElementSibling.getBoundingClientRect().x]
+        }).then((measured) => measured.jsonValue())
+        check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, width > 55 && end <= bell, `${end} ${bell}`)
         if (shots) await page.screenshot({ path: `${shots}/requests-${tag}.png` })
       } catch (error) {
         check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])

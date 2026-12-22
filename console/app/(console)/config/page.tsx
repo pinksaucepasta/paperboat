@@ -10,19 +10,32 @@ export const metadata: Metadata = { title: sections.config.title }
 
 type StatusPage = { environments: unknown[] | null; pagination: { total: number } }
 
-// The GitHub connection and the first page of every machine's sync, read on the server so the page
-// arrives filled in; shaped as lib/config-sync.ts's configStatusQuery and cursorPage return them.
-const reads = () => [
-  { key: queryKeys.githubStatus, path: "github/status" },
-  {
-    // The same options the page's list asks with (All machines: the ones that sync).
-    key: queryKeys.configStatus({ q: "", state: "configured", page: 1 }),
-    path: "config-sync/status?limit=50&state=configured",
-    select: (data: Record<string, unknown>) => {
-      const page = data as unknown as StatusPage
-      return { items: page.environments ?? [], total: page.pagination.total, page: 1 }
-    },
+// The first page of machines in one sync state, shaped as lib/config-sync.ts's configStatusQuery and cursorPage return it.
+const status = (options: { q?: string; state: string; page?: number }) => ({
+  key: queryKeys.configStatus(options),
+  path: `config-sync/status?limit=50&state=${options.state}`,
+  select: (data: Record<string, unknown>) => {
+    const page = data as unknown as StatusPage
+    return { items: page.environments ?? [], total: page.pagination.total, page: 1 }
   },
+})
+
+// Everything that decides the page's height is read on the server, with the options the page asks with: the
+// conflict notice above the list would otherwise push it down once it is known.
+const reads = (workspace: string) => [
+  { key: queryKeys.githubStatus, path: "github/status" },
+  status({ q: "", state: "configured", page: 1 }),
+  status({ q: "", state: "disabled", page: 1 }),
+  status({ state: "conflict" }),
+  { key: queryKeys.configRepositories(1, "personal"), path: "config-repositories?workspace=personal&limit=20&offset=0" },
+  ...(workspace === "personal"
+    ? []
+    : [
+        {
+          key: queryKeys.teamConfigDefault(workspace),
+          path: `teams/${encodeURIComponent(workspace)}/config-default?workspace=${encodeURIComponent(workspace)}`,
+        },
+      ]),
 ]
 
 export default function Page() {

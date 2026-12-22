@@ -251,7 +251,7 @@ function MachineTable(props: {
         <tbody className="divide-y divide-divider border-b border-divider">
           {loading && (
             <TableRowsSkeleton
-              rows={props.lastRows}
+              rows={props.lastRows ?? 4}
               columns={[
                 { bar: "w-28", second: "w-20 md:hidden" },
                 { className: "hidden md:table-cell", bar: "w-40" },

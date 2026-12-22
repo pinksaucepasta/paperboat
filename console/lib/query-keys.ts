@@ -29,6 +29,8 @@ export const queryKeys = {
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: object) => ["config-sync", options],
+  configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
+  teamConfigDefault: (team: string) => ["config-sync", "team-default", team] as const,
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
@@ -36,6 +38,11 @@ export const queryKeys = {
   app: (id: string) => ["machines", "app", id] as const,
   portNames: (workspace: string) => ["port-names", workspace] as const,
   workspaceDomains: (workspace: string) => ["workspace-domains", workspace] as const,
+  /** A team with its members, grants and machines (lib/teams.ts teamQuery). */
+  team: (team: string) => ["team", team] as const,
+  teamInvitations: (team: string) => ["team-invitations", team] as const,
+  /** Team invitations sent to you. */
+  myInvitations: ["my-invitations"] as const,
   /** Your own regions; `scope` is "account:" or "team:<id>" (lib/network.ts scopeOf). */
   regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
