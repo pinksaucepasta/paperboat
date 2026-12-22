@@ -54,7 +54,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		store.SQL().ExecContext(cleanup, `DELETE FROM users WHERE id IN ($1,$2)`, owner, outsider)
 	})
 	insert(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'code-host','linux','amd64','/workspace','online','occupied')`, machine, owner, "env_code_"+suffix)
-	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account,desired_state,runtime_state) VALUES($1,$2,'test','/workspace',$3,'open','running'),($4,$2,'other','/workspace',$3,'open','running')`, session, machine, owner, other)
+	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$2,'test',$3,'open','running'),($4,$2,'other',$3,'open','running')`, session, machine, owner, other)
 	service := New(store, nil, Policy{}, nil)
 	state, err := service.TerminalCodeAccess(ctx, owner, session)
 	if err != nil || state.Enabled || state.Generation != 0 || state.Role != TerminalBrowserRoleViewer {

@@ -1318,7 +1318,7 @@ func TestTerminalSessionRetentionExpiresOnlyConfirmedClosedRows(t *testing.T) {
 		"ack":     {state: "running", desired: "closed"},
 		"default": {state: "closed", desired: "closed", closedAt: sql.NullTime{Time: oldClose, Valid: true}, isDefault: true},
 	} {
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,is_default,owner_account,launch_cwd,desired_state,runtime_state,closed_at,title) VALUES ($1,$2,$3,$4,$5,'/private/workspace',$6,$7,$8,'private title')`, ids[name], machineID, name, value.isDefault, userID, value.desired, value.state, value.closedAt); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,is_default,owner_account,desired_state,runtime_state,closed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, ids[name], machineID, name, value.isDefault, userID, value.desired, value.state, value.closedAt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1339,27 +1339,13 @@ func TestTerminalSessionRetentionExpiresOnlyConfirmedClosedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	var expiredDeleted, recentDeleted, liveDeleted, defaultDeleted bool
-	var expiredTitle sql.NullString
-	var expiredCWD string
-	var defaultTitle sql.NullString
-	var defaultCWD string
 	for key, target := range map[string]*bool{"expired": &expiredDeleted, "recent": &recentDeleted, "live": &liveDeleted, "default": &defaultDeleted} {
-		var title sql.NullString
-		var cwd string
-		if err := store.SQL().QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL,title,launch_cwd FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, ids[key]).Scan(target, &title, &cwd); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, ids[key]).Scan(target); err != nil {
 			t.Fatal(err)
 		}
-		if key == "expired" {
-			expiredTitle, expiredCWD = title, cwd
-		} else if key == "default" {
-			defaultTitle, defaultCWD = title, cwd
-		}
 	}
-	if !expiredDeleted || expiredTitle.Valid || expiredCWD != "" {
-		t.Fatalf("expired closed history cleanup deleted=%v title=%v cwd=%q; want deleted with private metadata scrubbed", expiredDeleted, expiredTitle, expiredCWD)
-	}
-	if recentDeleted || liveDeleted || defaultDeleted || !defaultTitle.Valid || defaultCWD != "/private/workspace" {
-		t.Fatalf("cleanup changed protected records: recent deleted=%v, live deleted=%v, default deleted=%v title=%v cwd=%q", recentDeleted, liveDeleted, defaultDeleted, defaultTitle, defaultCWD)
+	if !expiredDeleted || recentDeleted || liveDeleted || defaultDeleted {
+		t.Fatalf("cleanup deleted expired=%v recent=%v live=%v default=%v; want only the expired one", expiredDeleted, recentDeleted, liveDeleted, defaultDeleted)
 	}
 	var expiredPurgeCount int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='delete_history' AND state='pending'`, ids["expired"]).Scan(&expiredPurgeCount); err != nil {
@@ -2999,11 +2985,11 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatal(err)
 	}
 	terminalSessionID := "umts_connect_" + suffix
-	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: terminalSessionID, UserMachineID: userMachineID, Name: "bright-beacon", LaunchCwd: "/Users/paperboat"}); err != nil {
+	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: terminalSessionID, UserMachineID: userMachineID, Name: "bright-beacon"}); err != nil {
 		t.Fatal(err)
 	}
 	staleSessionID := "umts_stale_" + suffix
-	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: staleSessionID, UserMachineID: userMachineID, Name: "stale", LaunchCwd: "/Users/paperboat"}); err != nil {
+	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: staleSessionID, UserMachineID: userMachineID, Name: "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: "umtso_stale_" + suffix, UserMachineID: userMachineID, TerminalSessionID: staleSessionID, Operation: "delete_history"}); err != nil {
@@ -3105,28 +3091,23 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	}
 	service.ConfigureTerminalSessions(signer, nil)
 
-	created, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/local project")
+	// pb starts this shell itself, in a folder the server is not told: the server's own start waits.
+	created, err := service.CreateConnectedTerminalSession(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var persistedCWD string
-	if err := store.SQL().QueryRowContext(ctx, `SELECT launch_cwd FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, created.ID).Scan(&persistedCWD); err != nil || persistedCWD != "/tmp/local project" {
-		t.Fatalf("persisted launch directory = %q, %v", persistedCWD, err)
+	var waits bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT next_attempt_at>now()+interval '30 seconds' FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='create'`, created.ID).Scan(&waits); err != nil || !waits {
+		t.Fatalf("the server's start waits for the client's = %v, %v", waits, err)
 	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, sourceMachineID, "", userMachineID, "other-source", "other-source-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cross-machine launch directory = %v", err)
-	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, "unauthorized-user", userMachineID, "", userMachineID, "unauthorized", "unauthorized-key", "/tmp/other"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unauthorized launch directory = %v", err)
-	}
-	if _, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "invalid-cwd", "invalid-cwd-key", "relative"); !errors.Is(err, ErrTerminalSessionInvalidCWD) {
-		t.Fatalf("invalid launch directory = %v", err)
+	if _, err := service.CreateConnectedTerminalSession(ctx, "unauthorized-user", userMachineID, "", userMachineID, "unauthorized", "unauthorized-key", true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unauthorized create = %v", err)
 	}
 	terminalUUID, err := uuid.Parse(strings.TrimPrefix(created.ID, "terminal_"))
 	if err != nil || terminalUUID.Version() != 4 || terminalUUID.Variant() != uuid.RFC4122 || created.ID != "terminal_"+terminalUUID.String() {
 		t.Fatalf("invalid canonical terminal identity %q: %v", created.ID, err)
 	}
-	runtime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, sessionID: created.ID, name: "bench-run", cwd: "/tmp/local project"}
+	runtime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, sessionID: created.ID, name: "bench-run"}
 	service.controlRuntime = runtime
 	// The descriptor does not start the shell: the CLI's attach does (create-or-get), so a host that is not ready
 	// does not hold or fail the descriptor, and the create stays pending for the worker.
@@ -3144,20 +3125,20 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	if _, err := service.ConnectTerminalSession(ctx, "unauthorized-user", userMachineID, userMachineID, "cls_mc_1", created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unauthorized self connection = %v", err)
 	}
-	if !descriptor.Connectable || descriptor.Terminal.SessionID != created.ID || descriptor.Terminal.CWD != "/tmp/local project" {
-		t.Fatalf("descriptor connectable=%v status=%s reason=%s session=%v cwd=%v", descriptor.Connectable, descriptor.Status, descriptor.Reason, descriptor.Terminal.SessionID, descriptor.Terminal.CWD)
+	if !descriptor.Connectable || descriptor.Terminal.SessionID != created.ID {
+		t.Fatalf("descriptor connectable=%v status=%s reason=%s session=%v", descriptor.Connectable, descriptor.Status, descriptor.Reason, descriptor.Terminal.SessionID)
 	}
 	var applied bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND o.operation='create' AND s.runtime_state='running' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE o.id=$1 AND s.id=$2`, runtime.operationID, created.ID).Scan(&applied); err != nil || !applied {
 		t.Fatalf("durable terminal create acknowledgment = %v, %v", applied, err)
 	}
-	replay, err := service.CreateConfiguredTerminalSessionInDirectory(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", "/tmp/changed")
-	if err != nil || replay.ID != created.ID || replay.StartedIn != "/tmp/local project" {
+	replay, err := service.CreateConnectedTerminalSession(ctx, userID, userMachineID, "", userMachineID, "bench-run", "pb-mc-key", true)
+	if err != nil || replay.ID != created.ID {
 		t.Fatalf("idempotent replay = %+v, %v", replay, err)
 	}
 
 	// The console's create starts the shell on the host by itself, behind its answer; no worker iteration runs here.
-	consoleRuntime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, name: "console-run", cwd: "/Users/paperboat", ready: true}
+	consoleRuntime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, name: "console-run", ready: true}
 	service.controlRuntime = consoleRuntime
 	console, err := service.CreateConfiguredTerminalSession(ctx, userID, userMachineID, "console-run", "console-key")
 	if err != nil {
@@ -3349,7 +3330,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 	addRoute(destination, "destination-"+suffix+".example.test")
 	addRoute(host, "host-"+suffix+".example.test")
 	sessionID := "umts_transfer_" + suffix
-	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: sessionID, UserMachineID: host.id, Name: "transfer", LaunchCwd: "/home/test"}); err != nil {
+	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: sessionID, UserMachineID: host.id, Name: "transfer"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -3464,7 +3445,7 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,'session_00000000-0000-4000-8000-0000000
 		t.Fatal(err)
 	}
 	terminalSessionID := "umts_revoke_" + suffix
-	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: terminalSessionID, UserMachineID: userMachineID, Name: "bright-beacon", LaunchCwd: "/Users/paperboat"}); err != nil {
+	if _, err := store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, ID: terminalSessionID, UserMachineID: userMachineID, Name: "bright-beacon"}); err != nil {
 		t.Fatal(err)
 	}
 	service := New(store, audit.NewWriter(store), Policy{}, nil)
@@ -3783,13 +3764,13 @@ type terminalCompositionRuntime struct {
 	helperruntime.Client
 	signer                                                   *mint.Provider
 	machineID, environmentID, userID, sessionID, operationID string
-	name, cwd                                                string
+	name                                                     string
 	ready                                                    bool
 }
 
-func (r *terminalCompositionRuntime) CreateTerminal(_ context.Context, route, credential, sessionID, operationID, name, cwd string) (helperruntime.Snapshot, error) {
+func (r *terminalCompositionRuntime) CreateTerminal(_ context.Context, route, credential, sessionID, operationID, name string) (helperruntime.Snapshot, error) {
 	claims, err := r.signer.VerifyCredential(credential, "https://api.paperboat.test", "terminal_operation", time.Now().UTC())
-	if err != nil || route == "" || claims.MachineID != r.machineID || claims.EnvironmentID != r.environmentID || claims.UserID != r.userID || claims.SessionID != sessionID || claims.CLIClientSessionID != operationID || r.sessionID != "" && sessionID != r.sessionID || operationID == "" || name != r.name || cwd != r.cwd {
+	if err != nil || route == "" || claims.MachineID != r.machineID || claims.EnvironmentID != r.environmentID || claims.UserID != r.userID || claims.SessionID != sessionID || claims.CLIClientSessionID != operationID || r.sessionID != "" && sessionID != r.sessionID || operationID == "" || name != r.name {
 		return helperruntime.Snapshot{}, fmt.Errorf("terminal create binding mismatch: %w", err)
 	}
 	if r.operationID != "" && r.operationID != operationID {
@@ -3990,7 +3971,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	exec(`INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_opsend_"+suffix, "opsend-"+suffix+"@example.test")
 	exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES ($1,$2,$3,'linux','amd64','/home/test','online','occupied',false,ARRAY['terminal_host'],ARRAY['terminal_host'])`, machineID, userID, "env_opsend_"+suffix)
 	created, closing := "umts_opsend_create_"+suffix, "umts_opsend_close_"+suffix
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,launch_cwd,desired_state,runtime_state) VALUES ($1,$3,'a',$4,'/w','open','unknown'),($2,$3,'b',$4,'/w','closed','running')`, created, closing, machineID, userID)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES ($1,$3,'a',$4,'open','unknown'),($2,$3,'b',$4,'closed','running')`, created, closing, machineID, userID)
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,attempts) VALUES ($1,$3,$4,'create',2),($2,$3,$5,'close',2)`, "op_create_"+suffix, "op_close_"+suffix, machineID, created, closing)
 	old := "op_old_" + suffix
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,state,completed_at) VALUES ($1,$2,$3,'close','applied',now()-interval '8 days')`, old, machineID, closing)
@@ -4041,7 +4022,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	service.policy.TerminalOperationMaxAge = 30 * 24 * time.Hour
 	exec(`UPDATE paperboat.user_machine_terminal_session_operations SET created_at=now()-interval '31 days' WHERE id=$1`, "op_close_"+suffix)
 	young := "umts_opsend_young_" + suffix
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,launch_cwd,desired_state,runtime_state) VALUES ($1,$2,'c',$3,'/w','closed','running')`, young, machineID, userID)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES ($1,$2,'c',$3,'closed','running')`, young, machineID, userID)
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,created_at) VALUES ($1,$2,$3,'close',now()-interval '29 days')`, "op_young_"+suffix, machineID, young)
 	if err := service.processDueTerminalSessionOperations(ctx); err != nil {
 		t.Fatalf("the age sweep failed the worker: %v", err)
@@ -4090,7 +4071,7 @@ func TestTerminalOperationsOfRevokedAndDeletedMachinesEnd(t *testing.T) {
 	for name, mark := range machines {
 		machine, session := "um_opsgone_"+name+"_"+suffix, "umts_opsgone_"+name+"_"+suffix
 		exec(`INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES ($1,$2,$3,'linux','amd64','/home/test','online','occupied',false,ARRAY['terminal_host'],ARRAY['terminal_host'])`, machine, userID, "env_opsgone_"+name+"_"+suffix)
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,launch_cwd,desired_state,runtime_state) VALUES ($1,$2,'a',$3,'/w','closed','running')`, session, machine, userID)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions (id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES ($1,$2,'a',$3,'closed','running')`, session, machine, userID)
 		exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,attempts) VALUES ($1,$2,$3,'close',2600)`, "op_opsgone_"+name+"_"+suffix, machine, session)
 		if mark != "" {
 			exec(`UPDATE paperboat.user_machines SET `+mark+` WHERE id=$1`, machine)

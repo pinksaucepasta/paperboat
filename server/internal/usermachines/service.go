@@ -69,7 +69,6 @@ var (
 	ErrTerminalSessionConflict              = errors.New("user-machine terminal session name conflict")
 	ErrTerminalSessionNotClosed             = errors.New("user-machine terminal session is not closed")
 	ErrTerminalSessionInvalidName           = errors.New("invalid user-machine terminal session name")
-	ErrTerminalSessionInvalidCWD            = errors.New("invalid user-machine terminal session cwd")
 	ErrTerminalSessionIdempotency           = errors.New("terminal session idempotency key is required")
 	ErrTransferDestinationInvalid           = errors.New("transfer destination is unavailable")
 	ErrMachineCapabilityUnavailable         = errors.New("machine capability is unavailable")

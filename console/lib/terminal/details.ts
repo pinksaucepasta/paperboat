@@ -11,7 +11,8 @@ import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-termin
  */
 export type TerminalDetails = {
   title: string
-  current_directory: string
+  /** Where the shell is now, else where it started. */
+  folder: string
   foreground_process: string
   /** Missing when this account may not know who is attached. */
   participants?: HostParticipant[]
@@ -27,7 +28,7 @@ const clean = (value: unknown, max: number) =>
 export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
   return {
     title: clean(answer.title, 128),
-    current_directory: clean(answer.current_directory, 1024),
+    folder: clean(answer.current_directory, 1024) || clean(answer.started_in, 1024),
     foreground_process: clean(answer.foreground_process, 128),
     ...(Array.isArray(answer.participants) && { participants: answer.participants as HostParticipant[] }),
   }

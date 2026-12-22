@@ -94,7 +94,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	host := "identification-" + suffix + ".example.test"
 	insert(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, route, environment, host, edge)
 	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,title,runtime_state) VALUES($1,$2,$3,'my-work','/launch','stale manual title','running')`, session, machine, owner)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,'my-work','running')`, session, machine, owner)
 	var carrierReady bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, route).Scan(&carrierReady); err != nil || !carrierReady {
 		t.Fatalf("fixture carrier readiness=%t error=%v", carrierReady, err)
@@ -131,13 +131,13 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 		t.Fatal("unauthorized metadata request probed runtime")
 	}
 	item, err := service.TerminalSessionSharing(ctx, owner, session)
-	if err != nil || runtime.calls.Load() != 1 || item.Name != "my-work" || item.StartedIn != "/launch" || item.State != "running" || item.RuntimeGeneration != 1 {
+	if err != nil || runtime.calls.Load() != 1 || item.Name != "my-work" || item.State != "running" || item.RuntimeGeneration != 1 {
 		t.Fatalf("authorized session=%+v calls=%d error=%v", item, runtime.calls.Load(), err)
 	}
 	// round 21: for a few seconds after create /sharing said closed while the host had not
 	// created the session yet ("unknown"). A session the host never confirmed is not closed by that.
 	fresh := "terminal_" + uuid.NewString()
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,runtime_state) VALUES($1,$2,$3,'just-created','/launch','creating')`, fresh, machine, owner)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,'just-created','creating')`, fresh, machine, owner)
 	runtime.unknown, runtime.multiple = true, true
 	starting, err := service.TerminalSessionSharing(ctx, owner, fresh)
 	if err != nil || starting.State == "closed" || starting.RuntimeState == "closed" {
@@ -226,7 +226,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`DELETE FROM paperboat.terminal_code_access WHERE terminal_session_id=$1`, session)
 	insert(`UPDATE paperboat.runtime_carrier_attachments SET edge_node_id=$2 WHERE route_id=$1`, route, edge)
 	items, err := service.ListTerminalSessions(ctx, owner, machine)
-	if err != nil || len(items) != 1 || items[0].State != "running" || items[0].Name != "my-work" || items[0].StartedIn != "/launch" {
+	if err != nil || len(items) != 1 || items[0].State != "running" || items[0].Name != "my-work" {
 		t.Fatalf("machine list=%+v error=%v", items, err)
 	}
 
@@ -428,14 +428,14 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`UPDATE user_machine_terminal_sessions SET desired_state='open',runtime_state='running' WHERE id=$1`, session)
 	runtime.unavailable = true
 	item, err = service.TerminalSessionSharing(ctx, owner, session)
-	if err != nil || item.StartedIn != "/launch" || item.State != "unavailable" {
+	if err != nil || item.State != "unavailable" {
 		t.Fatalf("a host that did not answer: %+v error=%v", item, err)
 	}
 	// No list asks a machine: a slow host costs nothing, and its sessions run by its own fresh report only.
 	runtime.unavailable, runtime.multiple, runtime.slow = false, true, true
 	insert(`UPDATE user_machine_terminal_sessions SET last_runtime_sync_at=now() WHERE id=$1`, session)
 	for i := 0; i < 8; i++ {
-		insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,runtime_state) VALUES($1,$2,$3,$4,'/launch','running')`, fmt.Sprintf("slow_%s_%d", suffix, i), machine, owner, fmt.Sprintf("slow%d", i))
+		insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,$4,'running')`, fmt.Sprintf("slow_%s_%d", suffix, i), machine, owner, fmt.Sprintf("slow%d", i))
 	}
 	beforeCalls = runtime.calls.Load()
 	page, total, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"})
@@ -481,7 +481,7 @@ func TestPostgresTerminalDetailGrants(t *testing.T) {
 	ids := make([]string, terminaldetails.MaxSessions+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("td_%s_%02d", f.suffix, i)
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,runtime_state,runtime_generation,last_runtime_sync_at) VALUES($1,$2,$3,$4,'/work','running',1,now())`, ids[i], f.machine, f.account, fmt.Sprintf("td%02d", i))
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state,runtime_generation,last_runtime_sync_at) VALUES($1,$2,$3,$4,'running',1,now())`, ids[i], f.machine, f.account, fmt.Sprintf("td%02d", i))
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status) SELECT x,x,x||'@example.test',true,'active' FROM unnest($1::text[]) x`, []string{viewer, stranger})
 	t.Cleanup(func() {

@@ -10658,8 +10658,6 @@ export interface components {
             id: string;
             name: string;
             machine: string;
-            /** @description Launch directory; never relabeled as a current directory. */
-            started_in: string;
             /** @enum {unknown} */
             state: "running" | "closed" | "unavailable" | "closing" | "failed";
             /** Format: date-time */
@@ -10783,7 +10781,6 @@ export interface components {
                         access_session_id: string;
                     };
                     session_id: string;
-                    cwd: string;
                 };
             };
         };
@@ -11712,7 +11709,6 @@ export interface components {
                 protocol: "paperboat.terminal.v1";
                 auth: components["schemas"]["TerminalAuth"];
                 session_id: string;
-                cwd: string;
             };
             file_transfer?: components["schemas"]["FileTransfer"];
             status: string;
@@ -15303,7 +15299,6 @@ export interface components {
             id: string;
             name: string;
             machine: string;
-            started_in: string;
             is_default: boolean;
             state: string;
             /** Format: date-time */

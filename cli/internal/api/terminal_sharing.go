@@ -37,7 +37,7 @@ type TerminalSharingGrant struct {
 	Generation uint64 `json:"generation"`
 }
 
-// SharedTerminalSession is a session of the catalog. Its title, folder, program and participants come from its machine
+// SharedTerminalSession is a session of the catalog. Its title, folders, program and participants come from its machine
 // (Describe); the server does not know them.
 type SharedTerminalSession struct {
 	Title             string     `json:"title"`
@@ -77,7 +77,7 @@ type SharedTerminalSession struct {
 
 // Describe adds what the machine says about the session.
 func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
-	s.Title, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.CurrentDirectory, details.ForegroundProcess
+	s.Title, s.StartedIn, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.StartedIn, details.CurrentDirectory, details.ForegroundProcess
 	if details.Participants == nil {
 		return
 	}
@@ -89,7 +89,7 @@ func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
 
 // Describe adds what the machine says about the session.
 func (s *TerminalSession) Describe(details terminaldetails.Session) {
-	s.Title, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.CurrentDirectory, details.ForegroundProcess
+	s.Title, s.StartedIn, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.StartedIn, details.CurrentDirectory, details.ForegroundProcess
 	if details.Columns > 0 && details.Rows > 0 {
 		s.Columns, s.Rows = &details.Columns, &details.Rows
 	}

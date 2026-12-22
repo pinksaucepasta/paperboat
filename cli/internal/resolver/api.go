@@ -41,7 +41,7 @@ type userMachineSessionClient interface {
 }
 
 type userMachineCreateSessionClient interface {
-	UserMachineConnectionDescriptorWithSessionCreate(context.Context, string, string, string, string) (api.ConnectionDescriptor, api.TerminalSession, error)
+	UserMachineConnectionDescriptorWithSessionCreate(context.Context, string, string, string, bool) (api.ConnectionDescriptor, api.TerminalSession, error)
 }
 
 type target struct {
@@ -173,7 +173,6 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 			EnvironmentID: resp.Environment.ID,
 			Auth:          mapAuth(resp.Terminal.Auth),
 			SessionID:     resp.Terminal.SessionID,
-			CWD:           resp.Terminal.CWD,
 			ReplayHistory: true,
 		},
 	}
@@ -181,6 +180,9 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 		info.FileTransfer = &FileTransferTarget{Endpoint: resp.FileTransfer.Endpoint, SourceMachineID: resp.FileTransfer.SourceMachineID, DestinationMachineID: resp.FileTransfer.DestinationMachineID, InitiatingUserID: resp.FileTransfer.InitiatingUserID, Auth: mapAuth(resp.FileTransfer.Auth), Policy: resp.FileTransfer.Policy}
 	}
 	info.TerminalSession = createdSession
+	if req.CreateTerminalSession != nil {
+		info.Terminal.CWD = req.CreateTerminalSession.CWD // the machine is told, the server is not
+	}
 	outcome = "success"
 	return info, nil
 }
@@ -243,7 +245,7 @@ func (r *APIResolver) connectWithSessionCreate(ctx context.Context, target targe
 	if !ok {
 		return api.ConnectionDescriptor{}, nil, errors.New("this server client does not support create-and-connect for machines")
 	}
-	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD)
+	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD != "")
 	if err != nil {
 		return api.ConnectionDescriptor{}, nil, err
 	}
@@ -455,7 +457,7 @@ func (r *APIResolver) validateDescriptor(resp api.ConnectionDescriptor, target t
 	if resp.Terminal.Protocol != terminalprotocol.TerminalSubprotocol || strings.TrimSpace(resp.Environment.ID) == "" {
 		return api.ConnectionDescriptor{}, errors.New("server returned an invalid environment descriptor")
 	}
-	if strings.TrimSpace(resp.Environment.Root) == "" || strings.TrimSpace(resp.Terminal.SessionID) == "" || strings.TrimSpace(resp.Terminal.CWD) == "" {
+	if strings.TrimSpace(resp.Environment.Root) == "" || strings.TrimSpace(resp.Terminal.SessionID) == "" {
 		return api.ConnectionDescriptor{}, errors.New("server returned incomplete environment or terminal identity")
 	}
 	validTerminalAuth := resp.Terminal.Auth.Method == "websocket_ticket" && resp.Terminal.Auth.Ticket != "" || resp.Terminal.Auth.Method == "bearer" && resp.Terminal.Auth.Token != ""

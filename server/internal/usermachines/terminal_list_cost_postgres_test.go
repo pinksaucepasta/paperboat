@@ -37,12 +37,12 @@ func seedTerminalNoise(t *testing.T, f workspaceMachineFixture, machines, sessio
 SELECT $1||'m'||g||'_'||o,$1||'u'||g,$1||'e'||g||'_'||o,'linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'] FROM generate_series(1,$2::int) g, generate_series(1,3) o`, []any{pre, others}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
 SELECT $1||'x'||g,$2,$1||'ex'||g,'linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'] FROM generate_series(1,$3::int) g`, []any{pre, f.account, machines}},
-		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd,runtime_state)
-SELECT $1||'s'||g||'_'||o||'_'||s,$1||'m'||g||'_'||o,$1||'u'||g,'s'||s,$1||'s'||g||'_'||o||'_'||s,'/workspace','running' FROM generate_series(1,$2::int) g, generate_series(1,3) o, generate_series(1,3) s`, []any{pre, others}},
-		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd,runtime_state)
-SELECT $1||'sx'||g||'_'||s,$1||'x'||g,$2,'s'||s,$1||'sx'||g||'_'||s,'/workspace','running' FROM generate_series(1,$3::int) g, generate_series(1,2) s`, []any{pre, f.account, machines}},
-		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd,runtime_state)
-SELECT $1||'sf'||g,$3,$2,'f'||g,$1||'sf'||g,'/workspace','running' FROM generate_series(1,$4::int) g`, []any{pre, f.account, f.machine, sessions}},
+		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state)
+SELECT $1||'s'||g||'_'||o||'_'||s,$1||'m'||g||'_'||o,$1||'u'||g,'s'||s,$1||'s'||g||'_'||o||'_'||s,'running' FROM generate_series(1,$2::int) g, generate_series(1,3) o, generate_series(1,3) s`, []any{pre, others}},
+		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state)
+SELECT $1||'sx'||g||'_'||s,$1||'x'||g,$2,'s'||s,$1||'sx'||g||'_'||s,'running' FROM generate_series(1,$3::int) g, generate_series(1,2) s`, []any{pre, f.account, machines}},
+		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state)
+SELECT $1||'sf'||g,$3,$2,'f'||g,$1||'sf'||g,'running' FROM generate_series(1,$4::int) g`, []any{pre, f.account, f.machine, sessions}},
 		{`ANALYZE paperboat.user_machine_terminal_sessions`, nil},
 		{`ANALYZE paperboat.user_machines`, nil},
 	} {
@@ -68,7 +68,7 @@ func (r *delayedRuntime) Terminal(ctx context.Context, route, credential, operat
 }
 
 // CreateTerminal starts a shell after the same latency (a real create took p50 2.6 s on production).
-func (r *delayedRuntime) CreateTerminal(ctx context.Context, route, credential, session, operationID, name, cwd string) (helperruntime.Snapshot, error) {
+func (r *delayedRuntime) CreateTerminal(ctx context.Context, route, credential, session, operationID, name string) (helperruntime.Snapshot, error) {
 	r.calls.Add(1)
 	select {
 	case <-time.After(r.delay):

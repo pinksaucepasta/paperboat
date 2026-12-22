@@ -94,7 +94,7 @@ func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
 		row := map[string]any{"id": s.ID, "name": s.Name, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
-			"folder": s.StartedIn, "createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
+			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
 		}
@@ -139,7 +139,7 @@ func (c *Core) terminalsDetails(a arguments) (any, error) {
 func terminalDetailRows(details map[string]terminaldetails.Session) map[string]any {
 	rows := map[string]any{}
 	for id, d := range details {
-		row := map[string]any{"title": d.Title, "folder": d.CurrentDirectory, "running": d.ForegroundProcess}
+		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess}
 		if d.Participants != nil {
 			row["attached"] = len(*d.Participants)
 		}

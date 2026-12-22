@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,8 @@ type DispatcherConfig struct {
 	InboxPath func() (string, error)
 	// Grants verifies the signed grant inside a machine channel's terminal details request, as a native stream's credential is.
 	Grants AuthorizerFactory
+	// OpenFileLists opens sealed file lists with this machine's key, leaving out those it cannot; nil: no Inbox.
+	OpenFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
 }
 
 type Dispatcher struct {

@@ -175,7 +175,6 @@ export const startingSession = (machine: { id: string; name: string }, shell?: S
   id: shell?.id ?? "",
   name: shell?.name ?? "New terminal",
   machine: machine.id,
-  started_in: shell?.started_in ?? "",
   state: "running",
   desired_state: "open",
   runtime_state: "running",

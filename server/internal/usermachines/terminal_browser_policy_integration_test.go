@@ -64,8 +64,8 @@ VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, teamMember)
 VALUES($1,$2,'active','team-pro',2,$3,$4)`, workspace, team, now.Add(-time.Hour), now.Add(time.Hour))
 	insert(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
 VALUES($1,$2,$3,'browser-policy-host','linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'])`, machine, owner, "env_"+suffix)
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state)
-VALUES($1,$2,$3,'shared','/workspace','open','running'),($4,$2,$3,'other','/workspace','open','running')`, session, machine, owner, otherSession)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state)
+VALUES($1,$2,$3,'shared','open','running'),($4,$2,$3,'other','open','running')`, session, machine, owner, otherSession)
 	insert(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,terminal_process_generation)
 VALUES($1,'terminal_session',$2,$3,1)`, team, session, owner)
 
@@ -83,8 +83,8 @@ VALUES($1,'terminal_session',$2,$3,1)`, team, session, owner)
 	// machine's account, not the shell owner's (a member's console terminal never attached).
 	insert(`INSERT INTO paperboat.user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
 VALUES($1,$2,$3,$4,'team-host','linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'])`, teamMachine, owner, team, "env_team_"+suffix)
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state)
-VALUES($1,$2,$3,$4,'member','/workspace','open','running')`, teamSession, teamMachine, teamMember, team)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state)
+VALUES($1,$2,$3,$4,'member','open','running')`, teamSession, teamMachine, teamMember, team)
 	if decision, err := service.ResolveTerminalBrowserRole(ctx, teamMember, teamSession); err != nil || decision.Role != TerminalBrowserRoleOwner ||
 		decision.OwnerAccountID != teamMember || decision.MachineAccountID != owner || decision.WorkspaceID != team {
 		t.Fatalf("member shell on team machine decision=%+v err=%v", decision, err)

@@ -99,9 +99,10 @@ func (s *terminalOutputStream) participantsEvent() error {
 		SessionID         string                `json:"session_id"`
 		Participants      []session.Participant `json:"participants"`
 		Title             string                `json:"title"`
+		StartedIn         string                `json:"started_in"`
 		CurrentDirectory  string                `json:"current_directory"`
 		ForegroundProcess string                `json:"foreground_process"`
-	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess})
+	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess})
 	if err != nil {
 		return err
 	}

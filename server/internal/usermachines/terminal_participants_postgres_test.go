@@ -37,7 +37,7 @@ func TestOnlyTheOwnerIsToldWhoMayBeAttachedOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, mate)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'participants','linux','amd64','/workspace','online','occupied')`, machine, owner)
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account) VALUES($1,$2,'shared','/workspace',$3)`, session, machine, owner)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'shared',$3)`, session, machine, owner)
 	exec(`INSERT INTO paperboat.terminal_code_access(terminal_session_id,generation,enabled,code_hash,role,expires_at) VALUES($1,1,true,decode(repeat('ab',32),'hex'),'viewer',now()+interval '1 hour')`, session)
 	exec(`INSERT INTO paperboat.terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,decode(repeat('cd',32),'hex'),$2,1,'Guesty',now()+interval '1 hour')`, guest, session)
 	for i, account := range []string{mate, outsider} { // both opened it in a browser; an unused ticket admits nobody
@@ -101,7 +101,7 @@ func TestOwnerRemovesAGuestWhoJoinedWithTheCodeOnPostgres(t *testing.T) {
 		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status) VALUES($1,$1,$2,true,'active')`, id, id+"@example.test")
 	}
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'guestrm','linux','amd64','/workspace','online','occupied')`, machine, owner)
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account) VALUES($1,$2,'shared','/workspace',$3)`, session, machine, owner)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'shared',$3)`, session, machine, owner)
 	exec(`INSERT INTO paperboat.terminal_code_access(terminal_session_id,generation,enabled,code_hash,role,expires_at) VALUES($1,1,true,decode(repeat('ab',32),'hex'),'viewer',now()+interval '1 hour')`, session)
 	for _, id := range []string{guest, kept} {
 		exec(`INSERT INTO paperboat.terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,decode(md5($1)||md5($1),'hex'),$2,1,'Guesty',now()+interval '1 hour')`, id, session)

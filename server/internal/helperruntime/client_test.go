@@ -145,7 +145,7 @@ func TestCreateTerminalUsesExactSessionAndAcceptsReplay(t *testing.T) {
 		_ = writeFrame(request.Context(), connection, frame{Type: "response", RequestID: operation.RequestID, Version: protocolVersion, Payload: payload})
 	}))
 	defer server.Close()
-	observed, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work", "/home/user")
+	observed, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work")
 	if err != nil || observed.ID != "umts_1" || observed.Generation != 2 {
 		t.Fatalf("created=%#v err=%v", observed, err)
 	}
@@ -163,7 +163,7 @@ func TestCreateTerminalUsesExactSessionAndAcceptsReplay(t *testing.T) {
 		Environment      map[string]string `json:"environment"`
 		ExistingSnapshot bool              `json:"existing_snapshot"`
 	}
-	if decodeResponse(operation.Payload, &input) != nil || input.Action != "create" || input.SessionID != "umts_1" || input.Name != "work" || input.CWD != "/home/user" || input.Columns != 80 || input.Rows != 24 || input.Environment["COLORTERM"] != "truecolor" || !input.ExistingSnapshot {
+	if decodeResponse(operation.Payload, &input) != nil || input.Action != "create" || input.SessionID != "umts_1" || input.Name != "work" || input.CWD != "" || input.Columns != 80 || input.Rows != 24 || input.Environment["COLORTERM"] != "truecolor" || !input.ExistingSnapshot {
 		t.Fatalf("create request=%#v", input)
 	}
 }
@@ -195,7 +195,7 @@ func TestTerminalOperationPipelinesHelloAndRequest(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	observed, err := (Client{HTTPClient: server.Client()}).CreateTerminal(ctx, server.URL, "signed-operation", "umts_1", "umtso_1", "work", "/home/user")
+	observed, err := (Client{HTTPClient: server.Client()}).CreateTerminal(ctx, server.URL, "signed-operation", "umts_1", "umtso_1", "work")
 	if err != nil || observed.ID != "umts_1" || observed.Generation != 2 {
 		t.Fatalf("created=%#v err=%v", observed, err)
 	}
@@ -280,7 +280,7 @@ func TestCreateTerminalPreservesRemoteErrnoWithoutLocalInterpretation(t *testing
 				_ = writeFrame(r.Context(), connection, frame{Type: "error", RequestID: operation.RequestID, Version: protocolVersion, Payload: payload})
 			}))
 			defer server.Close()
-			_, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work", "/home/user")
+			_, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work")
 			if err == nil {
 				t.Fatal("remote creation failure returned success")
 			}
@@ -337,7 +337,7 @@ func TestCreateTerminalAcceptsLaunchWarnings(t *testing.T) {
 		_ = writeFrame(request.Context(), connection, frame{Type: "response", RequestID: operation.RequestID, Version: protocolVersion, Payload: payload})
 	}))
 	defer server.Close()
-	created, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work", "/home/user")
+	created, err := (Client{HTTPClient: server.Client()}).CreateTerminal(context.Background(), server.URL, "signed-operation", "umts_1", "umtso_1", "work")
 	if err != nil || created.ID != "umts_1" || created.State != "running" {
 		t.Fatalf("created=%#v err=%v", created, err)
 	}

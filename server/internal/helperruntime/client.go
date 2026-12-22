@@ -122,8 +122,8 @@ func decodeSnapshot(raw json.RawMessage, sessionID string) (Snapshot, error) {
 
 // CreateTerminal starts the exact server-owned session on its enrolled host.
 // The host's create-or-get response makes worker retries safe after a lost ACK.
-func (c Client) CreateTerminal(ctx context.Context, route, credential, sessionID, operationID, name, cwd string) (Snapshot, error) {
-	return c.terminal(ctx, route, credential, "create", sessionID, operationID, map[string]any{"action": "create", "session_id": sessionID, "name": name, "cwd": cwd, "columns": 80, "rows": 24, "environment": map[string]string{"COLORTERM": "truecolor"}, "existing_snapshot": true})
+func (c Client) CreateTerminal(ctx context.Context, route, credential, sessionID, operationID, name string) (Snapshot, error) {
+	return c.terminal(ctx, route, credential, "create", sessionID, operationID, map[string]any{"action": "create", "session_id": sessionID, "name": name, "columns": 80, "rows": 24, "environment": map[string]string{"COLORTERM": "truecolor"}, "existing_snapshot": true})
 }
 
 func (c Client) terminal(ctx context.Context, route, credential, action, sessionID, operationID string, requestPayload map[string]any) (Snapshot, error) {

@@ -393,7 +393,6 @@ function Row({
   const away = open && session.state === "unavailable"
   const offline = session.target.status === "offline"
   const asking = open && !away && details === undefined
-  const folder = (!away && details?.current_directory) || session.started_in
   // What's running: the app's own window title, or the foreground program.
   const activity = details?.title || details?.foreground_process
   const href = `/terminals/${encodeURIComponent(session.id)}`
@@ -484,7 +483,7 @@ function Row({
         </td>
       )}
       <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-        {asking ? <Skeleton className="h-2.5 w-28" /> : folder}
+        {asking ? <Skeleton className="h-2.5 w-28" /> : !away && details?.folder}
       </td>
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {open ? (

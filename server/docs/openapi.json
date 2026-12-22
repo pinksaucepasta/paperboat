@@ -1472,7 +1472,6 @@
           "id",
           "name",
           "machine",
-          "started_in",
           "state",
           "target",
           "owner_account",
@@ -1492,10 +1491,6 @@
           },
           "machine": {
             "type": "string"
-          },
-          "started_in": {
-            "type": "string",
-            "description": "Launch directory; never relabeled as a current directory."
           },
           "state": {
             "enum": [
@@ -1880,8 +1875,7 @@
                 "required": [
                   "protocol",
                   "auth",
-                  "session_id",
-                  "cwd"
+                  "session_id"
                 ],
                 "properties": {
                   "protocol": {
@@ -1924,9 +1918,6 @@
                     }
                   },
                   "session_id": {
-                    "type": "string"
-                  },
-                  "cwd": {
                     "type": "string"
                   }
                 }
@@ -5767,8 +5758,7 @@
             "required": [
               "protocol",
               "auth",
-              "session_id",
-              "cwd"
+              "session_id"
             ],
             "properties": {
               "protocol": {
@@ -5778,10 +5768,6 @@
                 "$ref": "#/components/schemas/TerminalAuth"
               },
               "session_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "cwd": {
                 "type": "string",
                 "minLength": 1
               }
@@ -19270,9 +19256,6 @@
           "machine": {
             "type": "string"
           },
-          "started_in": {
-            "type": "string"
-          },
           "is_default": {
             "type": "boolean"
           },
@@ -19300,7 +19283,6 @@
           "id",
           "name",
           "machine",
-          "started_in",
           "is_default",
           "state",
           "created_at",

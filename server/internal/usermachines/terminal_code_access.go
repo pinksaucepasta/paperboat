@@ -302,13 +302,12 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	out.Target = SharedTerminalTarget{Kind: "machine", ID: decision.MachineID, MachineID: decision.MachineID, EnvironmentID: decision.EnvironmentID}
 	out.Sharing.RecentOutputWarning = terminalRecentOutputWarning
 	out.Sharing.Grants = []SharedTerminalGrant{}
-	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias,t.launch_cwd FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name, &out.StartedIn)
+	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name)
 	if err != nil {
 		return SharedTerminalSession{}, err
 	}
 	out.RuntimeState = out.State
 	out.Machine = terminaldetails.Text(out.Target.Name, 128)
-	out.StartedIn = terminaldetails.Text(out.StartedIn, 1024)
 	current, err := s.resolveTerminalBrowserDecision(ctx, decision)
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound

@@ -719,7 +719,7 @@ func TestUserMachineConnectionDescriptorDecodesCanonicalDescriptor(t *testing.T)
 		writeData(w, http.StatusOK, map[string]any{
 			"schema": ConnectionSchemaV1, "issuer": "https://api.paperboat.test", "connectable": true, "expires_at": expires,
 			"environment":   map[string]any{"id": "env_1", "kind": "machine", "resource_id": "um_1", "state": "ready", "root": "/workspace"},
-			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "session_id": "session_1", "cwd": "/workspace"},
+			"terminal":      map[string]any{"protocol": "paperboat.terminal.v1", "session_id": "session_1"},
 			"file_transfer": map[string]any{"endpoint": "https://edge.paperboat.test/v1/file-transfers"},
 		})
 	}))

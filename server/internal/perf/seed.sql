@@ -138,9 +138,9 @@ SELECT pg_temp.pid('event', i), 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0
 FROM generate_series(1, 200000) i;
 
 -- Terminal sessions: 50k (most closed), 10 open per machine for the first 1100 machines.
-INSERT INTO user_machine_terminal_sessions(id, user_machine_id, name, launch_cwd, desired_state, runtime_state,
+INSERT INTO user_machine_terminal_sessions(id, user_machine_id, name, desired_state, runtime_state,
   last_activity_at, owner_account, owner_team_id, created_at, updated_at, closed_at, deleted_at)
-SELECT pg_temp.pid('terminal', i), pg_temp.pid('machine', 1 + i % 5000), 's' || i, '/home/perf',
+SELECT pg_temp.pid('terminal', i), pg_temp.pid('machine', 1 + i % 5000), 's' || i,
        CASE WHEN i <= 11000 THEN 'open' ELSE 'closed' END, CASE WHEN i <= 11000 THEN 'running' ELSE 'exited' END,
        now() - ((i % 1000) || ' minutes')::interval, p.owner, p.team,
        now() - ((i % 90) || ' days')::interval, now(), CASE WHEN i > 11000 THEN now() - ((i % 90) || ' days')::interval END,

@@ -551,6 +551,7 @@ type BrowserTerminalTicket struct {
 	InspectorCredentialID  sql.NullString
 	EdgeAttachmentID       sql.NullString
 	RecordingID            sql.NullString
+	MachineID              sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -3848,7 +3849,6 @@ type UserMachineTerminalSession struct {
 	Name                         string
 	IdempotencyKey               sql.NullString
 	IsDefault                    bool
-	LaunchCwd                    string
 	DesiredState                 string
 	RuntimeState                 string
 	LastActivityAt               sql.NullTime
@@ -3860,12 +3860,10 @@ type UserMachineTerminalSession struct {
 	UpdatedAt                    time.Time
 	TransferDestinationMachineID sql.NullString
 	OwnerAccount                 string
-	Title                        sql.NullString
 	ClosedAt                     sql.NullTime
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
-	RuntimeParticipants          []byte
 }
 
 type UserMachineTerminalSessionOperation struct {

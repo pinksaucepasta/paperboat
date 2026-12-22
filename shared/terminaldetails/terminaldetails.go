@@ -67,7 +67,8 @@ func (a Answer) Of(sessions []string) map[string]Session {
 		if !slices.Contains(sessions, one.SessionID) {
 			continue
 		}
-		one.Title, one.CurrentDirectory, one.ForegroundProcess = Text(one.Title, 128), Text(one.CurrentDirectory, 1024), Text(one.ForegroundProcess, 128)
+		one.Title, one.ForegroundProcess = Text(one.Title, 128), Text(one.ForegroundProcess, 128)
+		one.StartedIn, one.CurrentDirectory = Text(one.StartedIn, 1024), Text(one.CurrentDirectory, 1024)
 		out[one.SessionID] = one
 	}
 	return out
@@ -86,9 +87,11 @@ func Text(value string, maximum int) string {
 }
 
 type Session struct {
-	SessionID         string `json:"session_id"`
-	State             string `json:"state"`
-	Title             string `json:"title,omitempty"`
+	SessionID string `json:"session_id"`
+	State     string `json:"state"`
+	Title     string `json:"title,omitempty"`
+	// StartedIn is the folder the shell started in, CurrentDirectory where it is now, when the machine can tell.
+	StartedIn         string `json:"started_in,omitempty"`
 	CurrentDirectory  string `json:"current_directory,omitempty"`
 	ForegroundProcess string `json:"foreground_process,omitempty"`
 	Columns           int    `json:"columns,omitempty"`

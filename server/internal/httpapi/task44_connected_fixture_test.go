@@ -162,7 +162,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	sql(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+source, member.id)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,ARRAY['terminal_host','file_receive'],ARRAY['terminal_host','file_receive'])`, machine, owner.id, environment)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, source, member.id, "env_"+source)
-	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,launch_cwd,runtime_state) VALUES($1,$2,'task44-shared',$3,'/workspace','running')`, terminal, machine, owner.id)
+	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'task44-shared',$3,'running')`, terminal, machine, owner.id)
 	call := func(who actor, method, path string, body, out any, want int) {
 		t.Helper()
 		raw, e := json.Marshal(body)

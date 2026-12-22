@@ -35,8 +35,8 @@ func TestTerminalSessionsCarryTheirOwnerTeamPostgres(t *testing.T) {
 	insert(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	insert(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities,owner_team_id)
 VALUES($1,$2,$3,'owner-team-host','linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'],$4)`, machine, owner, "env_"+suffix, team)
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state)
-VALUES($1,$2,$3,$4,'in-team','/workspace','open','running'),($5,$2,$3,NULL,'personal','/workspace','open','running')`, teamSession, machine, owner, team, personalSession)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state)
+VALUES($1,$2,$3,$4,'in-team','open','running'),($5,$2,$3,NULL,'personal','open','running')`, teamSession, machine, owner, team, personalSession)
 
 	catalog, err := New(store, nil, Policy{}, nil).TerminalSessionCatalog(ctx, owner)
 	if err != nil {

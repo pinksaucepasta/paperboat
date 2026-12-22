@@ -26,7 +26,7 @@ test("each machine's answer is passed on as it comes; a silent machine's termina
     },
   })
   await new Promise((resolve) => setTimeout(resolve, 5))
-  expect(heard).toEqual([{ t1: { title: "on m1", current_directory: "", foreground_process: "", participants: [] } }])
+  expect(heard).toEqual([{ t1: { title: "on m1", folder: "", foreground_process: "", participants: [] } }])
   slow()
   await reading
   expect(heard.slice(1).map((told) => Object.keys(told))).toEqual([["t3"], ["t2"]])
@@ -45,6 +45,8 @@ test("a refused question leaves every row without details instead of loading for
 })
 
 test("a program cannot reorder or flood a row with its title", () => {
+  expect(detailsOf({ current_directory: "/srv", started_in: "/home" }).folder).toBe("/srv")
+  expect(detailsOf({ started_in: "/home" }).folder).toBe("/home")
   const { title, participants } = detailsOf({ title: "a\u202eb\u0007c" + "x".repeat(500), participants: null })
   expect(title).toBe("abc" + "x".repeat(125))
   expect(participants).toBeUndefined()

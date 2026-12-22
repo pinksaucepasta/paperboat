@@ -116,7 +116,7 @@ func terminalOrphanFixture(t *testing.T, store *db.DB) (*Service, *hostWithSessi
 // insertOrphanSession adds a live session the server has never confirmed, created at the given age.
 func insertOrphanSession(t *testing.T, store *db.DB, id, owner, machine, name string, age time.Duration) {
 	t.Helper()
-	if _, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state,created_at,updated_at) VALUES($1,$2,$3,$4,'/launch','open','running',now()-$5::interval,now()-$5::interval)`, id, machine, owner, name, fmt.Sprintf("%d seconds", int(age.Seconds()))); err != nil {
+	if _, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state,created_at,updated_at) VALUES($1,$2,$3,$4,'open','running',now()-$5::interval,now()-$5::interval)`, id, machine, owner, name, fmt.Sprintf("%d seconds", int(age.Seconds()))); err != nil {
 		t.Fatal(err)
 	}
 }

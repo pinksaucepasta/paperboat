@@ -455,7 +455,7 @@ function StatusLine({
   const place =
     title ||
     details?.title ||
-    [details?.current_directory || session.started_in, details?.foreground_process].filter(Boolean).join(" · ")
+    [details?.folder, details?.foreground_process].filter(Boolean).join(" · ")
   return (
     <div
       className="flex h-7 shrink-0 items-center gap-3 border-t px-3 font-mono text-[11px]"

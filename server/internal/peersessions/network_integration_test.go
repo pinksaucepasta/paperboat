@@ -407,7 +407,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	sharedTerminalID := "umts_network_shared_" + suffix
-	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: sharedTerminalID, UserMachineID: machineID, OwnerAccount: sharedUser, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "shared-shell", LaunchCwd: "/workspace"}); err != nil {
+	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: sharedTerminalID, UserMachineID: machineID, OwnerAccount: sharedUser, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "shared-shell"}); err != nil {
 		t.Fatal(err)
 	}
 	refreshRuntimeCarrier()
@@ -416,7 +416,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatalf("shared terminal connectable=%v status=%q reason=%q err=%v", terminalDescriptor.Connectable, terminalDescriptor.Status, terminalDescriptor.Reason, err)
 	}
 	ownerSharedTerminalID := "umts_network_owner_shared_" + suffix
-	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: ownerSharedTerminalID, UserMachineID: machineID, OwnerAccount: userID, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "owner-shared-shell", LaunchCwd: "/workspace"}); err != nil {
+	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: ownerSharedTerminalID, UserMachineID: machineID, OwnerAccount: userID, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "owner-shared-shell"}); err != nil {
 		t.Fatal(err)
 	}
 	refreshRuntimeCarrier()

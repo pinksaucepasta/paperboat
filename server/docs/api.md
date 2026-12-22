@@ -143,14 +143,11 @@ retained names across the owner’s machines. Names and opaque session IDs are s
 identifiers. 
 `POST /v1/machines/{machine_id}/connection-descriptor` accepts
 `source_machine_id` plus either `terminal_session_id` or
-`create_session: {name, idempotency_key, cwd?}`. Create-and-connect returns the
-created durable session and descriptor together. Optional `cwd` is a canonical
-absolute target-platform path of at most 1024 UTF-8 bytes; explicit CWD requires
-an owned source machine matching the target. Omission uses the enrolled workspace
-root. Replay returns the original session and directory, even if the retry supplies
-another directory. Invalid paths return `400 invalid_terminal_session_cwd` before
-creation. The host validates directory existence at launch and never substitutes
-another directory on failure. Authorized source and target may be the same enrolled
+`create_session: {name, idempotency_key, client_starts?}`. Create-and-connect returns the
+created durable session and descriptor together. The server never learns the folder: with
+`client_starts` the client starts the shell itself in the folder it chose, and the server's own
+start waits a minute. Without it the shell starts in the machine's workspace root. The host
+validates directory existence at launch and never substitutes another directory on failure. Authorized source and target may be the same enrolled
 machine; normal CLI authentication and exact resource authorization still apply.
 
 `GET /v1/machines/{machine_id}/connection-readiness` accepts the same optional
@@ -180,26 +177,14 @@ Owner terminal inventories count and select durable records in one database snap
 so concurrent creation or deletion cannot produce contradictory pagination. Live runtime
 metadata is fetched afterward and may be unavailable without hiding the selected record.
 
-Session list records contain `id`, editable `name`, automatic application `title`, terminal-host `machine`,
-stable launch directory `started_in`, `state`, nullable `attached_count`, terminal-I/O-only
+Session list records contain `id`, editable `name`, terminal-host `machine`, `state`,
 `last_active_at`, `created_at`, `updated_at`, and optional `expires_at`. Open sessions omit
 `expires_at`; once a non-default close is confirmed, it is 30 days after that close. Expired
-closed rows are hidden, their server metadata is scrubbed, and a host record-deletion
-operation is queued in bounded worker batches. The operation remains pending while the host
-is offline. State is
-`attached` or `detached` after a successful live observation, `running` when the host reported
-the process alive but no live look was taken, `closed` for an ended process, and `unavailable`
-when live metadata cannot be established; unavailable data is never guessed.
-
-`title` comes from the running application's OSC 0/2 output. Optional `foreground_process`
-provides a process-name fallback when the application has not supplied a title. Optional
-`current_directory` is a live host observation, never the launch directory relabeled.
-The dashboard shows the editable name first, activity second, and the live directory;
-when live directory observation is unavailable it explicitly says `Started in` instead.
-These fields are not persisted as user-authored metadata. Missing/offline observations
-return an empty title and omit the live directory/process. Display metadata strips control
-and bidirectional-control characters and bounds title/process to 128 characters and paths
-to 1024. The same fields and authorization rules apply to the shared-session catalog.
+closed rows are hidden and a host record-deletion operation is queued in bounded worker batches.
+The operation remains pending while the host is offline. State is `running` when the host reported
+the process alive, `closed` for an ended process, and `unavailable` when its machine does not
+report it. The title, the folders, the foreground program and who is attached are not here: see
+`POST /v1/terminal-sessions/details`.
 
 Recent replay output is persisted and byte-bounded by the paired CLI host while a terminal runs.
 The updated host clears that output when the process closes or exits, and on recovery of an

@@ -46,7 +46,7 @@ func TestBrowserTerminalTicketIsSingleUseAndSessionBoundPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'browser-ticket-host','linux','amd64','/workspace','offline','released')`, machineID, userID, "env_btt_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,launch_cwd,owner_account) VALUES ($1,$2,'test','/workspace',$3)`, terminalID, machineID, userID); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,owner_account) VALUES ($1,$2,'test',$3)`, terminalID, machineID, userID); err != nil {
 		t.Fatal(err)
 	}
 	tickets := TicketStore{DB: store}
@@ -237,7 +237,7 @@ func TestEdgeTicketResumesItsAttachmentAndIsKeptWhileAttachedPostgres(t *testing
 	defer store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	exec(`INSERT INTO sessions (id,user_id,session_hash,csrf_hash,expires_at) VALUES ($1,$2,$1||'_s',$1||'_c',now()+interval '1 hour')`, session, user)
 	exec(`INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'btr','linux','amd64','/w','offline','released')`, machine, user)
-	exec(`INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,launch_cwd,owner_account) VALUES ($1,$2,'t','/w',$3)`, terminal, machine, user)
+	exec(`INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,owner_account) VALUES ($1,$2,'t',$3)`, terminal, machine, user)
 	tickets := TicketStore{DB: store}
 	issue := func() Ticket {
 		t.Helper()

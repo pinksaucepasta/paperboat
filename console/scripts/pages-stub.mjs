@@ -192,7 +192,6 @@ const terminal = (id, name, over = {}) => {
     id: `term_${id}`,
     name,
     machine: machineId,
-    started_in: "/home/ana",
     state: "running",
     role: "owner",
     can_manage: true,

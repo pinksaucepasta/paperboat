@@ -79,7 +79,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		if team != "" {
 			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, id["machine"], account)
 		}
-		exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,runtime_state) VALUES($1,$2,$3,nullif($4,''),$5,'/w','running')`, id["terminal"], id["machine"], account, team, name)
+		exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,runtime_state) VALUES($1,$2,$3,nullif($4,''),$5,'running')`, id["terminal"], id["machine"], account, team, name)
 		exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline,owner_team_id)
  VALUES($1,$2,$3,$3,$4,'owner_session_'||$1,'foreground','http','127.0.0.1:3000','private',now()+interval '10 minutes',nullif($5,''))`, id["preview"], "https://"+name+".preview.example.test", account, id["machine"], team)
 		exec(`INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$3,'private',$4,$5,$6,$2,nullif($7,''))`,

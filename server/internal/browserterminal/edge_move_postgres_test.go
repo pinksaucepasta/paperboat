@@ -94,7 +94,7 @@ func TestHeldBrowserTerminalSurvivesItsRouteMovingEdgesPostgres(t *testing.T) {
 VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRAY['http3','http2']::text[],0,now(),now()+interval '1 hour',$4,7272,7273,$5,'fixture certificate',$4,now())`,
 			node, epochs[node], "region-"+string(rune('a'+i)), "edge-"+string(rune('a'+i))+".example.test", "sha256:"+strings.Repeat(string(rune('1'+i)), 64))
 	}
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,'held','/workspace','open','running')`, session, machine, account)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,'held','open','running')`, session, machine, account)
 
 	// The worker attaches its carriers; both edges observe them; the route is applied to the active one.
 	carriers := &runtimeattachment.Service{DB: database}

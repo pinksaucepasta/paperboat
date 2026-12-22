@@ -103,7 +103,7 @@ collect:
 }
 
 func terminalDetailsOf(snapshot session.Snapshot, people bool) *terminaldetails.Session {
-	out := &terminaldetails.Session{SessionID: snapshot.ID, State: string(snapshot.State), Title: snapshot.Title, CurrentDirectory: snapshot.CurrentDirectory,
+	out := &terminaldetails.Session{SessionID: snapshot.ID, State: string(snapshot.State), Title: snapshot.Title, StartedIn: snapshot.CWD, CurrentDirectory: snapshot.CurrentDirectory,
 		ForegroundProcess: snapshot.ForegroundProcess, Columns: int(snapshot.Dimensions.Columns), Rows: int(snapshot.Dimensions.Rows)}
 	if people {
 		attached := make([]terminaldetails.Participant, 0, len(snapshot.Participants))

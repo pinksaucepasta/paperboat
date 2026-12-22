@@ -80,7 +80,7 @@ func (s *Service) AdoptOfflineTerminalSession(ctx context.Context, userID, userM
 			if err != nil {
 				return err
 			}
-			created, err := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: sessionID, UserMachineID: userMachineID, Name: name, LaunchCwd: machine.WorkspaceRoot})
+			created, err := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: sessionID, UserMachineID: userMachineID, Name: name})
 			if err != nil {
 				return err
 			}

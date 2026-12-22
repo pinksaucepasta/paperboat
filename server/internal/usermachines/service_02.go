@@ -591,7 +591,6 @@ type TerminalSession struct {
 	ID           string     `json:"id"`
 	Name         string     `json:"name"`
 	Machine      string     `json:"machine"`
-	StartedIn    string     `json:"started_in"`
 	IsDefault    bool       `json:"is_default"`
 	State        string     `json:"state"`
 	LastActiveAt *time.Time `json:"last_active_at,omitempty"`

@@ -244,7 +244,6 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
-	var cwd string
 	if decision.TargetKind != "machine" {
 		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
@@ -258,7 +257,6 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if session.DesiredState != "open" || terminalSessionRuntimeClosed(session.RuntimeState) {
 		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
-	cwd = session.LaunchCwd
 	accessID, jti := newID("session"), newID("token")
 	scope := "terminal:view"
 	if decision.Role == "interactive" {
@@ -278,7 +276,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	// A session grant is the complete authority: it never advertises file or preview access,
 	// and the CLI refuses a shared descriptor that claims more than the terminal.
 	response.Capabilities = []string{terminalprotocol.CapabilityTerminal}
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID, CWD: cwd,
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID,
 		Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expires, Scopes: []string{scope}, AccessSessionID: accessID}}
 	return response, nil
 }
@@ -425,7 +423,7 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, Auth: *credentials.TerminalAuth}
 	if credentials.FileTransferAuth != nil {
 		// Like a native send, the endpoint only names the destination machine (Taildrop model, FileTransferDescriptor).
 		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint("https://" + row.ID), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}
