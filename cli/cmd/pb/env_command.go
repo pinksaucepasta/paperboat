@@ -200,7 +200,7 @@ const environmentPlacesGuide = "A variable is set for one of these:\n" +
 	"  one machine          pb env set <name> --machine <machine>\n" +
 	"  everyone in a team   pb env set <name> --team\n" +
 	environmentPrecedence + " pb env list --machine <machine> shows which one a machine uses.\n\n" +
-	"Values are encrypted on this computer; Paperboat can't read them. A vault (pb env vault) is a separate set of " +
+	"Values are encrypted on this computer; Paperboat stores only the encrypted form. A vault (pb env vault) is a separate set of " +
 	"variables for machines made from a recipe."
 
 func environmentVariablesCobraCommand() *cobra.Command {

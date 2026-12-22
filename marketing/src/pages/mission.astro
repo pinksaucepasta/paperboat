@@ -27,8 +27,8 @@ const costs = [
     body: "Company VPNs that take over all traffic and address ranges that overlap both get in the way of a second adapter.",
   },
   {
-    title: "Agent sandboxes can't run it",
-    body: "Sandboxes for AI agents, containers and CI jobs rarely get NET_ADMIN or /dev/net/tun, and a TUN client can't start without them.",
+    title: "Agent sandboxes rarely allow it",
+    body: "Sandboxes for AI agents, containers and CI jobs rarely get NET_ADMIN or /dev/net/tun, and a TUN device needs both. Tailscale and NetBird have a mode without one, where each program has to use a proxy to reach your other machines.",
     source: sources.docker,
   },
 ]
@@ -40,7 +40,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
   { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
-  { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.docker },
+  { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes, often with a proxy for each program", us: "Yes, with the same local addresses as anywhere else", status: "yes", source: sources.docker },
   { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
   { what: "Reach other hosts on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Publish a host or a whole subnet; pb isn't needed on them", status: "yes" },
   { what: "Send internet traffic out through a machine", tun: "Yes, from every app", space: "Yes, from apps that use a proxy", us: "Browsers, and apps that use the system proxy or SOCKS5", status: "yes" },

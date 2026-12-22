@@ -74,7 +74,7 @@ func recipeCreateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "create -f <file>", Short: "Create a recipe from a file and print its token once", Long: `Create a recipe from a .jsonc file (JSON with comments); its name is the file's base name (ci.jsonc
 makes ci). The file is checked on this computer first, with file:line:col errors.
 The token is made here and printed once: save it as the secret PB_RECIPE. Paperboat
-stores only a hash of it and can never read the ENV vaults the recipe reads.`, Example: "  pb recipe create -f ci.jsonc\n  pb recipe create -f ci.jsonc --workspace acme", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+stores only a hash of it, and holds no key to the ENV vaults the recipe reads.`, Example: "  pb recipe create -f ci.jsonc\n  pb recipe create -f ci.jsonc --workspace acme", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		path, err := recipeFileFlag(command)
 		if err != nil {
 			return err
@@ -145,7 +145,7 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 		row("Reach", strings.Join(reach.Allow, ", ")+" on "+strings.Join(reach.Dst, ", ")+ports)
 	}
 	if vaults := r.Vaults(); len(vaults) > 0 {
-		row("ENV", strings.Join(vaults, ", ")+" (key wrapped on this computer; Paperboat cannot read it)")
+		row("ENV", strings.Join(vaults, ", ")+" (key wrapped on this computer; Paperboat stores only the wrapped key)")
 	}
 	if r.Config != nil {
 		row("Config", "pulled from repository "+r.Config.Repository)

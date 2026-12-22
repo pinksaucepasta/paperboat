@@ -171,7 +171,8 @@ export const tailscale: Product = {
     private_network: ["Yes, peer-to-peer, with subnet routers", "pricing"],
     private_names: ["An HTTPS name per device, through Serve", "serve"],
     no_client: ["No, each device runs the Tailscale app", "download"],
-    containers: ["Yes by default, but other apps need a proxy to reach peers", "userspace"],
+    // 1.107: cmd/containerboot/settings.go:111 (TS_USERSPACE defaults to true) and 259-272 (what it then refuses)
+    containers: ["Yes; without a TUN device, programs reach peers through a SOCKS5 or HTTP proxy", "userspace"],
     setup_one_line: ["Auth keys join devices; the rest is yours", "keys"],
     encryption_native: ["End to end with WireGuard", "ssh"],
     encryption_public: ["TLS ends on your device", "funnel"],

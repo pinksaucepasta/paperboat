@@ -3617,7 +3617,7 @@ export interface paths {
         };
         /** Retrieve an active endpoint certificate */
         get: operations["get_v1_endpoint_certificate"];
-        /** Register an account-root-signed endpoint certificate */
+        /** Register an endpoint certificate */
         put: operations["put_v1_endpoint_certificate"];
         post?: never;
         /** Revoke an endpoint certificate */

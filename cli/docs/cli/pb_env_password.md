@@ -8,7 +8,7 @@ Change the password that unlocks your variables
 
 Your variables must be unlocked on this machine. The recovery code keeps working, and other machines ask for the new password the next time you unlock there.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

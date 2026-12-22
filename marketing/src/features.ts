@@ -91,7 +91,7 @@ export const features: Feature[] = [
     slug: "env",
     icon: "vault",
     name: "ENV",
-    line: "Secrets on every machine, encrypted so only you can read them.",
+    line: "Secrets on every machine, encrypted before they leave yours.",
     command: "pb env run -- npm test",
     group: "Set up and share",
   },
