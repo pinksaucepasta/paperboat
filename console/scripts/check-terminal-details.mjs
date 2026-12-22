@@ -13,9 +13,9 @@ if (out) mkdirSync(out, { recursive: true })
 const person = (account_id, role) => ({ attachment_id: `at_${account_id}`, account_id, client_id: "c", role, connected_at: new Date().toISOString() })
 const terminals = {
   m1: { term_1: { title: "vim main.go", current_directory: "/home/ana/src/api", foreground_process: "vim", participants: [person("usr_1", "owner")] } },
-  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "tail", participants: [] } },
+  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] } },
 }
-const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "tail"]
+const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "journalctl"]
 let failed = 0
 const check = (step, ok, detail = "") => {
   if (!ok) failed++
@@ -61,7 +61,7 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   traffic.length = 0
   await page.goto(`${origin}/files`)
   const request = page.locator("div.py-3", { hasText: "A teammate wants to send" }).first()
-  await request.getByText("2 files").waitFor()
+  await request.getByText("2 files").waitFor({ timeout: 45_000 }) // the page came with none; it asks again every 30 s
   const height = (await request.boundingBox()).height
   if (out) await page.screenshot({ path: `${out}/${name}-send-before.png` })
   await request.getByText("plan.pdf").waitFor()
