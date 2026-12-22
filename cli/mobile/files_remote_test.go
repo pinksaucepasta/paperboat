@@ -253,7 +253,7 @@ func TestMachineInboxNeedsNoEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := inbox.FileID("report.pdf")
-	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
+	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{Native: true, MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
 		Authorizer: func(token string) (hostserver.Authorizer, error) {
 			operation, fileID, _ := strings.Cut(token, ":")
 			claims := hostauth.Claims{CredentialClass: "inbox_" + operation, Subject: "acct_me", ActorID: "acct_me", AccountID: "acct_me", MachineID: "mch_1",
