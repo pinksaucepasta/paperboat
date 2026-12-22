@@ -263,10 +263,10 @@ export const paperboat = {
     automation: ["Yes, --json on every command, scoped tokens"],
     platforms: ["Linux, macOS, Windows; early Android app"],
     pricing_model: ["By bandwidth through our servers; Team per seat"],
-    free_tier: ["Every personal feature, 5 GB/mo, never cut off"],
+    free_tier: ["100 machines, 10 links at once, 5 GB/mo, never cut off"],
   }),
   pricing: [
-    "Free: $0, every personal feature, 5 GB/mo hosted bandwidth",
+    "Free: $0, 100 machines, 10 previews and tunnels at once, 5 GB/mo hosted bandwidth",
     "Pro: $8 a month or $80 a year, 100 GB/mo",
     "Team: $15 per seat a month or $150 a year, 100 GB/mo per seat",
     "Direct traffic between your machines is free on every plan",

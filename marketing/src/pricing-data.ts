@@ -85,7 +85,7 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Very few. Free and Pro have the same features and differ in limits and bandwidth. On Free, browser visitors of a public link sign in (you, and the people you add), and public TCP addresses need Pro. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds public TCP addresses, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",

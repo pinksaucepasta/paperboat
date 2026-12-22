@@ -226,7 +226,7 @@ export const pangolin: Product = {
     },
     {
       q: "How do the free plans compare?",
-      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free has every personal feature, with 5 GB a month of hosted bandwidth.",
+      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free is one person with 100 machines, 10 previews and tunnels at once, and 5 GB a month of hosted bandwidth.",
     },
   ],
 }

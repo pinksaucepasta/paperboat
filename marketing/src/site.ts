@@ -102,7 +102,7 @@ export const plans = [
     machines: "100",
     publications: "10",
     browserTerminals: "10",
-    detail: "Every feature for personal use, on your own machines.",
+    detail: "For personal use: terminals, SSH, files, secrets, previews and tunnels on your own machines.",
   },
   {
     name: "Pro",
