@@ -14,13 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
-// lowPortsRefused reports whether this container's kernel keeps the https port from users other than root; tests replace it.
-var lowPortsRefused = func() bool {
-	data, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start")
-	start, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	return err == nil && parseErr == nil && start > 443
-}
-
 // probeDoctorGuardVersion reports whether the machine guard answers and whether browser HTTPS trust is pending. The
 // guard runs inside the Paperboat service (machineguard.RunInProcess), so it always has the service's version.
 func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
@@ -53,12 +46,7 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 	}
 	if status.Refused != "" {
 		check.Status, check.Summary = doctorpkg.StatusWarning, "Local access: "+status.Refused+"."
-		check.Recovery = "Run that program as the user Paperboat runs as, in this container; or nothing, if it has no business there."
-		return check
-	}
-	if status.CABundle != "" && lowPortsRefused() {
-		check.Status, check.Summary = doctorpkg.StatusWarning, "Local access: "+machineguard.LowPortsRefused+"."
-		check.Recovery = "Until then use the 127.100 address `pb resolve <machine>` prints, or `pb access`."
+		check.Recovery = "Run it as that user and group; or do nothing, if it has no business there."
 		return check
 	}
 	if status.CABundle != "" && !status.TrustReady {

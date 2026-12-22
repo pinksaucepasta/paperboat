@@ -58,7 +58,13 @@ func checkCaller[D any](accepted net.Conn, lookup lookupOwners, held func(inode 
 	if !ok {
 		return uid, none, errAttributionNoDaemon
 	}
-	if inode == 0 || !held(inode) { // 0: the program ended already, so no process holds the socket
+	if inode == 0 { // the program closed it already
+		return uid, none, errAttributionNotFound
+	}
+	if !held(inode) {
+		if owners, err := lookup(tuple); err == nil && (len(owners) == 0 || owners[0].Inode != inode) {
+			return uid, none, errAttributionNotFound // it closed while it was looked for: nobody was turned away
+		}
 		return uid, none, errAttributionElsewhere
 	}
 	return uid, daemon, nil
@@ -85,14 +91,17 @@ func refuseCaller(accepted net.Conn, uid uint32, cause error) {
 	switch reason {
 	case refusalNoDaemon:
 	case refusalElsewhere:
-		why = "it runs in another container that shares this one's network, or Paperboat may not look at it"
+		why = fmt.Sprintf("it runs in another container that shares this one's network, or with another group than Paperboat's, and the kernel then does not show whose it is; in this container run it as %d:%d (docker exec without -u does)", os.Geteuid(), os.Getegid())
 	default:
-		who, why = "a program", "the kernel no longer says which user it belongs to (it may have closed the connection already)"
+		who, why = "a program", "the kernel does not say which user it belongs to"
 	}
 	text := fmt.Sprintf("%s was kept from %s: %s", who, accepted.LocalAddr(), why)
 	gatewayRefusals.Lock()
 	gatewayRefusals.counts[reason]++
 	gatewayRefusals.Unlock()
+	if cause == error(errAttributionNotFound) {
+		return // a client that hung up by itself
+	}
 	key := strconv.FormatUint(uint64(uid), 10) + " " + reason
 	callerRefusals.Lock()
 	callerRefusals.last, callerRefusals.at = text, time.Now()

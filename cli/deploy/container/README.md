@@ -32,6 +32,22 @@ root, so `docker exec <container> pb send ...` (and `pb login`, `pb inbox`, `pb 
 `--user N` (the supplied image: `paperboat`), use `docker exec -u N <container> pb ...`. Without
 systemd, `pb` starts that user's daemon as a detached process that outlives the `docker exec`.
 
+## Containers without root
+
+A container run with `--user N` or `runAsNonRoot`, and the supplied image, has the same features as any machine,
+also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can write). What differs:
+
+- **Machine names, `127.100.x.y` addresses and https names** work without firewall rules: Paperboat checks every
+  connection instead and serves only programs of the same user id inside this container. A program of another user id,
+  or of another container that shares its network (a sidecar), is refused; `pb doctor` names the last one.
+- **Ports below 1024** (https names use 443) need the kernel's permission. Docker and Podman give it to every user. Where a
+  Kubernetes runtime does not, set the sysctl `net.ipv4.ip_unprivileged_port_start=0`; `pb doctor` says so.
+- **Certificates for https names**: only root can change the system's trust. Programs Paperboat starts (terminals,
+  `pb exec`) trust them by themselves; for others, set the variable `pb doctor` prints.
+- **`pb ssh` into the container** needs `openssh-server` in the image and an account for `N`: OpenSSH serves no user id
+  without one. `pb connect` and `pb exec` need neither.
+- **Updates**: a new image, or the install line run again as that user, then a restart.
+
 ## Building the image
 
 From the repository root (the cli builds next to the relay and shared modules):
@@ -44,8 +60,9 @@ docker build -f cli/deploy/container/Dockerfile --build-arg PAPERBOAT_VERSION=20
 
 Use [../self-hosted/compose.yaml](../self-hosted/compose.yaml). Set `PAPERBOAT_CONTROL_URL` and, for
 the first start only, `PAPERBOAT_ENROLLMENT_CREDENTIAL`; remove the credential afterwards. A restart
-with the state volume needs neither a token nor a machine ID. No SSH daemon or host port is exposed;
-all connectivity uses normal Paperboat direct or relay paths.
+with the state volume needs neither a token nor a machine ID. No host port is
+exposed (the image's sshd listens on the container's loopback only); all connectivity uses normal Paperboat direct
+or relay paths.
 
 ## Operational boundary
 

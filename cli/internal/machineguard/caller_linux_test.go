@@ -2,11 +2,13 @@ package machineguard
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -53,8 +55,8 @@ func TestCheckCaller(t *testing.T) {
 	if found, _, err := checkCaller(accepted, as(socketOwner{UID: uid + 1, Inode: 7, Established: true, Live: true}), held, own); found != uid+1 || !errors.Is(err, errAttributionNoDaemon) {
 		t.Fatalf("another uid: %d %v", found, err)
 	}
-	if _, _, err := checkCaller(accepted, as(socketOwner{UID: uid, Established: true, Live: true}), held, own); !errors.Is(err, errAttributionElsewhere) {
-		t.Fatalf("a socket no process holds: %v", err)
+	if _, _, err := checkCaller(accepted, as(socketOwner{UID: uid, Established: true, Live: true}), held, own); err != error(errAttributionNotFound) {
+		t.Fatalf("a client that hung up: %v", err)
 	}
 	if _, _, err := checkCaller(accepted, func(socketTuple) ([]socketOwner, error) { return nil, errors.New("no netlink") }, held, own); !errors.Is(err, errAttributionNotFound) {
 		t.Fatalf("a caller the kernel cannot name: %v", err)
@@ -113,8 +115,20 @@ func TestCheckedListenerHandsOverAndReleases(t *testing.T) {
 
 func TestRefusedCallerIsNamedForAPerson(t *testing.T) {
 	_, accepted := acceptedPair(t)
+	refuseCaller(accepted, 34, errAttributionNotFound)
+	if text := lastRefusedCaller(); strings.Contains(text, "34") {
+		t.Fatalf("a client that hung up is reported as refused: %q", text)
+	}
 	refuseCaller(accepted, 33, errAttributionNoDaemon)
 	if text := lastRefusedCaller(); !strings.Contains(text, "user id 33") || !strings.Contains(text, accepted.LocalAddr().String()) {
 		t.Fatalf("%q", text)
+	}
+}
+
+// The daemon learns that the kernel keeps low ports for root through the guard's socket, not only inside the guard.
+func TestLowPortsRefusedCrossesTheSocket(t *testing.T) {
+	err := fmt.Errorf("create protected listener: %w", classifyProtectedBindError(syscall.EACCES))
+	if got := responseError(response{Error: err.Error(), ErrorCode: errorCode(err)}); !IsLowPortsRefused(got) || !errors.Is(got, ErrListenerRefused) {
+		t.Fatalf("%v", got)
 	}
 }

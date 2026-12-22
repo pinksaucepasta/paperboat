@@ -30,3 +30,8 @@ func CurrentAccount() (*user.User, error) {
 	}
 	return &user.User{Uid: uid, Gid: strconv.Itoa(os.Getegid()), Username: name, Name: name, HomeDir: filepath.Clean(home)}, nil
 }
+
+// CABundleVariables name a list of certificate authorities to OpenSSL and Go, curl and Python requests, git, and Node.
+// A user-mode paperboatd sets them for its children (machineguard.CABundleEnvironment), and those for every terminal and
+// command (process.BaseEnvironment).
+var CABundleVariables = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}

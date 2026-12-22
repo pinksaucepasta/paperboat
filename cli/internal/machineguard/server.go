@@ -450,6 +450,8 @@ func errorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrPortInUse):
 		return "port_in_use"
+	case IsLowPortsRefused(err):
+		return "low_ports_refused"
 	case errors.Is(err, ErrListenerRefused):
 		return "listener_refused"
 	case errors.Is(err, ErrNamesRefused):

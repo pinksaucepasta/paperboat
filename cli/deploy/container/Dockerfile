@@ -26,7 +26,7 @@ ARG PAPERBOAT_VERSION
 LABEL org.opencontainers.image.version="${PAPERBOAT_VERSION}"
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git tini \
+  && apt-get install -y --no-install-recommends ca-certificates git openssh-server tini \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 10001 paperboat \
   && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home --shell /bin/bash paperboat \

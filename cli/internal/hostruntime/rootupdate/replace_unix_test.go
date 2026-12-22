@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 func TestCheckBinaryLocationRefusesUserOwnedBinary(t *testing.T) {
@@ -19,6 +21,10 @@ func TestCheckBinaryLocationRefusesUserOwnedBinary(t *testing.T) {
 	}
 	if err := checkBinaryLocation(binary); err == nil {
 		t.Fatal("accepted a binary owned by a non-root user")
+	}
+	t.Setenv(usermode.Env, "1") // a container run with --user updates its own pb
+	if err := checkBinaryLocation(binary); err != nil {
+		t.Fatalf("refused this user's own binary in user mode: %v", err)
 	}
 }
 

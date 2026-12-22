@@ -544,15 +544,23 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 	return d.platform.RepairManagedSSH(ctx, d.current())
 }
 
+// updates reports whether this paperboatd updates pb: as root, and in a container run with --user, whose user owns the pb
+// the installer put in ~/.local/bin (rootupdate.ErrUnsupported when it belongs to the image).
+func (d *paperboatd) updates() bool { return d.platform.Root() || d.container }
+
 func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
-	if !d.platform.Root() {
-		return nil, paperboatdRefusal("Paperboat runs here without root and does not replace itself: build the image with the new version, or run the install command again as this user, then restart the container")
+	if !d.updates() {
+		return nil, errUnavailableUserMode
 	}
-	return rootupdate.Now(ctx)
+	result, err := rootupdate.Now(ctx)
+	if errors.Is(err, rootupdate.ErrUnsupported) {
+		return nil, paperboatdRefusal(err.Error())
+	}
+	return result, err
 }
 
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
-	if !d.platform.Root() {
+	if !d.updates() {
 		return nil, errUnavailableUserMode
 	}
 	return rootupdate.State()
@@ -707,7 +715,7 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 // UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
 // verifies it exactly as a downloaded release before installing it.
 func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
-	if !d.platform.Root() {
+	if !d.updates() {
 		return nil, errUnavailableUserMode
 	}
 	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
@@ -718,7 +726,7 @@ func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArg
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
 func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
-	if !d.platform.Root() {
+	if !d.updates() {
 		return errUnavailableUserMode
 	}
 	return rootupdate.UpdateSettings(d.automaticDefault, func(settings *autoupdate.Preferences) error {
@@ -844,7 +852,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		}
 	}
 	root := platform.Root()
-	if root {
+	if root || hooks != nil && hooks.containerMode() {
 		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here. Only a
 		// rollback whose restart returned ends this process (the service manager starts the restored binary);
 		// anything else is logged and this version keeps serving: exiting would only loop under Restart=always.
@@ -854,6 +862,8 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		} else if err != nil {
 			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
 		}
+	}
+	if root {
 		// Awake by default until the host child hands over the machine's availability policy.
 		if err := platform.KeepAwake(ctx, true); err != nil {
 			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
@@ -1111,7 +1121,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	})
 	record := d.current()
 	hostDone := d.startInOrder(ctx, start)
-	if d.platform.Root() {
+	if d.updates() {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
 				Restart:          d.restartSerialized,
@@ -1130,6 +1140,8 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		start("update confirmation", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
+	}
+	if d.platform.Root() {
 		// The menu bar app this pb carries, placed (or replaced after an update or rollback) on every start.
 		start("menu bar app", func(ctx context.Context) error { return d.ensureTray(ctx, record) })
 		start("recipe ENV", func(ctx context.Context) error {

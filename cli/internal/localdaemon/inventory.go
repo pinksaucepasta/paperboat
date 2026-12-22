@@ -854,7 +854,7 @@ func localAccessTitle(title string, err error) string { return title + ": " + Lo
 // pendingStepRecovery says what to do about a retrying local access step.
 func pendingStepRecovery(step, detail string) string {
 	if detail == machineguard.LowPortsRefused {
-		return "Machine names and ports from 1024 up work without it."
+		return "Until then use the 127.100 address `pb resolve <machine>` prints with a port from 1024 up, or `pb access`."
 	}
 	if step == "browser_gateway_port" {
 		return "Stop that program, and Paperboat turns browser URLs back on by itself."

@@ -17,9 +17,6 @@ import (
 
 var systemTrustBundles = []string{linuxSystemTrustBundle, "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"}
 
-// caBundleVariables are read by OpenSSL and Go, curl and Python requests, git, and Node (which adds to its own list).
-var caBundleVariables = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
-
 func caBundlePath() string { return filepath.Join(stateDir(), "ca-certificates.crt") }
 
 // writeCABundle writes the system's list plus root. Without a system list it writes none: a list of the local CA alone
@@ -50,7 +47,7 @@ func CABundleEnvironment() []string {
 		}
 	}
 	var environment []string
-	for _, name := range caBundleVariables {
+	for _, name := range usermode.CABundleVariables {
 		value := os.Getenv(name)
 		if value == "" {
 			value = caBundlePath()

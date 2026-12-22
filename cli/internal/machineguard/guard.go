@@ -57,6 +57,9 @@ func responseError(out response) error {
 	if out.ErrorCode == "port_in_use" {
 		return ErrPortInUse
 	}
+	if out.ErrorCode == "low_ports_refused" {
+		return listenerRefusal{reason: LowPortsRefused}
+	}
 	if out.ErrorCode == "listener_refused" {
 		return listenerRefusal{reason: out.Error}
 	}
