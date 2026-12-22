@@ -333,12 +333,9 @@ func (s *Service) Connect(ctx context.Context, userID, sourceMachineID, userMach
 }
 
 func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID, terminalSessionID string) (ConnectionDescriptor, error) {
-	if err := s.terminalSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID); err != nil {
+	sourceMachineID, err := s.terminalSource(ctx, userID, sourceMachineID, cliClientSessionID)
+	if err != nil {
 		return ConnectionDescriptor{}, err
-	}
-	if sourceMachineID == "" {
-		// An app is its own endpoint: its credentials (and the in-terminal upload's) name its session as the source.
-		sourceMachineID = cliClientSessionID
 	}
 	row, err := s.machineForCapability(ctx, s.db.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: userMachineID, UserID: userID, Capability: "terminal"})
 	if errors.Is(err, sql.ErrNoRows) {

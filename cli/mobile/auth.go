@@ -86,19 +86,19 @@ func (c *Core) clientOver(s *session, httpClient *http.Client) (*api.Client, err
 			go c.revoked(s)
 			return nil, failure("signed_out", revokedText, err)
 		case errors.Is(err, config.ErrSecretNotFound):
-			return nil, failure("signed_out", "This device is signed out. Sign in again.", err)
+			return nil, failure("signed_out", "This phone is signed out. Sign in again.", err)
 		case errors.Is(err, errSecretUnreadable):
-			return nil, failure("busy", "This device's secure storage is not ready. Unlock the device and try again.", err)
+			return nil, failure("busy", "This phone's secure storage is not ready. Unlock the phone and try again.", err)
 		}
-		if refused := versionFailure("Paperboat could not renew this device's sign-in", err); refused != nil {
+		if refused := versionFailure("Paperboat could not renew this phone's sign-in", err); refused != nil {
 			return nil, refused
 		}
-		return nil, failure("network", "Paperboat could not renew this device's sign-in. Check the connection and try again.", err)
+		return nil, failure("network", "Paperboat could not renew this phone's sign-in. Check the connection and try again.", err)
 	}
 	return api.New(c.issuer, credential, httpClient), nil
 }
 
-const revokedText = "This device was signed out of Paperboat, in the console or by an administrator. Sign in again."
+const revokedText = "This phone was signed out of Paperboat, in the console or by an administrator. Sign in again."
 
 // confirmSignedOut renews the sign-in after a request was refused as unauthenticated: a session revoked on the server
 // keeps its unexpired access token here, so only the renewal can tell (auth.Source confirms a lasting refusal).
@@ -150,10 +150,10 @@ func (c *Core) currentSession() (*session, error) {
 		return c.session, nil
 	}
 	if c.signingOut {
-		return nil, failure("signed_out", "This device is signing out.", nil)
+		return nil, failure("signed_out", "This phone is signing out.", nil)
 	}
 	profile, err := c.store.Load(c.issuer)
-	if err != nil || profile.CLIClientSessionID == "" {
+	if err != nil || profile.MachineID == "" {
 		return nil, failure("signed_out", "Sign in to use Paperboat.", err)
 	}
 	s, err := c.openSession(profile)
@@ -168,13 +168,13 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 	source := (&auth.Source{Store: c.store, Issuer: c.issuer}).WithContext(c.lifetime)
 	peer, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: c.issuer, Store: c.store, Auth: source, TLS: c.tls.Clone(), HTTPClient: c.http})
 	if err != nil {
-		return nil, failure("internal", "Paperboat could not start its network on this device. Restart the app.", err)
+		return nil, failure("internal", "Paperboat could not start its network on this phone. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
-	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession})
+	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
 	if err != nil {
 		_ = peer.Close()
-		return nil, failure("internal", "Paperboat could not start private access on this device. Restart the app.", err)
+		return nil, failure("internal", "Paperboat could not start private access on this phone. Restart the app.", err)
 	}
 	s.receiver = c.startReceiving(s)
 	s.events = c.startAccountEvents(s)
@@ -213,7 +213,7 @@ func (c *Core) reportDevice(ctx context.Context, s *session, device api.AppDevic
 	if err != nil {
 		return err
 	}
-	err = client.SetAppDevice(ctx, s.profile.CLIClientSessionID, device)
+	err = client.SetAppDevice(ctx, s.profile.MachineID, device)
 	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Status < 500 {
 		return nil
 	}
@@ -252,7 +252,7 @@ func (c *Core) deviceNameFrom(a arguments) (string, error) {
 		return c.deviceName, nil
 	}
 	if len(name) > maxDeviceName || strings.ContainsAny(name, "\r\n\x00") {
-		return "", failure("invalid_request", "Use a shorter device name without line breaks.", nil)
+		return "", failure("invalid_request", "Use a shorter name without line breaks.", nil)
 	}
 	return name, nil
 }
@@ -260,8 +260,8 @@ func (c *Core) deviceNameFrom(a arguments) (string, error) {
 func (c *Core) signInStart(a arguments) (any, error) {
 	// One account per slot: another account signs in to a slot of its own (account.switch {id: ""}), so nothing of the
 	// first runs under, or is shown to, the second.
-	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
-		return nil, failure("invalid_request", "This device is already signed in. Add another account from the account list.", nil)
+	if profile, err := c.store.Load(c.issuer); err == nil && profile.MachineID != "" {
+		return nil, failure("invalid_request", "This phone is already signed in. Add another account from the account list.", nil)
 	}
 	name, err := c.deviceNameFrom(a)
 	if err != nil {
@@ -270,7 +270,7 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	// Kept in the app's data folder, outside every account slot: signing in again replaces this phone's older session.
 	installation, err := config.InstallationID(c.dataDir)
 	if err != nil {
-		return nil, failure("internal", "Paperboat could not start sign-in: this device's app data could not be read. Restart the app.", err)
+		return nil, failure("internal", "Paperboat could not start sign-in: this phone's app data could not be read. Restart the app.", err)
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
@@ -332,7 +332,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		}
 		tokens, err := api.PollDeviceLogin(pending.ctx, c.issuer, pending.authorization.DeviceCode, c.http)
 		if err == nil {
-			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.ExpiresIn)
+			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
 		}
 		var refused *api.APIError
 		switch {
@@ -355,24 +355,24 @@ func (c *Core) signInWait(arguments) (any, error) {
 	}
 }
 
-func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, sessionID string, expiresIn int) (any, error) {
+func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, sessionID, machineID string, expiresIn int) (any, error) {
 	pending.once.Do(pending.cancel)
-	if tokenType != "Bearer" || access == "" || refresh == "" || sessionID == "" || expiresIn <= 0 || expiresIn > 86400 {
+	if tokenType != "Bearer" || access == "" || refresh == "" || sessionID == "" || machineID == "" || expiresIn <= 0 || expiresIn > 86400 {
 		return nil, failure("network", "Paperboat sent an invalid sign-in. Start again.", nil)
 	}
 	credential := config.Credential{AccessToken: access, RefreshToken: refresh, TokenType: tokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(expiresIn) * time.Second)}
 	// The slot's server first: a slot whose sign-in lands is always found again on its own server (accounts.go).
 	if err := os.WriteFile(filepath.Join(slotDir(c.dataDir, c.slot), slotServer), []byte(c.issuer+"\n"), 0o600); err != nil {
-		return nil, failure("internal", "This device was approved but could not save the sign-in. Restart the app and try again.", err)
+		return nil, failure("internal", "This phone was approved but could not save the sign-in. Restart the app and try again.", err)
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 2*time.Minute)
 	defer cancel()
-	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, AllowAccountChange: true})
-	if refused := versionFailure("This device was approved but could not finish signing in", err); refused != nil {
+	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
+	if refused := versionFailure("This phone was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
 	}
 	if err != nil {
-		return nil, failure("network", "This device was approved but could not finish signing in. Try again.", err)
+		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)
 	}
 	c.replaceDuplicates(profile)
 	s, err := c.openSession(profile)
@@ -453,7 +453,7 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 	c.mu.Unlock()
 	_, removeErr := c.store.Remove(c.issuer)
 	if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) && !errors.Is(removeErr, config.ErrSecretNotFound) && !errors.Is(removeErr, config.ErrNoCredentials) {
-		return revokeErr, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
+		return revokeErr, failure("internal", "This phone could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
 	}
 	// c.session went above: no save or pin of this session lands after these removals (filesMu, as they write).
 	c.filesMu.Lock()
@@ -461,7 +461,7 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 	_ = os.MkdirAll(filepath.Join(slotDir(c.dataDir, c.slot), "profiles"), 0o700)
 	c.filesMu.Unlock()
 	if removeErr != nil {
-		return revokeErr, failure("internal", "This device could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
+		return revokeErr, failure("internal", "This phone could not remove its sign-in. Clear the app's storage in Android settings.", removeErr)
 	}
 	return revokeErr, nil
 }
@@ -478,7 +478,7 @@ func (c *Core) signOut(arguments) (any, error) {
 	left := savedAccounts(c.dataDir, c.platform)
 	if len(left) > 0 {
 		if err := chooseSlot(c.dataDir, left[0].slot); err != nil {
-			return nil, failure("internal", "This device is signed out, but could not open your other account. Restart the app.", err)
+			return nil, failure("internal", "This phone is signed out, but could not open your other account. Restart the app.", err)
 		}
 	}
 	out := map[string]any{"accounts": len(left)}
@@ -487,7 +487,7 @@ func (c *Core) signOut(arguments) (any, error) {
 		if c.customServer {
 			where = "your server's console"
 		}
-		out["message"] = "This device is signed out, but its server was unreachable. Sign it out in " + where + " under Account."
+		out["message"] = "This phone is signed out, but its server was unreachable. Sign it out in " + where + " under Account."
 	}
 	return out, nil
 }

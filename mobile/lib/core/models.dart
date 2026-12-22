@@ -130,6 +130,23 @@ class LanService {
       id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
 }
 
+/// What only a phone has: a signed-in Paperboat app, which receives files and hosts nothing.
+@immutable
+class PhoneInfo {
+  const PhoneInfo({this.own = false, this.model = '', this.osVersion = ''});
+
+  factory PhoneInfo.fromJson(Json j) => PhoneInfo(
+    own: j['own'] == true,
+    model: asText(j['model']) ?? '',
+    osVersion: asText(j['osVersion']) ?? '',
+  );
+
+  /// The phone in hand.
+  final bool own;
+  final String model;
+  final String osVersion;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -159,6 +176,7 @@ class Machine {
     this.enrolledAt,
     this.publicIdentityKey,
     this.tags = const [],
+    this.phone,
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -195,7 +213,11 @@ class Machine {
       for (final t in j['tags'] is List ? j['tags'] as List : const [])
         if (t is String && t.isNotEmpty) t,
     ],
+    phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
+
+  /// Set on a phone, and only there.
+  final PhoneInfo? phone;
 
   final String id;
   final String alias;

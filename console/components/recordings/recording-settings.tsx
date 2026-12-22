@@ -272,7 +272,7 @@ function RulesSection({ policy, admin }: { policy: Policy | undefined; admin: bo
             data-recording-rule={rule.action}
           >
             <span className="w-24 shrink-0 text-muted-foreground">{actionTitles[rule.action]}</span>
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 wrap-break-word">
               {rule.src.map(subjectLabel).join(", ")} <span className="text-muted-foreground">on</span>{" "}
               {rule.dst.map(subjectLabel).join(", ")}
             </span>

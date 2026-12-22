@@ -198,7 +198,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	}
 
 	// Console inspector channel (F17): a credential resolves only for its own
-	// holder, only for previews, to the preview's machine.
+	// holder, to the machine that serves the preview or tunnel.
 	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerPreview.CredentialID)
 	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 7 || ownerBrowser.OwnerAccountID != owner {
 		t.Fatalf("owner browser credential=%+v err=%v", ownerBrowser, err)
@@ -215,9 +215,20 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if d, err := authorize(owner, ownerTunnel.Token, "tunnel", tunnel, route, "inspect"); err != nil || d.ResourceGeneration != 7 || d.RouteGeneration != 7 {
 		t.Fatalf("after a rename: %+v, %v", d, err)
 	}
-	if _, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != ErrNotAuthorized {
-		t.Fatalf("tunnel credential opened a console inspector channel: %v", err)
+	if b, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != nil || b.MachineID != machine || b.WorkspaceID != "personal" || b.RouteID != route || b.ResourceGeneration != 7 {
+		t.Fatalf("tunnel browser credential=%+v err=%v", b, err)
 	}
+	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerTunnel.CredentialID); err != ErrNotAuthorized {
+		t.Fatalf("another user's tunnel credential resolved: %v", err)
+	}
+	if renewed, err := svc.Renew(ctx, owner, ownerTunnel.CredentialID, 5*time.Minute); err != nil || renewed.Before(ownerTunnel.ExpiresAt) {
+		t.Fatalf("tunnel renew=%v err=%v", renewed, err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
+	if _, err := svc.ResolveBrowserCredential(ctx, owner, ownerTunnel.CredentialID); err != ErrNotAuthorized {
+		t.Fatalf("a paused tunnel's credential opened a console inspector channel: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 
 	// Renewal keeps an open channel's credential alive in place: same ID and token, later expiry; others and the dead are refused.
 	renewable, err := issue(owner, "preview", lease, lease, "inspect")

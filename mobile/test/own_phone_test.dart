@@ -50,6 +50,44 @@ void main() {
     expect(find.text('Pixel 9'), findsNothing);
   });
 
+  testWidgets('another phone takes files and a name, and offers no more', (
+    tester,
+  ) async {
+    const tablet = Machine(
+      id: 'machine_p2',
+      alias: "Ada's Pixel 6",
+      platform: 'android',
+      deviceType: 'phone',
+      canManage: true,
+      phone: PhoneInfo(model: 'Google Pixel 6', osVersion: '15'),
+    );
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([nas, tablet]);
+    await pumpApp(tester, core);
+    final menu = find.byTooltip("Actions for Ada's Pixel 6");
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await settle(tester);
+    expect(find.text('Send files'), findsOneWidget);
+    for (final item in ['Open terminal', 'Open in browser', 'Change icon']) {
+      expect(find.text(item), findsNothing);
+    }
+    await tester.tap(find.text('Rename'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'Spare Phone');
+    await tester.tap(find.widgetWithText(TextButton, 'Save'));
+    await settle(tester);
+    expect(
+      core.calls,
+      contains('machine.rename machine_p2 Spare Phone (phone)'),
+    );
+
+    await tester.tap(machineNamed("Ada's Pixel 6"));
+    await settle(tester);
+    expect(find.text('Android 15'), findsOneWidget);
+    expect(copyRow('machine_p2'), findsOneWidget);
+  });
+
   testWidgets('with no machine yet it shows above how to add one', (
     tester,
   ) async {

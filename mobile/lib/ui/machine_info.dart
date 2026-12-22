@@ -20,45 +20,7 @@ Future<void> showMachineDetails(BuildContext context, Machine machine) {
     listenable: Listenable.merge([models.machines, models.vpn]),
     details: (sheet) {
       final m = models.machines.byId(machine.id) ?? machine;
-      return [
-        _Title(m.alias),
-        ..._details(sheet, m, vpnOn: models.vpn.state.phase == VpnPhase.on),
-      ];
-    },
-  );
-}
-
-/// The same for the phone in hand.
-Future<void> showPhoneDetails(BuildContext context) {
-  final models = AppScope.of(context);
-  return _showDetails(
-    context,
-    listenable: Listenable.merge([models.session, models.vpn]),
-    details: (sheet) {
-      final session = models.session;
-      final address = models.vpn.state.address;
-      final info = session.appInfo;
-      return [
-        _Title(session.deviceName),
-        _Field(
-          'Status',
-          session.online ? 'Connected' : 'Offline',
-          dot: session.online,
-        ),
-        const _Field('Owner', 'You'),
-        if (address != null) CopyRow(label: 'VPN address', value: address),
-        const _Field('OS', 'Android'),
-        if (info != null) ...[
-          _Field('Model', info.deviceName),
-          CopyRow(label: 'Version', value: '${info.version} (${info.build})'),
-        ],
-        NavRow(
-          icon: Icons.edit_outlined,
-          title: 'Rename',
-          opens: false,
-          onTap: () => showRenameDevice(sheet),
-        ),
-      ];
+      return [_Title(m.alias), ..._details(sheet, m, models.vpn.state)];
     },
   );
 }
@@ -84,9 +46,11 @@ Future<void> _showDetails(
 String machineOs(Machine m) => [
   if (m.platform.isNotEmpty) platformName(m.platform),
   ?m.architecture,
+  if ((m.phone?.osVersion ?? '').isNotEmpty) m.phone!.osVersion,
 ].join(' ');
 
-List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
+List<Widget> _details(BuildContext context, Machine m, VpnState vpn) {
+  final vpnOn = vpn.phase == VpnPhase.on;
   final now = DateTime.now();
   final os = machineOs(m);
   // Where each address opens, as icons: the name on both, the VPN address on this phone (VPN on), the local one only on
@@ -112,7 +76,10 @@ List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
         value: m.localAddress!,
         marks: const [computer],
       ),
+    if (m.phone?.own == true && vpn.address != null)
+      CopyRow(label: 'VPN address', value: vpn.address!),
     if (os.isNotEmpty) _Field('OS', os),
+    if ((m.phone?.model ?? '').isNotEmpty) _Field('Model', m.phone!.model),
     if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
       CopyRow(label: 'Workspace', value: m.workspaceRoot!),
@@ -128,11 +95,12 @@ List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
         opens: false,
         onTap: () => showRenameMachine(context, m),
       ),
-      NavRow(
-        icon: Icons.category_outlined,
-        title: 'Change icon',
-        onTap: () => showMachineIconSheet(context, m),
-      ),
+      if (m.phone == null)
+        NavRow(
+          icon: Icons.category_outlined,
+          title: 'Change icon',
+          onTap: () => showMachineIconSheet(context, m),
+        ),
     ],
   ];
 }

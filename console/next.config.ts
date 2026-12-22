@@ -45,6 +45,12 @@ const nextConfig: NextConfig = {
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   // Icon files without the three weights the console never draws.
   turbopack: {
+    resolveAlias: Object.fromEntries(
+      ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
+        name,
+        "./lib/no-shiki-catalogue.js",
+      ]),
+    ),
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
@@ -80,7 +86,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/terminal/ghostty-vt-0.5.1.wasm",
+        source: "/terminal/ghostty-vt-0.6.1.wasm",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ]

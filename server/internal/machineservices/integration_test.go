@@ -92,6 +92,43 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	if e = store.SQL().QueryRowContext(ctx, `SELECT helper_terminal_session_id FROM paperboat.user_machine_access_sessions WHERE id=$1`, target.AccessSessionID).Scan(&helper); e != nil || helper != nil {
 		t.Fatalf("private access fabricated terminal: %v %v", helper, e)
 	}
+	// UDP of the same number: refused until announced, then for whom the port's rule allows, and never as TCP.
+	datagrams := func(actor string, port int) nativeprivateaccess.Request {
+		r := request(actor, port)
+		r.RouteID, r.Protocol = fmt.Sprintf("udp:%d", port), "udp"
+		return r
+	}
+	if _, e = resolver.ResolveNativePrivate(ctx, datagrams(owner, 5432)); !errors.Is(e, nativeprivateaccess.ErrServiceNotAnnounced) {
+		t.Fatalf("udp port that only TCP announced: %v", e)
+	}
+	snapshot.Generation++
+	snapshot.UDPServices = []wire.Port{{Port: 19132, AddressFamily: "ipv4"}}
+	announce()
+	game, e := resolver.ResolveNativePrivate(ctx, datagrams(owner, 19132))
+	if e != nil || game.Protocol != "udp" || game.TargetScheme != "udp" || game.TargetAddress != "127.0.0.1:19132" {
+		t.Fatalf("udp target %+v %v", game, e)
+	}
+	if _, e = resolver.MachineServiceCurrent(ctx, datagrams(owner, 19132), game.AccessSessionID, game); e != nil {
+		t.Fatalf("udp current %v", e)
+	}
+	if _, e = resolver.ResolveNativePrivate(ctx, request(owner, 19132)); !errors.Is(e, nativeprivateaccess.ErrServiceNotAnnounced) {
+		t.Fatalf("tcp port that only UDP announced: %v", e)
+	}
+	if _, e = resolver.ResolveNativePrivate(ctx, datagrams(other, 19132)); !errors.Is(e, nativeprivateaccess.ErrDenied) {
+		t.Fatalf("outsider over udp: %v", e)
+	}
+	if items, e := s.List(ctx, owner); e != nil || len(items) != 1 || len(items[0].Services) != 1 || len(items[0].UDPServices) != 1 || items[0].UDPServices[0].Port != 19132 {
+		t.Fatalf("owner list %+v %v", items, e)
+	}
+	low := snapshot
+	low.Generation++
+	low.UDPServices = []wire.Port{{Port: 53, AddressFamily: "ipv4"}}
+	if _, e = s.RecordMachineServices(ctx, environment, machine, low, time.Now().UTC()); !errors.Is(e, machineservices.ErrDenied) {
+		t.Fatalf("a system UDP port nobody allowed was announced: %v", e)
+	}
+	if target, e = resolver.ResolveNativePrivate(ctx, request(owner, 5432)); e != nil {
+		t.Fatal(e)
+	}
 	if current, e := resolver.MachineServiceCurrent(ctx, request(owner, 5432), target.AccessSessionID, target); e != nil || !current.ExpiresAt.After(time.Now()) {
 		t.Fatalf("current %v %v", current, e)
 	}
@@ -135,7 +172,7 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 		t.Fatalf("discovery changed native policy generation: %+v %v", machinePolicy, e)
 	}
 	snapshot.Generation++
-	snapshot.Services = []wire.Port{{Port: 22, AddressFamily: "ipv4"}}
+	snapshot.Services, snapshot.UDPServices = []wire.Port{{Port: 22, AddressFamily: "ipv4"}}, []wire.Port{{Port: 22, AddressFamily: "ipv4"}} // the allowed address' port, both protocols
 	announce()
 	explicit, e := resolver.ResolveNativePrivate(ctx, request(owner, 22))
 	if e != nil {

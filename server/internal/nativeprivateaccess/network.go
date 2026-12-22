@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,9 +102,9 @@ func (r *SQLResolver) resolveNetwork(ctx context.Context, in Request) (Target, e
 }
 
 func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (target Target, returnErr error) {
-	port, e := wire.ParseRoute(in.RouteID)
+	protocol, port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(in.TargetAddress)
-	if e != nil || splitErr != nil || in.RouteID != "tcp:"+targetPort || in.Protocol != "tcp" || !validRequest(in) {
+	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || in.Protocol != protocol || !validRequest(in) {
 		return Target{}, ErrInvalid
 	}
 	tx, e := r.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -174,12 +175,12 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 		}
 	}
 	if subnetHost.IsValid() {
-		if e = machineservices.UseSubnetHostTx(ctx, tx, in.ResourceID, in.ServiceID, subnetHost.Unmap(), port); e != nil {
+		if e = machineservices.UseSubnetHostTx(ctx, tx, in.ResourceID, in.ServiceID, subnetHost.Unmap(), protocol, port); e != nil {
 			return Target{}, e
 		}
 	}
 	now := r.now()
-	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: "tcp", TargetScheme: "tcp", TargetAddress: in.TargetAddress, PolicyGeneration: authority.Generation}
+	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: in.ResourceKind, ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, TargetAddress: in.TargetAddress, PolicyGeneration: authority.Generation}
 	// The machine's current announcement fences the grant to this installation and boot, as for a machine service.
 	e = tx.QueryRowContext(ctx, `SELECT m.environment_id,s.installation_generation,s.boot_id,s.generation FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation JOIN paperboat.control_environments env ON env.id=m.environment_id AND env.owner_user_id=m.user_id AND env.desired_state='active' AND env.revoked_at IS NULL WHERE m.id=$1 AND m.online AND m.state='online' AND s.expires_at>$2 AND EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c WHERE c.id=$3 AND c.user_id=$4 AND c.state='active' AND c.revoked_at IS NULL)`, in.ResourceID, now, in.CLIClientSessionID, in.UserID).Scan(&out.EnvironmentID, &out.InstallationGeneration, &out.BootID, &out.AnnouncementGeneration)
 	if e != nil {
@@ -323,9 +324,9 @@ func sdkScopeError(e error) error {
 // (published, ports, policy, fences), the machine's announcement fences are the binding's, and the binding's target is
 // still a target of that service (or, for an exit, an address an exit may dial).
 func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session string, expected Target) (Current, error) {
-	port, e := wire.ParseRoute(in.RouteID)
+	protocol, port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(expected.TargetAddress)
-	if e != nil || splitErr != nil || in.RouteID != "tcp:"+targetPort || !mint.ValidNativeTarget(in.ResourceKind, expected.TargetAddress) {
+	if e != nil || splitErr != nil || targetPort != strconv.Itoa(port) || !mint.ValidNativeTarget(in.ResourceKind, expected.TargetAddress) {
 		return Current{}, ErrDenied
 	}
 	sourceKind := "exit"
@@ -347,7 +348,7 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	if e != nil {
 		return Current{}, e
 	}
-	if !current || (sourceKind == "lan_service" && !serviceTargetHolds(kind, target, expected.TargetAddress)) || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != "tcp" || expected.TargetScheme != "tcp" {
+	if !current || (sourceKind == "lan_service" && !serviceTargetHolds(kind, target, expected.TargetAddress)) || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != protocol || expected.TargetScheme != protocol {
 		return Current{}, ErrDenied
 	}
 	if !online || !expiry.After(r.now()) {

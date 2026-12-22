@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -338,7 +339,7 @@ func unionPorts(set, add string) string {
 // discoveredPortsTx returns the mDNS service ports that discovery saw at target in the last 24 hours ("" if none).
 func discoveredPortsTx(ctx context.Context, tx *sql.Tx, machine, target string) (string, error) {
 	var ports string
-	e := tx.QueryRowContext(ctx, `SELECT coalesce(string_agg((s->>'port'),','),'') FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i,
+	e := tx.QueryRowContext(ctx, `SELECT coalesce(string_agg((s->>'port')||CASE WHEN s->>'type' LIKE '%.\_udp' THEN '/udp' ELSE '' END,','),'') FROM paperboat.machine_lan_discoveries d, jsonb_array_elements(d.items) i,
  jsonb_array_elements(i->'mdns_services') s WHERE d.machine_id=$1 AND d.finished_at>now()-interval '24 hours' AND i->>'ip'=$2`, machine, target).Scan(&ports)
 	return ports, e
 }
@@ -436,7 +437,7 @@ func requireServiceManagerTx(ctx context.Context, tx *sql.Tx, actor string, scop
 }
 
 // ChangeService renames a service (same rules as publishing it; the address stays) and adds or removes ports of a
-// host or subnet service ("22" or "8000-8100" each). Machine managers change machine services, workspace admins the
+// host or subnet service ("22", "8000-8100" or "53/udp" each). Machine managers change machine services, workspace admins the
 // workspace names.
 func (s *Service) ChangeService(ctx context.Context, actor string, scope workspace.Scope, id string, in wire.ServiceChange) (wire.Service, error) {
 	if (in.Name == "" && len(in.AddPorts) == 0 && len(in.RemovePorts) == 0) || (in.Name != "" && !wire.ValidPortName(in.Name)) ||
@@ -678,7 +679,7 @@ ORDER BY 1,2 DESC,3`, encoded)
 			return e
 		}
 		item := &items[index[machine]]
-		if !slicesContainsPort(item.Services, n.Port) {
+		if !slicesContainsPort(item.Services, n.Port) && !slices.ContainsFunc(item.UDPServices, func(p wire.Port) bool { return p.Port == n.Port }) {
 			continue
 		}
 		if nameScope == wire.ScopeTopLevel {

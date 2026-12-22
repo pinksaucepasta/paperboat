@@ -4,7 +4,9 @@ import { readIdentity, signIn, me } from "./authkit.mjs"
 import { check, drive, equal, fail, see, textOf, until, where } from "./lib.mjs"
 import { atSignIn, main, open, sessionCookies, settled, sound } from "./pages.mjs"
 
-const DEEP = "/settings/api-tokens"
+// A page deeper than the menu, with its tab in the query: both parts must survive signing in.
+const DEEP = "/access?tab=tokens"
+const at = (page) => { const url = new URL(page.url()); return url.pathname + url.search }
 const deepProof = (page) => main(page).getByRole("link", { name: "Create token" })
 
 await drive(async (h) => {
@@ -24,7 +26,7 @@ await drive(async (h) => {
     await until(() => atSignIn(h, page), 60000, `${what}: a sign-in page with an address field`).catch(async (error) => fail(`${error.message}; at ${where(page)}: ${await textOf(page)}`))
   }
   const backOnDeepPage = async (what) => {
-    await until(() => new URL(page.url()).origin === h.origin && new URL(page.url()).pathname === DEEP, 60000, `${what}: back on ${DEEP}`).catch(async (error) => fail(`${error.message}; now at ${where(page)}: ${await textOf(page)}`))
+    await until(() => new URL(page.url()).origin === h.origin && at(page) === DEEP, 60000, `${what}: back on ${DEEP}`).catch(async (error) => fail(`${error.message}; now at ${where(page)}: ${await textOf(page)}`))
     await settled(page, what)
     await see(page, deepProof(page), `${what}: the page's content`)
     sound(await main(page).innerText(), what)

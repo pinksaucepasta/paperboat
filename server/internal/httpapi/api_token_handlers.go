@@ -249,6 +249,8 @@ func scopedTokenRoute(r *http.Request) bool {
 		return true
 	case p == "/v1/e2ee/bootstrap":
 		return true // pb login registers the session's own endpoint certificate (EndpointID = this session)
+	case r.Method == http.MethodPut && strings.HasPrefix(p, "/v1/machines/") && strings.HasSuffix(p, "/network-latency") && strings.Count(p, "/") == 4:
+		return true // the machine the session signed in on reports its relays (machineLatencyReport)
 	}
 	if r.Method != http.MethodPost {
 		return false
@@ -288,7 +290,7 @@ func scopedTokenRead(path string) bool {
 	case "machines":
 		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
 		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
-	case "machine-services", "previews", "tunnels", "services", "apps", "endpoints", "schemas", "environment":
+	case "machine-services", "previews", "tunnels", "services", "endpoints", "schemas", "environment":
 		return true
 	case "terminal-sessions": // the rest is the console's
 		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
@@ -303,7 +305,7 @@ func scopedTokenRead(path string) bool {
 // pathKind is what each id in a path names (workspace_sees_item, api_token_scope_sees_item; workspace: pathWorkspace).
 // An endpoint is a machine, or the session itself.
 var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
-	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "recording_id": "recording", "request_id": "inbox_request", "team_id": "workspace", "ws": "workspace"}
+	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.

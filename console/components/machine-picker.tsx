@@ -5,6 +5,7 @@ import { useMemo } from "react"
 import { useDebounced } from "@/hooks/use-debounced"
 import { machineListQuery } from "@/lib/machine-list"
 import { machineSearchQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
+import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
 import { CrumbPickerTrigger, FieldPickerTrigger, pickerOption } from "@/components/crumb-picker"
@@ -49,7 +50,7 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
   })
 
   const suggestions = useMemo(
-    () => (page.data ? suggest(page.data.items, value, workspace ? recentMachines(workspace.id) : []) : []),
+    () => (page.data ? suggest(page.data.items.filter((machine) => !isPhone(machine)), value, workspace ? recentMachines(workspace.id) : []) : []),
     // Recents are read when the list opens; they only change by choosing here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [page.data, value, workspace, open],
@@ -81,8 +82,11 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
       <Trigger>
         {selected ? (
           <>
-            <span className={cn("min-w-0 truncate-x text-foreground trim-cap", !field && "max-w-48")}>{selected.alias}</span>
-            <StatusDot online={selected.online} />
+            <span className={cn("truncate-x min-w-0 text-foreground trim-cap", !field && "max-w-48")}>
+              {selected.alias}
+            </span>
+            {/* On a phone the name needs the room, and the page says whether it is online. */}
+            <StatusDot online={selected.online} letters="small" className="max-sm:hidden" />
           </>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.
@@ -92,7 +96,10 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
           </span>
         )}
       </Trigger>
-      <PopoverContent align="start" className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}>
+      <PopoverContent
+        align="start"
+        className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}
+      >
         <Command shouldFilter={false} defaultValue={value ?? (allowAll ? "all" : undefined)}>
           <CommandInput
             placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}

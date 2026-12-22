@@ -40,7 +40,7 @@ void main() {
   testWidgets('an empty Inbox says so', (tester) async {
     await pumpApp(tester, FakeCore());
     await openFiles(tester);
-    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
     expect(find.text('Send files'), findsOneWidget);
   });
 
@@ -90,7 +90,7 @@ void main() {
     await openFiles(tester);
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tester.tap(find.text('Save to device'));
+    await tester.tap(find.text('Save to phone'));
     await settle(tester);
     expect(core.calls, contains('inbox.save f1'));
     expect(
@@ -309,7 +309,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await settle(tester);
     expect(find.text('Deleted report.pdf'), findsOneWidget);
-    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
     expect(core.calls, isNot(contains('inbox.delete f1')));
 
     await tester.tap(find.text('Undo'));
@@ -333,7 +333,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('inbox.delete f1'));
-    expect(find.text('This device’s Inbox is empty'), findsOneWidget);
+    expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
   });
 
   testWidgets('the Files tab fits 2.0 text scale', (tester) async {
@@ -359,7 +359,7 @@ void main() {
       );
       expect(
         find.text(
-          'Your access rules do not let this device send files to desk. '
+          'Your access rules do not let this phone send files to desk. '
           'You can change them in the console under Access, in the policy file.',
         ),
         findsOneWidget,

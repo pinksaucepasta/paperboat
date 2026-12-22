@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "./shadcn.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -182,6 +182,18 @@
   white-space: nowrap;
 }
 
+/* A dot centred in a row sits on the middle of the capitals, right beside "Online". Beside a name in lowercase that reads
+   as too high: dot-small-letters puts it on the middle of those letters. dot-mixed-letters is in between, for a list whose
+   names are some of each. Both in the text's own font size. */
+@utility dot-small-letters {
+  position: relative;
+  top: calc((1cap - 1ex) / 2);
+}
+@utility dot-mixed-letters {
+  /* Not `top`: boxes snap to whole pixels, and this is less than one. */
+  translate: 0 calc((1cap - 1ex) / 6);
+}
+
 /* Scrolls without showing a scrollbar (tab rows, the sidebar). */
 @utility no-scrollbar {
   scrollbar-width: none;
@@ -308,5 +320,26 @@
     @apply font-sans;
     /* Numbers line up everywhere: addresses, versions, counts, sizes. */
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Reduced motion: menus, dialogs, sheets and the sidebar fade or appear in place, without sliding or zooming. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+  }
+
+  [data-slot="sheet-content"] {
+    translate: none;
+  }
+
+  [data-slot^="sidebar"],
+  [data-slot="switch-thumb"] {
+    transition-duration: 0s;
   }
 }

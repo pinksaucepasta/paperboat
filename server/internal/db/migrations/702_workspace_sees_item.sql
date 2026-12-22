@@ -13,6 +13,7 @@ CREATE FUNCTION paperboat.workspace_sees_item(actor text, team text, kind text, 
   WHEN 'machine' THEN EXISTS(SELECT 1 FROM user_machines m WHERE m.id = workspace_sees_item.id
    AND CASE WHEN team IS NULL THEN m.user_id = actor AND m.owner_team_id IS NULL
     ELSE m.owner_team_id = team OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = team AND b.resource_kind = 'machine' AND b.resource_id = m.id AND b.active) END)
+   OR team IS NULL AND EXISTS(SELECT 1 FROM phones p WHERE p.id = workspace_sees_item.id AND p.user_id = actor)
   WHEN 'terminal' THEN EXISTS(SELECT 1 FROM user_machine_terminal_sessions s WHERE s.id = workspace_sees_item.id
    AND CASE WHEN team IS NULL THEN s.owner_account = actor AND s.owner_team_id IS NULL
     ELSE s.owner_team_id = team OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id = team AND b.resource_kind = 'terminal_session' AND b.resource_id = s.id AND b.active)

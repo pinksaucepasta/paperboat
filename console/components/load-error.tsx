@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { isFinalRefusal } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -18,9 +19,16 @@ export function LoadError({
   what: string
   /** Null while a failed read is being tried again (react-query drops the error for the attempt). */
   error: Error | null
-  retry: () => void
+  /** Answers when the try is over; the button waits for it. */
+  retry: () => unknown
   className?: string
 }) {
+  const [trying, setTrying] = useState(false)
+  const again = async () => {
+    setTrying(true)
+    await retry()
+    setTrying(false)
+  }
   const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center", className)
   if (!error) return <div className={layout}>Retrying…</div>
   return (
@@ -30,8 +38,8 @@ export function LoadError({
       ) : (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           Couldn’t load {what}.
-          <Button variant="outline" size="sm" onClick={retry}>
-            Retry
+          <Button variant="outline" size="sm" disabled={trying} onClick={() => void again()}>
+            {trying ? "Retrying…" : "Retry"}
           </Button>
         </span>
       )}

@@ -24,7 +24,7 @@ type OriginRouteReport struct {
 	TunnelID   string
 	RouteID    string
 	State      string // "ready" or "unreachable"
-	Code       string // refused, timeout, unreachable, tls, redirect_loop or certificate_changed when unreachable
+	Code       string // refused, timeout, unreachable, tls, redirect_loop or certificate_changed when unreachable; "" or udp_over_tcp when ready
 	ObservedAt time.Time
 }
 
@@ -54,7 +54,7 @@ WHERE r.id=$3 AND r.tunnel_id=$4 AND r.desired_state='active' AND r.deleted_at I
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("read previous origin health: %w", err)
 			}
-			code := sql.NullString{String: route.Code, Valid: route.State == "unreachable"}
+			code := sql.NullString{String: route.Code, Valid: route.Code != ""}
 			if _, err := tx.Exec(ctx, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at,reported_at) VALUES($1,$2,$3,$4,$5,$6,$7)
 ON CONFLICT (route_id,machine_id) DO UPDATE SET state=EXCLUDED.state,code=EXCLUDED.code,observed_at=EXCLUDED.observed_at,reported_at=EXCLUDED.reported_at
 WHERE tunnel_route_origin_health.observed_at<=EXCLUDED.observed_at`, route.RouteID, machineID, route.TunnelID, route.State, code, route.ObservedAt.UTC(), now.UTC()); err != nil {

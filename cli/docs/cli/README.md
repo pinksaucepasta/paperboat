@@ -151,7 +151,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
 | [pb machine revoke](pb_machine_revoke.md) | Disconnect and revoke a machine |
 | [pb machine tag](pb_machine_tag.md) | Show or change a machine's tags |
-| [pb new](pb_new.md) | Open a fresh terminal on this device in the current directory |
+| [pb mcp](pb_mcp.md) | Let AI agents use Paperboat on this computer |
+| [pb mcp install](pb_mcp_install.md) | Connect AI agents to Paperboat |
+| [pb mcp uninstall](pb_mcp_uninstall.md) | Take Paperboat out of AI agents |
+| [pb new](pb_new.md) | Open a fresh terminal on this machine in the current directory |
 | [pb pair](pb_pair.md) | Pair this machine from a recipe token or a one-shot enrollment token |
 | [pb ping](pb_ping.md) | Measure authenticated connectivity to a machine |
 | [pb policy](pb_policy.md) | Read, test and change the workspace access policy |
@@ -170,7 +173,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
 | [pb preview list](pb_preview_list.md) | List temporary previews |
-| [pb preview replay](pb_preview_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb preview make-permanent](pb_preview_make-permanent.md) | Make a preview permanent: same link, no time limit |
+| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb preview status](pb_preview_status.md) | Show temporary preview status |
 | [pb preview stop](pb_preview_stop.md) | Stop a temporary preview |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
@@ -287,7 +291,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel domain add](pb_tunnel_domain_add.md) | Serve a tunnel route at a hostname under a verified workspace domain (pb domain add) |
 | [pb tunnel domain list](pb_tunnel_domain_list.md) | List tunnel domains |
 | [pb tunnel domain remove](pb_tunnel_domain_remove.md) | Stop serving a tunnel at a hostname |
-| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's expiry to now plus a duration |
+| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's time limit to now plus --ttl |
 | [pb tunnel inspect](pb_tunnel_inspect.md) | Show daemon-local HTTP captures |
 | [pb tunnel ip-rules](pb_tunnel_ip-rules.md) | Show or set which client addresses may open this tunnel |
 | [pb tunnel list](pb_tunnel_list.md) | List durable tunnels |
@@ -299,7 +303,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel policy list](pb_tunnel_policy_list.md) | List on-demand port policies (their IDs and generations) |
 | [pb tunnel policy revoke](pb_tunnel_policy_revoke.md) | Revoke an on-demand port policy |
 | [pb tunnel rename](pb_tunnel_rename.md) | Rename a durable tunnel |
-| [pb tunnel replay](pb_tunnel_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb tunnel replay](pb_tunnel_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb tunnel resume](pb_tunnel_resume.md) | Resume new traffic for a preserved tunnel |
 | [pb tunnel route](pb_tunnel_route.md) | Manage tunnel routes |
 | [pb tunnel route add](pb_tunnel_route_add.md) | Add a tunnel route |
@@ -308,7 +312,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel route update](pb_tunnel_route_update.md) | Update a tunnel route |
 | [pb tunnel show](pb_tunnel_show.md) | Show a durable tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
-| [pb tunnel stop](pb_tunnel_stop.md) | Stop an ephemeral tunnel |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
 | [pb update](pb_update.md) | Update pb from the signed Paperboat release |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |

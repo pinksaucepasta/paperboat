@@ -151,7 +151,7 @@ Compared with Tailscale, NetBird and Pangolin. Tailscale and the NetBird client 
 ### Features
 - Device posture checks (OS version, disk encryption, EDR).
 - Mobile apps (iOS, Android; needs the OS VPN API).
-- MCP server for agents.
+- MCP server for agents: built (PLAN SDK section, phase 0; CHECKLIST F30).
 - Time-bound / on-demand access.
 - Gates on public tunnels: PIN, email code, geo, WAF rules (Pangolin).
 - Network flow logs.
@@ -337,18 +337,10 @@ Heavy admin work after launch. Backlog from the OSS operator-console comparison:
 
 ## Previews, tunnels and network
 
-### Generic UDP support — later
+### Private UDP over 127.100.x.y — next
 
-Recorded 2026-09-07 by Codex from the user's direction.
-
-Add generic public and private UDP forwarding in a future scoped task. Preserve datagram
-boundaries, bounded return-path mappings, expiry and cleanup. Public UDP needs assigned
-endpoint ports, owner-authorized publication and abuse/traffic limits; private UDP needs
-Paperboat-authorized encrypted native access. Application authentication remains protocol-specific.
-
-UDP is deferred, not part of the current HTTP/HTTPS/WebSocket and raw TCP delivery tasks.
-Internal QUIC support does not constitute generic UDP forwarding. Define actual client UX,
-limits and acceptance before implementation; this note is not implementation/deployment evidence.
+Public UDP tunnels are built (`pb tunnel create NAME --udp PORT`). Private UDP is the next lane: end-to-end
+encrypted native access that reuses `shared/udpflow` (packet framing, bounded flows).
 
 ### Tunnel redirect and rewrite rules like Cloudflare — after launch (user 2026-11-18)
 
@@ -772,3 +764,4 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Mobile apps done properly: iOS, and Android on large screens, foldables and TV. Until then the Android APK is linked from the Apps page.
 - Desktop app.
 - Screen access to a machine (for example with Sunshine and Moonlight), as an optional module chosen when installing pb or added later with pb. Nothing decided yet.
+- "Lock my machines": an optional switch, off by default, so that even someone who takes over Paperboat's servers cannot get into a person's machines (user decision 2026-12-22; the model is Tailscale's Tailnet Lock, `tka` in its source). Today machines trust access our server signs and the peer keys it lists, as with Tailscale without its lock. With the switch on, a person has a signed list of their devices; only a device on the list adds another, every machine checks the list itself, and our server only stores it. Everyone else keeps today's behaviour: signing in is always enough to get back, also after losing every device, with no approval of new browsers and no notices about keys. Whoever turns it on gets recovery codes and is told that losing all devices and the codes means pairing again. It has to cover terminals (native, browser, shared), exec, SSH certificates, files, private access, ENV, recordings, recipes, API tokens, phones and teammates. First estimate: about 22,000 lines with tests, in 11 steps, the signed list first; reuse the per-device keys, no copied master key. It cannot protect against a changed web console page, which our server delivers; pb and the app can.

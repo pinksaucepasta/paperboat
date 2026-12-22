@@ -586,7 +586,7 @@ func safeExecError(err error) string {
 	if execSessionRefusal(err) {
 		return "Your Paperboat session is no longer valid. " + dashboardEnrollmentGuidance + " Then retry."
 	}
-	if remote, ok := err.(*api.APIError); ok && remote.Code == "machine_offline" {
+	if remote, ok := err.(*api.APIError); ok && (remote.Code == "machine_offline" || remote.Code == api.PhoneRefused) {
 		return sentence(friendlyAPIError(remote))
 	}
 	if remote, ok := err.(*localapi.RemoteError); ok && remote.Code == "environment_unavailable" {

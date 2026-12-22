@@ -63,7 +63,7 @@ func toNamedWraps(wraps []api.EnvVaultWrap) []env.NamedVaultWrap {
 func addNamedVaultCommands(root *cobra.Command) {
 	vault := &cobra.Command{Use: "vault", Short: "Manage vaults: sets of variables for machines made from a recipe", Long: `A vault is a separate set of variables, for example canary-env. Machines made from a recipe
 that lists it under env.vaults get them, even with nobody online; your other machines don't.
-On a recipe machine, a variable set for you or the machine wins over the vault's.
+On a machine set up by a recipe, a variable set for you or the machine wins over the vault's.
 Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>.`, Args: commandArgs(cobra.NoArgs)}
 
 	create := &cobra.Command{Use: "create <vault>", Short: "Create a vault", Long: `Create a vault in the active workspace. Its key is made on this computer, so unlock your

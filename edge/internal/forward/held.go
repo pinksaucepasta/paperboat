@@ -172,6 +172,8 @@ func (m *Mesh) serveStream(ctx context.Context, l *link, st *yamux.Stream) {
 		m.serveWatch(l, st)
 	case streamForward:
 		m.serveForward(ctx, l, st)
+	case streamUDP:
+		m.serveUDP(l, st)
 	default:
 		_ = st.Reset()
 	}

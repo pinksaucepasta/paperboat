@@ -40,7 +40,7 @@
   await until(() => rows() > 0 || direct === 0)
   pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
 
-  // The tabs (Machines, plus Recipe machines and Apps once an account has them, a search is on or the tab is shown):
+  // The tabs (Machines, plus From recipes once an account has such machines, a search is on or the tab is shown):
   // WAI tab pattern. Arrow keys move the selection and focus through every tab and wrap at the real count, Home and
   // End jump to the ends, and only the selected tab is in the tab order.
   const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][id^="machines-tab-"]')]
@@ -77,7 +77,7 @@
     key(tabList[0], "End")
     pass("End goes to the last tab", Boolean(await landed(tabList[count - 1])), tabList[count - 1].id)
   } else {
-    pass("tab keys checked", true, "one tab on this account (no recipe machines, no apps), skipped")
+    pass("tab keys checked", true, "one tab on this account (no machines from recipes), skipped")
   }
   return steps
 })()

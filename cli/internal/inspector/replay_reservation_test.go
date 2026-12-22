@@ -82,7 +82,7 @@ func TestReplayIdleRetentionAndShutdown(t *testing.T) {
 	m := NewManager(NewStore())
 	expiry := time.Now().Add(25 * time.Millisecond)
 	m.ops["old"] = &storedReplayOp{finished: true, expiresAt: expiry}
-	m.audit = []AuditEntry{{OccurredAt: expiry.Add(-Retention)}}
+	m.audit = []AuditEntry{{OccurredAt: expiry.Add(-ReplayOutcomeRetention)}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -101,7 +101,7 @@ func TestReplayIdleRetentionAndShutdown(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	m.mu.Lock()
-	m.ops["new"] = &storedReplayOp{finished: true, expiresAt: time.Now().Add(Retention)}
+	m.ops["new"] = &storedReplayOp{finished: true, expiresAt: time.Now().Add(ReplayOutcomeRetention)}
 	m.audit = []AuditEntry{{OccurredAt: time.Now()}}
 	m.mu.Unlock()
 	cancel()

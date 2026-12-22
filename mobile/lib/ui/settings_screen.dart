@@ -30,7 +30,7 @@ class SettingsScreen extends StatelessWidget {
     final models = AppScope.of(context);
     final sure = await confirm(
       context,
-      title: 'Sign out of Paperboat on this device?',
+      title: 'Sign out of Paperboat on this phone?',
       action: 'Sign out',
     );
     if (!sure) return;
@@ -77,9 +77,9 @@ class SettingsScreen extends StatelessWidget {
               if (account != null) _AccountCard(account: account),
               if (models.session.deviceName.isNotEmpty)
                 _Value(
-                  label: 'This device',
+                  label: 'This phone',
                   value: models.session.deviceName,
-                  onTap: () => showRenameDevice(context),
+                  onTap: () => showRenamePhone(context),
                 ),
               if (models.vpn.state.address != null)
                 CopyRow(label: 'VPN address', value: models.vpn.state.address!),

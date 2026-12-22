@@ -30,6 +30,7 @@ import {
   type TunnelRoute,
 } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
+import { needsConfirmation, publicPort } from "@/components/tunnels/udp"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { BindingDns } from "@/components/domains/dns-records"
@@ -56,11 +57,12 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 
 /** The hostname a route answers, as people write it. */
-function routeHost(route: TunnelRoute) {
+export function routeHost(route: TunnelRoute) {
   const match = route.host_match
   if (match.type === "catch_all") return "Any other hostname"
   if (match.type === "one_label_wildcard") return `*.${(match.hostname ?? "").replace(/^\*\./, "")}`
-  return match.hostname ?? ""
+  const port = publicPort(route)
+  return `${match.hostname ?? ""}${port ? `:${port}` : ""}`
 }
 
 /** How many header, path and redirect rules the route carries. */
@@ -186,7 +188,7 @@ function HostnameRow({
           {/* A fixed grid, so the arrows and services line up down the list whatever the hostnames. */}
           <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
             <span className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className={cn("min-w-0 truncate-x font-mono text-code trim-cap", off && "text-muted-foreground")}>
+              <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
                 {host}
                 {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
               </span>
@@ -202,7 +204,7 @@ function HostnameRow({
               )}
             </span>
             <span className="hidden text-center text-muted-foreground trim-cap sm:block">→</span>
-            <span className="hidden min-w-0 truncate-x font-mono text-code text-muted-foreground trim-cap sm:block">
+            <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
               {originLabel(route.origin)}
             </span>
             <span className="flex items-center justify-end gap-3">
@@ -257,14 +259,14 @@ function HostnameRow({
 
 /**
  * Reads what people type for a service: `3000`, `localhost:3000`, or a URL such as
- * `https://localhost:8443`, `tcp://localhost:5432` or `unix:/run/app.sock`.
+ * `https://localhost:8443`, `tcp://localhost:5432`, `udp://localhost:19132` or `unix:/run/app.sock`.
  */
 export function parseService(value: string): RouteInput["origin"] | undefined {
   const text = value.trim()
   if (/^\d{1,5}$/.test(text)) return { scheme: "http", address: `localhost:${text}`, preserve_host: false }
   const unix = /^unix:(\/.+)$/.exec(text)
   if (unix) return { scheme: "unix", address: unix[1], preserve_host: false }
-  const url = /^(https?|h2c|tcp):\/\/([^/\s]+)\/?$/.exec(text)
+  const url = /^(https?|h2c|tcp|udp):\/\/([^/\s]+)\/?$/.exec(text)
   const [scheme, address] = url ? [url[1], url[2]] : ["http", text]
   if (!/^[a-z0-9.-]+:\d{1,5}$|^\[[0-9a-f:]+\]:\d{1,5}$/i.test(address)) return
   return { scheme: scheme as RouteInput["origin"]["scheme"], address, preserve_host: false }
@@ -315,18 +317,23 @@ function HostnameDialog({
       ? { type: "one_label_wildcard", hostname: domain, wildcard_labels: 1 }
       : { type: "exact", hostname: domain }
   const problems = {
-    domain: own && !/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain) ? "Enter a name, or * for every name." : undefined,
+    domain:
+      own && origin?.scheme === "udp"
+        ? "A UDP service uses the tunnel’s own address."
+        : own && !/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain)
+          ? "Enter a name, or * for every name."
+          : undefined,
     service: service.trim() && !origin ? "Use a port, host:port, or a URL like https://localhost:8443." : undefined,
   }
   const ready = Boolean(origin) && !problems.domain
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (sent: { service: string; acknowledge: boolean }) => {
       const input: RouteInput = {
         name: route?.name ?? routeName(own ? domain : null, pathValue),
         host_match: hostMatch,
         path_prefix: pathValue,
-        origin: origin!,
+        origin: { ...origin!, ...(sent.acknowledge && { acknowledge_abuse_risk: true as const }) },
       }
       const routeId = route ? (await patchRoute(route, input), route.id) : await createRoute(tunnel.id, input)
       // Your own hostname is bound to the tunnel; its domain's verification and certificate cover it.
@@ -349,6 +356,8 @@ function HostnameDialog({
     },
   })
 
+  const confirming = needsConfirmation(save.error) && save.variables?.service === service
+
   return (
     <Dialog open onOpenChange={(next) => !next && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
@@ -359,7 +368,7 @@ function HostnameDialog({
           className="flex min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (ready) save.mutate()
+            if (ready) save.mutate({ service, acknowledge: confirming })
           }}
         >
           <Field className="min-w-0 gap-1.5">
@@ -369,12 +378,8 @@ function HostnameDialog({
               onValueChange={(value) => value[0] && setOwn(value[0] === "own")}
               variant="segmented"
             >
-              <ToggleGroupItem value="managed">
-                Tunnel address
-              </ToggleGroupItem>
-              <ToggleGroupItem value="own">
-                Your domain
-              </ToggleGroupItem>
+              <ToggleGroupItem value="managed">Tunnel address</ToggleGroupItem>
+              <ToggleGroupItem value="own">Your domain</ToggleGroupItem>
             </ToggleGroup>
             {own ? (
               <>
@@ -433,7 +438,7 @@ function HostnameDialog({
               <LimitReached error={save.error} />
             ) : (
               <p className="text-sm text-destructive">
-                <ErrorMessage error={save.error} />
+                {needsConfirmation(save.error) ? save.error.message : <ErrorMessage error={save.error} />}
               </p>
             ))}
           <DialogFooter>
@@ -441,7 +446,7 @@ function HostnameDialog({
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || save.isPending}>
-              {save.isPending ? "Saving…" : route ? "Save" : "Add hostname"}
+              {save.isPending ? "Saving…" : confirming ? "Share anyway" : route ? "Save" : "Add hostname"}
             </Button>
           </DialogFooter>
         </form>

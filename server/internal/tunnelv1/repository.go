@@ -78,6 +78,8 @@ type TunnelRepository interface {
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
 	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, and the teams it is attached to.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
+	PreviewSource(ctx context.Context, actor, previewID string) (PreviewSource, error)
+	SettlePreviewHandovers(ctx context.Context, now time.Time) error
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
 	HealthFacts(ctx context.Context, accountID, tunnelID string, now time.Time) (HealthFacts, error)
@@ -107,6 +109,8 @@ type CreateRecord struct {
 	PublicTCPPortMin    int32
 	PublicTCPPortMax    int32
 	NewID               func(prefix string) (string, error)
+	// Preview is the preview this tunnel takes over (repository_permanent.go), nil for a new address.
+	Preview *PreviewSource
 }
 
 type PatchRecord struct {
@@ -335,6 +339,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		return MutationRecord{}, err
 	}
 	var result MutationRecord
+	if input.Preview != nil { // the preview may be shared with other teams, and the tunnel counts against each
+		ctx = context.WithValue(ctx, everyTeamKey{}, true)
+	}
 	err := r.inMachineTx(ctx, input.HostID, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -396,12 +403,20 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true}
 			return nil
 		}
+		if input.Preview != nil {
+			if err := claimPreviewTx(ctx, tx, input); err != nil {
+				return err
+			}
+		}
 		// A new tunnel counts with previews against the plan's active publications limit.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
-		if input.Origin.Scheme == "tcp" && input.AccessMode == AccessPublic {
-			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.PublicTCP); err != nil {
+		if err := checkAbusedService(input.Origin.Scheme, input.Origin.Address, input.Origin.AcknowledgeAbuseRisk); err != nil {
+			return err
+		}
+		if input.AccessMode == AccessPublic {
+			if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.Origin.Scheme); err != nil {
 				return err
 			}
 		}
@@ -426,17 +441,24 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err != nil {
 			return err
 		}
+		if input.Preview != nil {
+			if err := movePreviewAccessTx(ctx, tx, input.Preview.ID, tunnel, route, now); err != nil {
+				return err
+			}
+		}
 		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, route, now); err != nil {
 			return err
 		}
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
 			return err
 		}
+		metadata := map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}
+		if input.Preview != nil {
+			metadata["from_preview"] = input.Preview.ID
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			"tunnel.created", "create", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{
-				"access_mode": input.AccessMode, "generation": tunnel.Generation,
-			}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, metadata); err != nil {
 			return err
 		}
 		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
@@ -505,7 +527,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 				return translate(routeErr)
 			}
 			if hasTCPRoute {
-				return fmt.Errorf("%w: remove TCP and catch-all routes before changing tunnel access mode", ErrInvalidInput)
+				return fmt.Errorf("%w: remove TCP, UDP and catch-all routes before changing tunnel access mode", ErrInvalidInput)
 			}
 		}
 		var newHost string
@@ -922,14 +944,18 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	if input.Origin.Scheme == "https" {
 		tlsVerification = "system"
 	}
-	if input.Origin.Scheme == "tcp" {
+	idleTimeout := int32(90_000)
+	if input.Origin.Scheme == "udp" {
+		idleTimeout = udpIdleTimeoutMS
+	}
+	if publicPortProtocol(input.Origin.Scheme) {
 		preserveHost = false
 		if input.AccessMode == AccessPrivate {
 			protocol = "private_tcp"
 			matchType = "catch_all"
 			matchHostname = sql.NullString{}
 		} else {
-			protocol = "tcp"
+			protocol = input.Origin.Scheme
 			if input.NewID == nil {
 				return dbsqlc.TunnelRoute{}, ErrInvalidInput
 			}
@@ -944,7 +970,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		MatchType: matchType, MatchHostname: matchHostname,
 		Priority: 100, OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address,
 		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
-		ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000,
+		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
 	})
@@ -1024,15 +1050,22 @@ func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
 		value := route.MtlsCredentialReference.String
 		mtlsReference = &value
 	}
+	proxyProtocol := route.ProxyProtocol
+	if proxyProtocol == "off" {
+		proxyProtocol = ""
+	}
 	return connectorprotocol.ConfigRoute{
 		ID: route.ID, Name: route.Name, Protocol: wireProtocol(route.Protocol), MatchType: wireMatchType(route.MatchType),
 		MatchHostname: nullableStringValue(route.MatchHostname), WildcardSuffix: nullableStringValue(route.WildcardSuffix), PathPrefix: pathPrefix,
 		OriginScheme: route.OriginScheme, OriginAddress: route.OriginAddress, PreserveHost: route.PreserveHost, HostOverride: hostOverride,
 		TLSVerification: route.TlsVerification, TLSServerName: serverName, TLSCA: nullStringPointer(route.TlsCa), MTLSCredentialReference: mtlsReference,
 		TLSPin: nullStringPointer(route.TlsPin), ConnectTimeoutMs: route.ConnectTimeoutMs, IdleTimeoutMs: route.IdleTimeoutMs, MaxConcurrentStreams: route.MaxConcurrentStreams,
-		DesiredState: route.DesiredState,
+		DesiredState: route.DesiredState, ProxyProtocol: proxyProtocol,
 	}
 }
+
+// everyTeamKey makes inMachineTx lock every team's writers, not only the workspace's.
+type everyTeamKey struct{}
 
 // inMachineTx orders tunnel writes against attaches and checks authority after taking the
 // team and machine fences. READ COMMITTED then lets assignment writes wait for an edge
@@ -1051,6 +1084,9 @@ func (r *SQLRepository) inMachineTx(ctx context.Context, machine string, fn func
 				return err
 			}
 		} else if scope, selected := workspace.FromContext(ctx); selected {
+			if ctx.Value(everyTeamKey{}) != nil {
+				scope.TeamID = ""
+			}
 			if err := teams.LockFor(ctx, tx, scope.TeamID); err != nil {
 				return err
 			}

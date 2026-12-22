@@ -105,7 +105,7 @@ export const tailscale: Product = {
     },
     {
       title: "Public links on your own domains",
-      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP, and a request inspector.",
+      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP, and a request inspector.",
     },
     {
       title: "Recordings on every plan",
@@ -128,7 +128,7 @@ export const tailscale: Product = {
     },
     {
       title: "A network for everything",
-      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts over TCP only, and its exit node serves browsers and apps that use a proxy.",
+      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts by name and address, over TCP and UDP, and its exit node serves browsers and apps that use a proxy.",
       source: sources.pricing,
     },
     {
@@ -171,7 +171,8 @@ export const tailscale: Product = {
     private_network: ["Yes, peer-to-peer, with subnet routers", "pricing"],
     private_names: ["An HTTPS name per device, through Serve", "serve"],
     no_client: ["No, each device runs the Tailscale app", "download"],
-    containers: ["Yes by default, but other apps need a proxy to reach peers", "userspace"],
+    // 1.107: cmd/containerboot/settings.go:111 (TS_USERSPACE defaults to true) and 259-272 (what it then refuses)
+    containers: ["Yes; without a TUN device, programs reach peers through a SOCKS5 or HTTP proxy", "userspace"],
     setup_one_line: ["Auth keys join devices; the rest is yours", "keys"],
     encryption_native: ["End to end with WireGuard", "ssh"],
     encryption_public: ["TLS ends on your device", "funnel"],
@@ -215,7 +216,7 @@ export const tailscale: Product = {
       text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
     },
     {
-      text: "Publish the LAN hosts you use over TCP with pb service publish. Keep Tailscale for iPhones, UDP and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
+      text: "Publish the LAN hosts you use with pb service publish. Keep Tailscale for iPhones and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
     },
   ],
   faq: [
@@ -225,11 +226,11 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat a replacement for my Tailscale network?",
-      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP only.",
+      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP and UDP.",
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",
-      a: "Yes, between your own devices, and direct when the network allows. Public links end TLS at Paperboat's edge, or pass through to your machine.",
+      a: "Yes, between your own machines, and direct when the network allows. Public links end TLS at Paperboat's edge, or pass through to your machine.",
     },
     {
       q: "What about session recording?",

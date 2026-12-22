@@ -172,7 +172,7 @@ export function MachineRow({ node }: { node: Node }) {
           <td>
             <span className="flex items-center gap-2">
               <span className="truncate font-medium">{node.name}</span>
-              <StatusDot online={state.ok} />
+              <StatusDot online={state.ok} letters="small" />
             </span>
           </td>
           <td className="hidden truncate font-mono text-code text-muted-foreground sm:table-cell">

@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -29,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -419,7 +419,7 @@ func localAPIFailureRecovery(code string) (string, bool) {
 	return "", false
 }
 
-var localAPICodeShape = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var localAPICodeShape = lazyre.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // transferLimitMessage says which transfer limit a send exceeded and by how much. Nothing was sent.
 func transferLimitMessage(limit *filetransfer.LimitError) string {

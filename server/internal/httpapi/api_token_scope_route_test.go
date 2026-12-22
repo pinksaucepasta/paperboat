@@ -32,7 +32,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/tunnels/t1/routes", true},
 		{"GET", "/v1/services", true},
 		{"GET", "/v1/machine-services", true},
-		{"GET", "/v1/apps", true},
+		{"POST", "/v1/apps/a1/file-transfer-descriptor", false}, // a scope cannot name a phone
 		{"GET", "/v1/teams/acme/recordings", true},
 		{"GET", "/v1/teams", false},
 		{"GET", "/v1/teams/acme", false},
@@ -66,6 +66,9 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"POST", "/v1/peer-network/config", true},
 		{"POST", "/v1/machines/m1/ssh-certificate", true},
 		{"POST", "/v1/machines/m1/ssh-descriptor", true},
+		{"PUT", "/v1/machines/m1/network-latency", true}, // for its own machine only (machineLatencyReport)
+		{"PUT", "/v1/machines/m1/tags/network-latency", false},
+		{"POST", "/v1/machines/m1/network-latency", false},
 		{"PUT", "/v1/ssh/client-keys/abc", false},
 		{"POST", "/v1/workspaces/acme/policy/explain", false},
 		{"POST", "/v1/auth/api-token-sessions", true},

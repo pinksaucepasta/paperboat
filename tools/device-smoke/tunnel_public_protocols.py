@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Public raw TCP and TLS passthrough tunnels end to end on the shared engine path (F20-03).
+"""Public raw TCP, UDP and TLS passthrough tunnels end to end on the shared engine path (F20-03).
 
 Runs on an enrolled Linux machine. The public TCP success path runs on the paid team workspace (paperboat-smoke-paid)
 from a host given by SMOKE_PAID_TCP_HOST (an ssh command prefix such as `ssh alias`, already signed into that workspace).
 Its origin is a throwaway echo listener this run starts on a free loopback port of that host, never a real service such
-as sshd, and the echo is checked through the public port. The Free refusal runs first on the local (Free) workspace and must give the upgrade
+as sshd, and the echo is checked through the public port. The same tunnel then gets a UDP route to a UDP echo on the same loopback
+port: it must get the same public number, and whole packets up to 1,472 bytes must come back. The Free refusal runs first on the local (Free) workspace and must give the upgrade
 wording. An HTTP tunnel's default route is replaced by a TLS passthrough route to a TLS origin with its own self-signed
 certificate, and the certificate that comes back through the edge is that origin's. Every tunnel this run created is
 deleted on every exit path, the paid ones by their IDs only.
@@ -33,12 +34,20 @@ import winhost
 PAID_WORKSPACE = os.environ.get('SMOKE_PAID_WORKSPACE', 'paperboat-smoke-paid')
 PAID_PB = os.environ.get('SMOKE_PAID_TCP_PB', 'pb')  # the pb on that host
 
-# A throwaway echo listener on the host's loopback: it binds a free port, writes that port to a file, and echoes "echo:<data>".
+# A throwaway echo listener on the host's loopback: it binds a free port for TCP and UDP, writes that port to a file, and
+# echoes "echo:<data>".
 LISTENER = '''import socket, sys, threading
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(('127.0.0.1', 0))
 s.listen(16)
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+u.bind(s.getsockname())
+def packets():
+    while True:
+        data, client = u.recvfrom(65535)
+        u.sendto(b'echo:' + data, client)
+threading.Thread(target=packets, daemon=True).start()
 open(sys.argv[1], 'w').write(str(s.getsockname()[1]))
 def handle(c):
     with c:
@@ -182,6 +191,23 @@ def main():
                     return connection.recv(100)
             assert retry(through_tcp) == b'echo:smoke'
 
+            code, added = paid_pb(prefix, 'route', 'add', paid_created[-1], '--name', 'packets', '--protocol', 'udp',
+                                  '--to', 'udp://127.0.0.1:%d' % paid_echo[1], '--wait', '--timeout', '90s')
+            assert code == 0, ('paid UDP route add failed: %s' % str(added)[-400:])
+            code, listed = paid_pb(prefix, 'route', 'list', paid_created[-1])
+            assert code == 0 and isinstance(listed, dict), ('paid route list failed: %s' % str(listed)[-400:])
+            packets = next(r for r in listed['items'] if r['protocol'] == 'udp')
+            assert packets['public_udp_port'] == route['public_tcp_port'], ('TCP and UDP got different numbers', packets, route)
+
+            def through_udp(size):
+                payload = os.urandom(size)
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                    client.settimeout(3)  # an unanswered packet raises TimeoutError, an OSError: retry sends another
+                    client.sendto(payload, (host, packets['public_udp_port']))
+                    assert client.recv(65535) == b'echo:' + payload, ('a %d-byte UDP packet came back changed' % size)
+            for size in (1, 512, 1200, 1467):  # the answer to the last one is 1,472 bytes, a 1500-byte link's largest
+                retry(lambda: through_udp(size))
+
             tls = call('create', 'smoke-tls-' + suffix, '--port', str(origin_port), '--wait', '--timeout', '90s')
             created.append(tls['tunnel']['id'])
             default = call('route', 'list', created[-1])['items'][0]
@@ -238,7 +264,7 @@ def main():
                         raise
                     print(json.dumps({'check': 'tunnel-public-protocols', 'cleanup': 'failed', 'tunnel': identifier}), flush=True)
     assert registration() == before
-    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_echo': True,
+    print(json.dumps({'check': 'tunnel-public-protocols', 'status': 'PASS', 'public_tcp_echo': True, 'public_udp_echo': True,
                       'tls_passthrough_origin_certificate': True, 'enrollment_preserved': True}))
 
 

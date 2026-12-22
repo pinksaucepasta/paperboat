@@ -1049,7 +1049,7 @@ test_reset_lifecycle() {
   done
 }
 
-# Tunnel domains (C089, C100-C105, C123) need the test zone's DNS records from the fixtures endpoint: runs only when
+# Tunnel domains (C089, C100-C105) need the test zone's DNS records from the fixtures endpoint: runs only when
 # FINAL_FIXTURES_URL, FINAL_FIXTURES_TOKEN_FILE (a local file, never printed) and SMOKE_DNS_ZONE are set. The token is copied to
 # the device for the run and removed with it.
 test_tunnel_domain() {
@@ -1067,8 +1067,8 @@ test_tunnel_domain() {
     on "$device" "umask 077; cat > /tmp/$RUN_ID/fixtures-token" < "$FINAL_FIXTURES_TOKEN_FILE"
     out=$(device_py "$device" tunnel_domain.py --fixtures-url $FINAL_FIXTURES_URL --fixtures-token-file /tmp/$RUN_ID/fixtures-token --zone $SMOKE_DNS_ZONE 2>&1); status=$?
     on "$device" "rm -f /tmp/$RUN_ID/fixtures-token" >/dev/null 2>&1
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["domain_add_list_instructions_verify_remove"] and r["ephemeral_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105 C123: domain add/list/instructions/verify/serve/remove, ephemeral start/stop"
+    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="tunnel-domain" and r["status"]=="PASS" and r["workspace_domain_add_verify_use_remove"] and r["preview_start_stop"] and r["served_over_https"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
+      record "$id" PASS $(( $(now)-t0 )) "C089 C100-C105: domain add/list/verify/serve/remove, preview start/stop"
     else
       record_command_failure "$id" $(( $(now)-t0 )) "$out"
     fi

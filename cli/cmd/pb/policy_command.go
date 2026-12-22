@@ -125,6 +125,14 @@ func policyFileText(data []byte) ([]byte, error) {
 	return data, nil
 }
 
+// policyRefusal prints why the access policy refused a team change (the failing test) and returns err.
+func policyRefusal(command *cobra.Command, err error) error {
+	if details, ok := api.PolicyDetails(err, "policy_refuses_change"); ok {
+		printPolicyErrors(command.ErrOrStderr(), details.Errors)
+	}
+	return err
+}
+
 func printPolicyErrors(w io.Writer, problems []api.PolicyError) {
 	for _, problem := range problems {
 		fmt.Fprintln(w, policy.Error{Path: problem.Path, Code: problem.Code, Message: problem.Message}.String())

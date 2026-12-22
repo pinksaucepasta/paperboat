@@ -125,7 +125,7 @@ try {
     return page.getByRole("dialog")
   }
   const choose = async (dialog, name, shot) => {
-    await dialog.getByRole("button", { name: "Device type" }).click()
+    await dialog.getByRole("button", { name: "Icon", exact: true }).click()
     if (shot && shots) await page.screenshot({ path: `${shots}/${shot}` })
     await page.getByRole("menuitemradio", { name, exact: true }).click()
     await dialog.getByRole("button", { name: "Save" }).click()
@@ -147,7 +147,7 @@ try {
   await step("the picker starts on Automatic with the detected type", async () => {
     await open()
     const dialog = await edit("laptop")
-    const trigger = await dialog.getByRole("button", { name: "Device type" }).innerText()
+    const trigger = await dialog.getByRole("button", { name: "Icon", exact: true }).innerText()
     check("the picker starts on Automatic with the detected type", trigger.trim() === "Automatic (Laptop)", trigger)
     await choose(dialog, "Mac Studio", "console-devices-picker.png")
     check("choosing a type sends PATCH {device_type: id} and nothing else", sent({ device_type: "mac-studio" }), JSON.stringify(patches.at(-1)))
@@ -161,7 +161,7 @@ try {
   await step("the picker shows the saved override", async () => {
     await open()
     const dialog = await edit("laptop")
-    const chosen = await dialog.getByRole("button", { name: "Device type" }).innerText()
+    const chosen = await dialog.getByRole("button", { name: "Icon", exact: true }).innerText()
     check("the picker shows the saved override", chosen.trim() === "Mac Studio", chosen)
     await choose(dialog, "Automatic (Laptop)")
     check("choosing Automatic sends an empty device_type", sent({ device_type: "" }), JSON.stringify(patches.at(-1)))

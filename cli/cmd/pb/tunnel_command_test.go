@@ -83,7 +83,7 @@ func TestTunnelCommandSurfaceIsExplicitAndSecretSafe(t *testing.T) {
 			t.Fatalf("missing %v", path)
 		}
 	}
-	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "list", "logs", "pause", "policy", "rename", "replay", "resume", "route", "show", "status", "stop"}
+	wantRoot := []string{"access", "address", "create", "delete", "doctor", "domain", "extend", "inspect", "ip-rules", "list", "logs", "pause", "policy", "rename", "replay", "resume", "route", "show", "status"}
 	var gotRoot []string
 	for _, child := range root.Commands() {
 		if !child.Hidden {
@@ -154,7 +154,7 @@ func TestTunnelHelpIsCanonicalAndSecretSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	help := output.String()
-	for _, required := range []string{"create [name]", "--port", "--from", "--domain", "--private", "--duration", "--wait", "--timeout", "--json"} {
+	for _, required := range []string{"create [name]", "--port", "--from", "--domain", "--private", "--ttl", "--host-header", "--wait", "--timeout", "--json"} {
 		if !strings.Contains(help, required) {
 			t.Fatalf("help missing %q: %s", required, help)
 		}

@@ -29,7 +29,7 @@ def main():
 
         try:
             created = call('create', name, '--port', str(port),
-                           '--duration', '5m', '--wait', '--timeout', '60s')
+                           '--ttl', '5m', '--wait', '--timeout', '60s')
             identifier = created['tunnel']['id']
             assert created['tunnel']['account_id'] == before['account_id']
             assert created['operation']['state'] == 'succeeded' and not created.get('pending', False)

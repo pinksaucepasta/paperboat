@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"reflect"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,8 +43,8 @@ func (r *SQLResolver) resolveMachineService(ctx context.Context, in Request) (Ta
 }
 
 func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Request) (target Target, returnErr error) {
-	port, e := wire.ParseRoute(in.RouteID)
-	if e != nil || in.Protocol != "tcp" {
+	protocol, port, e := wire.ParseRoute(in.RouteID)
+	if e != nil || in.Protocol != protocol {
 		return Target{}, ErrInvalid
 	}
 	tx, e := r.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -90,11 +89,11 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		}
 	}
 	now := r.now()
-	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: "tcp", TargetScheme: "tcp", PolicyGeneration: authority.Generation}
+	out := Target{AccountID: in.AccountID, UserID: in.UserID, ResourceKind: "machine_service", ResourceID: in.ResourceID, MachineID: in.ResourceID, RouteID: in.RouteID, Protocol: protocol, TargetScheme: protocol, PolicyGeneration: authority.Generation}
 	// No FOR SHARE: a share lock on rows the machine heartbeat rewrites would make the grant wait on every heartbeat.
 	var services []byte
 	var snapshotExpiry time.Time
-	e = tx.QueryRowContext(ctx, `SELECT m.environment_id,s.installation_generation,s.boot_id,s.generation,s.services,s.expires_at FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation JOIN paperboat.control_environments env ON env.id=m.environment_id AND env.owner_user_id=m.user_id AND env.desired_state='active' AND env.revoked_at IS NULL WHERE m.id=$1 AND m.online AND m.state='online' AND s.expires_at>$2 AND EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c WHERE c.id=$3 AND c.user_id=$4 AND c.state='active' AND c.revoked_at IS NULL) `, in.ResourceID, now, in.CLIClientSessionID, in.UserID).Scan(&out.EnvironmentID, &out.InstallationGeneration, &out.BootID, &out.AnnouncementGeneration, &services, &snapshotExpiry)
+	e = tx.QueryRowContext(ctx, `SELECT m.environment_id,s.installation_generation,s.boot_id,s.generation,CASE WHEN $5='udp' THEN s.udp_services ELSE s.services END,s.expires_at FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation JOIN paperboat.control_environments env ON env.id=m.environment_id AND env.owner_user_id=m.user_id AND env.desired_state='active' AND env.revoked_at IS NULL WHERE m.id=$1 AND m.online AND m.state='online' AND s.expires_at>$2 AND EXISTS(SELECT 1 FROM paperboat.cli_client_sessions c WHERE c.id=$3 AND c.user_id=$4 AND c.state='active' AND c.revoked_at IS NULL) `, in.ResourceID, now, in.CLIClientSessionID, in.UserID, protocol).Scan(&out.EnvironmentID, &out.InstallationGeneration, &out.BootID, &out.AnnouncementGeneration, &services, &snapshotExpiry)
 	if e != nil {
 		return Target{}, mapResolveError(e)
 	}
@@ -216,7 +215,7 @@ func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, ses
 	if in.ResourceKind != "machine_service" {
 		return Current{}, ErrDenied
 	}
-	port, e := wire.ParseRoute(in.RouteID)
+	protocol, port, e := wire.ParseRoute(in.RouteID)
 	if e != nil {
 		return Current{}, ErrDenied
 	}
@@ -226,7 +225,7 @@ func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, ses
 	var current, online bool
 	var expiry time.Time
 	var services []byte
-	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,s.services,m.online FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_generation=$6 AND m.environment_id=$7 AND m.installation_generation=$8 AND s.installation_generation=$8 AND s.boot_id=$9 AND s.generation>=$10`, session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &services, &online)
+	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,CASE WHEN $11='udp' THEN s.udp_services ELSE s.services END,m.online FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_generation=$6 AND m.environment_id=$7 AND m.installation_generation=$8 AND s.installation_generation=$8 AND s.boot_id=$9 AND s.generation>=$10`, session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration, protocol).Scan(&current, &expiry, &services, &online)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}
@@ -246,7 +245,7 @@ func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, ses
 			found = true
 		}
 	}
-	if !found || expected.ResourceID != in.ResourceID || expected.RouteID != "tcp:"+strconv.Itoa(port) || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != "tcp" || expected.TargetScheme != "tcp" {
+	if !found || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != protocol || expected.TargetScheme != protocol {
 		return Current{}, ErrDenied
 	}
 

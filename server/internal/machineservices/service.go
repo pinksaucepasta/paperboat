@@ -446,6 +446,11 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 			return policy, ErrDenied
 		}
 	}
+	for _, p := range in.UDPServices { // an explicit allow names a TCP address; its port covers UDP on either family
+		if !(wire.AutomaticPort(p.Port) && policy.AutomaticDiscoveryEnabled) && !slices.ContainsFunc(policy.ExplicitPorts, func(allowed wire.Port) bool { return allowed.Port == p.Port }) {
+			return policy, ErrDenied
+		}
+	}
 	data, e := json.Marshal(in.Services)
 	if e != nil {
 		return policy, e
@@ -453,12 +458,16 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 	if in.Services == nil {
 		data = []byte("[]")
 	}
+	udp, e := json.Marshal(append([]wire.Port{}, in.UDPServices...))
+	if e != nil {
+		return policy, e
+	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return policy, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	if len(in.Services) > 0 {
+	if len(in.Services)+len(in.UDPServices) > 0 {
 		if e = machineServiceLimitTx(ctx, tx, machine); e != nil {
 			if errors.Is(e, ErrLimit) {
 				// A refused machine's earlier snapshot ends with the refusal. The limit counts online machines only and
@@ -474,10 +483,10 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 			return policy, e
 		}
 	}
-	result, e := tx.ExecContext(ctx, `INSERT INTO paperboat.machine_service_snapshots(machine_id,installation_generation,boot_id,started_at,generation,services,expires_at,updated_at)
- SELECT id,$3,$4,$5,$6,$7,$8,$9 FROM paperboat.user_machines WHERE id=$1 AND environment_id=$2 AND installation_generation=$3 AND revoked_at IS NULL AND deleted_at IS NULL
- ON CONFLICT(machine_id) DO UPDATE SET installation_generation=EXCLUDED.installation_generation,boot_id=EXCLUDED.boot_id,started_at=EXCLUDED.started_at,generation=EXCLUDED.generation,services=EXCLUDED.services,expires_at=EXCLUDED.expires_at,updated_at=EXCLUDED.updated_at
- WHERE EXCLUDED.installation_generation>machine_service_snapshots.installation_generation OR (EXCLUDED.installation_generation=machine_service_snapshots.installation_generation AND ((EXCLUDED.boot_id=machine_service_snapshots.boot_id AND EXCLUDED.started_at=machine_service_snapshots.started_at AND (EXCLUDED.generation>machine_service_snapshots.generation OR (EXCLUDED.generation=machine_service_snapshots.generation AND EXCLUDED.services=machine_service_snapshots.services AND EXCLUDED.expires_at>=machine_service_snapshots.expires_at AND machine_service_snapshots.expires_at<$10))) OR (EXCLUDED.boot_id<>machine_service_snapshots.boot_id AND EXCLUDED.started_at>machine_service_snapshots.started_at)))`, machine, environment, in.InstallationGeneration, in.BootID, in.StartedAt, in.Generation, data, expiry, now, now.Add(lease/2))
+	result, e := tx.ExecContext(ctx, `INSERT INTO paperboat.machine_service_snapshots(machine_id,installation_generation,boot_id,started_at,generation,services,udp_services,expires_at,updated_at)
+ SELECT id,$3,$4,$5,$6,$7,$11,$8,$9 FROM paperboat.user_machines WHERE id=$1 AND environment_id=$2 AND installation_generation=$3 AND revoked_at IS NULL AND deleted_at IS NULL
+ ON CONFLICT(machine_id) DO UPDATE SET installation_generation=EXCLUDED.installation_generation,boot_id=EXCLUDED.boot_id,started_at=EXCLUDED.started_at,generation=EXCLUDED.generation,services=EXCLUDED.services,udp_services=EXCLUDED.udp_services,expires_at=EXCLUDED.expires_at,updated_at=EXCLUDED.updated_at
+ WHERE EXCLUDED.installation_generation>machine_service_snapshots.installation_generation OR (EXCLUDED.installation_generation=machine_service_snapshots.installation_generation AND ((EXCLUDED.boot_id=machine_service_snapshots.boot_id AND EXCLUDED.started_at=machine_service_snapshots.started_at AND (EXCLUDED.generation>machine_service_snapshots.generation OR (EXCLUDED.generation=machine_service_snapshots.generation AND EXCLUDED.services=machine_service_snapshots.services AND EXCLUDED.udp_services=machine_service_snapshots.udp_services AND EXCLUDED.expires_at>=machine_service_snapshots.expires_at AND machine_service_snapshots.expires_at<$10))) OR (EXCLUDED.boot_id<>machine_service_snapshots.boot_id AND EXCLUDED.started_at>machine_service_snapshots.started_at)))`, machine, environment, in.InstallationGeneration, in.BootID, in.StartedAt, in.Generation, data, expiry, now, now.Add(lease/2), udp)
 	if e != nil {
 		return policy, fmt.Errorf("record machine services: %w", e)
 	}
@@ -491,7 +500,7 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 		var fresh bool
 		if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.machine_service_snapshots s JOIN paperboat.user_machines m ON m.id=s.machine_id
  WHERE s.machine_id=$1 AND m.environment_id=$8 AND m.installation_generation=$2 AND m.revoked_at IS NULL AND m.deleted_at IS NULL
- AND s.installation_generation=$2 AND s.boot_id=$3 AND s.started_at=$4 AND s.generation=$5 AND s.services=$6 AND s.expires_at>=$7)`, machine, in.InstallationGeneration, in.BootID, in.StartedAt, in.Generation, data, now.Add(lease/2), environment).Scan(&fresh); e != nil {
+ AND s.installation_generation=$2 AND s.boot_id=$3 AND s.started_at=$4 AND s.generation=$5 AND s.services=$6 AND s.udp_services=$9 AND s.expires_at>=$7)`, machine, in.InstallationGeneration, in.BootID, in.StartedAt, in.Generation, data, now.Add(lease/2), environment, udp).Scan(&fresh); e != nil {
 			return policy, e
 		}
 		if !fresh {
@@ -528,7 +537,7 @@ candidates AS (SELECT m.id FROM paperboat.user_machines m WHERE m.user_id=$1
  UNION SELECT resource_id FROM bound WHERE resource_kind='machine'
  UNION SELECT p.machine_id FROM paperboat.lazy_access_policies p JOIN bound ON bound.resource_kind='lazy_policy' AND bound.resource_id=p.id
  UNION SELECT t.created_by_host_id FROM paperboat.tunnels t JOIN bound ON bound.resource_kind='tunnel' AND bound.resource_id=t.id)
-SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy_generation,s.generation,s.expires_at,s.services,
+SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy_generation,s.generation,s.expires_at,s.services,s.udp_services,
  (m.user_id=$1 AND m.owner_team_id IS NULL AND m.personal_auto_enabled AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')
   AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active') AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_policies w
   JOIN paperboat.workspace_policy_rules r ON r.policy_id=w.id AND r.action='private_access' AND r.deny WHERE w.owner_account=$1)) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation WHERE m.id IN (SELECT id FROM candidates) AND s.expires_at>now() AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL ORDER BY m.id LIMIT $2`, actor, MaxCandidateMachines()+1)
@@ -548,13 +557,13 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	var automaticPersonal []bool
 	for rows.Next() {
 		var i wire.Item
-		var data []byte
+		var data, udp []byte
 		var automatic bool
-		if e = rows.Scan(&i.MachineID, &i.Alias, &i.InstallationGeneration, &i.BootID, &i.PolicyGeneration, &i.AnnouncementGeneration, &i.ExpiresAt, &data, &automatic); e != nil {
+		if e = rows.Scan(&i.MachineID, &i.Alias, &i.InstallationGeneration, &i.BootID, &i.PolicyGeneration, &i.AnnouncementGeneration, &i.ExpiresAt, &data, &udp, &automatic); e != nil {
 			return nil, e
 		}
 		automaticPersonal = append(automaticPersonal, automatic)
-		if e = json.Unmarshal(data, &i.Services); e != nil {
+		if e = errors.Join(json.Unmarshal(data, &i.Services), json.Unmarshal(udp, &i.UDPServices)); e != nil {
 			return nil, e
 		}
 		candidates = append(candidates, i)
@@ -574,9 +583,9 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	var machines []string
 	var ports []int32
 	for index, i := range candidates {
-		for _, p := range i.Services {
-			if !automaticPersonal[index] || !wire.AutomaticPort(p.Port) {
-				machines, ports = append(machines, i.MachineID), append(ports, int32(p.Port))
+		for _, port := range announcedPorts(i) {
+			if !automaticPersonal[index] || !wire.AutomaticPort(port) {
+				machines, ports = append(machines, i.MachineID), append(ports, int32(port))
 			}
 		}
 	}
@@ -605,9 +614,17 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	}
 	out := []wire.Item{}
 	for index, i := range candidates {
-		allowed := []wire.PublishedPort{}
+		allowed, allowedUDP := []wire.PublishedPort{}, []wire.Port{}
+		reaches := func(port int) bool { // a rule names a port, for both protocols
+			return (automaticPersonal[index] && wire.AutomaticPort(port)) || granted[machinePort{i.MachineID, int32(port)}]
+		}
+		for _, p := range i.UDPServices {
+			if reaches(p.Port) {
+				allowedUDP = append(allowedUDP, p)
+			}
+		}
 		for _, p := range i.Services {
-			if (automaticPersonal[index] && wire.AutomaticPort(p.Port)) || granted[machinePort{i.MachineID, int32(p.Port)}] {
+			if reaches(p.Port) {
 				hostname, err := NativeBrowserHostname(i.Alias, p.Port, s.LocalAccessBaseDomain)
 				if err != nil {
 					return nil, err
@@ -621,9 +638,9 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 			i.LANServices = []wire.LANService{}
 		}
 		// A machine the viewer may reach nothing on is not listed: a name never grants anything.
-		if len(allowed) > 0 || len(i.LANServices) > 0 || i.ExitNode || len(i.BlockedServices) > 0 {
-			i.Services = allowed
-			if len(allowed) == 0 { // only a service is reached: the machine's restarts and policy changes are not the viewer's
+		if len(allowed)+len(allowedUDP) > 0 || len(i.LANServices) > 0 || i.ExitNode || len(i.BlockedServices) > 0 {
+			i.Services, i.UDPServices = allowed, allowedUDP
+			if len(allowed)+len(allowedUDP) == 0 { // only a service is reached: the machine's restarts and policy changes are not the viewer's
 				i.BootID, i.PolicyGeneration, i.AnnouncementGeneration = "", 0, 0
 			}
 			out = append(out, i)
@@ -665,7 +682,7 @@ func machineServiceLimitTx(ctx context.Context, tx *sql.Tx, machine string) erro
 	}
 	var others int
 	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation
- WHERE m.user_id=$1 AND m.id<>$2 AND s.expires_at>now() AND s.services<>'[]'::jsonb AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, owner, machine).Scan(&others); e != nil {
+ WHERE m.user_id=$1 AND m.id<>$2 AND s.expires_at>now() AND (s.services<>'[]'::jsonb OR s.udp_services<>'[]'::jsonb) AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, owner, machine).Scan(&others); e != nil {
 		return e
 	}
 	if others >= MaxMachines() {
@@ -736,17 +753,31 @@ func NativeBrowserHostname(alias string, port int, baseDomain string) (string, e
 	return hostname, nil
 }
 
+// announcedPorts are a machine's port numbers, each once: access to a port covers its TCP and its UDP service.
+func announcedPorts(i wire.Item) []int {
+	var ports []int
+	for _, p := range i.Services {
+		ports = append(ports, p.Port)
+	}
+	for _, p := range i.UDPServices {
+		if !slices.Contains(ports, p.Port) {
+			ports = append(ports, p.Port)
+		}
+	}
+	return ports
+}
+
 // tokenCoversTx narrows what the creator reaches to what a scoped API token's scope covers: ports and services.
 func tokenCoversTx(ctx context.Context, tx *sql.Tx, token string, candidates []wire.Item, granted map[machinePort]bool, automatic []bool, lan map[string][]wire.LANService) (map[machinePort]bool, map[string][]wire.LANService, error) {
 	covered, services := map[machinePort]bool{}, map[string][]wire.LANService{}
 	for index, i := range candidates {
-		for _, p := range i.Services {
-			key := machinePort{i.MachineID, int32(p.Port)}
-			if !granted[key] && !(automatic[index] && wire.AutomaticPort(p.Port)) {
+		for _, port := range announcedPorts(i) {
+			key := machinePort{i.MachineID, int32(port)}
+			if !granted[key] && !(automatic[index] && wire.AutomaticPort(port)) {
 				continue
 			}
 			var yes bool
-			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows($1,$2,'private_access',$3)`, token, i.MachineID, p.Port).Scan(&yes); e != nil {
+			if e := tx.QueryRowContext(ctx, `SELECT paperboat.api_token_scope_allows($1,$2,'private_access',$3)`, token, i.MachineID, port).Scan(&yes); e != nil {
 				return nil, nil, e
 			}
 			covered[key] = yes

@@ -6,7 +6,6 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
-  DeviceMobileIcon,
   EyeIcon,
   GearSixIcon,
   GlobeIcon,
@@ -48,9 +47,10 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { navigationGroups } from "@/lib/sections"
+import { apiTokensPage, navigationGroups, sections } from "@/lib/sections"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
+import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
 import { useSignOut } from "@/components/sign-out"
@@ -96,7 +96,6 @@ const useShortcut = () =>
 /** What each type of result is called, in the order the groups are listed. */
 const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
-  phone: { title: "Phones", icon: DeviceMobileIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
@@ -113,7 +112,11 @@ const copyable: SearchType[] = ["machine", "preview", "tunnel", "port_name"]
 const widest = 50
 
 const pages = [
-  ...navigationGroups.flatMap((group) => group.items),
+  // Previews is a tab of Tunnels, found by its own name too.
+  ...navigationGroups
+    .flatMap((group) => group.items)
+    .flatMap((page) => (page === sections.tunnels ? [page, sections.previews] : [page])),
+  apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]
 
@@ -265,12 +268,19 @@ function Palette({
     onDialog(next)
   }
 
+  const help: Action[] = useHelp().map(({ href, page, ...entry }) => ({
+    ...entry,
+    run: () => {
+      onClose()
+      window.open(href, page ? "_blank" : "_self", "noopener")
+    },
+  }))
   const actions: Action[] = [
     { id: "terminal", title: "Open a terminal", words: "shell new ssh", icon: TerminalWindowIcon, mode: "terminal" },
     {
       id: "send",
       title: "Send files",
-      words: "upload transfer device",
+      words: "upload transfer phone",
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
@@ -304,6 +314,7 @@ function Palette({
           } as const,
         ]
       : []),
+    ...help,
     {
       id: "sign-out",
       title: "Sign out",
@@ -319,7 +330,7 @@ function Palette({
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
   const team = workspace?.kind === "team"
-  const recents = readRecents(account, ws).filter((item) => !typed || has(`${item.name} ${item.detail ?? ""}`))
+  const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
   const shownPages = pages.filter((page) => !typed || has(page.title))
   const shownSettings = typed
@@ -598,7 +609,7 @@ function Label({ name, online }: { name: string; online?: boolean }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" title={name}>
       <span className="truncate-x trim-cap">{name}</span>
-      {online !== undefined && <StatusDot online={online} />}
+      {online !== undefined && <StatusDot online={online} letters={/^[a-z]/.test(name) ? "small" : undefined} />}
     </span>
   )
 }

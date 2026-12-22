@@ -20,35 +20,32 @@ func actionHomeTeams(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	for {
-		var teams []api.Team
-		var received []api.TeamInvitation
-		if err := homeLoading(command, "Teams", "Loading teams", func(ctx context.Context) error {
+	return listScreen[teamRows]{
+		id: "teams", title: "Teams", detail: "Loading teams", pick: true,
+		load: func(ctx context.Context) (rows teamRows, err error) {
 			var wait sync.WaitGroup
 			var teamsErr, invitationsErr error
-			wait.Go(func() { teams, teamsErr = client.ListTeams(ctx) })
-			wait.Go(func() { received, invitationsErr = client.TeamInvitations(ctx, "") })
+			wait.Go(func() { rows.teams, teamsErr = client.ListTeams(ctx) })
+			wait.Go(func() { rows.received, invitationsErr = client.TeamInvitations(ctx, "") })
 			wait.Wait()
-			return errors.Join(teamsErr, invitationsErr)
-		}); err != nil {
-			return err
-		}
-		choice, err := chooseIn(command, selector.Options{Title: "Teams", Items: teamHomeItems(teams, len(received)), Empty: "You are not in a team yet. Create one with pb team create NAME."})
-		if err != nil {
-			return err
-		}
-		if choice.ID == "invitations" {
-			err = actionHomeInvitations(command, "", false)
-		} else {
-			index := slices.IndexFunc(teams, func(team api.Team) bool { return team.TeamID == choice.ID })
-			err = actionHomeTeam(command, teams[index])
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
+			return rows, errors.Join(teamsErr, invitationsErr)
+		},
+		menu: func(rows teamRows) selector.Options {
+			return selector.Options{Title: "Teams", Items: teamHomeItems(rows.teams, len(rows.received)), Empty: "You are not in a team yet. Create one with pb team create NAME."}
+		},
+		act: func(rows teamRows, selection selector.Result) error {
+			if selection.Item.ID == "invitations" {
+				return actionHomeInvitations(command)
 			}
-		}
-	}
+			return actionHomeTeam(command, rows.teams[slices.IndexFunc(rows.teams, func(team api.Team) bool { return team.TeamID == selection.Item.ID })])
+		},
+	}.run(command)
+}
+
+// teamRows is what the teams screen lists.
+type teamRows struct {
+	teams    []api.Team
+	received []api.TeamInvitation
 }
 
 // chooseIn runs one menu on the command's terminal and returns the chosen row.
@@ -78,9 +75,7 @@ func actionHomeTeam(command *cobra.Command, team api.Team) error {
 	teamID, name := team.TeamID, firstNonEmpty(team.Name, team.TeamID)
 	for {
 		action, err := chooseHomeAction(command, name, []selector.Item{
-			{ID: "members", Title: "Members", Description: "Who is in the team; change roles or remove"},
-			{ID: "invite", Title: "Invite", Description: "Invite someone by email"},
-			{ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations"},
+			{ID: "members", Title: "Members", Description: "Who is in the team; invite, change roles or remove"},
 			{ID: "access", Title: "Machines and permissions", Description: "What the team shares and who may use it"},
 			{ID: "leave", Title: "Leave team", Description: "Remove yourself from this team"},
 		})
@@ -90,14 +85,6 @@ func actionHomeTeam(command *cobra.Command, team api.Team) error {
 		switch action.ID {
 		case "members":
 			err = actionHomeMembers(command, team)
-		case "invite":
-			var email string
-			email, err = homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
-			if err == nil {
-				err = runHomeResult(command, []string{"team", "invite", teamID, strings.TrimSpace(email)})
-			}
-		case "sent":
-			err = actionHomeInvitations(command, teamID, true)
 		case "access":
 			err = runHomeResult(command, []string{"team", "get", teamID})
 		case "leave":
@@ -116,7 +103,16 @@ func actionHomeTeam(command *cobra.Command, team api.Team) error {
 	}
 }
 
-// actionHomeMembers lists a team's members; owners and admins change a role or remove someone from there.
+// memberRows is what the members screen lists.
+type memberRows struct {
+	members []api.TeamMember
+	invited []api.TeamInvitation // not answered yet; only owners and admins see them
+}
+
+const invitedPrefix = "invited:"
+
+// actionHomeMembers lists a team's members and who is invited; owners and admins invite, change a role or remove
+// someone from there.
 func actionHomeMembers(command *cobra.Command, team api.Team) error {
 	client, err := homeDependenciesOf(command.Context()).backend(command)
 	if err != nil {
@@ -124,28 +120,50 @@ func actionHomeMembers(command *cobra.Command, team api.Team) error {
 	}
 	name := firstNonEmpty(team.Name, team.TeamID)
 	manages := team.MyRole == "owner" || team.MyRole == "admin"
-	for {
-		members, err := homeLoad(command, "Members", "Loading members", func(ctx context.Context) ([]api.TeamMember, error) { return client.ListTeamMembers(ctx, team.TeamID) })
-		if err != nil {
-			return err
-		}
-		choice, err := chooseIn(command, selector.Options{Title: name + " members", Items: memberItems(members)})
-		if err != nil {
-			return err
-		}
-		if !manages {
-			selector.SetNotice("Only an owner or admin can change members.")
-			continue
-		}
-		if err := memberMenu(command, team, choice); err != nil && !interactiveCanceled(err) {
-			if errors.Is(err, selector.ErrInterrupted) {
-				return err
+	return listScreen[memberRows]{
+		id: "members/" + team.TeamID, title: name + " members", detail: "Loading members",
+		load: func(ctx context.Context) (rows memberRows, err error) {
+			var wait sync.WaitGroup
+			var invitedErr error
+			if manages {
+				wait.Go(func() { rows.invited, invitedErr = client.TeamInvitations(ctx, team.TeamID) })
 			}
-			if err := showHomeFailure(command, err); err != nil {
-				return err
+			rows.members, err = client.ListTeamMembers(ctx, team.TeamID)
+			wait.Wait()
+			return rows, errors.Join(err, invitedErr)
+		},
+		menu: func(rows memberRows) selector.Options {
+			items := memberItems(rows.members)
+			if manages {
+				for index := range items {
+					items[index].Group = "Members"
+				}
+				for _, item := range invitationItems(rows.invited, true) {
+					item.ID, item.Group = invitedPrefix+item.ID, "Invited"
+					items = append(items, item)
+				}
+				items = append(items, selector.Item{ID: "invite", Group: "Invited", Title: "+ Invite someone", Description: "By email", Search: "add new", Action: true})
 			}
-		}
-	}
+			return selector.Options{Title: name + " members", Items: items}
+		},
+		act: func(rows memberRows, selection selector.Result) error {
+			if !manages {
+				selector.SetNotice("Only an owner or admin can change members.")
+				return selector.ErrCanceled
+			}
+			if selection.Item.ID == "invite" {
+				email, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
+				if err != nil {
+					return err
+				}
+				return runHomeResult(command, []string{"team", "invite", team.TeamID, strings.TrimSpace(email)})
+			}
+			if id, invited := strings.CutPrefix(selection.Item.ID, invitedPrefix); invited {
+				return confirmThenRun(command, "Cancel the invitation?", selection.Item.Title+" can no longer use it to join "+name+".", []string{"team", "cancel-invite", team.TeamID, id})
+			}
+			return memberMenu(command, team, selection.Item)
+		},
+	}.run(command)
 }
 
 // confirmThenRun asks first, then runs the command and shows its result.
@@ -204,42 +222,27 @@ func invitationItems(invitations []api.TeamInvitation, sent bool) []selector.Ite
 	return items
 }
 
-func actionHomeInvitations(command *cobra.Command, team string, sent bool) error {
+// actionHomeInvitations lists the invitations this account received.
+func actionHomeInvitations(command *cobra.Command) error {
 	client, err := homeDependenciesOf(command.Context()).backend(command)
 	if err != nil {
 		return err
 	}
-	title, empty := "Invitations", "No invitations are waiting for you."
-	if sent {
-		title, empty = "Sent invitations", "No invitations are waiting for an answer."
-	}
-	for {
-		invitations, err := homeLoad(command, title, "Loading invitations", func(ctx context.Context) ([]api.TeamInvitation, error) { return client.TeamInvitations(ctx, team) })
-		if err != nil {
-			return err
-		}
-		choice, err := chooseIn(command, selector.Options{Title: title, Items: invitationItems(invitations, sent), Empty: empty})
-		if err != nil {
-			return err
-		}
-		item := invitations[slices.IndexFunc(invitations, func(item api.TeamInvitation) bool { return item.InvitationID == choice.ID })]
-		if err = answerInvitation(command, item, sent); errors.Is(err, selector.ErrInterrupted) {
-			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
+	return listScreen[[]api.TeamInvitation]{
+		id: "invitations", title: "Invitations", detail: "Loading invitations", pick: true,
+		load: func(ctx context.Context) ([]api.TeamInvitation, error) { return client.TeamInvitations(ctx, "") },
+		menu: func(invitations []api.TeamInvitation) selector.Options {
+			return selector.Options{Title: "Invitations", Items: invitationItems(invitations, false), Empty: "No invitations are waiting for you."}
+		},
+		act: func(invitations []api.TeamInvitation, selection selector.Result) error {
+			return answerInvitation(command, selection.Item)
+		},
+	}.run(command)
 }
 
-// answerInvitation accepts, declines or cancels one invitation; taking one away asks first.
-func answerInvitation(command *cobra.Command, item api.TeamInvitation, sent bool) error {
-	if sent {
-		return confirmThenRun(command, "Cancel the invitation?", teamInvitationRecipient(item)+" can no longer use it to join "+item.TeamID+".", []string{"team", "cancel-invite", item.TeamID, item.InvitationID})
-	}
-	action, err := chooseHomeAction(command, "Invitation to "+item.TeamID, []selector.Item{
+// answerInvitation accepts or declines one invitation; declining asks first.
+func answerInvitation(command *cobra.Command, invitation selector.Item) error {
+	action, err := chooseHomeActionIn(command, "Invitation to "+invitation.Title, invitation.Description, []selector.Item{
 		{ID: "accept", Title: "Accept", Description: "Join this team"},
 		{ID: "decline", Title: "Decline", Description: "They have to invite you again"},
 	})
@@ -247,7 +250,7 @@ func answerInvitation(command *cobra.Command, item api.TeamInvitation, sent bool
 		return err
 	}
 	if action.ID == "decline" {
-		return confirmThenRun(command, "Decline the invitation?", "To join "+item.TeamID+" later you need a new one.", []string{"team", "decline", item.InvitationID})
+		return confirmThenRun(command, "Decline the invitation?", "To join "+invitation.Title+" later you need a new one.", []string{"team", "decline", invitation.ID})
 	}
-	return runHomeResult(command, []string{"team", "accept", item.InvitationID})
+	return runHomeResult(command, []string{"team", "accept", invitation.ID})
 }

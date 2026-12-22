@@ -236,7 +236,7 @@ class _SavedAccountsState extends State<SavedAccounts> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Or continue with an account on this device',
+            'Or continue with an account on this phone',
             style: text.titleSmall,
           ),
           if (_busy != null)

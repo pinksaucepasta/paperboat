@@ -24,6 +24,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 // gateway is the device's browser gateway at 100.127.0.1, the laptop's 127.100.0.1. It is the laptop's own
@@ -36,9 +38,10 @@ type gateway struct {
 	core        *Core
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
-	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error) // a published LAN host (services.go)
-	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)   // a public host, through the exit node (exit.go)
-	routes      func() *lanroute.Router                                                 // the laptop's route table, on the latest listing
+	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error)                                 // a published LAN host (services.go)
+	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)                                   // a public host, through the exit node (exit.go)
+	openPackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error) // dialMachine for a UDP port
+	routes      func() *lanroute.Router                                                                                 // the laptop's route table, on the latest listing
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -63,9 +66,9 @@ const (
 var errNotLoaded = errors.New("the local machine domain is not known yet")
 
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
-	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, conns: make(chan net.Conn),
+	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
-	lan := lanroute.NewRouter(s.private.DialLAN)
+	lan := lanroute.NewRouter(s.private.DialLAN).WithPackets(s.private.OpenLANPackets)
 	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
 	exit := exitnode.NewRule(c.exitPath(), func() ([]netip.Prefix, bool) { return nil, true }, nil)
 	lan.SetExit(exit)
@@ -346,7 +349,7 @@ func (c *Core) CACertificatePEM() (string, error) {
 	}
 	ca, err := c.localCA(c.inventory.localDomain())
 	if err != nil {
-		return "", c.encode("ca", failure("ca", "Paperboat could not create this device's certificate. Try again.", err))
+		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
 	}
 	c.succeeded("ca")
 	return string(ca.CertPEM()), nil
@@ -367,15 +370,15 @@ func (c *Core) caInfo(arguments) (any, error) {
 	}
 	ca, err := c.localCA(domain)
 	if err != nil {
-		return nil, failure("ca", "Paperboat could not read this device's certificate. Try again.", err)
+		return nil, failure("ca", "Paperboat could not read this phone's certificate. Try again.", err)
 	}
 	block, _ := pem.Decode(ca.CertPEM())
 	if block == nil {
-		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", nil)
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", nil)
 	}
 	root, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", err)
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", err)
 	}
 	sum := sha256.Sum256(root.Raw)
 	out["fingerprint"], out["created"] = formatFingerprint(hex.EncodeToString(sum[:])), true

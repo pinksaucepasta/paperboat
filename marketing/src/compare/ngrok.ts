@@ -56,7 +56,7 @@ export const ngrok: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, TCP and TLS; TLS endpoints from Hobbyist", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
     },
     {
       label: "Links just for you or your team",
@@ -197,7 +197,7 @@ export const ngrok: Product = {
     },
     {
       q: "Does Paperboat have raw TCP endpoints?",
-      a: "Yes. A tunnel can have a tcp route with its own public port, and a tls route that passes your app's own TLS through.",
+      a: "Yes. A tunnel can have a tcp or udp route with its own public port, and a tls route that passes your app's own TLS through.",
     },
     {
       q: "Can I keep my domain when I move?",

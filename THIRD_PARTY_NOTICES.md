@@ -8,8 +8,8 @@ by itself. Go dependency licenses are checked by `cli/tools/verify-licenses.sh` 
 
 | What | Where it ships | License | Source |
 |---|---|---|---|
-| Ghostty VT core, built as WebAssembly (`ghostty-vt-0.5.1.wasm`, identical to the `@wterm/ghostty` 0.5.1 package file) | `console/public/terminal/` | Ghostty: MIT. `@wterm/ghostty` package: Apache-2.0 | <https://ghostty.org>, <https://github.com/vercel-labs/wterm> |
-| `@wterm/dom` 0.5.1 with a resize fix | `console/patches/`, applied at install | Apache-2.0 | <https://github.com/vercel-labs/wterm> |
+| Ghostty VT core, built as WebAssembly (`ghostty-vt-0.6.1.wasm`, identical to the `@wterm/ghostty` 0.6.1 package file) | `console/public/terminal/` | Ghostty: MIT. `@wterm/ghostty` package: Apache-2.0 | <https://ghostty.org>, <https://github.com/vercel-labs/wterm> |
+| `@wterm/dom` 0.6.1 with cells aligned to device pixels | `console/patches/`, applied at install | Apache-2.0 | <https://github.com/vercel-labs/wterm> |
 | `wasm_exec.js` (Go runtime shim for WebAssembly, copied from the Go toolchain by the build scripts, not committed) | `console/public/terminal/`, `console/public/environment-vault/` | BSD-3-Clause (The Go Authors) | <https://go.dev> |
 | Phosphor icons (`@phosphor-icons/react`; SVGs from `@phosphor-icons/core` inlined by the site) | console, marketing | MIT | <https://github.com/phosphor-icons> |
 | Figtree, Geist, JetBrains Mono (variable fonts: self-hosted from `@fontsource-variable/*` on the site, fetched at build by `next/font/google` in the console) | marketing, console | SIL Open Font License 1.1 | <https://fontsource.org>, <https://fonts.google.com> |

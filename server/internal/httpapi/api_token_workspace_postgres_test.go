@@ -232,6 +232,14 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 			}
 		}
 	}
+	// A phone is its person's own machine: in Personal, in no team.
+	phone := "machine_" + uuid.NewString()
+	f.exec(t, `INSERT INTO phones(id,user_id,installation_hash,name,os,created_at) VALUES($1,$2,$1,'phone','ios',now())`, phone, f.user)
+	for pin, pinned := range scopes {
+		if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), pinned), f.user, "machine", phone); err != nil || sees != (pin == "personal") {
+			t.Errorf("a request pinned to %s sees the person's phone = %v %v", pin, sees, err)
+		}
+	}
 	// Through the router: the direct token on a console route, and both on a machine.
 	for name, bearer := range f.credentials(t, scopes["personal"]) {
 		if status, _, body := f.do(t, http.MethodGet, "/v1/machines/"+personal["machine"], bearer, ""); status != http.StatusOK {

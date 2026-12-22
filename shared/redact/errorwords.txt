@@ -32,6 +32,7 @@ access_decrypt_failed
 access_denied
 access_expires_at
 access_forbidden
+access_get
 access_invalid
 access_key_id
 access_method
@@ -43,6 +44,7 @@ access_session_id
 access_session_ids
 access_session_retention
 access_session_retention_failed
+access_set
 access_token
 access_token_lifetime
 access_tunnel_session_gone
@@ -83,6 +85,7 @@ account_suspended
 account_sweep
 account_topic_fold
 account_topic_fold_failed
+account_unavailable
 account_unban
 accountdeletion
 accounting
@@ -94,6 +97,7 @@ accounts_mid_rotation
 accounts_with_ssh_ca
 achieved_rps
 ack_failed
+acknowledge_abuse_risk
 acknowledged
 acknowledgement
 acknowledgements
@@ -158,6 +162,7 @@ adapter
 add
 add-on
 add-selfhost
+add_people
 add_workspace_domain
 added
 added_by_sign_in
@@ -213,6 +218,8 @@ against
 age
 age_s
 agent
+agent_refused
+ai_agent
 alert
 algorithm
 alias
@@ -304,6 +311,7 @@ answered
 answering
 answers
 any
+anyone
 anyway
 anywhere
 apex_routing
@@ -326,7 +334,6 @@ api_tokens_live_name
 api_version
 apitokens
 app
-app_deliveries
 app_delivery_limit
 app_id
 app_not_found
@@ -355,10 +362,16 @@ apply_configuration
 apply_state
 applying
 approval
+approval_denied
 approval_id
+approval_not_pending
 approval_pending
 approval_required
+approval_too_long
+approval_ttl
+approval_unavailable
 approval_url
+approvals
 approve
 approve_new_machines
 approved
@@ -379,6 +392,7 @@ arguments
 arguments_sha256
 argv
 arm
+around
 arp
 array
 arrival_date
@@ -400,6 +414,7 @@ asset
 asset_name
 assign
 assigned
+assigned_ip
 assignment
 assignment_binding
 assignment_clear_failed
@@ -478,6 +493,7 @@ authentication_required
 authentication_unavailable
 authenticator
 authenticode
+authkit
 authoritative
 authority
 authority_binding
@@ -501,13 +517,16 @@ authorization_bootstrap
 authorization_code
 authorization_denied
 authorization_generation
+authorization_id
 authorization_keys
 authorization_or_entitlement
 authorization_pending
 authorization_rejected
 authorization_required
+authorization_server
 authorization_unavailable
 authorization_url
+authorizations
 authorize
 authorized
 authorized-keys
@@ -582,6 +601,7 @@ batch_bytes
 batch_files
 batch_id
 batch_limit
+batch_unsupported
 be
 bearer
 bearer_present
@@ -749,6 +769,7 @@ browser_terminals
 browser_tls
 browser_urls_unavailable
 browser_viewer_policies
+browser_visitors_sign_in
 browser_write
 browseraccess
 browserbroadcast
@@ -836,6 +857,7 @@ can't
 can_edit
 can_manage
 can_reuse_runtime_identity
+can_wake
 canary-env
 canary_failed
 canary_passed
@@ -1122,11 +1144,14 @@ client_closed_request
 client_configuration_unavailable
 client_credential_reference
 client_decode
+client_disconnected
 client_gone
 client_helper_read
 client_id
 client_ip
 client_label
+client_limit
+client_name
 client_refresh_redemptions
 client_report
 client_secret
@@ -1298,6 +1323,7 @@ configured
 configured_capabilities
 configuring
 confirm
+confirm_abused_service
 confirm_email
 confirm_interactive_access
 confirm_total_loss
@@ -1417,6 +1443,7 @@ contents
 context
 context_canceled
 context_done
+context_servers
 contiguous
 continue
 contract
@@ -1489,6 +1516,7 @@ correlation_runtime
 correlation_trace
 corrupt
 could
+could_not_read
 couldn't
 count
 counter
@@ -1567,9 +1595,11 @@ csrf
 csrf_failed
 csrf_token
 csv
+curl
 currency
 current
 current_descriptors
+current_directory
 current_generation
 current_goroutines
 current_period_end
@@ -1627,6 +1657,7 @@ deadline_unix
 deadlock
 debian
 debit
+decided_at
 decided_machine_requests
 decision
 decision_generation
@@ -1639,6 +1670,7 @@ declared_bytes
 declares
 decline
 declined
+declined_by_person
 decode
 decode_failures
 decoded_bytes
@@ -1735,6 +1767,7 @@ destination_removed
 destination_storage_full
 destination_target
 destination_write_failed
+destroy
 detached
 detect
 detected
@@ -1831,6 +1864,7 @@ directory_url
 disable
 disable_action
 disabled
+disagree
 disappeared
 discard
 disco
@@ -2093,9 +2127,14 @@ edgeplacement
 edgeports
 edges
 edgeset
+edit
+edit_header
+edit_path
+edit_path_outside
 edited
 ee
 effect
+effective_access
 either
 elapsed_ms
 elevated
@@ -2177,6 +2216,7 @@ enroll
 enroll-node
 enroll_node
 enrolled
+enrolled_at
 enrolled_machine
 enrolled_machine_id
 enrolling
@@ -2315,6 +2355,7 @@ exec
 exec_already_running
 exec_cancel_failed
 exec_canceled
+exec_continue
 exec_cwd_unavailable
 exec_failed
 exec_limit_reached
@@ -2344,6 +2385,7 @@ exit-status
 exit_code
 exit_node
 exit_node_offered
+exit_node_use
 exit_status
 exited
 exited_at
@@ -2449,6 +2491,7 @@ fetch_failed
 fetched
 fetched_at
 few
+fewer
 field
 fields
 file
@@ -2456,6 +2499,7 @@ file-secret
 file_busy
 file_bytes
 file_count
+file_edit
 file_failed
 file_id
 file_ids
@@ -2464,9 +2508,11 @@ file_limit_bytes
 file_limit_low
 file_paste
 file_patterns_not_allowed
+file_read
 file_read_failed
 file_receive
 file_request
+file_send
 file_system
 file_timeout
 file_too_large
@@ -2480,6 +2526,7 @@ file_transfer_release_unavailable
 file_transfer_stream_unavailable
 file_transfer_unavailable
 file_transfer_unknown_handle
+file_write
 fileindex
 filelock
 files
@@ -2540,6 +2587,7 @@ fleet_version_daily
 fleet_versions
 flight
 flock
+flood_protection
 floor
 floor_after_identity_restore
 floor_after_rotation
@@ -2548,6 +2596,7 @@ floor_rollback
 floor_version
 flow
 flow_control_stall
+flow_limit
 flow_parameters
 flow_retention_free
 flow_retention_pro
@@ -2578,6 +2627,7 @@ force_pull
 force_push
 force_request_stale
 foreground
+foreground_process
 foreign
 foreign-owned
 forget
@@ -2621,6 +2671,7 @@ fresh
 freshness
 from
 from_address
+from_preview
 from_segment
 from_sequence
 from_sshd
@@ -2682,6 +2733,7 @@ get_conn_ms
 get_connection
 getaddrinfo
 getaddrinfow
+gets
 getsockopt
 getting
 gid
@@ -2878,6 +2930,7 @@ host-scoped
 host-service
 host_carrier_write_end
 host_carrier_write_start
+host_count
 host_diagnostics
 host_draining
 host_goaway
@@ -2886,6 +2939,7 @@ host_header
 host_health_unavailable
 host_id
 host_identity
+host_key_conflict
 host_key_generation
 host_key_set
 host_keys_observe
@@ -3125,6 +3179,7 @@ input_p50_ms
 input_p95_ms
 input_p99_ms
 input_rejected
+input_schema
 input_sequence
 input_to_next_output
 input_uncertain
@@ -3343,6 +3398,7 @@ invalid_terminal_session_cwd
 invalid_terminal_session_name
 invalid_terminal_workspace
 invalid_time
+invalid_token
 invalid_transfer_intent
 invalid_usage_query
 invalid_usage_report
@@ -3371,6 +3427,7 @@ invoice_id
 invoking
 io
 ip
+ip-rules
 ip_block
 ip_block_add
 ip_block_remove
@@ -3428,7 +3485,9 @@ json
 json_decode
 json_trailing
 junction
+just
 jwks
+jwks_fetch
 jwks_file
 jwt
 keep
@@ -3477,6 +3536,7 @@ lag
 lan
 lan_access
 lan_blocked
+lan_discover
 lan_machine_offline
 lan_no_access
 lan_not_answering
@@ -3532,6 +3592,7 @@ lazy_policy
 lazy_registration_denied
 lazy_runtime
 lazyaccess
+lazyre
 leading
 leads
 leaf
@@ -3784,6 +3845,7 @@ machine_events_answer
 machine_events_forbidden
 machine_exit
 machine_generation
+machine_get
 machine_grant
 machine_grants
 machine_guard
@@ -3808,6 +3870,7 @@ machine_ids
 machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
+machine_is_a_phone
 machine_key
 machine_key_changed
 machine_key_invalid
@@ -3855,6 +3918,7 @@ machine_requests
 machine_resolution_failed
 machine_retention_days
 machine_revocation_failed
+machine_revoke
 machine_revoked
 machine_route_moving
 machine_runtime
@@ -3883,6 +3947,7 @@ machine_team_resources_active
 machine_terminals
 machine_unavailable
 machine_unreachable
+machine_update
 machine_update_required
 machine_usage_upload_burst
 machine_usage_upload_per_minute
@@ -3918,6 +3983,7 @@ maintenance_approval_not_found
 maintenance_approval_unavailable
 maintenance_busy
 make
+make-permanent
 makes
 making
 malformed
@@ -4004,6 +4070,7 @@ max
 max-streams
 max_attempts
 max_attempts_before_alert
+max_authorization_age
 max_batch_bytes
 max_batch_files
 max_body_bytes
@@ -4022,12 +4089,14 @@ max_file_bytes
 max_gap_ms
 max_groups
 max_header_bytes
+max_in_flight_calls
 max_item_bytes
 max_items
 max_key_generations
 max_lifetime_days
 max_machines
 max_ms
+max_pending_approvals
 max_pending_spool_bytes
 max_per_member
 max_pred_locks_per_transaction
@@ -4046,8 +4115,23 @@ maximum_dirty_delay
 maximum_version
 may
 mbit_s
+mcp
+mcp_auth
+mcp_calls_burst
+mcp_calls_per_minute
+mcp_client_id
+mcp_client_name_failed
+mcp_jwks_unavailable
+mcp_servers
+mcp_tool_audit_failed
+mcp_tool_panic
+mcp_workos_revoke_failed
+mcp_workos_revoke_record_failed
+mcpauth
+mcpcatalog
 mdns
 mdns_services
+mean
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4124,6 +4208,8 @@ milestones_ms
 min
 min_generation
 min_push_interval
+min_request_bytes
+min_response_bytes
 min_version
 minimum
 minimum_1200
@@ -4204,6 +4290,7 @@ mutations
 mutual
 mutually
 mux
+my_role
 name
 name_is_machine
 name_taken
@@ -4283,6 +4370,8 @@ never
 never_seen
 new
 new-name
+new-root
+new_flow_rate
 new_key_missing
 new_owner
 new_set_id
@@ -4307,6 +4396,7 @@ next_payment_attempt
 next_retry_at
 next_sequence
 next_window
+nf_tables
 nft
 nftables
 nginx
@@ -4324,6 +4414,7 @@ no_daemon
 no_desktop
 no_edge_decision
 no_eligible_path
+no_flow
 no_fresh_probe
 no_heartbeat
 no_holder
@@ -4483,6 +4574,7 @@ occurred_at
 ocsp
 of
 off
+offer_exit_node
 offered_mbit_each
 offered_mbit_total
 official
@@ -4521,7 +4613,6 @@ one-shot
 one-time
 one_label_wildcard
 one_time
-ones
 online
 online_machines
 online_window
@@ -4533,6 +4624,7 @@ open_at_login
 open_ports
 open_ssh
 open_streams
+open_udp_ports
 openat
 opened
 opener
@@ -4706,6 +4798,7 @@ overlaps
 overloaded
 override
 oversized
+overview
 overwrite
 own
 own_machines
@@ -4751,6 +4844,7 @@ owner_sid
 owner_start
 owner_state
 owner_stop
+owner_team_id
 owner_untrusted
 owner_update
 owner_validate
@@ -4770,8 +4864,10 @@ package_id
 packet
 packet-too-big
 packet_number
+packet_rate
 packet_transport_close
 packet_type
+packets
 page
 page_404
 pages
@@ -5020,6 +5116,7 @@ path_rules
 path_style
 path_transition
 paths
+pattern
 pause
 paused
 paying
@@ -5032,9 +5129,11 @@ payment_status
 pb
 pb-update
 pb_github_return_to
+pb_mcp_token
 pb_quic
 pb_recipe
 pb_server
+pb_version
 pb_wss
 pbat
 pbh
@@ -5114,6 +5213,8 @@ percentages
 perf
 period
 period_end
+period_start
+permanent
 permission
 permission_denied
 permissions
@@ -5142,6 +5243,8 @@ pg_advisory_xact_lock_shared
 pg_constraint
 pg_table
 pgx
+phone
+phone_deliveries
 phrase
 pick
 picked_up
@@ -5199,13 +5302,16 @@ policy
 policy_changed
 policy_changes_unconfirmed
 policy_edit_forbidden
+policy_explain
 policy_explain_forbidden
 policy_generation
+policy_get
 policy_id
 policy_invalid
 policy_limit
 policy_read_forbidden
 policy_refuses
+policy_refuses_change
 policy_revision
 policy_unavailable
 policy_version
@@ -5317,6 +5423,7 @@ preview_carrier_attachment
 preview_carrier_request_failed
 preview_cleanup
 preview_conflict
+preview_create
 preview_dispatch
 preview_dispatch_binding_invalid
 preview_dispatch_conflict
@@ -5328,6 +5435,7 @@ preview_domain
 preview_domain_binding
 preview_domain_required
 preview_domains
+preview_ended
 preview_expires_at
 preview_forwarded
 preview_generation
@@ -5339,9 +5447,11 @@ preview_leases
 preview_leases_endpoint_key
 preview_leases_endpoint_reserved
 preview_limit_reached
+preview_list
 preview_manage
 preview_not_active
 preview_not_found
+preview_not_permanent
 preview_observation
 preview_observation_failed
 preview_open
@@ -5459,6 +5569,7 @@ private_tcp
 private_tcp_access
 private_tcp_access_heartbeat
 private_tcp_access_request
+private_udp
 privateaccess
 privatepreviewproxy
 privateproxyconfig
@@ -5540,6 +5651,7 @@ protocol_error
 protocol_incompatible
 protocol_rejected
 protocol_version
+protocols
 prove
 proven
 provide
@@ -5564,7 +5676,9 @@ provisional
 provisioning
 proxies
 proxy
+proxy-protocol
 proxy_authorization
+proxy_protocol
 proxycommand
 pto_count
 pty
@@ -5609,6 +5723,11 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
+public_udp
+public_udp_channel
+public_udp_clients
+public_udp_limit_reached
+public_udp_packets_refused
 public_wildcard
 publication
 publication_block
@@ -5629,6 +5748,7 @@ publish_url
 publish_validation
 published
 published_revision
+published_service_id
 publisher
 publishing
 pull
@@ -5722,7 +5842,6 @@ rate_limits
 ratelimit
 raw
 raw_disabled
-raw_expired
 raw_frames
 raw_missing
 raw_too_large
@@ -5798,6 +5917,7 @@ recipe_full
 recipe_id
 recipe_invalid
 recipe_key
+recipe_list
 recipe_machine_exists
 recipe_name_taken
 recipe_previews
@@ -5905,6 +6025,7 @@ recurring
 recv
 recvfrom
 redact
+redacted
 redacted_events
 redeemed
 redial_step
@@ -6086,6 +6207,7 @@ remove_account_ids
 remove_after_offline
 remove_at
 remove_installation
+remove_people
 remove_unused_entries
 removed
 removed_accounts
@@ -6118,6 +6240,7 @@ repeatedly
 repeats
 replace
 replaced
+replaced_by_quic
 replaced_machine_id
 replacement
 replaces_machine_id
@@ -6135,6 +6258,7 @@ replays
 replica
 replica_dsn
 reply
+reply_limit
 repo
 report
 report_cleanup
@@ -6202,6 +6326,7 @@ request_sha256
 request_timeout
 request_timeout_seconds
 request_to_origin
+request_too_large
 request_trace
 request_validation
 requested
@@ -6517,6 +6642,7 @@ routing_records
 row
 rows
 rrggbb
+rs
 rsa
 rss_bytes
 rss_mb
@@ -6531,12 +6657,14 @@ rules
 ruleset
 run
 run_as
+run_change_tool
 run_id
 run_id_expired
 run_id_invalid
 run_id_mismatch
 run_id_revoked
 run_on_authorized_host
+run_read_tool
 runner
 running
 runs
@@ -6593,6 +6721,7 @@ safety
 safety_code
 said
 same
+same_client
 sample
 sampled_at
 sampler
@@ -6736,6 +6865,7 @@ selfupdate
 send
 send_invoice
 send_mode_changed
+send_origin_acknowledge_abuse_risk
 send_valid_idempotency_key
 sender
 sender_account
@@ -6820,9 +6950,11 @@ service_id
 service_install
 service_installed
 service_lifecycle
+service_list
 service_not_announced
 service_not_published
 service_not_running
+service_publish
 service_readiness
 service_ready
 service_run
@@ -6835,6 +6967,8 @@ service_start_failed
 service_starting
 service_stopping
 service_unavailable
+service_unpublish
+service_wake
 service_watchdog
 services
 serving
@@ -6842,6 +6976,7 @@ serving_spki_sha256
 serving_state
 session
 session_change
+session_close
 session_closed
 session_credentials_missing
 session_ended
@@ -6855,6 +6990,7 @@ session_id
 session_ids
 session_key_ids
 session_keys
+session_list
 session_match
 session_max_seconds
 session_min_seconds
@@ -6987,6 +7123,7 @@ slow_down
 slug
 slugs
 small
+smaller
 smallest
 smtp
 snapshot
@@ -7141,6 +7278,7 @@ stale_revision
 stalled
 standalone
 standard
+stands
 start
 start_after_seconds
 start_canceled
@@ -7209,7 +7347,6 @@ stop_recording
 stopped
 stopped_by_owner
 stopping
-stops
 storage
 storage_failures
 storage_unavailable
@@ -7271,7 +7408,7 @@ strong
 structure
 structured
 stun
-subcommand
+sub_profile
 subdomain
 subdomain_reserved
 subdomain_taken
@@ -7437,6 +7574,7 @@ team_entitlement_required
 team_entitlements_failed
 team_epoch
 team_generation
+team_get
 team_id
 team_id_reserved
 team_identity_state
@@ -7455,6 +7593,7 @@ team_inbox_requests
 team_inbox_revoked
 team_inbox_unavailable
 team_invitations
+team_invite
 team_jit_requests
 team_limit
 team_machine_requests
@@ -7608,6 +7747,7 @@ they
 third_party
 third_party_checklist
 this
+this_computer
 this_network
 thread
 throttle_lift
@@ -7633,6 +7773,7 @@ timeouts
 timer
 timer_type
 timer_unix_us
+times
 timestamp
 timestamps
 timing
@@ -7683,14 +7824,22 @@ toml
 too
 too-long
 too_large
+too_many_approvals
+too_many_calls
 too_many_pending
 too_many_pending_tickets
 too_many_routes
 too_many_rules
 took
 tool
+tool_audit
+tool_search
 toolchain
 tools
+toolset
+toolset_not_granted
+toolset_not_hosted
+toolsets
 top-level
 top-up
 top-ups
@@ -7717,6 +7866,7 @@ total_size_exceeded
 total_timeout_millis
 totp
 totp_code
+touch
 trace
 trace_id
 trace_metric
@@ -7776,6 +7926,7 @@ transport_fallback
 transport_lost
 transport_status
 transport_unavailable
+travel
 traverse
 tray
 traybin
@@ -7824,6 +7975,7 @@ tunnel_create
 tunnel_create_failed
 tunnel_create_partial
 tunnel_created
+tunnel_delete
 tunnel_deleted
 tunnel_disable
 tunnel_domains
@@ -7833,11 +7985,13 @@ tunnel_endpoints
 tunnel_enrollment
 tunnel_expired
 tunnel_forward_failed
+tunnel_get
 tunnel_health
 tunnel_http_wss
 tunnel_https_wss
 tunnel_id
 tunnel_key
+tunnel_list
 tunnel_log_entries
 tunnel_logs
 tunnel_manage
@@ -7862,7 +8016,9 @@ tunnel_status
 tunnel_tcp
 tunnel_tls
 tunnel_transport
+tunnel_udp
 tunnel_unavailable
+tunnel_update
 tunnelcert
 tunnelcreatejournal
 tunneldispatch
@@ -7889,10 +8045,16 @@ ubuntu
 udp
 udp4
 udp6
+udp_forward
 udp_ipv4
 udp_ipv6
+udp_over_tcp
+udp_public
+udp_services
 udp_write_end
 udp_write_start
+udpflow
+udplink
 udpsocket
 ufw
 uid
@@ -7965,6 +8127,7 @@ unknown_service
 unknown_subject
 unknown_tag
 unknown_target
+unknown_toolset
 unknown_user
 unknown_vault
 unless
@@ -7978,6 +8141,7 @@ unpadded
 unpaired
 unreachable
 unreachable_timeout
+unread_bytes
 unreadable
 unrecognized
 unrecorded_bytes
@@ -8081,6 +8245,7 @@ usable
 usage
 usage-key
 usage_accounting_authorities
+usage_billing
 usage_binding
 usage_bytes
 usage_delivery
@@ -8096,6 +8261,7 @@ usage_pending_reports
 usage_receipts
 usage_seed_base64url
 usage_signing_key_file
+usage_traffic
 usage_type
 usage_unavailable
 use
@@ -8322,6 +8488,7 @@ wildcard_fallback
 wildcard_labels
 wildcard_suffix
 will
+will_send_input
 window
 window_seconds
 windows
@@ -8425,6 +8592,7 @@ workos_client_id
 workos_configured
 workos_event_poll
 workos_refresh_token_ciphertext
+workos_revoke
 workos_subject
 workos_user
 works
@@ -8468,6 +8636,8 @@ write_mode
 write_ms
 write_request
 write_stall
+write_toolsets
+write_updated_at
 writer
 writer_account
 writer_public
@@ -8476,6 +8646,7 @@ writes_disabled
 writeto
 writing
 written
+written_bytes
 wrong
 wrong_address
 wrong_record
@@ -8498,6 +8669,7 @@ year
 yes
 yet
 you
+you_may_change
 your
 zero
 zip

@@ -32,6 +32,13 @@ func confirmMutation(command *cobra.Command, scope, impact string) error {
 // confirmMutationWithArgs asks "<impact> [y/N]" on a terminal. --yes skips the question; without a terminal and without --yes
 // the command fails and names --yes. scope and explicitArgs are kept for callers and are not used.
 func confirmMutationWithArgs(command *cobra.Command, _, impact string, _ []string) error {
+	return confirmOr(command, impact, confirmationNeeded)
+}
+
+const confirmationNeeded = "This changes resources and needs confirmation; run it again with --yes."
+
+// confirmOr is confirmMutation with its own message for a run that cannot be asked.
+func confirmOr(command *cobra.Command, impact, message string) error {
 	if yes, _ := command.Flags().GetBool("yes"); yes {
 		return nil
 	}
@@ -50,7 +57,7 @@ func confirmMutationWithArgs(command *cobra.Command, _, impact string, _ []strin
 	}
 	input, ok := command.InOrStdin().(*os.File)
 	if jsonOutputRequested(command) || !ok || !term.IsTerminal(int(input.Fd())) {
-		return confirmationRequired(command)
+		return confirmationRequired(command, message)
 	}
 	fmt.Fprintf(command.ErrOrStderr(), "%s [y/N] ", impact)
 	answer, _ := bufio.NewReader(input).ReadString('\n')
@@ -64,13 +71,12 @@ func confirmMutationWithArgs(command *cobra.Command, _, impact string, _ []strin
 // confirmationFailure is the outcome of a question that was not answered: without a terminal the command names --yes.
 func confirmationFailure(command *cobra.Command, err error) error {
 	if errors.Is(err, selector.ErrNotTerminal) {
-		return confirmationRequired(command)
+		return confirmationRequired(command, confirmationNeeded)
 	}
 	return err
 }
 
-func confirmationRequired(command *cobra.Command) error {
-	const message = "This changes resources and needs confirmation; run it again with --yes."
+func confirmationRequired(command *cobra.Command, message string) error {
 	if jsonOutputRequested(command) {
 		result := cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: false,
 			Error: &cliJSONError{Code: "confirmation_required", Category: "user_action", Message: message, Retryable: true, StateChanged: false, Recovery: "add --yes"},

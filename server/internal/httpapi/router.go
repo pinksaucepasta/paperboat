@@ -96,31 +96,36 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
-	Database                 *db.DB
-	HostHealth               *hosthealth.Service
-	TestFixtures             *testfixtures.Service
-	OperatorReporting        *operatorreporting.Service
-	OperatorAnalytics        *posthogquery.Service
-	OperatorMoney            *revenue.Service
-	OperatorHealth           *health.HealthTracker
-	OperatorActions          *operatoractions.Service
-	AbuseReports             *abusereports.Service
-	IPRules                  *accessrules.Store
-	OperatorBilling          *billing.OperatorService
-	Operator                 *operator.Service
-	OperatorAuth             *operatorauth.Service
-	OperatorAudit            operatorAudit
-	SupportReports           *supportreport.Service
-	Selfhost                 *SelfhostHandlers
-	BrowserAccess            *BrowserAccessHandlers
-	Inspector                *InspectorHandlers
-	Teams                    teamAPI
-	Policy                   policyAPI
-	TeamInbox                *teaminbox.Service
-	Config                   config.Config
-	Logger                   *slog.Logger
-	ReadinessChecker         ReadinessChecker
-	Auth                     *auth.Service
+	Database          *db.DB
+	HostHealth        *hosthealth.Service
+	TestFixtures      *testfixtures.Service
+	OperatorReporting *operatorreporting.Service
+	OperatorAnalytics *posthogquery.Service
+	OperatorMoney     *revenue.Service
+	OperatorHealth    *health.HealthTracker
+	OperatorActions   *operatoractions.Service
+	AbuseReports      *abusereports.Service
+	IPRules           *accessrules.Store
+	OperatorBilling   *billing.OperatorService
+	Operator          *operator.Service
+	OperatorAuth      *operatorauth.Service
+	OperatorAudit     operatorAudit
+	SupportReports    *supportreport.Service
+	Selfhost          *SelfhostHandlers
+	BrowserAccess     *BrowserAccessHandlers
+	Inspector         *InspectorHandlers
+	Teams             teamAPI
+	Policy            policyAPI
+	TeamInbox         *teaminbox.Service
+	Config            config.Config
+	Logger            *slog.Logger
+	ReadinessChecker  ReadinessChecker
+	Auth              *auth.Service
+	// MCPVerifier and MCPAuthorizer turn on the hosted MCP endpoint (/v1/mcp, mcp_handlers.go).
+	MCPVerifier   MCPTokenVerifier
+	MCPAuthorizer MCPAuthorizer
+	// MCPAgents serves the person's side of it: connected agents, write grants, approvals, and the tool-call audit.
+	MCPAgents                MCPAgents
 	DeviceAuth               *auth.DeviceService
 	WorkspaceBilling         *billing.WorkspaceService
 	WorkspaceBillingRecovery *billing.WorkspaceRecoveryService
@@ -333,8 +338,10 @@ func NewRouter(opts Options) http.Handler {
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
 					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
 				}
-				mux.Handle("POST /v1/machines/{machine_id}/tunnels", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed))))
+				create := machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed)
+				mux.Handle("POST /v1/machines/{machine_id}/tunnels", mcpOrElse("tunnels:write", create, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, create))))
 			}
+			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
 			if opts.Domains != nil {
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
@@ -728,7 +735,7 @@ func NewRouter(opts Options) http.Handler {
 					mux.HandleFunc("POST /v1/runtime-machine-services/authorize", runtimeMachineServiceAuthorize(opts.RuntimeIdentity, opts.NativePrivateAccess))
 				}
 			}
-			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines))))
+			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("GET /v1/machines/{machine_id}/update-status", userMachineAuth("machines:read", userMachineUpdateStatus(opts.Machines)))
 			if opts.MachineLatency != nil {
 				mux.Handle("GET /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:read", machineLatencyList(opts.Machines, opts.MachineLatency)))
@@ -791,7 +798,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("DELETE /v1/machines/{machine_id}/terminal-sessions/{session_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineTerminalSessionsDelete(opts.Machines))))
 			mux.HandleFunc("POST /v1/machines/pairings/installation", userMachineInstallationConsume(opts.Machines))
 			mux.Handle("POST /v1/machines/{machine_id}/disconnect", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDisconnect(opts.Machines))))
-			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines))))
+			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("POST /v1/machines/{machine_id}/replace", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineReplace(opts.Machines))))
 			if opts.DeviceAuth != nil {
 				mux.Handle("GET /v1/machines", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machinesList(opts.Machines)))))
@@ -845,8 +852,14 @@ func NewRouter(opts Options) http.Handler {
 		if opts.AbuseReports != nil {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))
 		}
+		if opts.MCPVerifier != nil && opts.MCPAuthorizer != nil {
+			registerMCPRoutes(mux, opts, workspaceQueryContext(mux))
+		}
 		mux.HandleFunc("/", notFound)
 		handler, routes = matchedRoute(mux), mux
+	}
+	if opts.Machines != nil {
+		handler = withPhoneNames(opts.Machines.PhoneName, handler)
 	}
 	handler = clientUpdatePolicyGuard(opts.ClientUpdatePolicy, time.Now, handler)
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)

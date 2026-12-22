@@ -147,8 +147,8 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 		Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS, MaxConcurrentStreams: normalized.MaxConcurrentStreams,
 		DesiredState: "active", IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
 		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
-		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules}
-	if record.Protocol == "tcp" {
+		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol}
+	if record.Protocol == "tcp" || record.Protocol == "udp" {
 		record.PublicTCPListenerID, err = s.newID("listener")
 		if err != nil {
 			return RouteMutationResult{}, err
@@ -194,7 +194,8 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnela
 		MatchTypeSet: input.MatchType != nil, HostnameSet: input.Hostname != nil, WildcardSuffixSet: input.WildcardSuffix != nil, PathPrefixSet: input.PathPrefixSet, OriginSet: input.Origin != nil,
 		PrioritySet: input.Priority != nil, ConnectTimeoutSet: input.ConnectTimeoutMS != nil, IdleTimeoutSet: input.IdleTimeoutMS != nil,
 		MaxStreamsSet: input.MaxConcurrentStreams != nil, DesiredStateSet: input.DesiredState != nil,
-		RewriteRules: normalized.RewriteRules, RewriteRulesSet: input.RewriteRulesSet}
+		RewriteRules: normalized.RewriteRules, RewriteRulesSet: input.RewriteRulesSet,
+		ProxyProtocol: normalized.ProxyProtocol, ProxyProtocolSet: input.ProxyProtocol != nil}
 	result, err := s.repository.PatchResourceRoute(ctx, record)
 	if err != nil {
 		return RouteMutationResult{}, err
@@ -313,8 +314,8 @@ func (s *ResourceService) CreateDomain(ctx context.Context, request previewtunne
 	if route.DeletedAt.Valid || route.DesiredState == "deleted" {
 		return DomainMutationResult{}, ErrRouteNotFound
 	}
-	if (route.Protocol == "tcp" && (!route.PublicTcpPort.Valid || route.PublicTcpPort.Int32 < 1024)) || (route.Protocol == "tls" && (!route.PublicTcpPort.Valid || route.PublicTcpPort.Int32 != 443)) {
-		return DomainMutationResult{}, fmt.Errorf("%w: public TCP/TLS route has no assigned listener port", ErrInvalidInput)
+	if ((route.Protocol == "tcp" || route.Protocol == "udp") && (!route.PublicTcpPort.Valid || route.PublicTcpPort.Int32 < 1024)) || (route.Protocol == "tls" && (!route.PublicTcpPort.Valid || route.PublicTcpPort.Int32 != 443)) {
+		return DomainMutationResult{}, fmt.Errorf("%w: public TCP/UDP/TLS route has no assigned listener port", ErrInvalidInput)
 	}
 	provider, err := validateDNSProvider(input.Provider)
 	if err != nil {
@@ -400,11 +401,11 @@ func validateDNSProvider(value string) (string, error) {
 
 func normalizeDomainCertificateStrategy(value, matchType, protocol string) (string, error) {
 	strategy := strings.ToLower(strings.TrimSpace(value))
-	if protocol == "tcp" || protocol == "tls" {
+	if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
 		if strategy == "" || strategy == "none" {
 			return "none", nil
 		}
-		return "", fmt.Errorf("%w: public TCP domains do not use HTTP edge certificates", ErrInvalidInput)
+		return "", fmt.Errorf("%w: public TCP and UDP domains do not use HTTP edge certificates", ErrInvalidInput)
 	}
 	if strategy == "" {
 		strategy = "managed"
@@ -536,11 +537,15 @@ func routeView(row dbsqlc.TunnelRoute) RouteView {
 	if row.OriginScheme == "https" {
 		origin.TLS = &RouteTLS{Verification: row.TlsVerification, ServerName: nullStringPointer(row.TlsServerName), CA: nullStringPointer(row.TlsCa), ClientCredentialReference: nullStringPointer(row.MtlsCredentialReference), Pin: nullStringPointer(row.TlsPin)}
 	}
-	return RouteView{Schema: Schema, Kind: "route", ID: row.ID, TunnelID: row.TunnelID, Name: row.Name, Protocol: wireProtocol(row.Protocol), HostMatch: hostMatch,
+	view := RouteView{Schema: Schema, Kind: "route", ID: row.ID, TunnelID: row.TunnelID, Name: row.Name, Protocol: wireProtocol(row.Protocol), HostMatch: hostMatch,
 		PathPrefix: nullStringPointer(row.PathPrefix), Origin: origin, Priority: row.Priority, ConnectTimeoutMS: row.ConnectTimeoutMs, IdleTimeoutMS: row.IdleTimeoutMs,
 		MaxConcurrentStreams: row.MaxConcurrentStreams, DesiredState: row.DesiredState, Generation: row.Generation,
 		ETag: previewtunnelapi.ETag("route", row.ID, row.Generation), PublicTCPListenerID: nullStringValue(row.PublicTcpListenerID), PublicTCPPort: row.PublicTcpPort.Int32,
 		RewriteRules: routeRewriteRules(row.RewriteRules)}
+	if row.Protocol == "udp" {
+		view.PublicTCPPort, view.PublicUDPPort, view.ProxyProtocol = 0, row.PublicTcpPort.Int32, row.ProxyProtocol
+	}
+	return view
 }
 
 // routeRewriteRules is the stored rules for a view, nil for none (or for a document that no longer parses).
@@ -708,6 +713,7 @@ type normalizedRouteCreate struct {
 	IdleTimeoutMS        int32
 	MaxConcurrentStreams int32
 	RewriteRules         []byte
+	ProxyProtocol        string
 }
 
 type normalizedRoutePatch struct {
@@ -724,6 +730,7 @@ type normalizedRoutePatch struct {
 	MaxConcurrentStreams int32
 	DesiredState         string
 	RewriteRules         []byte
+	ProxyProtocol        string
 }
 
 // normalizeRewriteRules is the canonical JSON of a route's rules ("{}" for none). Rules apply to http routes only.
@@ -750,8 +757,8 @@ func normalizeRouteCreate(input RouteCreateRequest) (normalizedRouteCreate, erro
 	if err != nil {
 		return normalizedRouteCreate{}, err
 	}
-	// A public TCP or TLS route may leave the host out: the repository names the tunnel's managed hostname.
-	serverNamed := (protocol == "tcp" || protocol == "tls") && input.Hostname == "" && (input.MatchType == "managed_exact" || input.MatchType == "managed")
+	// A public TCP, UDP or TLS route may leave the host out: the repository names the tunnel's managed hostname.
+	serverNamed := (protocol == "tcp" || protocol == "udp" || protocol == "tls") && input.Hostname == "" && (input.MatchType == "managed_exact" || input.MatchType == "managed")
 	matchType, hostname, wildcard, err := "managed", sql.NullString{}, sql.NullString{}, error(nil)
 	if !serverNamed {
 		matchType, hostname, wildcard, err = normalizeRouteMatch(input.MatchType, input.Hostname, input.WildcardSuffix)
@@ -773,17 +780,24 @@ func normalizeRouteCreate(input RouteCreateRequest) (normalizedRouteCreate, erro
 	if protocol == "tcp_private" && (matchType != "catch_all" || hostname.Valid || wildcard.Valid || pathPrefix.Valid) {
 		return normalizedRouteCreate{}, fmt.Errorf("%w: tcp_private requires a catch-all host match without a path prefix", ErrInvalidInput)
 	}
-	if (protocol == "tcp" || protocol == "tls") && (origin.Scheme != "tcp" || matchType != "managed" || !hostname.Valid && !serverNamed || wildcard.Valid || pathPrefix.Valid || origin.PreserveHost || origin.HostOverride != nil || origin.TLS != nil) {
-		return normalizedRouteCreate{}, fmt.Errorf("%w: public tcp/tls requires an exact managed hostname, plain tcp origin, and no HTTP/TLS-origin settings", ErrInvalidInput)
+	if (protocol == "tcp" || protocol == "udp" || protocol == "tls") && ((origin.Scheme == "udp") != (protocol == "udp") || origin.Scheme != "tcp" && origin.Scheme != "udp" || matchType != "managed" || !hostname.Valid && !serverNamed || wildcard.Valid || pathPrefix.Valid || origin.PreserveHost || origin.HostOverride != nil || origin.TLS != nil) {
+		return normalizedRouteCreate{}, fmt.Errorf("%w: public tcp, udp and tls routes require an exact managed hostname, a plain tcp origin (udp for udp), and no HTTP/TLS-origin settings", ErrInvalidInput)
 	}
-	if protocol == "http" && origin.Scheme == "tcp" {
-		return normalizedRouteCreate{}, fmt.Errorf("%w: HTTP protocol cannot target a tcp origin", ErrInvalidInput)
+	if protocol == "http" && (origin.Scheme == "tcp" || origin.Scheme == "udp") {
+		return normalizedRouteCreate{}, fmt.Errorf("%w: HTTP protocol cannot target a tcp or udp origin", ErrInvalidInput)
 	}
 	if input.Priority == 0 {
 		input.Priority = 100
 	}
 	if input.Priority < 0 || input.Priority > 1_000_000 {
 		return normalizedRouteCreate{}, fmt.Errorf("%w: priority is out of range", ErrInvalidInput)
+	}
+	if protocol == "udp" && input.IdleTimeoutMS == 0 {
+		input.IdleTimeoutMS = udpIdleTimeoutMS
+	}
+	proxyProtocol, err := normalizeProxyProtocol(input.ProxyProtocol, protocol)
+	if err != nil {
+		return normalizedRouteCreate{}, err
 	}
 	connectTimeout, idleTimeout, maxStreams, err := normalizeRouteLimits(input.ConnectTimeoutMS, input.IdleTimeoutMS, input.MaxConcurrentStreams)
 	if err != nil {
@@ -794,7 +808,7 @@ func normalizeRouteCreate(input RouteCreateRequest) (normalizedRouteCreate, erro
 		return normalizedRouteCreate{}, err
 	}
 	return normalizedRouteCreate{Name: name, Protocol: protocol, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcard, PathPrefix: pathPrefix, Origin: origin, Priority: input.Priority,
-		ConnectTimeoutMS: connectTimeout, IdleTimeoutMS: idleTimeout, MaxConcurrentStreams: maxStreams, RewriteRules: rewriteRules}, nil
+		ConnectTimeoutMS: connectTimeout, IdleTimeoutMS: idleTimeout, MaxConcurrentStreams: maxStreams, RewriteRules: rewriteRules, ProxyProtocol: proxyProtocol}, nil
 }
 
 func normalizeRoutePatch(input RoutePatchRequest) (normalizedRoutePatch, error) {
@@ -867,6 +881,14 @@ func normalizeRoutePatch(input RoutePatchRequest) (normalizedRoutePatch, error) 
 		}
 		result.RewriteRules = value
 	}
+	if input.ProxyProtocol != nil {
+		// like the rules, checked against the stored protocol with the candidate
+		value, err := normalizeProxyProtocol(*input.ProxyProtocol, "udp")
+		if err != nil {
+			return result, err
+		}
+		result.ProxyProtocol = value
+	}
 	if input.DesiredState != nil {
 		switch *input.DesiredState {
 		case "active", "disabled":
@@ -883,6 +905,23 @@ func valueOrZero(value *int32) int32 {
 		return 0
 	}
 	return *value
+}
+
+// udpIdleTimeoutMS is a udp route's default: a UDP client that says nothing for this long is forgotten. Five minutes
+// outlive the pauses of games, calls and VPNs without keepalive that 30 to 90 seconds cut.
+const udpIdleTimeoutMS = 300_000
+
+func normalizeProxyProtocol(value, protocol string) (string, error) {
+	switch value {
+	case "", "off":
+		return "off", nil
+	case "first", "every":
+		if protocol == "udp" {
+			return value, nil
+		}
+		return "", fmt.Errorf("%w: proxy_protocol applies to udp routes only", ErrInvalidInput)
+	}
+	return "", fmt.Errorf("%w: proxy_protocol must be off, first or every", ErrInvalidInput)
 }
 
 // normalizeRouteLimits applies the route defaults; a maxStreams of 0 is no limit.
@@ -915,10 +954,12 @@ func normalizeWireProtocol(value string) (string, error) {
 		return "tcp_private", nil
 	case "tcp":
 		return "tcp", nil
+	case "udp":
+		return "udp", nil
 	case "tls":
 		return "tls", nil
 	default:
-		return "", fmt.Errorf("%w: protocol must be http, tcp, tls, or tcp_private", ErrInvalidInput)
+		return "", fmt.Errorf("%w: protocol must be http, tcp, udp, tls, or tcp_private", ErrInvalidInput)
 	}
 }
 

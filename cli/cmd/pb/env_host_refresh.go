@@ -43,7 +43,7 @@ func (e *envHostRefreshFailure) recovery() string {
 			return "Sign in again to the same account with `pb auth login`, then run `pb env resume`."
 		}
 		if rejected.Status == 403 {
-			return "Restore the required recipient and source permissions for this account, then run `pb env resume`. No device access was expanded."
+			return "Restore the required recipient and source permissions for this account, then run `pb env resume`. No machine gained access."
 		}
 	}
 	switch {

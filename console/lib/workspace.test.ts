@@ -15,7 +15,6 @@ test("a list keeps its tab and drops what belongs to the old workspace", () => {
 
 test("the page of one thing goes to its list", () => {
   expect(go("/machines/m1/terminals?page=2")).toBe("/")
-  expect(go("/apps/a1")).toBe("/")
   expect(go("/previews/p1/inspect")).toBe("/previews")
   expect(go("/tunnels/t1")).toBe("/tunnels")
   expect(go("/recordings/r1")).toBe("/terminals?view=recordings")

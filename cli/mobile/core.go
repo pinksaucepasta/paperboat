@@ -151,7 +151,7 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 		terminals: map[string]*terminal{}, transfers: map[string]*transfer{}, downloads: make(chan struct{}, maxDownloads),
 	}
 	if c.deviceName == "" {
-		c.deviceName = "Android device"
+		c.deviceName = "Android phone"
 	}
 	_ = inbox.RemoveStaleStaging(c.inboxDir(), staleStaging) // downloads a killed app left half-written; never blocks start
 	useInterfacesFrom(platform)
@@ -223,6 +223,7 @@ func (c *Core) methods() map[string]handler {
 		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
+		"usage.get":             c.usageGet, // usage.go
 		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })
@@ -508,6 +509,8 @@ func stepName(area string) string {
 		return "Listing tunnels"
 	case "console":
 		return "Finding the web console"
+	case "usage", "usage_billing", "usage_traffic":
+		return "Loading usage"
 	case "workspaces":
 		return "Loading your workspaces"
 	case "workspace":

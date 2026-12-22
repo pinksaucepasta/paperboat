@@ -1353,7 +1353,7 @@ func canonicalPrivateRouteRules(assignments []control.RouteAssignment) []route.R
 func canonicalTCPRouteRules(assignments []control.RouteAssignment) []route.RouteRule {
 	rules := make([]route.RouteRule, 0, len(assignments))
 	for _, assignment := range assignments {
-		if assignment.Kind != string(route.TunnelTCP) && assignment.Kind != string(route.TunnelTLS) {
+		if assignment.Kind != string(route.TunnelTCP) && assignment.Kind != string(route.TunnelUDP) && assignment.Kind != string(route.TunnelTLS) {
 			continue
 		}
 		rules = append(rules, route.RouteRule{ID: assignment.RouteID, RouteID: assignment.RouteID, Revision: assignment.Revision, RouteGeneration: assignment.Revision,
@@ -1374,7 +1374,7 @@ func splitCanonicalAssignments(assignments []control.RouteAssignment) (httpAssig
 		switch assignment.Kind {
 		case string(route.TunnelHTTPSWSS):
 			httpAssignments = append(httpAssignments, assignment)
-		case string(route.TunnelTCP), string(route.TunnelTLS):
+		case string(route.TunnelTCP), string(route.TunnelUDP), string(route.TunnelTLS):
 			tcpAssignments = append(tcpAssignments, assignment)
 		case string(route.TunnelPrivateTCP):
 			privateAssignments = append(privateAssignments, assignment)
@@ -1548,7 +1548,7 @@ func probeFailure(failures []error) error {
 }
 
 func isCanonicalAssignment(assignment control.RouteAssignment) bool {
-	return assignment.Canonical || assignment.AssignmentID != "" || assignment.Kind == string(route.TunnelHTTPSWSS) || assignment.Kind == string(route.TunnelTCP) || assignment.Kind == string(route.TunnelTLS) || assignment.Kind == string(route.TunnelPrivateTCP) || assignment.ConfigContentHash != ""
+	return assignment.Canonical || assignment.AssignmentID != "" || assignment.Kind == string(route.TunnelHTTPSWSS) || assignment.Kind == string(route.TunnelTCP) || assignment.Kind == string(route.TunnelUDP) || assignment.Kind == string(route.TunnelTLS) || assignment.Kind == string(route.TunnelPrivateTCP) || assignment.ConfigContentHash != ""
 }
 
 // canonicalPendingAdmissionAssignments returns the candidate set needed while
@@ -1795,8 +1795,9 @@ func validateCanonicalAssignment(assignment control.RouteAssignment, nodeID, pro
 		if err := validateDomainBindings(assignment.DomainBindings); err != nil {
 			return err
 		}
-	case string(route.TunnelTCP):
-		if assignment.AccessMode != "public" || assignment.Protocol != "tcp" || assignment.PublicHost == "" || assignment.MatchType != route.MatchManagedExact || assignment.PathPrefix != "" || assignment.OriginScheme != "tcp" || assignment.HostOverride != "" || assignment.PreserveHost || len(assignment.DomainBindings) != 0 {
+	case string(route.TunnelTCP), string(route.TunnelUDP):
+		protocol := strings.TrimPrefix(assignment.Kind, "tunnel_")
+		if assignment.AccessMode != "public" || assignment.Protocol != protocol || assignment.PublicHost == "" || assignment.MatchType != route.MatchManagedExact || assignment.PathPrefix != "" || assignment.OriginScheme != protocol || assignment.HostOverride != "" || assignment.PreserveHost || len(assignment.DomainBindings) != 0 {
 			return route.ErrInvalid
 		}
 	case string(route.TunnelTLS):

@@ -76,7 +76,7 @@ const dlg = (title) => {
 const dlgCount = async (title) => await dlg(title).count()
 // Two other pages by sidebar links, never the origin.
 async function visitTwo(except = []) {
-  const names = ["Terminals", "Files", "Previews", "Activity", "Usage"].filter((n) => !except.includes(n))
+  const names = ["Terminals", "Files", "Tunnels", "Activity", "Usage"].filter((n) => !except.includes(n))
   await side(names[0])
   await side(names[1])
 }
@@ -181,7 +181,7 @@ pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0,
 const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
-    "api-token-form", "/settings/api-tokens/new", "API tokens", way,
+    "api-token-form", "/access/tokens/new", "Access", way,
     async () => {
       if ((await access(/^Custom/).count()) === 0) return false
       await access(/^Custom/).first().check()
@@ -283,8 +283,11 @@ for (const way of ["back", "forward", "esc", "close"]) {
 
 // 7) New preview + New tunnel dialogs.
 for (const way of ["back", "forward", "esc", "close"]) {
-  await dialogRound("new-preview", "/previews", "Previews", way, "New preview", "New preview", async () => {
-    await sleep(500)
+  // Previews is a tab of the Tunnels page: back to it through both.
+  await dialogRound("new-preview", "/previews", "Tunnels", way, "New preview", "New preview", () => sleep(500), undefined, undefined, async () => {
+    await side("Tunnels")
+    await page.getByRole("navigation", { name: "Tunnels and previews" }).getByRole("link", { name: "Previews" }).filter({ visible: true }).click()
+    await sleep(1500)
   })
   await dialogRound("new-tunnel", "/tunnels", "Tunnels", way, "New tunnel", "New tunnel", async () => {
     await sleep(500)

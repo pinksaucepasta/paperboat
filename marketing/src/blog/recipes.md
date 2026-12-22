@@ -45,9 +45,9 @@ Your computer makes the token, and the server never sees its secret part. From t
 
 The flip side is simple. Whoever has the token can derive that private key and read the vaults the recipe lists. Only those: no other vaults, no other workspaces.
 
-A recipe has no user-group field. Machines get tags, and `reach` rules say what a machine may touch, like `tag:ci` with only `exec` and `files` allowed. The example above has no `reach` at all, and that is the default: nothing. Pairing creates the machine, adds its tags and shares it into the team in one transaction, so a recipe machine is never briefly untagged.
+A recipe has no user-group field. Machines get tags, and `reach` rules say what a machine may touch, like `tag:ci` with only `exec` and `files` allowed. The example above has no `reach` at all, and that is the default: nothing. Pairing creates the machine, adds its tags and shares it into the team in one transaction, so a machine set up by a recipe is never briefly untagged.
 
-Inside those rules, a token holder can pair new machines into that one workspace until the token expires or hits `max_machines` or the plan's limit. They act with the creator's rights and never more. Anything outside `reach` gets a 403 `outside_recipe_reach`. They can't manage recipes or make the token live longer, and recipe machines can only pull config, never push it.
+Inside those rules, a token holder can pair new machines into that one workspace until the token expires or hits `max_machines` or the plan's limit. They act with the creator's rights and never more. Anything outside `reach` gets a 403 `outside_recipe_reach`. They can't manage recipes or make the token live longer, and machines from recipes can only pull config, never push it.
 
 Only a personal account's owner, or a team's owners and admins, can create a recipe. If the creator loses those rights, the recipe loses them too, right then. If the creator leaves the team, the recipe is revoked.
 

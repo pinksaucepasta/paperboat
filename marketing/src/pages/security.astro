@@ -27,7 +27,16 @@ const sections = [
 
 const readers = [
   ["Terminals, remote commands, SSH", "Yes", "The two machines. A relay, when used, forwards ciphertext."],
-  ["Files sent to an online machine", "Yes", "The two machines."],
+  [
+    "Files sent to an online machine",
+    "Yes",
+    "The two machines. Our server gets the file names, sizes and SHA-256 hashes, to ask the receiving side. It never gets the contents.",
+  ],
+  [
+    "An Inbox file you download in the web console",
+    "No",
+    "Your browser, the machine, and our edge and server, which pass the file on and do not store it. Sending it with pb send keeps it end to end.",
+  ],
   [
     "Files sent to an offline machine",
     "Yes",
@@ -41,7 +50,7 @@ const readers = [
     "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext sits in your team's own S3-compatible bucket. Our server never reads it.",
   ],
   ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
-  ["ENV values", "Yes", "Your devices and the machines you send them to. Our servers store ciphertext only."],
+  ["ENV values", "Yes", "The machine you set them on and the machines you send them to. Our servers store ciphertext only."],
   [
     "Public previews, tunnels and custom domains",
     "No",
@@ -59,12 +68,12 @@ const crypto = [
   [
     "Machine to machine network",
     "WireGuard (Tailscale-derived data plane). NAT traversal with STUN and disco. Direct peer to peer when possible, through a relay when not. Relays use QUIC with TLS 1.3, with WSS as a fallback, and forward WireGuard ciphertext only.",
-    "The WireGuard node private key is generated on the machine and stays in its OS credential store.",
+    "The WireGuard node private key is generated on the machine and stays there, in an owner-only file.",
   ],
   [
     "Terminal, exec, SSH and files between machines",
-    "QUIC with TLS 1.3 only. Both sides verify each other's endpoint certificate. Leaf certificates last about 24 hours and are signed with Ed25519.",
-    "The account-root Ed25519 key is generated on your device and kept in its OS credential store. Our server has the public key only.",
+    "QUIC with TLS 1.3 only. Each side checks that the other holds the Ed25519 key listed for it in a network configuration our server signs. Leaf certificates last about 24 hours.",
+    "Each machine's key is generated on it and never sent. Our server has the public keys, and says which one belongs to which machine.",
   ],
   [
     "Web console terminal",
@@ -73,8 +82,8 @@ const crypto = [
   ],
   [
     "ENV values",
-    "AES-256-GCM on your device. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
-    "Your vault keys live on your devices. Each machine gets values encrypted to its own X25519 key.",
+    "AES-256-GCM on your machine. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
+    "Your vault keys live on your machines. Each machine gets values encrypted to its own X25519 key.",
   ],
   [
     "Recordings (terminals and exec)",
@@ -91,20 +100,28 @@ const crypto = [
 const seen = [
   "Your email and how you signed in",
   "Machine names, operating system, version and online state",
+  "Each terminal's name and the folder it started in",
+  "When a list of terminals is opened, in the console or with pb: each one's title, current folder, foreground program, size, and who is attached. We read these from the machine at that moment and do not store them. A title is whatever the program in the terminal sets",
   "Public keys and certificates of your machines",
   "Network addresses",
-  "Which machine connected to which, when, and by which path",
+  "Which machine connected to which, when, by which path, and for what: a terminal, a command, SSH and its login name, files, or a port and its number",
   "Byte counts",
-  "Audit events: who did what, when, from which IP, with what result",
+  "Audit events: who did what, when, from which IP and program, with what result",
   "Names of ENV variables, and who may receive them",
-  "For stored file transfers: the exact total size and file count, and delivery state",
+  "Files sent to an online machine: their names, sizes and hashes. For a teammate's machine we keep them until 30 days after the request ends",
+  "Files waiting for an offline machine: the exact total size and file count, and delivery state",
+  "A machine's Inbox, when the console opens it: file names, sizes and times. When you download a file there, the file itself passes through our servers. We store neither",
+  "Ports, hosts and subnets you publish, and their names. After a LAN scan: the addresses, MAC addresses, names and service types it found",
+  "Config sync: which repository, and the paths of files that were skipped or are in conflict. Never their contents",
+  "Recordings: who, which machine, when and how large. The command line of a recorded pb exec only in a form we cannot open",
+  "Access you give us to GitHub or to your team's storage bucket, encrypted with a key we hold",
 ]
 
 const unseen = [
   "Terminal input and output",
-  "Commands and arguments run over exec",
+  "The commands and arguments you run with pb exec, in a form we can read",
   "SSH traffic",
-  "Traffic to private ports between your devices",
+  "Traffic to private ports between your machines",
   "ENV values, your vault password and your recovery code",
   "Any machine's private key",
   "Recording contents",
@@ -115,11 +132,18 @@ const unseen = [
 const threats = [
   {
     who: "Our control plane is compromised",
-    can: "Read the metadata listed above. Sign network configuration, so it could add a WireGuard peer to your network, change access rules, revoke machines or steer traffic to a relay it controls.",
+    can: "Open a terminal on your connected machines as you, and so run commands and read everything that account can read there, ENV values included. Read files from a machine's Inbox and send files to it. Add a device to your network, change access rules, revoke machines or steer traffic to a relay it controls. List a false public key for a person or a machine, and so stand in the middle of a new connection, or be let in the next time ENV values or recordings are shared. Read everything in the list above. Your machines accept access that our server signs, which is also what makes the web console work and lets you back in by signing in.",
     cannot:
-      "Read ENV values or recordings. Read app streams (terminal, exec, SSH, files). Impersonate one of your machines in an app stream, because endpoint certificates are signed by an account-root key held on your device.",
+      "Send your machines a false update, because updates are signed with a key our servers do not have. Open stored ENV values or recordings from its own copy: it holds no key to them and needs one of the steps above.",
     reduce:
-      "Network configuration is signed with EdDSA and the keys rotate through a published JWKS. There is no owner-signed lock for the WireGuard layer yet, like Tailscale's Tailnet Lock. Until there is, review your machine list and audit events.",
+      "Network configuration is signed with EdDSA and the keys rotate through a published JWKS. There is no check yet, signed by your own devices, that our server lists the right keys (Tailscale has one, Tailnet Lock). Until there is, review your machine list and audit events.",
+  },
+  {
+    who: "Someone gets a copy of our database",
+    can: "See who our customers are and what they did: email addresses, machine names, network addresses, who connected to what and when, access rules, tunnel settings and the contents of recipes. With very large computing power, guess the share code of a terminal that is being shared at that moment.",
+    cannot:
+      "Sign in or open a machine with it. Sign-in tokens and API tokens are stored as hashes. The access we hold to GitHub and to your bucket is encrypted with a key kept outside the database. ENV values and recordings are encrypted with keys we do not hold.",
+    reduce: "Keep secrets in ENV, not in a recipe or a tunnel's header settings, which we store as you wrote them.",
   },
   {
     who: "A relay operator (us, or you if you self-host)",
@@ -129,8 +153,8 @@ const threats = [
   },
   {
     who: "An edge operator (us, or you if you self-host)",
-    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode.",
-    cannot: "Read terminals, files, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
+    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
+    cannot: "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
     reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own edge with pbh.",
   },
   {
@@ -168,19 +192,19 @@ const threats = [
 const faq = [
   {
     q: "Can Paperboat read my terminal?",
-    a: "No. Terminal sessions between your machines are QUIC with TLS 1.3, verified with certificates signed by a key held on your device. In the web console the encryption runs in your browser. Our servers carry ciphertext. We do see which machines connected, when, and how many bytes.",
+    a: "We don't. Terminal sessions between your machines are QUIC with TLS 1.3, with keys made on the machines. In the web console the encryption runs in your browser. Our servers carry ciphertext. We do see which machines connected, when, and how many bytes. When a list of terminals is opened, we also see each one's name, title, folder and foreground program.",
   },
   {
     q: "Can Paperboat read my ENV values?",
-    a: "No. Values are encrypted on your device with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot decrypt your values or reset your password. We do see the variable names and who may receive them.",
+    a: "We don't, and we hold no key to them. Values are encrypted on your machine with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot reset your password. We do see the variable names and who may receive them.",
   },
   {
     q: "Can Paperboat read my previews?",
-    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own devices is end to end. You can also run your own edge.",
+    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own edge.",
   },
   {
     q: "What if your servers are hacked?",
-    a: "An attacker would get metadata, and the power to sign network configuration: add a WireGuard peer, change access rules, revoke machines or steer traffic to a relay they control. They would not get ENV values, recordings or terminal content, and they could not impersonate your machines in an app stream. There is no owner-signed lock for the WireGuard layer yet.",
+    a: "Someone in full control of our running servers could open a terminal on your connected machines as you, run commands there and read what your account can read. They could also move files through the Inbox, add a device to your network, change access rules, and list a false key to get into a new connection or be let in the next time ENV values or recordings are shared. They could not send your machines a false update: updates are signed with a key our servers do not have. Someone with only a copy of our database would hold no sign-in that works. They would see the information listed under What our servers see, but not ENV values or recordings, which are encrypted with keys we do not hold.",
   },
   {
     q: "What if your servers are down?",
@@ -204,12 +228,12 @@ const faq = [
 >
   <Head title="Your work stays yours" eyebrow="Security">
     <p>
-      Terminals between your machines, the terminal in the web console, ENV values and file contents are end-to-end encrypted. Paperboat's
-      servers cannot read them.
+      Terminals between your machines, the terminal in the web console, ENV values and files sent between machines are end-to-end encrypted.
+      Paperboat's servers pass on or store only the encrypted form.
     </p>
     <p>
-      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. We say so below, and you can run the edge
-      yourself.
+      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself. Neither is an
+      Inbox file you download in the web console. Below is what our servers can see.
     </p>
   </Head>
 
@@ -276,11 +300,14 @@ const faq = [
       <section id="servers" aria-labelledby="servers-title">
         <h2 class="h2" id="servers-title">What our servers see</h2>
         <div class="prose">
-          <p>To authorize, route and bill, the control plane needs metadata. It does not need content, and it is not sent any.</p>
+          <p>
+            To authorize, route, bill and show your machines in the console, our servers handle information about your work. Some of it says a
+            lot, such as the folder a terminal is in. The one kind of file content that reaches them is an Inbox file you download in the console.
+          </p>
         </div>
         <div class="two">
           <div>
-            <h3 class="h3">They hold</h3>
+            <h3 class="h3">They receive</h3>
             <ul class="list">{seen.map((item) => <li>{item}</li>)}</ul>
           </div>
           <div>
@@ -300,18 +327,18 @@ const faq = [
         <h2 class="h2" id="keys-title">Keys and identity</h2>
         <div class="prose">
           <p>
-            The WireGuard node private key, the endpoint QUIC key and the account-root seed are generated on your device. They are never sent
+            Each machine, and each computer you sign in on, makes its own WireGuard, signing and QUIC keys. The private halves are never sent
             to our server.
           </p>
           <p>
-            The node and QUIC keys sit in owner-only files in Paperboat's state directory. The account-root seed is kept in the OS credential
+            A machine's keys sit in owner-only files in Paperboat's state directory. The keys of your sign-in are kept in the OS credential
             store: Secret Service (D-Bus) on Linux when it is available, DPAPI-protected files on Windows, and owner-only files on macOS. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
             never appear in logs or diagnostic bundles.
           </p>
           <p>
-            Endpoint certificates are signed by the account-root Ed25519 key. That key stays on your device, and our server only has its
-            public half. Machines verify each other's certificates over TLS 1.3 before any app traffic flows, so a relay or our control
-            plane cannot stand in the middle of a terminal, exec, SSH or file stream. Endpoint leaf certificates last about 24 hours.
+            Machines check each other's keys over TLS 1.3 before any app traffic flows, so a relay cannot stand in the middle of a
+            terminal, exec, SSH or file stream. Which public key belongs to which machine comes from a network configuration our server
+            signs, so you trust our server for that list. Each side signs its own certificate, and a leaf lasts about 24 hours.
           </p>
         </div>
       </section>
@@ -320,12 +347,13 @@ const faq = [
         <h2 class="h2" id="env-title">ENV values</h2>
         <div class="prose">
           <p>
-            <a href="/features/env/">ENV</a> values are encrypted on your device with AES-256-GCM before they are uploaded. Vault keys are
+            <a href="/features/env/">ENV</a> values are encrypted on your machine with AES-256-GCM before they are uploaded. Vault keys are
             wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id with t=3, 64 MiB and p=4.
           </p>
           <p>
-            Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is sent to us. We cannot
-            decrypt your values and we cannot reset your password.
+            Our server stores ciphertext and has no decrypt API. Neither your vault password nor your recovery code is sent to us, so we
+            hold no key to your values and cannot reset your password. When you give a person or a machine access, your device seals the key
+            to the public key our server lists for them.
           </p>
           <p>
             A machine gets only the selected values, encrypted to its own X25519 key. It never receives your personal or team keys. Unlocked
@@ -467,7 +495,7 @@ const faq = [
         <div class="prose">
           <ul>
             <li>
-              <strong>Your devices.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
+              <strong>Your machines.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
               protected. If one is lost, remove it and rotate what it knew.
             </li>
             <li>

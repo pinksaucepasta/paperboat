@@ -28,7 +28,7 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { CheckoutConsent } from "@/components/billing/checkout-consent"
+import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -190,6 +190,7 @@ function Plan({
           <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="Public TCP tunnels">{formatLimit(billing.limits.public_tcp)}</Row>
+          <Row label="Public UDP tunnels">{formatLimit(billing.limits.public_udp)}</Row>
         </>
       )}
       {!ended && <PlanActions workspace={workspace} billing={billing} />}
@@ -207,8 +208,7 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   const subscribe = billing.granted
   const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
-  const [terms, setTerms] = useShellState<string | null>("billing/billing-page.tsx:terms", null)
-  const [asked, setAsked] = useState(false)
+  const terms = usePurchaseTerms()
   if (products.isPending) return <Skeleton className="h-24 w-full" />
   if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
@@ -238,12 +238,11 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
           product={product}
           canManage={billing.can_manage}
           terms={terms}
-          onMissingTerms={() => setAsked(true)}
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
       ))}
       {billing.can_manage ? (
-        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+        <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
@@ -269,14 +268,12 @@ function PlanOffer({
   product,
   canManage,
   terms,
-  onMissingTerms,
   verb,
 }: {
   workspace: Workspace
   product: BillingProduct
   canManage: boolean
-  terms: string | null
-  onMissingTerms: () => void
+  terms: string | undefined
   verb: string
 }) {
   const queryClient = useQueryClient()
@@ -311,10 +308,7 @@ function PlanOffer({
             ))}
           </ul>
         </span>
-        <Button
-          disabled={!canManage || checkout.isPending}
-          onClick={() => (terms === null ? onMissingTerms() : checkout.mutate())}
-        >
+        <Button disabled={!canManage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
           {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
           {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
         </Button>
@@ -372,6 +366,7 @@ function BillingSkeleton() {
           "Previews & tunnels",
           "Browser terminals",
           "Public TCP tunnels",
+          "Public UDP tunnels",
         ].map((label) => (
           <Row key={label} label={label}>
             {value("w-24")}

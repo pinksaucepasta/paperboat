@@ -588,13 +588,13 @@ shell-plugin pattern.
 - F16-03: Locked vault, stopped daemon, no network and no pb login: the shell starts within the time budget, nothing is loaded, at most one short line on interactive shells.
 - F16-04: VS Code Remote-SSH terminals and tasks see the values after the documented reload step.
 
-### F17. Preview inspector in the console (maintainer, user decision 2026-10-22)
+### F17. Preview and tunnel inspector in the console (maintainer, user decision 2026-10-22)
 
-**What:** select a preview in the console and watch its captured requests live, with replay
+**What:** select a preview or tunnel in the console and watch its captured requests live, with replay
 (like ngrok's inspector: request list, headers/body view, replay, filters). Captures stay on
 the machine (`cli/internal/inspector`); the console reads them over the same end-to-end
 encrypted browser channel as the browser terminal, never through the server.
-**Surfaces:** console Previews → preview → Inspect; daemon browser capability; server
+**Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
 `pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
@@ -1667,24 +1667,10 @@ from explicit server configuration and discovery. SDK imports no `cli/internal` 
 This section is design only; implementation and acceptance rows go in CHECKLIST before code.
 
 **Product phases (each has its own CHECKLIST acceptance rows before implementation).**
-0. `pb mcp`: stdio MCP server inside the existing CLI (maintainer approved 2026-10-26); SDK worktree
-   implements and A reviews CLI changes. Expose `list_machines`, `exec` (exact argv, bounded
-   output, timeout) and `send_file`. Inbox listing/fetching is included only if an existing
-   authorized offered-artifact API supports it; request approvals alone are not artifact fetch.
-   `read_file`/`write_file` and `create_preview` come later. Acceptance: CHECKLIST F24-00–03.
-   Claude Code, Codex and Cursor can use these tools through their MCP configuration.
-   Reuse Go command services and the user's pb login or an explicitly supplied API token,
-   never shell out to pb. Read API tokens from an explicit secret file/configuration, not MCP
-   stdin or command-line token arguments. Calls retain scopes and token-attributed audit. Stdio
-   stdout is protocol only; diagnostics go to stderr. Bound tool arguments, output bytes,
-   concurrent calls and execution time; report truncation and uncertain execution explicitly,
-   honor MCP cancellation and close on EOF. Local files used by send are explicitly selected
-   local inputs, constrained by caller-configured roots and snapshotted safely before approval.
-   Later read/write tools name a remote machine and remote path, never an implicit local path;
-   remote filesystem access follows remote permissions and explicit file capability. No exec fallback
-   to implement file-only tools. Until phase 1, MCP has the CLI's existing enrolled-source
-   requirements; MCP does not make standalone API-token exec magically work. Qualification,
-   not a promised number of days, determines which tools ship first.
+0. `pb mcp` and the hosted `/v1/mcp` (built 2026-12, CHECKLIST F30): one catalog, `shared/mcpcatalog`, served on
+   the person's computer over stdio or loopback HTTP with the pb login, and by the server for cloud agents through
+   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Calls that let more people in or lose
+   something for good need the person's approval. Publishing other people's MCP servers (the gateway) is after launch.
 1. maintainer deploys one session-bound source model for exec, native private-access grants and
    file descriptors, with destination admission enforced by maintainer. Each capability is a
    separate explicit scope granted by the token creator; no widening scopes to make an SDK

@@ -98,8 +98,9 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		exec(`INSERT INTO session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,$4,$5,'rule',1,now())`, id["recording"], scope, id["machine"], name, id["terminal"])
 		return id
 	}
-	phone := "cli_" + x
-	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,$3,'app','android',ARRAY['machines:read'],'active',now(),now())`, phone, owner, "nd-phone"+x)
+	phone := "machine_phone" + x
+	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,$3,'app','android',ARRAY['machines:read'],'active',now(),now())`, "cli_"+x, owner, "nd-phone"+x)
+	exec(`INSERT INTO phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,$4,'android',now())`, phone, owner, "cli_"+x, "nd-phone"+x)
 	personal, shared := seed(owner, "", "p"), seed(owner, team, "t")
 
 	cfg, writer := config.Default(), audit.NewWriter(store)
@@ -180,8 +181,13 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		return w.Code, found, more, w.Body.String()
 	}
 
-	types := []string{"machine", "phone", "terminal", "preview", "tunnel", "domain", "port_name", "recording", "recipe", "api_token", "member"}
-	personal["phone"], shared["phone"] = phone, phone // a phone belongs to the account, in every workspace
+	types := []string{"machine", "terminal", "preview", "tunnel", "domain", "port_name", "recording", "recipe", "api_token", "member"}
+	if _, found, _, _ := get(owner, "workspace=personal&q=ND-PHONE"); len(found) != 1 || !slices.Equal(found["machine"], []string{phone}) {
+		t.Errorf("the owner's phone is found as %v, want one of the machines", found)
+	}
+	if _, found, _, _ := get(member, "workspace="+team+"&q=nd-phone"); len(found) != 0 {
+		t.Errorf("a team member finds the owner's phone: %v", found)
+	}
 	_, mine, _, _ := get(owner, "workspace=personal&q="+strings.ToUpper("nd"))
 	_, ours, _, _ := get(owner, "workspace="+team+"&q=nd")
 	_, theirs, _, _ := get(stranger, "workspace=personal&q=nd")
@@ -196,8 +202,12 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 				}
 				return
 			}
-			if !slices.Equal(mine[kind], []string{personal[kind]}) {
-				t.Errorf("the owner finds %v in Personal, want %s", mine[kind], personal[kind])
+			want := []string{personal[kind]}
+			if kind == "machine" {
+				want = append(want, phone) // offline, so after the computer
+			}
+			if !slices.Equal(mine[kind], want) {
+				t.Errorf("the owner finds %v in Personal, want %v", mine[kind], want)
 			}
 			if !slices.Equal(ours[kind], []string{shared[kind]}) {
 				t.Errorf("the owner finds %v in the team, want %s", ours[kind], shared[kind])
@@ -210,9 +220,9 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			}
 		})
 	}
-	// What a plain member's own lists leave out, search leaves out: another person's token, terminal, phone and
-	// recipe, and the previews, tunnels and service names the policy keeps from them.
-	for _, kind := range []string{"api_token", "terminal", "phone", "preview", "tunnel", "recipe", "port_name"} {
+	// What a plain member's own lists leave out, search leaves out: another person's token, terminal and recipe, and
+	// the previews, tunnels and service names the policy keeps from them.
+	for _, kind := range []string{"api_token", "terminal", "preview", "tunnel", "recipe", "port_name"} {
 		if others[kind] != nil {
 			t.Errorf("a member finds another person's %s: %v", kind, others[kind])
 		}

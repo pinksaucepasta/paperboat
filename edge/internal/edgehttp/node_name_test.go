@@ -17,7 +17,7 @@ import (
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 )
 
-const testNodeID = "node_dad55bb5-558b-4813-8421-763ea85e6b8a"
+const testNodeID = "node_11111111-2222-4333-8444-555555555555"
 
 func withNodeName(t *testing.T, name string) {
 	t.Helper()

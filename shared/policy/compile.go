@@ -2,12 +2,13 @@ package policy
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Grant is one compiled permission: an account may perform an action on a target. Rules
@@ -380,7 +381,7 @@ func reachTags(tags map[string][]string, dst []string) map[string][]string {
 	return out
 }
 
-var configSyncBranch = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
+var configSyncBranch = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$`)
 
 // compileConfigSync checks config_sync targets (machine:* or a defined tag) and the repository
 // shape. The URL is matched against connected repositories when a machine applies config sync.

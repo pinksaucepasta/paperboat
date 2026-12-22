@@ -233,11 +233,11 @@ void main() {
     await pumpApp(tester, core);
     expect(find.text('nas'), findsOneWidget);
 
-    core.emit(const SessionEvent('This device was signed out. Sign in again.'));
+    core.emit(const SessionEvent('This phone was signed out. Sign in again.'));
     await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
     expect(
-      find.text('This device was signed out. Sign in again.'),
+      find.text('This phone was signed out. Sign in again.'),
       findsOneWidget,
     );
   });
@@ -251,7 +251,7 @@ void main() {
     tester,
   ) async {
     const message =
-        'Paperboat could not start its network on this device. Restart the app.';
+        'Paperboat could not start its network on this phone. Restart the app.';
     final core = FakeCore()..initError = failure('internal', message);
     await pumpApp(tester, core);
     expect(find.text('Paperboat could not start'), findsOneWidget);
