@@ -38,7 +38,7 @@ export function FrontDesk() {
   if (editing) return <Editor machine={machine} current={desk.data} onDone={() => setEditing(false)} />
   return (
     <div className="group/title flex min-w-0 items-center gap-1">
-      <span className="font-mono text-code">
+      <span className="font-mono text-code whitespace-nowrap">
         {desk.data.scheme} on {desk.data.port}
       </span>
       {machine.can_manage && (

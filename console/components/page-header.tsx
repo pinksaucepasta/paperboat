@@ -38,11 +38,11 @@ export function PageHeader({
           {crumbs.map((crumb, index) => (
             <Fragment key={index}>
               {index > 0 && <BreadcrumbSeparator className={cn(deep && index === 1 && "max-sm:hidden")} />}
-              {/* On a phone the open item's name gives way: the page's title repeats it in full. */}
+              {/* When the path is too long the open item's name gives way: the page's title repeats it in full. */}
               <BreadcrumbItem
                 className={cn(
                   "min-w-0",
-                  index !== gives && "max-sm:max-w-28 max-sm:shrink-0",
+                  index !== gives && "shrink-0 max-sm:max-w-28 sm:max-lg:max-w-40 lg:max-w-64",
                   deep && index === 1 && "max-sm:hidden",
                 )}
               >

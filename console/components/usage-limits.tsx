@@ -377,7 +377,7 @@ function Card({
       {state === "loading" ? (
         skeleton
       ) : state === "failed" ? (
-        <LoadError what={what} error={query.error} retry={() => void query.refetch()} className="flex-1 py-0" />
+        <LoadError what={what} error={query.error} retry={() => void query.refetch()} instead={skeleton} />
       ) : (
         children
       )}

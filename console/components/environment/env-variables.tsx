@@ -93,10 +93,29 @@ function VariableList({
   )
   // cmd's `set NAME` prints it; everywhere else printenv does.
   const windows = machine?.platform.toLowerCase() === "windows"
+  const table = (
+    <>
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
+        <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
+          <LockSimpleIcon data-icon="inline-start" />
+          Lock
+        </Button>
+        {actions}
+      </ListToolbar>
+      <EnvTable
+        rows={list.data && shown}
+        label={label}
+        showCommand={(name) => (windows ? `pb env run -- cmd /c set ${name}` : `pb env run -- printenv ${name}`)}
+        empty={`No variables match “${search.trim()}”.`}
+        skeletonRows={lastRows}
+        onOpen={setDialog}
+      />
+    </>
+  )
   return (
     <section className="flex flex-col gap-3" data-variables>
       {list.isError && !list.data ? (
-        <LoadError what="your variables" error={list.error} retry={() => list.refetch()} />
+        <LoadError what="your variables" error={list.error} retry={() => list.refetch()} instead={table} />
       ) : list.data && rows.length === 0 ? (
         <Empty className="py-16">
           <EmptyHeader>
@@ -109,23 +128,7 @@ function VariableList({
           <div className="flex flex-wrap justify-center gap-2">{actions}</div>
         </Empty>
       ) : (
-        <>
-          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
-            <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
-              <LockSimpleIcon data-icon="inline-start" />
-              Lock
-            </Button>
-            {actions}
-          </ListToolbar>
-          <EnvTable
-            rows={list.data && shown}
-            label={label}
-            showCommand={(name) => (windows ? `pb env run -- cmd /c set ${name}` : `pb env run -- printenv ${name}`)}
-            empty={`No variables match “${search.trim()}”.`}
-            skeletonRows={lastRows}
-            onOpen={setDialog}
-          />
-        </>
+        table
       )}
       {list.data?.teamKeyMissing && (
         <p className="text-sm text-muted-foreground">

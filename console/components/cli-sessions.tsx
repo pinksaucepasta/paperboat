@@ -58,6 +58,15 @@ export function CliSessions() {
   const queryClient = useQueryClient()
   const rows = devices(query.data?.items ?? [])
   const total = query.data?.pagination.total ?? 0
+  const loading = Array.from({ length: 2 }, (_, index) => (
+    <div key={index} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider">
+      <div className="flex flex-col gap-1">
+        <Skeleton className="my-0.5 h-4 w-32" />
+        <Skeleton className="my-0.5 h-4 w-48" />
+      </div>
+      <Skeleton className="h-7 w-16" />
+    </div>
+  ))
   return (
     <Section
       title="Where you’re signed in"
@@ -81,17 +90,9 @@ export function CliSessions() {
         </form>
       </div>
       {query.isError ? (
-        <LoadError what="your sign-ins" error={query.error} retry={() => query.refetch()} />
+        <LoadError what="your sign-ins" error={query.error} retry={() => query.refetch()} instead={loading} />
       ) : !query.data ? (
-        Array.from({ length: 2 }, (_, index) => (
-          <div key={index} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider">
-            <div className="flex flex-col gap-1">
-              <Skeleton className="my-0.5 h-4 w-32" />
-              <Skeleton className="my-0.5 h-4 w-48" />
-            </div>
-            <Skeleton className="h-7 w-16" />
-          </div>
-        ))
+        loading
       ) : (
         rows.map((device) => (
           <div
