@@ -115,7 +115,7 @@ type RuntimeObservation struct {
 	Capabilities          []string
 }
 
-// MarkRuntimeOffline records a machine's signed goodbye (`pb service stop`): offline now, its config topic moved like
+// MarkRuntimeOffline records a machine's signed goodbye (`pb daemon stop`): offline now, its config topic moved like
 // the stale sweep's, so anything holding its wait sees the change at once. Already offline is not an error.
 func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentID, machineID string) error {
 	return r.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -126,8 +126,8 @@ func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentI
 		if err := machineevents.Publish(ctx, tx, ids, machineevents.TopicConfig); err != nil {
 			return err
 		}
-		// Peers re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
-		return machineevents.PublishAudience(ctx, tx, machineID, machineevents.TopicInventory)
+		// Peers and open consoles re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
+		return machineevents.PublishAudience(ctx, tx, ids, machineevents.TopicInventory)
 	})
 }
 

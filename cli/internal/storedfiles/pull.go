@@ -45,11 +45,7 @@ func Pull(ctx context.Context, c PullConfig) error {
 	if err != nil {
 		return err
 	}
-	var total int64
-	for _, file := range files {
-		total += file.Size
-	}
-	if len(files) != c.FileCount || total != c.TotalBytes {
+	if !wire.Declared(files, c.FileCount, c.TotalBytes) {
 		return ErrInvalid
 	}
 	aead, err := newCipher(c.Key)

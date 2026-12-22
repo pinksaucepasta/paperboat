@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 // The children's environment on Linux and macOS: what paperboatd passes to every process it starts as the login
@@ -167,6 +168,7 @@ func (p *unixPlatform) childEnvironment(account childAccount, record statedir.In
 			}
 		}
 	}
+	environment = append(environment, machineguard.CABundleEnvironment()...)
 	for key, value := range extra {
 		environment = append(environment, key+"="+value)
 	}

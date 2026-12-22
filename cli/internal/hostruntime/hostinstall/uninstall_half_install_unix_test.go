@@ -25,7 +25,7 @@ import (
 // the installed pb, and a second run over the clean machine is a no-op that still succeeds.
 func TestDarwinPurgeClearsAHalfInstallAndIsIdempotent(t *testing.T) {
 	h, commands := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	h.manDir = filepath.Join(t.TempDir(), "man")
 	if err := documentation.Install(h.manDir); err != nil {
 		t.Fatal(err)

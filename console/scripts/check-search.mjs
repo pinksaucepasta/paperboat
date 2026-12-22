@@ -102,6 +102,12 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   pass("a setting opens at its section", await page.waitForURL(`${origin}/account#privacy`, { timeout: 8000 }).then(() => true, () => false), page.url())
 
   await openSearch(page)
+  await page.keyboard.type("previews")
+  await shows(option(page, /^Previews$/))
+  await option(page, /^Previews$/).click()
+  pass("“previews” opens the Previews tab", await page.waitForURL(`${origin}/previews`, { timeout: 8000 }).then(() => true, () => false), page.url())
+
+  await openSearch(page)
   await page.keyboard.type("open a term")
   await page.keyboard.press("Enter")
   pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "Open a terminal on…" && (await shows(option(page, /^flow-beta/))))

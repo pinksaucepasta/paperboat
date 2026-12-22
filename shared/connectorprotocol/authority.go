@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-var stableEndpointIDPattern = regexp.MustCompile(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var stableEndpointIDPattern = lazyre.New(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // ConfigSnapshot is the durable-tunnel configuration the control plane signs into a connector snapshot, the machine
 // caches, and both validate with ParseConfigSnapshot. Its canonical JSON (sorted keys) is what the content hash covers, so
@@ -54,6 +55,7 @@ type ConfigRoute struct {
 	IdleTimeoutMs           int32   `json:"idle_timeout_ms"`
 	MaxConcurrentStreams    int32   `json:"max_concurrent_streams"` // 0 is no limit
 	DesiredState            string  `json:"desired_state"`
+	ProxyProtocol           string  `json:"proxy_protocol,omitempty"` // udp: "first" or "every" packet starts with a PROXY v2 header
 }
 
 // ParseConfigSnapshot is the one validator of a tunnel configuration snapshot (the control plane before it stores one,
@@ -98,7 +100,7 @@ func ParseConfigSnapshot(payload []byte, tunnelID string, generation uint64) (Co
 				return ConfigSnapshot{}, fmt.Errorf("%w: route field %s is required", ErrSnapshotRejected, field)
 			}
 		}
-		if (route.Protocol == "tls" || route.Protocol == "tcp") && snapshot.AccessMode != "public" {
+		if (route.Protocol == "tls" || route.Protocol == "tcp" || route.Protocol == "udp") && snapshot.AccessMode != "public" {
 			return ConfigSnapshot{}, ErrSnapshotRejected
 		}
 		if err := validateWireConfigRoute(route); err != nil {
@@ -135,6 +137,9 @@ func validateWireConfigRoute(route ConfigRoute) error {
 	if ValidateIdentifier(route.ID) != nil || strings.TrimSpace(route.Name) != route.Name || len(route.Name) == 0 || len(route.Name) > 80 || strings.TrimSpace(route.OriginAddress) != route.OriginAddress || len(route.OriginAddress) == 0 || len(route.OriginAddress) > 512 || strings.ContainsAny(route.OriginAddress, "\r\n@") {
 		return ErrInvalidInput
 	}
+	if (route.Protocol == "udp") != (route.OriginScheme == "udp") || route.ProxyProtocol != "" && (route.Protocol != "udp" || route.ProxyProtocol != "first" && route.ProxyProtocol != "every") {
+		return ErrInvalidInput
+	}
 	switch route.Protocol {
 	case "http":
 		if route.OriginScheme == "tcp" {
@@ -144,8 +149,8 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		if route.OriginScheme != "tcp" {
 			return ErrInvalidInput
 		}
-	case "tcp":
-		if route.OriginScheme != "tcp" || route.MatchType != "managed_exact" || route.PathPrefix != nil {
+	case "tcp", "udp":
+		if route.OriginScheme != route.Protocol || route.MatchType != "managed_exact" || route.PathPrefix != nil {
 			return ErrInvalidInput
 		}
 	case "tls":
@@ -172,7 +177,7 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		return ErrInvalidInput
 	}
 	switch route.OriginScheme {
-	case "http", "https", "h2c", "unix", "tcp":
+	case "http", "https", "h2c", "unix", "tcp", "udp":
 	default:
 		return ErrInvalidInput
 	}

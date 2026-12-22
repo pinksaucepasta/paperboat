@@ -263,14 +263,14 @@ func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users [
 					teamID = scope.TeamID
 				}
 			}
-			for _, opts := range []InventoryOptions{{Limit: 200}, {Limit: 1}, {Limit: 2, Offset: 1}, {Limit: 1, Offset: 100}, {Limit: 5, After: &InventoryPosition{Key: "shared", ID: ""}}, {Limit: 9, Q: "team"}, {Limit: 9, Owner: "shared"}} {
+			for _, opts := range []InventoryOptions{{Limit: 200}, {Limit: 1}, {Limit: 2, Offset: 1}, {Limit: 1, Offset: 100}, {Limit: 5, After: &InventoryPosition{Key: "0shared", ID: ""}}, {Limit: 9, Q: "team"}, {Limit: 9, Owner: "shared"}} {
 				with, predicate, args := inventoryFilter(listCtx, actor, opts)
 				if strings.Count(predicate, newRule) != 1 {
 					t.Fatal("the team rule changed: update the differential")
 				}
 				var want []string
 				wantTotal := 0
-				rows, err := store.SQL().QueryContext(ctx, with+`SELECT m.id,lower(m.alias)`+strings.Replace(predicate, newRule, oldRule, 1)+` ORDER BY lower(m.alias),m.id`, args...)
+				rows, err := store.SQL().QueryContext(ctx, with+`SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias)`+strings.Replace(predicate, newRule, oldRule, 1)+` ORDER BY CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias),m.id`, args...)
 				if err != nil {
 					t.Fatal(err)
 				}

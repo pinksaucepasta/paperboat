@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -57,6 +58,7 @@ const (
 var (
 	ErrInvalidInput       = previewtunnelstore.ErrInvalidInput
 	ErrOwnerDenied        = errors.New("preview lease ownership denied")
+	ErrAccessOwnerOnly    = previewtunnelstore.ErrPreviewAccessOwnerOnly
 	ErrAttachmentNotReady = errors.New("preview carrier attachment is not ready")
 	ErrDomainProjection   = errors.New("preview domain projection exceeds its limit")
 )
@@ -84,6 +86,7 @@ type Repository interface {
 	CreatePreviewLeaseV1(context.Context, previewtunnelstore.CreatePreviewLeaseV1Input) (previewtunnelstore.CreatePreviewLeaseV1Result, error)
 	RenewPreviewLeaseV1(context.Context, previewtunnelstore.RenewPreviewLeaseV1Input) (previewtunnelstore.RenewPreviewLeaseV1Result, error)
 	StopPreviewLeaseV1(context.Context, previewtunnelstore.StopPreviewLeaseV1Input) (previewtunnelstore.StopPreviewLeaseV1Result, error)
+	SetPreviewAccessV1(context.Context, previewtunnelstore.SetPreviewAccessV1Input) (previewtunnelstore.PreviewLeaseRecord, error)
 	MarkPreviewLeaseReadyV1(context.Context, previewtunnelstore.MarkPreviewLeaseReadyV1Input) (previewtunnelstore.PreviewLeaseRecord, error)
 	ReconcilePreviewLeasesV1(context.Context, previewtunnelstore.ReconcilePreviewLeasesV1Input) (previewtunnelstore.ReconcilePreviewLeasesV1Result, error)
 }
@@ -196,6 +199,8 @@ type Preview struct {
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// TunnelID is the tunnel this preview was made permanent as; the preview is then in no list.
+	TunnelID string `json:"tunnel_id,omitempty"`
 }
 
 // PreviewDomainSummary is the bounded alias projection embedded in a preview
@@ -313,6 +318,13 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 	if (input.OwnerSessionKind == "lazy_runtime") != (input.Lazy != nil) {
 		return CreateResult{}, ErrInvalidInput
 	}
+	if strings.TrimSpace(input.AccessMode) == "" {
+		mode, err := s.defaultAccessMode(ctx, request.Actor.AccountID, input.Target.Scheme)
+		if err != nil {
+			return CreateResult{}, err
+		}
+		input.AccessMode = mode
+	}
 	if err := validateCreateRequest(input); err != nil {
 		return CreateResult{}, err
 	}
@@ -407,6 +419,21 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 		}
 	}
 	return CreateResult{}, fmt.Errorf("%w: unable to allocate a unique preview endpoint", previewtunnelstore.ErrConflict)
+}
+
+// defaultAccessMode is who can open a preview whose creator did not choose: the workspace policy's default_access.
+// A TCP preview is only ever private.
+func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string) (string, error) {
+	if scheme == "tcp" {
+		return policy.AccessPrivate, nil
+	}
+	reader, ok := s.repository.(interface {
+		DefaultPreviewAccessV1(context.Context, string) (string, error)
+	})
+	if !ok { // unit fakes without a workspace policy
+		return policy.AccessPublic, nil
+	}
+	return reader.DefaultPreviewAccessV1(ctx, account)
 }
 
 // ConfigureDispatcher installs the post-commit host dispatcher. Keeping this
@@ -741,6 +768,65 @@ func (s *Service) Renew(ctx context.Context, request previewtunnelapi.RequestCon
 	}
 	return RenewResult{Preview: view, Operation: operationView(result.Operation, request.RequestID),
 		ETag: previewtunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation), Replayed: result.Replayed}, nil
+}
+
+// SetAccess changes who can open a running preview. Only a person may ask, never the owner machine's own proof. Someone
+// who manages another person's preview can close it to its owner, not open it to more people; public needs a machine
+// that may publish, the same check every later renewal repeats.
+func (s *Service) SetAccess(ctx context.Context, request previewtunnelapi.RequestContext, previewID, accessMode string) (PreviewResult, error) {
+	if err := s.authorize(request, "write"); err != nil {
+		return PreviewResult{}, err
+	}
+	if request.Actor.HostID != "" {
+		return PreviewResult{}, ErrOwnerDenied
+	}
+	if accessMode != "public" && accessMode != "private" && accessMode != "team" {
+		return PreviewResult{}, fmt.Errorf("%w: access_mode must be public, private or team", ErrInvalidInput)
+	}
+	request, err := s.normalizeRequest(request)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	asker := request.Actor.AccountID
+	request, err = s.managementLeaseRequest(ctx, request, previewID)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	current, err := s.repository.GetPreviewLeaseV1(ctx, request.Actor.AccountID, previewID)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	if current.OwnerSessionKind == "lazy_runtime" {
+		return PreviewResult{}, fmt.Errorf("%w: an on-demand preview takes its access from its policy", ErrInvalidInput)
+	}
+	if !previewtunnelstore.ValidPreviewTargetV1(current.TargetScheme, current.TargetAddress, accessMode) {
+		return PreviewResult{}, fmt.Errorf("%w: target is not valid for its scheme and access mode", ErrInvalidInput)
+	}
+	if accessMode != current.AccessMode && accessMode != "private" {
+		if asker != current.AccountID {
+			return PreviewResult{}, ErrAccessOwnerOnly
+		}
+		if _, err := s.repository.VerifyPreviewLeaseRenewOwnerV1(ctx, current.AccountID, current.OwnerMachineID, accessMode); err != nil {
+			return PreviewResult{}, err
+		}
+	}
+	auditID, err := s.newID("event")
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	lease, err := s.repository.SetPreviewAccessV1(ctx, previewtunnelstore.SetPreviewAccessV1Input{
+		ManagementAccountID: asker, AccountID: current.AccountID, PreviewID: previewID, AccessMode: accessMode,
+		AuditEventID: auditID, ActorID: request.Actor.ActorID, ActorType: actorType(request.Actor),
+		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
+	})
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	view, err := s.previewView(ctx, lease)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	return PreviewResult{Preview: view, ETag: previewtunnelapi.ETag(Kind, lease.ID, lease.Generation)}, nil
 }
 
 func (s *Service) Stop(ctx context.Context, request previewtunnelapi.RequestContext, previewID string, mutation MutationRequest) (StopResult, error) {
@@ -1158,6 +1244,7 @@ func previewView(row previewtunnelstore.PreviewLeaseRecord) Preview {
 		Persistent: false, Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
 		State: state, AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
 		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]PreviewDomainSummary, 0),
+		TunnelID: row.TunnelID,
 	}
 	if row.UserDeadline.Valid {
 		deadline := row.UserDeadline.Time.UTC()

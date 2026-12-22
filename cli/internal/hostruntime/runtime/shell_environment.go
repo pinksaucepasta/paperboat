@@ -25,6 +25,10 @@ import (
 // the unix user that owns this runtime can call it.
 const ShellEnvironmentPath = "/v1/shell-environment"
 
+// ShellEnvironmentLaunchPath serves the same ENV to a command that starts now (`pb env run`): Paperboat is asked every
+// time, as for pb exec, so a value set just before is used and a withdrawn one is not. Only shell startup uses the copy.
+const ShellEnvironmentLaunchPath = ShellEnvironmentPath + "/launch"
+
 // ShellEnvironmentNamesPath serves only the names of the same ENV (`pb env names`), never values.
 const ShellEnvironmentNamesPath = ShellEnvironmentPath + "/names"
 
@@ -104,12 +108,28 @@ func (h *shellEnvironmentHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		h.serveNames(w, r, in)
 		return
 	}
+	if r.URL.Path == ShellEnvironmentLaunchPath {
+		h.serveLaunch(w, r, in)
+		return
+	}
 	values, err := h.environment(r.Context(), in)
 	if err != nil {
 		WriteShellEnvironmentFailure(w, err)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": values}})
+}
+
+// serveLaunch also says when Paperboat did not answer and the values are the last known ones (held).
+func (h *shellEnvironmentHandler) serveLaunch(w http.ResponseWriter, r *http.Request, in shellEnvironmentRequest) {
+	ctx, cancel := context.WithTimeout(r.Context(), shellEnvironmentTimeout)
+	defer cancel()
+	values, fresh, err := h.source.OwnerShellEnvironment(ctx, in.WorkspaceID, in.AccountID)
+	if err != nil {
+		WriteShellEnvironmentFailure(w, err)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": values, "held": !fresh && len(values) > 0}})
 }
 
 // WriteShellEnvironmentFailure answers a shell-environment request that failed with err: another account, a

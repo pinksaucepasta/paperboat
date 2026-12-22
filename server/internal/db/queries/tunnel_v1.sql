@@ -9,14 +9,17 @@ SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation,
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
   sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,
-  sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text, sqlc.arg(row_limit)::integer))
+  sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text,
+  CASE WHEN sqlc.narg(scoped_token)::text IS NULL THEN sqlc.arg(row_limit)::integer END)) -- the page is cut after a token's scope
+ AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: CountPreviewTunnelsV1 :one
 -- Every tunnel ListPreviewTunnelsV1 can page through with the same filters.
 SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
-  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL));
+  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
+ AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
 
 -- name: UpdatePreviewTunnelFieldsV1 :one
 UPDATE tunnels
@@ -103,5 +106,5 @@ SELECT EXISTS (
   WHERE tunnel_id = sqlc.arg(tunnel_id)
     AND deleted_at IS NULL
     AND desired_state = 'active'
-    AND (protocol = 'private_tcp' OR origin_scheme = 'tcp' OR (protocol = 'http' AND match_type = 'catch_all'))
+    AND (protocol = 'private_tcp' OR origin_scheme IN ('tcp', 'udp') OR (protocol = 'http' AND match_type = 'catch_all'))
 ) AS has_active_private_tcp_route;

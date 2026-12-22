@@ -78,17 +78,17 @@ func (a MachineAuthorizer) SnapshotProcess(ctx context.Context, admission Decisi
 		return 0, ErrForbidden
 	}
 
-	snapshot, err := a.Service.SnapshotTerminalForBrowser(ctx, current)
+	generation, err := a.Service.TerminalGenerationForBrowser(ctx, current)
 	if err != nil {
 		if expectedTerminalRejection(err) {
 			return 0, ErrForbidden
 		}
 		return 0, unavailableCause(err)
 	}
-	if snapshot.Generation < 1 || snapshot.Generation > math.MaxInt64 {
+	if generation < 1 || generation > math.MaxInt64 {
 		return 0, ErrHostUnavailable
 	}
-	return int64(snapshot.Generation), nil
+	return int64(generation), nil
 }
 
 type admissionFailure struct {

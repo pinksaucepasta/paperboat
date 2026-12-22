@@ -62,11 +62,27 @@ function FromUrl({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** `UrlScope` for a page that already read its address: `search` is the query string. */
+export function UrlValues({ search, children }: { search: string; children: React.ReactNode }) {
+  return <UrlParams value={new URLSearchParams(search)}>{children}</UrlParams>
+}
+
 const urlOpened = "pb:url-opened"
 
 /** Search (⌘K) opened another view of the page you are on: the filters kept in the URL take their values from `href`. */
 export function openedUrl(href: string) {
   window.dispatchEvent(new CustomEvent(urlOpened, { detail: new URL(href, window.location.href).search }))
+}
+
+/** Calls `open` with the query string each time `openedUrl` opens another view of this page. */
+export function useOpenedUrl(open: (search: string) => void, enabled = true) {
+  const opened = useEffectEvent(open)
+  useEffect(() => {
+    if (!enabled) return
+    const listener = (event: Event) => opened((event as CustomEvent<string>).detail)
+    window.addEventListener(urlOpened, listener)
+    return () => window.removeEventListener(urlOpened, listener)
+  }, [enabled])
 }
 
 /**
@@ -114,16 +130,7 @@ export function useUrlState<T>(
 ): [T, (value: T) => void] {
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
-  const open = useEffectEvent((event: Event) =>
-    setValue(read(new URLSearchParams((event as CustomEvent<string>).detail))),
-  )
-  const inUrl = params !== null
-  useEffect(() => {
-    if (!inUrl) return
-    const listener = (event: Event) => open(event)
-    window.addEventListener(urlOpened, listener)
-    return () => window.removeEventListener(urlOpened, listener)
-  }, [inUrl])
+  useOpenedUrl((search) => setValue(read(new URLSearchParams(search))), params !== null)
   return [
     value,
     (next) => {

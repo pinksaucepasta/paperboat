@@ -77,7 +77,7 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	c.http = &http.Client{Transport: toServer{server.Listener.Addr().String()}, Timeout: 10 * time.Second}
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"},
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1", Account: config.Account{ID: "acct_me"},
 		AccessExpiresAt: time.Now().Add(time.Hour)} // Save keeps the profile's expiry, not the credential's
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *
 		for _, id := range body.FileIDs {
 			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
 		}
-		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"mch_1","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"mch_1","destination_machine_id":"machine_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
 	})
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -253,7 +253,7 @@ func TestMachineInboxNeedsNoEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := inbox.FileID("report.pdf")
-	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
+	host, err := hostserver.NewInboxHandler(hostserver.InboxHandlerConfig{Native: true, MachineID: "mch_1", InboxPath: func() (string, error) { return root, nil },
 		Authorizer: func(token string) (hostserver.Authorizer, error) {
 			operation, fileID, _ := strings.Cut(token, ":")
 			claims := hostauth.Claims{CredentialClass: "inbox_" + operation, Subject: "acct_me", ActorID: "acct_me", AccountID: "acct_me", MachineID: "mch_1",
@@ -620,7 +620,7 @@ func TestInboxDeleteSignsPerChunkAndARefusedCredentialFailsAlone(t *testing.T) {
 }
 
 const pendingRow = `{"request_id":"req_1","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
-	`"destination_machine_name":"","files":[{"basename":"a.txt","size":3,"sha256":"x"},{"basename":"b.txt","size":4,"sha256":"y"}],` +
+	`"destination_machine_name":"","file_count":2,` +
 	`"status":"pending","decision_generation":7,"expires_at":"2026-12-20T10:00:00Z","total_bytes":7,"committed_bytes":0`
 
 func TestTeamInboxRequestsAndDecide(t *testing.T) {
@@ -658,7 +658,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 	rows := out["requests"].([]any)
 	row := rows[0].(map[string]any)
 	if len(rows) != 1 || row["requestId"] != "req_1" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
-		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 2 {
+		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 0 {
 		t.Fatalf("teamInbox.requests = %v", out)
 	}
 	if got := call(t, c, "teamInbox.decide", `{"requestId":"req_1","decision":"approve","expectedGeneration":7}`); got["requestId"] != "req_1" || !strings.Contains(decided.Load().(string), `"expected_generation":7`) {
@@ -684,7 +684,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 	row := func(id, sender, recipient, status, state, expires, extra string) string {
 		return `{"request_id":"` + id + `","sender_account":"` + sender + `","recipient_account":"` + recipient + `","status":"` + status +
 			`","transfer_state":"` + state + `","expires_at":"` + expires + `","source_machine_name":"laptop","destination_machine_name":"server",` +
-			`"files":[{"basename":"a.txt","size":3,"sha256":"x"},{"basename":"b.txt","size":4,"sha256":"y"}],"total_bytes":7,"committed_bytes":2` + extra + `}`
+			`"file_count":2,"total_bytes":7,"committed_bytes":2` + extra + `}`
 	}
 	rows := []string{
 		row("out", "acct_me", "acct_b", "approved", "sending", future, ""),
@@ -706,7 +706,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
 	first, second := transfers[0].(map[string]any), transfers[1].(map[string]any)
-	if first["requestId"] != "out" || first["outgoing"] != true || first["name"] != "a.txt and 1 more" || first["state"] != "sending" ||
+	if first["requestId"] != "out" || first["outgoing"] != true || first["fileCount"] != float64(2) || first["state"] != "sending" ||
 		first["committedBytes"] != float64(2) || first["totalBytes"] != float64(7) || first["sourceMachineName"] != "laptop" || first["destinationMachineName"] != "server" {
 		t.Fatalf("first = %v", first)
 	}

@@ -1,6 +1,7 @@
 "use client"
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type SetStateAction } from "react"
+import { QueryObserver, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from "react"
 
 /*
  * On a client navigation Next shows the page's static shell (WithSession's Suspense fallback) while
@@ -65,9 +66,16 @@ function restoreCaret() {
   requestAnimationFrame(look)
 }
 
+/** What the shell is still reading goes on for the page that replaces it, instead of being given up and asked again. */
+function keepReads(client: QueryClient) {
+  for (const { options, queryKey } of client.getQueryCache().findAll({ type: "active", fetchStatus: "fetching" }))
+    setTimeout(new QueryObserver(client, { ...options, queryKey, enabled: false }).subscribe(() => {}), 1_000)
+}
+
 /** Wraps the static shell: once the server page has replaced it, what it held is dropped. */
 export function ShellScope({ children }: { children: React.ReactNode }) {
   const [keys] = useState(() => new Set<string>())
+  const client = useQueryClient()
   // Layout-effect cleanup runs in the commit that swaps the shell for the page, before the page's own layout effects.
   useLayoutEffect(() => {
     const events = ["focusin", "input", "keyup", "pointerup"] as const
@@ -81,9 +89,21 @@ export function ShellScope({ children }: { children: React.ReactNode }) {
       keys.clear()
       queueMicrotask(() => leaving.clear())
       restoreCaret()
+      keepReads(client)
     }
-  }, [keys])
+  }, [keys, client])
   return <InShell value={keys}>{children}</InShell>
+}
+
+const never = () => () => {}
+
+/**
+ * True only while the static shell's HTML is made, never in the browser: that HTML can carry an inline script that fits
+ * it to what only the browser knows (the URL, a remembered row count) before it is painted.
+ */
+export function useShellHtml(): boolean {
+  const html = useSyncExternalStore(never, () => false, () => true)
+  return useContext(InShell) !== null && html
 }
 
 /**

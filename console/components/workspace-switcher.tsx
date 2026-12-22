@@ -1,6 +1,5 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { needsSso, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
@@ -11,15 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { roleLabels } from "@/lib/teams"
 import { useShellState } from "@/lib/use-shell-state"
 
-export function useSwitchWorkspace() {
-  const router = useRouter()
-  return (id: string) => {
-    setWorkspace(id)
-    // A machine page belongs to the workspace it was opened from.
-    if (window.location.pathname.startsWith("/machines/")) router.push("/")
-  }
-}
-
 /**
  * First breadcrumb on every page: which workspace everything to its right belongs to. Built
  * like the machine picker (same trigger, search and rows) so the two crumbs behave alike.
@@ -27,7 +17,6 @@ export function useSwitchWorkspace() {
 export function WorkspaceSwitcher() {
   const { data: workspaces } = useApiQuery(workspacesQuery)
   const current = useWorkspace()
-  const switchTo = useSwitchWorkspace()
   const [open, setOpen] = useShellState("workspace-switcher.tsx:open", false)
   const [search, setSearch] = useShellState("workspace-switcher.tsx:search", "")
 
@@ -39,7 +28,7 @@ export function WorkspaceSwitcher() {
   const choose = (id: string) => {
     setOpen(false)
     setSearch("")
-    if (id !== current.id) switchTo(id)
+    if (id !== current.id) setWorkspace(id)
   }
 
   return (

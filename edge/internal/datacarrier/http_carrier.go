@@ -187,7 +187,8 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 			return
 		}
 		var connectionContext context.Context
-		if connection, ok := r.Context().Value(httpQUICConnectionKey{}).(*quic.Conn); ok {
+		connection, ok := r.Context().Value(httpQUICConnectionKey{}).(*quic.Conn)
+		if ok {
 			connectionContext = connection.Context()
 		}
 		link := &httpServerLink{body: r.Body, writer: w, flush: flusher, ctx: r.Context(), done: make(chan struct{}), serviceDone: s.done, end: quicend.NewLink(connectionContext, http3PeerError)}
@@ -202,6 +203,7 @@ func (s *HTTPService) handler(endpoint EndpointConfig, alpn string) http.Handler
 			_ = link.Close()
 			return
 		}
+		server.carryDatagrams(connection)
 		s.serversMu.Lock()
 		select {
 		case <-s.done:

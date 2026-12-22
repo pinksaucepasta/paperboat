@@ -92,7 +92,6 @@ test("refusal codes read as words", () => {
 test("a relayed or edge path names its node; a direct one does not", () => {
   expect(pathText({ mode: "relay", node_id: "eu-1" })).toBe("Relay via eu-1")
   expect(pathText({ mode: "direct", node_id: "" })).toBe("Direct")
-  expect(pathText({ mode: "unknown", node_id: "" })).toBe("")
 })
 
 test("the protocol list is the server's flow consumer set", () => {

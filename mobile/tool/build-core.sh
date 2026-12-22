@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Go core (cli/mobile) into android/app/libs/core.aar (gitignored) with gomobile, stamped like pb's
-# device builds (AGENTS.md): Version=dev-<sha>, Commit, ProtocolVersion=1. gomobile is pinned (E8-versions.md).
+# device builds (AGENTS.md): Version=$PAPERBOAT_RELEASE or dev-<sha>, Commit, ProtocolVersion=1. gomobile is pinned (E8-versions.md).
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -9,7 +9,7 @@ OUT="${REPO_DIR}/mobile/android/app/libs/core.aar"
 
 COMMIT="$(git -C "${REPO_DIR}" rev-parse HEAD)"
 BUILDINFO="github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-STAMP="-X ${BUILDINFO}.Version=dev-${COMMIT:0:10} -X ${BUILDINFO}.Commit=${COMMIT} -X ${BUILDINFO}.ProtocolVersion=1"
+STAMP="-X ${BUILDINFO}.Version=${PAPERBOAT_RELEASE:-dev-${COMMIT:0:10}} -X ${BUILDINFO}.Commit=${COMMIT} -X ${BUILDINFO}.ProtocolVersion=1"
 
 mkdir -p "$(dirname "${OUT}")"
 cd "${REPO_DIR}/cli"

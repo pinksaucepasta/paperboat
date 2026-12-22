@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
-	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -81,17 +82,17 @@ func (b *cappedBuffer) Write(value []byte) (int, error) {
 func (b *cappedBuffer) Bytes() []byte { return b.buf.Bytes() }
 
 var (
-	goroutineLine = regexp.MustCompile(`^(goroutine \d+)(?: gp=\S+ m=\S+(?: mp=\S+)?)? (\[[A-Za-z0-9 ,.()/_*+-]{1,96}\])`)
-	elidedLine    = regexp.MustCompile(`^\.\.\.[a-z0-9 ]{1,64}\.\.\.$`)
-	createdLine   = regexp.MustCompile(`^created by (\S+)( in goroutine \d+)?$`)
-	locationLine  = regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?(?: fp=.*)?$`)
-	frameLine     = regexp.MustCompile(`^#\s+0x[0-9a-f]+\s+(\S+?)(\+0x[0-9a-f]+)?\s+(\S.*):(\d+)$`)
+	goroutineLine = lazyre.New(`^(goroutine \d+)(?: gp=\S+ m=\S+(?: mp=\S+)?)? (\[[A-Za-z0-9 ,.()/_*+-]{1,96}\])`)
+	elidedLine    = lazyre.New(`^\.\.\.[a-z0-9 ]{1,64}\.\.\.$`)
+	createdLine   = lazyre.New(`^created by (\S+)( in goroutine \d+)?$`)
+	locationLine  = lazyre.New(`^\t(.+):(\d+)(?: \+0x[0-9a-f]+)?(?: fp=.*)?$`)
+	frameLine     = lazyre.New(`^#\s+0x[0-9a-f]+\s+(\S+?)(\+0x[0-9a-f]+)?\s+(\S.*):(\d+)$`)
 	// keptFrameLine is frameLine as Sanitize writes it, so that sanitizing again keeps it.
-	keptFrameLine = regexp.MustCompile(`^#\t([A-Za-z0-9_./()*\[\]{}·%~-]{1,256}(?:\+0x[0-9a-f]+)?)\t(?:[A-Za-z0-9_.-]{1,128}|\?):\d+$`)
-	sampleLine    = regexp.MustCompile(`^(\d+: \d+ \[\d+: \d+\]|\d+ \d+) @(?: 0x[0-9a-f]+)*$`)
-	headerLine    = regexp.MustCompile(`^(?:heap profile: \d+: \d+ \[\d+: \d+\] @ heap/\d+|--- (?:mutex|contention):|cycles/second=\d+|sampling period=\d+|# runtime\.MemStats|# [A-Za-z]{1,32} = (?:true|false|\[[0-9 ]*\]|[0-9][0-9 ./]*))$`)
-	functionName  = regexp.MustCompile(`^[A-Za-z0-9_./()*\[\]{}·%~+-]{1,256}$`)
-	fileName      = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	keptFrameLine = lazyre.New(`^#\t([A-Za-z0-9_./()*\[\]{}·%~-]{1,256}(?:\+0x[0-9a-f]+)?)\t(?:[A-Za-z0-9_.-]{1,128}|\?):\d+$`)
+	sampleLine    = lazyre.New(`^(\d+: \d+ \[\d+: \d+\]|\d+ \d+) @(?: 0x[0-9a-f]+)*$`)
+	headerLine    = lazyre.New(`^(?:heap profile: \d+: \d+ \[\d+: \d+\] @ heap/\d+|--- (?:mutex|contention):|cycles/second=\d+|sampling period=\d+|# runtime\.MemStats|# [A-Za-z]{1,32} = (?:true|false|\[[0-9 ]*\]|[0-9][0-9 ./]*))$`)
+	functionName  = lazyre.New(`^[A-Za-z0-9_./()*\[\]{}·%~+-]{1,256}$`)
+	fileName      = lazyre.New(`^[A-Za-z0-9_.-]{1,128}$`)
 )
 
 // Sanitize holds a text profile to the support bundle's rules, line by line: only the shapes the runtime writes are

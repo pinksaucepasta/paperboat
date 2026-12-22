@@ -11,7 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// tunnelAddress is the tunnel's stable public address, shown next to its name.
+// tunnelAddress is the tunnel's stable public address, shown next to its name: an https link, or host:port when it
+// serves only TCP or UDP ports.
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
@@ -20,24 +21,28 @@ func tunnelAddress(tunnel api.Tunnel) string {
 	return tunnel.StableEndpoint
 }
 
-func writeTunnelTable(writer io.Writer, items []api.Tunnel) error {
+// writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
+func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	if len(items) == 0 {
 		_, err := io.WriteString(writer, "No tunnels. Make one with pb tunnel create web 3000.\n")
 		return err
 	}
 	table := tabwriter.NewWriter(writer, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "NAME\tLINK\tACCESS\tSTATE\tID")
+	line := func(id string, cells ...string) {
+		if withID {
+			cells = append(cells, id)
+		}
+		fmt.Fprintln(table, strings.Join(cells, "\t"))
+	}
+	line("ID", "NAME", "LINK", "ACCESS", "STATE")
 	for _, item := range items {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState, item.ID)
+		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState)
 	}
 	return table.Flush()
 }
 
 func tunnelListCommand() *cobra.Command {
 	command := tunnelCommand("list", "List durable tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
-		if ephemeral, _ := command.Flags().GetBool("ephemeral"); ephemeral {
-			return runPreviewListCobra(command, nil)
-		}
 		cursor, _ := command.Flags().GetString("cursor")
 		limit, _ := command.Flags().GetInt("limit")
 		if limit < 1 || limit > 200 {
@@ -59,7 +64,7 @@ func tunnelListCommand() *cobra.Command {
 		if jsonOut, _ := command.Flags().GetBool("json"); jsonOut {
 			return tunnelOutput(command, out, "")
 		}
-		if err := writeTunnelTable(command.OutOrStdout(), out.Items); err != nil {
+		if err := writeTunnelTable(command.OutOrStdout(), out.Items, false); err != nil {
 			return err
 		}
 		writePageTotal(command.ErrOrStderr(), len(out.Items), out.Total, "tunnels")
@@ -68,7 +73,6 @@ func tunnelListCommand() *cobra.Command {
 	command.Flags().String("cursor", "", "continue a previous page")
 	command.Flags().Int("limit", 100, "maximum results (1-200)")
 	inventoryFilterFlags(command)
-	command.Flags().Bool("all", false, "with --ephemeral, include ended previews (kept 30 days after they end)")
 	tunnelJSONFlag(command)
 	return command
 }
@@ -92,7 +96,7 @@ func tunnelShowCommand() *cobra.Command {
 		if jsonOutputRequested(command) {
 			return tunnelOutput(command, out, "")
 		}
-		return writeTunnelTable(command.OutOrStdout(), []api.Tunnel{out})
+		return writeTunnelTable(command.OutOrStdout(), []api.Tunnel{out}, true)
 	})
 	tunnelJSONFlag(command)
 	return command
@@ -110,11 +114,6 @@ func tunnelStateCommand(action string) *cobra.Command {
 		short = "Delete endpoints and routes while preserving user DNS records"
 	}
 	command := tunnelCommand(action+" <tunnel>", short, cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
-		if action == "delete" {
-			if ephemeral, _ := command.Flags().GetBool("ephemeral"); ephemeral {
-				return runPreviewStopCobra(command, args)
-			}
-		}
 		client, ctx, err := tunnelClient(command)
 		if err != nil {
 			return err

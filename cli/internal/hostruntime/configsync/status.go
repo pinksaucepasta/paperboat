@@ -7,16 +7,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 var (
 	ErrStatusInvalid = errors.New("invalid config sync status")
-	safeStatusCode   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	safeStatusCode   = lazyre.New(`^[a-z][a-z0-9_]{0,63}$`)
 )
 
 type statusReadFailure struct{ cause error }

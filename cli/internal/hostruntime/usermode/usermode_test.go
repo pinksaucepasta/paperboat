@@ -81,7 +81,7 @@ func TestRuntimeDirByMode(t *testing.T) {
 }
 
 // With no declaration, a non-root process on Linux with no systemd and no system install is in user mode (so a plain
-// `pb service status` finds the user-mode paperboatd `pb daemon start` started); a declaration, root, systemd, a
+// `pb daemon status` finds the user-mode paperboatd `pb daemon start` started); a declaration, root, systemd, a
 // system install and a test binary each keep it off. Decided once per process.
 func TestUserModeIsInferredOnlyWithoutSystemdAndWithoutAnInstall(t *testing.T) {
 	if runtime.GOOS != "linux" {

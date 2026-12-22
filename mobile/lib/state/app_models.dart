@@ -120,6 +120,17 @@ class AppModels {
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
+    unawaited(loadDeviceName());
+  }
+
+  /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
+  Future<void> loadDeviceName() async {
+    final starts = session.starts;
+    try {
+      final name = await core.deviceName();
+      // Not the answer for an account that is no longer the one in use.
+      if (starts == session.starts) session.setDeviceName(name);
+    } catch (_) {}
   }
 
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
@@ -194,6 +205,7 @@ class AppModels {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
+    unawaited(loadDeviceName());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(cert.refresh());

@@ -78,16 +78,15 @@ func TestNoChangeSavedViewerPoliciesReadBackIdenticallyPostgres(t *testing.T) {
 	for _, row := range []struct {
 		audience, team, domain string
 		emails                 []string
-		edge                   string
 		admits                 map[string]bool
 	}{
-		{audience: AudiencePublic, edge: "public"},
-		{audience: AudienceOwner, edge: "private", admits: map[string]bool{f.owner: true, f.listed: false, f.domain: false, f.other: false}},
-		{audience: AudienceSpecificEmails, emails: []string{"guest@partner.test", "anyone@sub.company.test", "second@company.test"}, edge: "private",
+		{audience: AudiencePublic},
+		{audience: AudienceOwner, admits: map[string]bool{f.owner: true, f.listed: false, f.domain: false, f.other: false}},
+		{audience: AudienceSpecificEmails, emails: []string{"guest@partner.test", "anyone@sub.company.test", "second@company.test"},
 			admits: map[string]bool{f.owner: true, f.listed: true, f.subdomain: true, f.domain: false, f.other: false, f.unverified: false}},
-		{audience: AudienceEmailDomain, domain: "company.test", edge: "private",
+		{audience: AudienceEmailDomain, domain: "company.test",
 			admits: map[string]bool{f.owner: true, f.domain: true, f.subdomain: false, f.listed: false, f.unverified: false}},
-		{audience: AudienceTeam, team: team, edge: "private", admits: map[string]bool{f.owner: true, f.other: true, f.listed: false}},
+		{audience: AudienceTeam, team: team, admits: map[string]bool{f.owner: true, f.other: true, f.listed: false}},
 	} {
 		t.Run(row.audience, func(t *testing.T) {
 			g := *f
@@ -106,8 +105,9 @@ func TestNoChangeSavedViewerPoliciesReadBackIdenticallyPostgres(t *testing.T) {
 				!slices.Equal(policy.AllowedEmails, emails) || policy.Generation != 7 || !policy.UpdatedAt.Equal(saved) || policy.OwnerAccountID != g.owner || policy.NativeAccessMode != "public" {
 				t.Fatalf("saved policy read back = %#v, %v", policy, err)
 			}
-			if mode := g.edgeMode(route); mode != row.edge {
-				t.Fatalf("edge mode = %q, want %q", mode, row.edge)
+			// A list on a public link gates its pages only: APIs and webhooks keep passing, so the edge keeps serving it as public.
+			if mode := g.edgeMode(route); mode != "public" {
+				t.Fatalf("edge mode = %q, want public", mode)
 			}
 			if row.audience == AudiencePublic {
 				g.takesNoSignIn(host, ErrNotAuthorized)
@@ -195,17 +195,17 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 			t.Fatalf("%s public preview limited to its owner = %v, want ErrPolicyEdgeTransition", plan.name, err)
 		}
 		for generation, step := range []struct {
-			audience, edge string
-			emails         []string
+			audience string
+			emails   []string
 		}{
-			{audience: AudienceOwner, edge: "private"},
-			{audience: AudienceSpecificEmails, edge: "private", emails: []string{"guest@partner.test"}},
-			{audience: AudiencePublic, edge: "public"},
+			{audience: AudienceOwner},
+			{audience: AudienceSpecificEmails, emails: []string{"guest@partner.test"}},
+			{audience: AudiencePublic},
 		} {
 			if _, err := f.set("tunnel", tunnelID, route, step.audience, int64(generation), step.emails...); err != nil {
 				t.Fatalf("%s public tunnel set to %s = %v", plan.name, step.audience, err)
 			}
-			if got := f.edgeMode(route); got != step.edge {
+			if got := f.edgeMode(route); got != "public" { // the audience gates page loads only
 				t.Fatalf("%s public tunnel set to %s has edge mode %q", plan.name, step.audience, got)
 			}
 		}

@@ -58,7 +58,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	}, out)
 }
 
-// runDoctor checks what a public TCP edge needs from its host and names the first thing missing.
+// runDoctor checks what an edge with public ports needs from its host and names the first thing missing.
 func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writer) error {
 	tunnel := false
 	for _, component := range c.Components {
@@ -74,12 +74,12 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		fmt.Fprintln(out, "FIX  "+bad)
 	}
 	if !tunnel {
-		fmt.Fprintln(out, "This installation does not serve tunnels; public TCP ports need no host setup.")
+		fmt.Fprintln(out, "This installation does not serve tunnels; public tunnel ports need no host setup.")
 		listeners(ctx, c, d, false, out, report)
 		return nil
 	}
 	current, err := currentOutgoing(d.paths.proc)
-	report(err == nil && current == outgoingRange, "outgoing port range is "+outgoingRange+", clear of the public range", fmt.Sprintf("outgoing port range is %q; run pbh install to move it to %s (public TCP ports %d-%d would collide with outgoing connections)", current, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
+	report(err == nil && current == outgoingRange, "outgoing port range is "+outgoingRange+", clear of the public range", fmt.Sprintf("outgoing port range is %q; run pbh install to move it to %s (public tunnel ports %d-%d would collide with outgoing connections)", current, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
 	rules := hostFirewallRules(c)
 	kinds := detectFirewalls(ctx, d.run)
 	if len(kinds) == 0 {
@@ -99,11 +99,14 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		return fmt.Errorf("%w: %w", commandError("could not open a test port in "+publicRange+" on this host"), err)
 	}
 	defer stop()
-	result, err := d.probe(ctx, "tcp", port, nonce)
-	if err != nil {
-		report(false, "", "the control plane could not run the reachability check ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
-	} else {
-		report(result.Reachable, fmt.Sprintf("test port %d is reachable from the control plane", port), reachabilityAdvice(port, result.Detail, rules))
+	for _, transport := range []string{"tcp", "udp"} {
+		name := fmt.Sprintf("test port %d/%s", port, transport)
+		result, err := d.probe(ctx, transport, port, nonce)
+		if err != nil {
+			report(false, "", "the control plane could not check "+name+" ("+shown(err)+"); check the node is claimed and the service runs, then rerun pbh doctor")
+			continue
+		}
+		report(result.Reachable, name+" is reachable from the control plane", reachabilityAdvice(name, result.Detail, rules))
 	}
 	listeners(ctx, c, d, true, out, report)
 	state, err := d.ingress(ctx, c.EndpointHost)
@@ -192,8 +195,8 @@ func nodePortAdvice(name, transport string, port int, capability, detail string)
 }
 
 // reachabilityAdvice turns what the control plane saw into the rule that is missing.
-func reachabilityAdvice(port int, detail string, rules []firewallRule) string {
-	prefix := fmt.Sprintf("test port %d is not reachable from the control plane: ", port)
+func reachabilityAdvice(name, detail string, rules []firewallRule) string {
+	prefix := name + " is not reachable from the control plane: "
 	switch detail {
 	case "timeout":
 		return prefix + "timed out, usually a cloud firewall drop; add " + cloudRule(rules) + " (security group, security list or VPC firewall)"
@@ -225,8 +228,8 @@ func ingressAdvice(host, reason string) string {
 	}
 }
 
-// listenTestPort opens a listener on a free port in the public range that answers every connection with
-// nonce, so the control plane can tell this host from anything else on the path.
+// listenTestPort opens a listener on a free port in the public range over TCP and UDP. It answers
+// every connection, and every packet that carries nonce, with nonce, so the control plane can tell this host from anything else on the path.
 func listenTestPort(nonce string) (int, func(), error) {
 	span := big.NewInt(int64(edgeports.PublicTCPMax - edgeports.PublicTCPMin + 1))
 	var lastErr error
@@ -241,6 +244,24 @@ func listenTestPort(nonce string) (int, func(), error) {
 			lastErr = err
 			continue
 		}
+		packets, err := net.ListenPacket("udp", net.JoinHostPort("", strconv.Itoa(port)))
+		if err != nil {
+			_ = listener.Close()
+			lastErr = err
+			continue
+		}
+		go func() {
+			got := make([]byte, len(nonce)+1)
+			for {
+				n, from, err := packets.ReadFrom(got)
+				if err != nil {
+					return
+				}
+				if string(got[:n]) == nonce {
+					_, _ = packets.WriteTo(got[:n], from)
+				}
+			}
+		}()
 		go func() {
 			for {
 				connection, err := listener.Accept()
@@ -252,7 +273,7 @@ func listenTestPort(nonce string) (int, func(), error) {
 				_ = connection.Close()
 			}
 		}()
-		return port, func() { _ = listener.Close() }, nil
+		return port, func() { _, _ = listener.Close(), packets.Close() }, nil
 	}
 	return 0, nil, lastErr
 }

@@ -13,6 +13,7 @@ class NavRow extends StatelessWidget {
     this.subtitle,
     this.iconColor,
     this.titleColor,
+    this.subtitleColor,
     this.opens = true,
     this.external = false,
     this.onTap,
@@ -23,6 +24,7 @@ class NavRow extends StatelessWidget {
   final String? subtitle;
   final Color? iconColor;
   final Color? titleColor;
+  final Color? subtitleColor;
 
   /// False for a row that acts here (sign out): no chevron.
   final bool opens;
@@ -50,7 +52,7 @@ class NavRow extends StatelessWidget {
                   Text(
                     subtitle!,
                     style: text.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
+                      color: subtitleColor ?? cs.onSurfaceVariant,
                     ),
                   ),
               ],

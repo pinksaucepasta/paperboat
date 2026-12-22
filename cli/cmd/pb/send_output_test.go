@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -211,5 +212,17 @@ func TestSendProgressWithoutADeclaredTotalShowsBytesAndSpeedOnly(t *testing.T) {
 	p.writeProgress(false)
 	if got, want := out.String(), "512.0 KiB  512.0 KiB/s\n"; got != want {
 		t.Fatalf("line = %q, want %q", got, want)
+	}
+}
+
+func TestADeliveredSendOnlyWarnsWhenClosingFails(t *testing.T) {
+	var out strings.Builder
+	warnTransferClose(&out, nil)
+	if out.Len() != 0 {
+		t.Fatalf("warned without a failure: %q", out.String())
+	}
+	warnTransferClose(&out, errors.New("lease lost"))
+	if got := out.String(); !strings.Contains(got, "Warning: the files were delivered") || !strings.Contains(got, "lease lost") {
+		t.Fatalf("warning = %q", got)
 	}
 }

@@ -140,9 +140,8 @@ func (s *Service) ReviewNativeLink(ctx context.Context, viewer, id, token string
 }
 
 // ApproveNativeLink spends the request once and returns where the browser goes to authorize
-// GitHub; the OAuth state is bound to this request on the server, so no browser cookie is needed.
-func (s *Service) ApproveNativeLink(ctx context.Context, viewer, id, token string) (string, error) {
-	state := "pbnative_" + id + "." + nativeSecret()
+// GitHub. state is the OAuth state the caller also puts in this browser's cookie; CompleteConnect finds the request by it.
+func (s *Service) ApproveNativeLink(ctx context.Context, viewer, id, token, state string) (string, error) {
 	if err := s.decideNativeLink(ctx, viewer, id, token, "authorizing", nativeHash(state)); err != nil {
 		return "", err
 	}
@@ -201,26 +200,25 @@ func (s *Service) pendingNativeLink(ctx context.Context, tx *db.Tx, viewer, id, 
 	return client, nil
 }
 
-func NativeStateID(state string) string {
-	if !strings.HasPrefix(state, "pbnative_") {
-		return ""
+// CompleteConnect finishes the connection this browser started with state, for the account signed in there: a pb
+// request it approved, which pb's poll then sees completed or failed, or one started in the console. The caller has
+// matched state with the browser's cookie, so nobody can have someone else's GitHub connected to their account.
+func (s *Service) CompleteConnect(ctx context.Context, user, state, code, redirectURI string) (Status, error) {
+	var id, client string
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT id,client_session_id FROM paperboat.github_native_links WHERE state_hash=$1 AND user_id=$2`, nativeHash(state), user).Scan(&id, &client)
+	switch {
+	case err == nil:
+		return s.completeNativeLink(ctx, user, client, id, state, code)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Status{}, err
+	case code == "":
+		return Status{}, ErrNativeLink // declined on GitHub: there is nothing to exchange
 	}
-	id, secret, ok := strings.Cut(strings.TrimPrefix(state, "pbnative_"), ".")
-	if !ok || secret == "" || len(state) > 256 || !nativeLinkID.MatchString(id) {
-		return ""
-	}
-	return id
+	return s.CompleteOAuth(ctx, user, code, redirectURI)
 }
-func (s *Service) CompleteNativeLink(ctx context.Context, state, code string) error {
-	id := NativeStateID(state)
-	if id == "" {
-		return ErrNativeLink
-	}
-	var user, client string
+
+func (s *Service) completeNativeLink(ctx context.Context, user, client, id, state, code string) (Status, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT user_id,client_session_id FROM paperboat.github_native_links WHERE id=$1`, id).Scan(&user, &client); err != nil {
-			return nativeLinkUnavailableRow(err)
-		}
 		var active string
 		if err := tx.QueryRow(ctx, nativeActiveClient, client, user).Scan(&active); err != nil {
 			return nativeLinkUnavailableRow(err)
@@ -235,15 +233,15 @@ func (s *Service) CompleteNativeLink(ctx context.Context, state, code string) er
 		return nil
 	})
 	if err != nil {
-		return err
+		return Status{}, err
 	}
 	if code == "" {
 		if _, cleanupErr := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.github_native_links SET state='failed',browser_hash='',state_hash='' WHERE id=$1 AND state='exchanging'`, id); cleanupErr != nil {
-			return errors.Join(ErrNativeLink, cleanupErr)
+			return Status{}, errors.Join(ErrNativeLink, cleanupErr)
 		}
-		return ErrNativeLink
+		return Status{}, ErrNativeLink
 	}
-	_, err = s.completeOAuth(ctx, user, code, s.DefaultCallbackURL(), func(ctx context.Context, tx *db.Tx) error {
+	status, err := s.completeOAuth(ctx, user, code, s.DefaultCallbackURL(), func(ctx context.Context, tx *db.Tx) error {
 		var active string
 		if err := tx.QueryRow(ctx, nativeActiveClient, client, user).Scan(&active); err != nil {
 			return nativeLinkUnavailableRow(err)
@@ -264,30 +262,17 @@ func (s *Service) CompleteNativeLink(ctx context.Context, state, code string) er
 		queryErr := s.db.SQL().QueryRowContext(ctx, `SELECT state='completed' FROM paperboat.github_native_links WHERE id=$1 AND user_id=$2 AND client_session_id=$3`, id, user, client).Scan(&completed)
 		if queryErr == nil && completed {
 			supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "service_error", "github_connection_unavailable", err)
-			return nil
+			return Status{Connected: true}.normalized(), nil
 		}
 		_, cleanupErr := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.github_native_links SET state='failed',browser_hash='',state_hash='' WHERE id=$1 AND state='exchanging'`, id)
 		if queryErr != nil && queryErr != sql.ErrNoRows {
-			return errors.Join(err, queryErr, cleanupErr)
+			return status, errors.Join(err, queryErr, cleanupErr)
 		}
 		if cleanupErr != nil {
-			return errors.Join(err, cleanupErr)
+			return status, errors.Join(err, cleanupErr)
 		}
 	}
-	return err
-}
-
-// NativeLinkLogin is the GitHub login connected by a completed CLI request, for the console's
-// result page. It is empty when the request is unknown or the login was not recorded.
-func (s *Service) NativeLinkLogin(ctx context.Context, state string) (string, error) {
-	var login string
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT t.provider_account_login FROM paperboat.github_native_links l
-		JOIN paperboat.github_oauth_tokens t ON t.user_id=l.user_id AND t.revoked_at IS NULL
-		WHERE l.id=$1 AND l.state='completed' ORDER BY t.updated_at DESC LIMIT 1`, NativeStateID(state)).Scan(&login)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return login, err
+	return status, err
 }
 
 func nativeLinkUnavailableRow(err error) error {

@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,11 +21,15 @@ func TestTerminalJoinCodeNormalizationAndResourceBinding(t *testing.T) {
 	if !valid || len(normalized) != 12 {
 		t.Fatal("generated code could not be normalized")
 	}
-	if terminalJoinCodeHash("one", code) != terminalJoinCodeHash("one", normalized) {
+	hash := terminalJoinCodeHash("key-a", "one", code)
+	if !bytes.Equal(hash, terminalJoinCodeHash("key-a", "one", normalized)) {
 		t.Fatal("formatted code hashes differ")
 	}
-	if terminalJoinCodeHash("one", code) == terminalJoinCodeHash("two", code) {
+	if bytes.Equal(hash, terminalJoinCodeHash("key-a", "two", code)) {
 		t.Fatal("code hash not terminal bound")
+	}
+	if bytes.Equal(hash, terminalJoinCodeHash("key-b", "one", code)) {
+		t.Fatal("a code's stored hash can be computed without the server's key")
 	}
 	for _, bad := range []string{"", "123456", "AAAA-AAAA-AAA!", "OOOO-OOOO-OOOO", code + "X"} {
 		if _, ok := normalizeTerminalJoinCode(bad); ok {
@@ -54,8 +59,9 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		store.SQL().ExecContext(cleanup, `DELETE FROM users WHERE id IN ($1,$2)`, owner, outsider)
 	})
 	insert(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'code-host','linux','amd64','/workspace','online','occupied')`, machine, owner, "env_code_"+suffix)
-	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account,desired_state,runtime_state) VALUES($1,$2,'test','/workspace',$3,'open','running'),($4,$2,'other','/workspace',$3,'open','running')`, session, machine, owner, other)
+	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$2,'test',$3,'open','running'),($4,$2,'other',$3,'open','running')`, session, machine, owner, other)
 	service := New(store, nil, Policy{}, nil)
+	service.ConfigureInstallationEncryption("test-encryption-key")
 	state, err := service.TerminalCodeAccess(ctx, owner, session)
 	if err != nil || state.Enabled || state.Generation != 0 || state.Role != TerminalBrowserRoleViewer {
 		t.Fatalf("default state %+v: %v", state, err)
@@ -85,6 +91,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "\x1b[31m"); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("control name %v", err)
 	}
+	service.ConfigureInstallationEncryption("newer-key,test-encryption-key") // a code outlives the next key of the ring
 	guest, err := service.JoinTerminalWithCode(ctx, session, strings.ToLower(originalCode), "Guest")
 	if err != nil {
 		t.Fatal(err)
@@ -200,8 +207,18 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		t.Fatalf("expired code %v", err)
 	}
 	read, err = service.TerminalCodeAccess(ctx, owner, session)
-	if err != nil || read.Enabled {
-		t.Fatalf("expired display %+v: %v", read, err)
+	if err != nil || read.Enabled || len(read.Guests) != 1 || read.Guests[0].ID != guest.ID {
+		t.Fatalf("the admitted guest is not listed after the expiry %+v: %v", read, err)
+	}
+	// Ending the sharing ends the guests too, long after the code stopped letting anyone in.
+	if _, err = service.EndTerminalSessionSharing(ctx, owner, session, "code_end_"+suffix, 0); err != nil {
+		t.Fatalf("end sharing after the expiry: %v", err)
+	}
+	if _, err = service.ResolveTerminalGuestRole(ctx, guest.ID, session); !errors.Is(err, ErrTerminalSessionNotFound) {
+		t.Fatalf("stopped guest kept authority: %v", err)
+	}
+	if state, err = service.TerminalCodeAccess(ctx, owner, session); err != nil || len(state.Guests) != 0 {
+		t.Fatalf("stopped sharing still lists guests %+v: %v", state, err)
 	}
 	// Reactivation rotates and cleans old rows, then concurrent joins enforce a strict cap.
 	in.ExpectedGeneration = state.Generation

@@ -47,6 +47,7 @@ class TerminalViewRequest {
     required this.label,
     required this.bell,
     required this.volumeKeys,
+    required this.covered,
     required this.onCreated,
     required this.onFontSize,
     required this.onModifiers,
@@ -62,6 +63,9 @@ class TerminalViewRequest {
 
   /// The volume keys make the text larger and smaller.
   final bool volumeKeys;
+
+  /// How much of the view's lower part the keyboard covers, in logical pixels.
+  final double covered;
   final void Function(TerminalSurfaceController controller) onCreated;
 
   /// The person pinched to a new text size.
@@ -116,11 +120,17 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       _controller?.setBell(_bell, _label);
       if (turnedOn) _controller?.requestNotifications();
     }
+    if (r.covered != old.request.covered) {
+      _controller?.setCovered(_physical(r.covered));
+    }
     if (r.volumeKeys != _volumeKeys) {
       _volumeKeys = r.volumeKeys;
       _controller?.setVolumeKeys(_volumeKeys);
     }
   }
+
+  int _physical(double covered) =>
+      (covered * MediaQuery.devicePixelRatioOf(context)).round();
 
   void _created(int id) {
     final channel = MethodChannel('paperboat/terminal/$id');
@@ -137,6 +147,8 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
       return null;
     });
     _controller = _ChannelController(channel);
+    // It may have moved while the view was being made.
+    _controller!.setCovered(_physical(widget.request.covered));
     // Android asks once, and only a person who turned the notification on is asked.
     if (_bell.notify) _controller!.requestNotifications();
     widget.request.onCreated(_controller!);
@@ -155,6 +167,7 @@ class _AndroidTerminalState extends State<_AndroidTerminal> {
         'theme': r.theme.toChannel(),
         'bell': r.bell.toChannel(r.label),
         'volumeKeys': r.volumeKeys,
+        'covered': _physical(r.covered),
       },
       creationParamsCodec: const StandardMessageCodec(),
       onPlatformViewCreated: _created,
@@ -210,6 +223,9 @@ class _ChannelController implements TerminalSurfaceController {
 
   Future<void> setBell(BellPrefs bell, String label) =>
       _channel.invokeMethod<void>('setBell', bell.toChannel(label));
+
+  Future<void> setCovered(int px) =>
+      _channel.invokeMethod<void>('setCovered', {'px': px});
 
   Future<void> setVolumeKeys(bool on) =>
       _channel.invokeMethod<void>('setVolumeKeys', {'on': on});

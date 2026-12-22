@@ -49,6 +49,7 @@ func (q *Queries) ApproveDeviceGrant(ctx context.Context, arg ApproveDeviceGrant
 const authenticateClientAccessToken = `-- name: AuthenticateClientAccessToken :one
 SELECT cs.id,array_to_string(cs.scopes,' ') AS scopes,u.id AS user_id,u.workos_subject,u.primary_email,u.display_name,u.status,u.role,u.created_at,coalesce(cs.api_token_id,'')::text AS api_token_id,
   coalesce((SELECT a.scope IS NOT NULL FROM api_tokens a WHERE a.id=cs.api_token_id),false)::boolean AS api_token_scoped,
+  coalesce((SELECT a.team_id FROM api_tokens a WHERE a.id=cs.api_token_id),'')::text AS api_token_team_id,
   coalesce(cs.recipe_id,'')::text AS recipe_id,
   coalesce(cs.user_machine_id,'')::text AS user_machine_id,
   coalesce((SELECT r.team_id FROM recipes r WHERE r.id=cs.recipe_id),'')::text AS recipe_team_id
@@ -75,6 +76,7 @@ type AuthenticateClientAccessTokenRow struct {
 	CreatedAt      time.Time
 	ApiTokenID     string
 	ApiTokenScoped bool
+	ApiTokenTeamID string
 	RecipeID       string
 	UserMachineID  string
 	RecipeTeamID   string
@@ -95,6 +97,7 @@ func (q *Queries) AuthenticateClientAccessToken(ctx context.Context, arg Authent
 		&i.CreatedAt,
 		&i.ApiTokenID,
 		&i.ApiTokenScoped,
+		&i.ApiTokenTeamID,
 		&i.RecipeID,
 		&i.UserMachineID,
 		&i.RecipeTeamID,

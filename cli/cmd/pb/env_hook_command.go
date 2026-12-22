@@ -49,7 +49,7 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 	hook.Flags().Bool("install", false, "add the hook line to the shell startup file and record the account and workspace")
 	hook.Flags().Bool("uninstall", false, "remove the hook line from every shell startup file and forget the recorded choice")
 	hook.Flags().Bool("status", false, "show whether the hook is installed and whose ENV it loads")
-	hook.Flags().Bool("system", false, "with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; recipe machines get it automatically)")
+	hook.Flags().Bool("system", false, "with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; machines from recipes get it automatically)")
 	hook.Flags().String("emit", "", "")
 	_ = hook.Flags().MarkHidden("emit")
 	root.AddCommand(hook)

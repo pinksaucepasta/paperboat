@@ -25,7 +25,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const team = workspace?.kind === "team"
   const [creating, setCreating] = useShellState("network/regions-section.tsx:creating", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
-  const lastRows = useLastCount("network/regions", regions.data?.length)
+  const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
   const none = regions.isSuccess && regions.data.length === 0
   const create = (
     <Button size="lg" onClick={() => setCreating(true)}>

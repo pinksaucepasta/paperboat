@@ -27,7 +27,7 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	if err := personal.SetWorkspace("personal"); err != nil {
 		return err
 	}
-	machines, err := homeLoad(command, "Environment variables", "Loading machines", func(ctx context.Context) ([]api.UserMachine, error) { return personal.ListUserMachines(ctx) })
+	machines, err := homeLoad(command, "Environment variables", "Loading your machines", func(ctx context.Context) ([]api.UserMachine, error) { return personal.ListUserMachines(ctx) })
 	if err != nil {
 		return friendlyCommandError(err)
 	}
@@ -37,7 +37,7 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	}
 	items := environmentVariableScopePickerItemsFor(machines, workspace)
 	for {
-		selection, selectErr := chooseIn(command, selector.Options{Title: "Environment variables", Subtitle: "Who should get them? The closest value wins.", Items: items})
+		selection, only, selectErr := pickIn(command, selector.Options{Title: "Environment variables", Subtitle: "Who should get them? The closest value wins.", Items: items})
 		if selectErr != nil {
 			return selectErr
 		}
@@ -52,7 +52,11 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 				}
 			}
 		}
-		if err := runEnvironmentVariableScopeTUI(command, client, target); err != nil && !interactiveCanceled(err) {
+		err := runEnvironmentVariableScopeTUI(command, client, target)
+		if only {
+			return err
+		}
+		if err != nil && !interactiveCanceled(err) {
 			if errors.Is(err, selector.ErrInterrupted) {
 				return err
 			}
@@ -138,9 +142,12 @@ func runEnvironmentVariableScopeTUI(command *cobra.Command, client *api.Client, 
 			return err
 		}
 	}
+	removed := false
 	for {
-		metadata, err := homeLoad(command, "Environment variables", "Loading names", func(ctx context.Context) (vaultScopeMetadata, error) {
-			return readVaultScopeMetadata(ctx, manager, scope)
+		var metadata vaultScopeMetadata
+		err := homeLoading(command, "Environment variables", "Loading the names for "+scope.label, func(ctx context.Context) (err error) {
+			metadata, err = readVaultScopeMetadata(ctx, manager, scope)
+			return err
 		})
 		if locked := envVaultLockedHere(err); locked {
 			if err := openEnvVault(command); err != nil {
@@ -156,22 +163,33 @@ func runEnvironmentVariableScopeTUI(command *cobra.Command, client *api.Client, 
 		}
 		options := selector.Options{Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(),
 			Title: "Variables for " + scope.label, Subtitle: "Encrypted. New programs get them; values are never shown.",
-			Items: environmentVariableScopeActions(metadata, canEdit), Empty: "No variables yet.", Select: "change value",
+			Items: environmentVariableScopeActions(metadata, canEdit), Empty: "No variables yet. A member with write access adds them.", Select: "change value",
 		}
 		if canEdit {
-			options.Keys = []selector.Key{{Key: "ctrl+d", Action: "remove", Desc: "remove"}}
+			options.Keys = []selector.Key{{Key: "ctrl+d", Action: "remove", Desc: "remove", Row: true}}
 			options.Typed = typedVariableRows(metadata.Names)
 		} else {
 			options.Subtitle = "You can see the names; only members with write access change them."
 		}
-		selection, err := homeDependenciesOf(command.Context()).menu(options)
-		if err != nil {
+		none := canEdit && len(metadata.Names) == 0
+		var selection selector.Result
+		if none && removed {
+			return selector.ErrCanceled // the last one is gone
+		}
+		if none { // the only thing to do is to add the first one
+			selection.Item = options.Items[0]
+		} else if selection, err = homeDependenciesOf(command.Context()).menu(options); err != nil {
 			return err
 		}
 		if !canEdit {
+			selector.SetNotice("Only members with write access change these variables.")
 			continue
 		}
-		if err = changeEnvironmentVariable(command, client, manager, scope, selection); err != nil && !interactiveCanceled(err) {
+		if err = changeEnvironmentVariable(command, client, manager, scope, selection); none && err != nil {
+			return err
+		}
+		removed = err == nil && selection.Action == "remove"
+		if err != nil && !interactiveCanceled(err) {
 			if errors.Is(err, selector.ErrInterrupted) {
 				return err
 			}
@@ -207,7 +225,11 @@ func openTeamVariables(command *cobra.Command, client *api.Client, manager envir
 	if !ok {
 		return false, environmentmanager.ErrIntegrity
 	}
-	state, err := data.GetVaultTeam(command.Context(), scope.owner)
+	var state api.VaultTeamState
+	err = homeLoading(command, "Environment variables", "Loading the variables of "+scope.label, func(ctx context.Context) (err error) {
+		state, err = data.GetVaultTeam(ctx, scope.owner)
+		return err
+	})
 	if api.IsNotFound(err) {
 		return true, createTeamVariables(command, client, manager, scope.owner)
 	}
@@ -251,11 +273,8 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 			return err
 		}
 		if err := homeLoading(command, "Environment variables", "Removing "+name, func(ctx context.Context) error {
-			return manager.RemoveScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name)
+			return changeENVRecordScope(ctx, client, manager, scope, map[string][]byte{name: nil}, true)
 		}); err != nil {
-			return safeEnvironmentVariableCommandError(command.Context(), err)
-		}
-		if err := refreshENVRecordScope(command, manager, scope.kind, scope.owner, scope.machine); err != nil {
 			return err
 		}
 		selector.SetNotice("Removed " + name + " from " + scope.label + ".")
@@ -263,7 +282,7 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 	}
 	if kind == "set" {
 		var err error
-		if name, err = homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Context: command.Context(), Title: "Variable name", Description: "Letters, numbers and underscores", Placeholder: "NAME", Validate: envname.Check, Stdin: os.Stdin, Output: command.ErrOrStderr()}); err != nil {
+		if name, err = homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Context: command.Context(), Title: "New variable for " + scope.label, Description: "Its name: letters, numbers and underscores. The value is asked next and typed hidden.", Placeholder: "NAME", Validate: envname.Check, Stdin: os.Stdin, Output: command.ErrOrStderr()}); err != nil {
 			return err
 		}
 	}
@@ -272,15 +291,9 @@ func changeEnvironmentVariable(command *cobra.Command, client *api.Client, manag
 		return err
 	}
 	defer clear(value)
-	if err := homeLoading(command, "Environment variables", "Encrypting and saving "+name, func(ctx context.Context) (err error) {
-		if manager.WindowsNames, err = scopeReachesWindows(ctx, client, scope); err == nil {
-			err = manager.SetScopeVariable(ctx, scope.kind, scope.owner, scope.machine, name, value)
-		}
-		return err
+	if err := homeLoading(command, "Environment variables", "Encrypting and saving "+name, func(ctx context.Context) error {
+		return changeENVRecordScope(ctx, client, manager, scope, map[string][]byte{name: value}, false)
 	}); err != nil {
-		return safeEnvironmentVariableCommandError(command.Context(), err)
-	}
-	if err := refreshENVRecordScope(command, manager, scope.kind, scope.owner, scope.machine); err != nil {
 		return err
 	}
 	selector.SetNotice("Saved " + name + " for " + scope.label + ". Programs you start now get it.")

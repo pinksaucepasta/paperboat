@@ -434,6 +434,8 @@ type DataCarrierPreviewCarrier struct {
 	originProbeInterval    time.Duration
 	inboxPath              func() (string, error)
 	health                 *originhealth.Tracker
+	// currentLease is the lease as last renewed; nil serves the lease Run was given.
+	currentLease func() Lease
 
 	mu        sync.Mutex
 	closed    bool
@@ -677,7 +679,11 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 			}
 			continue
 		}
-		if lease.AccessMode == "team" && open.Kind != "http_browser" {
+		mode := lease.AccessMode
+		if c.currentLease != nil {
+			mode = c.currentLease().AccessMode
+		}
+		if mode == "team" && open.Kind != "http_browser" {
 			_ = stream.Close()
 			if c.observe != nil {
 				c.observe(fmt.Errorf("%w: a team preview takes only signed-in browser streams, got %q", connectorprotocol.ErrIngressDenied, open.Kind))

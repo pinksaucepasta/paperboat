@@ -130,6 +130,23 @@ class LanService {
       id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
 }
 
+/// What only a phone has: a signed-in Paperboat app, which receives files and hosts nothing.
+@immutable
+class PhoneInfo {
+  const PhoneInfo({this.own = false, this.model = '', this.osVersion = ''});
+
+  factory PhoneInfo.fromJson(Json j) => PhoneInfo(
+    own: j['own'] == true,
+    model: asText(j['model']) ?? '',
+    osVersion: asText(j['osVersion']) ?? '',
+  );
+
+  /// The phone in hand.
+  final bool own;
+  final String model;
+  final String osVersion;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -152,6 +169,7 @@ class Machine {
     this.filesBlocked = Blocked.none,
     this.shared = false,
     this.services = const [],
+    this.udpPorts = const [],
     this.lanServices = const [],
     this.architecture,
     this.version,
@@ -159,6 +177,7 @@ class Machine {
     this.enrolledAt,
     this.publicIdentityKey,
     this.tags = const [],
+    this.phone,
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -183,6 +202,10 @@ class Machine {
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
     ],
+    udpPorts: [
+      for (final p in j['udpPorts'] is List ? j['udpPorts'] as List : const [])
+        if (p is int) p,
+    ],
     lanServices: [
       for (final s in asJsonList(j['lanServices'])) LanService.fromJson(s),
     ],
@@ -195,7 +218,11 @@ class Machine {
       for (final t in j['tags'] is List ? j['tags'] as List : const [])
         if (t is String && t.isNotEmpty) t,
     ],
+    phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
+
+  /// Set on a phone, and only there.
+  final PhoneInfo? phone;
 
   final String id;
   final String alias;
@@ -215,7 +242,7 @@ class Machine {
   /// The person's choice; null is Automatic (the detected type).
   final String? deviceTypeOverride;
 
-  /// The person may change the machine (its icon): the server decides.
+  /// The person may change the machine (its name and icon): the server decides.
   final bool canManage;
 
   /// 100.127.x.y
@@ -234,6 +261,9 @@ class Machine {
   /// Published ports, by port.
   final List<MachineService> services;
 
+  /// Its own UDP ports, reached at [address].
+  final List<int> udpPorts;
+
   /// What it publishes from its network.
   final List<LanService> lanServices;
 
@@ -246,6 +276,12 @@ class Machine {
   final DateTime? enrolledAt;
   final String? publicIdentityKey;
   final List<String> tags;
+
+  /// Where other apps reach its UDP ports.
+  List<String> get udpAddresses => [
+    if (address != null)
+      for (final p in udpPorts) '$address:$p',
+  ];
 
   /// A terminal can be opened now.
   bool get terminalReady => online && canTerminal;
@@ -286,31 +322,17 @@ class MachineList {
 
 @immutable
 class TerminalSession {
-  const TerminalSession({
-    required this.id,
-    required this.name,
-    this.createdAt,
-    this.attached = 0,
-    this.title,
-  });
+  const TerminalSession({required this.id, required this.name, this.createdAt});
 
   factory TerminalSession.fromJson(Json j) => TerminalSession(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
     createdAt: DateTime.tryParse(asText(j['createdAt']) ?? ''),
-    attached: asInt(j['attached']),
-    title: asText(j['title']),
   );
 
   final String id;
   final String name;
-
-  /// What the program in the session set as its title, when it did.
-  final String? title;
   final DateTime? createdAt;
-
-  /// How many viewers are attached.
-  final int attached;
 }
 
 /// One terminal in the console's Terminals list (`terminals.list`): open or closed, on any machine.
@@ -342,6 +364,24 @@ class TerminalRow {
     shared: j['shared'] == true,
   );
 
+  /// The row with what its machine says about it: the server knows only that it runs.
+  TerminalRow describe(TerminalDetails d) => TerminalRow(
+    id: id,
+    name: name,
+    machineId: machineId,
+    machine: machine,
+    state: switch (d.attached) {
+      null => state,
+      0 => 'detached',
+      _ => 'attached',
+    },
+    folder: d.folder.isEmpty ? folder : d.folder,
+    title: d.title.isEmpty ? null : d.title,
+    running: d.running.isEmpty ? null : d.running,
+    lastActiveAt: lastActiveAt,
+    shared: shared,
+  );
+
   final String id;
   final String name;
   final String machineId;
@@ -358,6 +398,31 @@ class TerminalRow {
 
   /// Someone else's terminal, shared with this account.
   final bool shared;
+}
+
+/// What a terminal shows, as its machine says over the encrypted stream (`terminals.details`).
+@immutable
+class TerminalDetails {
+  const TerminalDetails({
+    this.title = '',
+    this.folder = '',
+    this.running = '',
+    this.attached,
+  });
+
+  factory TerminalDetails.fromJson(Json j) => TerminalDetails(
+    title: asText(j['title']) ?? '',
+    folder: asText(j['folder']) ?? '',
+    running: asText(j['running']) ?? '',
+    attached: j['attached'] is num ? asInt(j['attached']) : null,
+  );
+
+  final String title;
+  final String folder;
+  final String running;
+
+  /// How many are attached; null when this account may not know.
+  final int? attached;
 }
 
 /// A preview of a port on a machine; [url] is https, or empty when there is nothing to open.
@@ -863,12 +928,13 @@ enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
 
-/// One file transfer to a machine, updated by `transfer` events.
+/// One file transfer to a machine or a phone, updated by `transfer` events.
 @immutable
 class Transfer {
   const Transfer({
     required this.id,
-    required this.machineId,
+    this.machineId = '',
+    this.phoneId,
     required this.name,
     this.sent = 0,
     this.size = -1,
@@ -882,6 +948,7 @@ class Transfer {
   factory Transfer.fromJson(Json j) => Transfer(
     id: asText(j['transferId']) ?? '',
     machineId: asText(j['machineId']) ?? '',
+    phoneId: asText(j['appId']),
     name: asText(j['name']) ?? '',
     sent: asInt(j['sent']),
     size: asInt(j['size'], -1),
@@ -894,6 +961,9 @@ class Transfer {
 
   final String id;
   final String machineId;
+
+  /// The phone a send is for; [machineId] is empty then.
+  final String? phoneId;
   final String name;
   final int sent;
   final int size;

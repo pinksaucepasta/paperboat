@@ -283,6 +283,11 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
 				return ErrMachineAliasConflict
 			}
+			if err != nil {
+				return err
+			}
+			// The owner's own terminal sessions follow the machine into the team, as they follow it back.
+			_, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, r.MachineID, owner, team)
 			return err
 		case "transfer_to_personal":
 			return transferToPersonalTx(ctx, tx, t, team, owner, ownerTeam, actor, r)

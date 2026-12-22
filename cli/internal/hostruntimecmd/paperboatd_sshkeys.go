@@ -215,7 +215,7 @@ type pairingEnrollment struct {
 // token reaches the host child only after the server's signed statement about it, fetched and verified here, names
 // the account the administrator confirmed; that account becomes the owner. Otherwise the enrollment is dropped and
 // the machine is not enrolled. Unix deployments hand theirs on unchanged. An accepted pairing ends the owner's
-// `pb service stop` (as `pb login` does on Unix, restartEnrolledHost): the host child must start to enroll.
+// `pb daemon stop` (as `pb login` does on Unix, restartEnrolledHost): the host child must start to enroll.
 func (d *paperboatd) acceptEnrollment(ctx context.Context) {
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
 		return
@@ -230,7 +230,7 @@ func (d *paperboatd) acceptEnrollment(ctx context.Context) {
 	if err != nil {
 		fmt.Fprintln(d.stderr, "paperboatd: the pairing was not used:", err)
 	} else if err := d.SetOnline(ctx, true); err != nil {
-		fmt.Fprintln(d.stderr, "paperboatd: going online for the new pairing failed; run `pb service start`:", err)
+		fmt.Fprintln(d.stderr, "paperboatd: going online for the new pairing failed; run `pb daemon start`:", err)
 	}
 	d.mu.Lock()
 	d.enrollment = handed

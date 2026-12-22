@@ -2,6 +2,7 @@ package lanscan
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -269,4 +270,101 @@ func TestMergeDropsOnlyTheHintsTheServerRefuses(t *testing.T) {
 	if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Error: text}); err != nil {
 		t.Fatalf("the server refuses the error text %q: %v", text, err)
 	}
+}
+
+// A scan that sees no one but the router greets the network once by itself; one that sees hosts, or was asked to greet, does
+// not do it again.
+func TestScanLooksHarderByItselfWhenTheTableIsEmpty(t *testing.T) {
+	own := []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}
+	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
+	rows := func(ips ...string) (rows []neighbor) {
+		for _, ip := range ips {
+			rows = append(rows, neighbor{netip.MustParseAddr(ip), mac})
+		}
+		return rows
+	}
+	full := rows("192.168.1.1", "192.168.1.20", "192.168.1.30")
+	for name, tc := range map[string]struct {
+		warm          bool
+		before, after []neighbor
+		greets, found int
+	}{
+		"empty table":      {before: nil, after: full, greets: 1, found: 3},
+		"only the router":  {before: rows("192.168.1.1"), after: full, greets: 1, found: 3},
+		"nobody at all":    {before: nil, after: nil, greets: 1, found: 0},
+		"hosts were there": {before: full, after: full, greets: 0, found: 3},
+		"asked to greet":   {warm: true, before: nil, after: rows("192.168.1.20"), greets: 1, found: 1},
+	} {
+		greets := 0
+		found, err := scan(context.Background(), tc.warm, own, sources{
+			greet: func(context.Context) error { greets++; return nil },
+			mdns:  func(context.Context) (map[netip.Addr]*mdnsHint, error) { return nil, nil },
+			table: func() ([]neighbor, error) {
+				if greets == 0 {
+					return tc.before, nil
+				}
+				return tc.after, nil
+			},
+		})
+		if err != nil || len(found) != tc.found || greets != tc.greets {
+			t.Errorf("%s: %d hosts after %d greetings (%v), want %d after %d", name, len(found), greets, err, tc.found, tc.greets)
+		}
+	}
+}
+
+// What the table still holds cannot be reached either, so a blocked scan says so and shows nothing.
+func TestScanSaysWhenMacOSBlocksTheNetwork(t *testing.T) {
+	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
+	found, err := scan(context.Background(), false, []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}, sources{
+		mdns:  func(context.Context) (map[netip.Addr]*mdnsHint, error) { return nil, ErrLocalNetworkBlocked },
+		table: func() ([]neighbor, error) { return []neighbor{{netip.MustParseAddr("192.168.1.20"), mac}}, nil },
+	})
+	if found != nil || !errors.Is(err, ErrLocalNetworkBlocked) {
+		t.Fatalf("found %v, err %v", found, err)
+	}
+	// The whole instruction reaches the person: the report is not cut.
+	if text := wire.ReportText(err.Error()); text != err.Error() || !strings.Contains(text, "Privacy & Security > Local Network") {
+		t.Fatalf("reported as %q", text)
+	}
+}
+
+func TestMDNSIgnoresWhatIsNotAnAnswer(t *testing.T) {
+	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{}) // a query that carries records
+	_ = builder.StartAnswers()
+	_ = builder.AResource(dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("nas.local."), Class: dnsmessage.ClassINET}, dnsmessage.AResource{A: [4]byte{192, 168, 1, 20}})
+	packet, err := builder.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := &mdnsAnswers{hosts: map[string][]netip.Addr{}, srv: map[string]mdnsSRV{}}
+	answers.add(netip.MustParseAddr("192.168.1.20"), packet)
+	if len(answers.hints()) != 0 {
+		t.Fatalf("hints = %v", answers.hints())
+	}
+}
+
+// paperboatd reads these packets as root on a Mac: whatever a device sends, the scan ends within its bounds with a report the
+// server takes.
+func FuzzMDNSAnswers(f *testing.F) {
+	query, err := mdnsQuery()
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(query, query)
+	f.Add([]byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 'n', 'a', 's', 5, 'l', 'o', 'c', 'a', 'l', 0, 0, 1, 0, 1, 0, 0, 0, 120, 0, 4, 192, 168, 1, 20}, []byte{0, 0, 0x84, 0})
+	f.Add([]byte{0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 1, 2, 3, 4}, []byte{}) // a name that points at itself
+	own := []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24")}
+	f.Fuzz(func(t *testing.T, first, second []byte) {
+		answers := &mdnsAnswers{hosts: map[string][]netip.Addr{}, srv: map[string]mdnsSRV{}}
+		answers.add(netip.MustParseAddr("192.168.1.20"), first)
+		answers.add(netip.MustParseAddr("192.168.1.30"), second)
+		if answers.pairs > maxRecords {
+			t.Fatalf("kept %d records", answers.pairs)
+		}
+		now := time.Now().UTC()
+		items := merge(nil, answers.hints(), own, now)
+		if _, err := wire.ValidateDiscoveryReport(wire.DiscoveryReport{RequestedAt: now, Items: items}); err != nil {
+			t.Fatalf("the server refuses the report: %v", err)
+		}
+	})
 }

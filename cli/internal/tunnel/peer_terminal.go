@@ -39,6 +39,9 @@ type PeerTerminalConfig struct {
 	LocalMachineID string
 	// AuthorityHealth is told whether the signed peer network configuration was accepted (nil) or refused (why).
 	AuthorityHealth func(error)
+	// HearsChanges reports whether this daemon currently hears the server's changes (its machine events); a dial while
+	// it does not asks Paperboat first (tailnet.Authority.CatchUp). Nil: no event stream to judge by.
+	HearsChanges func() bool
 }
 
 // PeerTerminalTunnel owns native client authority and sessions for the daemon.

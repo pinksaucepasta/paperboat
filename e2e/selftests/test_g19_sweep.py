@@ -23,18 +23,20 @@ def node(expression):
     return json.loads(done.stdout)
 
 
+TAB_LISTS = {'networkTabs': '/network', 'environmentTabs': '/environment', 'machineTabs': '/machines/<machine>'}
+
+
 def tab_slugs(text):
-    """The slugs of sections.ts as (Network's tabs, a machine's tabs)."""
-    network = re.search(r'networkTabs\b[^=]*=\s*\[(.*?)\]', text, re.S)
-    rest = text.replace(network.group(0), '') if network else text
-    return tuple(re.findall(r'\bslug:\s*"([^"]*)"', part) for part in (network.group(1) if network else '', rest))
+    """The tab slugs of sections.ts by the page they belong to. A tab list this file does not know fails here, not as machine tabs."""
+    lists = dict(re.findall(r'const (\w+Tabs)\b[^=]*=\s*\[(.*?)\n\]', text, re.S))
+    assert lists.keys() <= TAB_LISTS.keys(), f'sections.ts has a new tab list: add it to TAB_LISTS ({sorted(lists)})'
+    return {base: re.findall(r'\bslug:\s*"([^"]*)"', lists.get(name, '')) for name, base in TAB_LISTS.items()}
 
 
 def section_routes(text):
-    """The sidebar hrefs and the Network and machine tab slugs of console/lib/sections.ts, as the console paths they open."""
+    """The sidebar hrefs and the tabs of console/lib/sections.ts, as the console paths they open."""
     hrefs = re.findall(r'href:\s*"(/[^"]*)"', text)
-    network, machine = tab_slugs(text)
-    return set(hrefs) | {base + ('/' + tab if tab else '') for base, tabs in (('/network', network), ('/machines/<machine>', machine)) for tab in tabs}
+    return set(hrefs) | {base + ('/' + tab if tab else '') for base, tabs in tab_slugs(text).items() for tab in tabs}
 
 
 def app_routes(root):
@@ -62,10 +64,10 @@ def not_real_pages(routes, pages, sections, restored):
     """Routes that are no console page. A restored route (Access, Recipes) is exempt while console/app lacks its page and
     sections.ts does not link it yet: the sweep then stays valid on a console from before the restore."""
     pages = {re.sub(r'\[[^/]+\]', '*', route) for route in pages}
-    slugs = tab_slugs(sections)[1]
+    slugs = tab_slugs(sections)['/machines/<machine>']
     bad = []
     for route in routes:
-        shaped = re.sub(r'<machine>', '*', route)
+        shaped = re.sub(r'<machine>', '*', route).split('?')[0]  # a tab kept in the query is its page's
         tab = re.fullmatch(r'/machines/\*/([^/]+)', shaped)
         if shaped in pages or (tab and tab.group(1) in slugs):
             continue
@@ -86,7 +88,7 @@ class Routes(unittest.TestCase):
 
     def test_network_tabs_are_pages_of_network(self):
         text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
-        self.assertEqual(tab_slugs(text)[0], ['', 'domains', 'regions'])
+        self.assertEqual(tab_slugs(text)['/network'], ['domains', 'regions'])
         self.assertTrue({'/network', '/network/domains', '/network/regions'} <= section_routes(text))
         self.assertEqual(not_real_pages(['/machines/<machine>/regions'], set(), text, []), ['/machines/<machine>/regions'])
 
@@ -165,7 +167,7 @@ class Polls(unittest.TestCase):
         self.assertEqual(sorted(listed - set(refetch_files())), [], 'sweep.mjs names a file with no poll')
 
     def test_each_table_interval_is_in_its_source(self):
-        constants = {'MACHINE_PRESENCE_POLL_MS': 3000, 'participantsPollMs': 4000}  # intervals the source names, not spells
+        constants = {'terminalRefreshMs': 60000}  # intervals the source names, not spells
         for poll in node('s.POLLS'):
             text = (CONSOLE / poll['source']).read_text(encoding='utf-8')
             wanted = poll['every'] * 1000
@@ -196,6 +198,10 @@ class Judgement(unittest.TestCase):
 
     def test_a_poll_faster_than_documented_fails_though_below_the_shared_limit(self):
         self.assertTrue(self.judge([['/api/v1/machines', 40]], seconds=40))
+
+    def test_a_held_request_is_asked_again_only_when_it_ends(self):
+        self.assertEqual(self.judge([['/api/v1/machines/events', 3]], seconds=40), [])
+        self.assertTrue(self.judge([['/api/v1/machines/events', 12]], seconds=40))
 
     def test_per_id_paths_add_up_by_shape(self):
         problems = self.judge([[f'/api/v1/machines/{i}{i}{i}{i}', 2] for i in range(1, 4)], seconds=40)

@@ -138,9 +138,9 @@ SELECT pg_temp.pid('event', i), 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0
 FROM generate_series(1, 200000) i;
 
 -- Terminal sessions: 50k (most closed), 10 open per machine for the first 1100 machines.
-INSERT INTO user_machine_terminal_sessions(id, user_machine_id, name, launch_cwd, desired_state, runtime_state,
+INSERT INTO user_machine_terminal_sessions(id, user_machine_id, name, desired_state, runtime_state,
   last_activity_at, owner_account, owner_team_id, created_at, updated_at, closed_at, deleted_at)
-SELECT pg_temp.pid('terminal', i), pg_temp.pid('machine', 1 + i % 5000), 's' || i, '/home/perf',
+SELECT pg_temp.pid('terminal', i), pg_temp.pid('machine', 1 + i % 5000), 's' || i,
        CASE WHEN i <= 11000 THEN 'open' ELSE 'closed' END, CASE WHEN i <= 11000 THEN 'running' ELSE 'exited' END,
        now() - ((i % 1000) || ' minutes')::interval, p.owner, p.team,
        now() - ((i % 90) || ' days')::interval, now(), CASE WHEN i > 11000 THEN now() - ((i % 90) || ' days')::interval END,
@@ -199,12 +199,12 @@ FROM team_resource_bindings b, generate_series(1, 2) k WHERE b.resource_kind IN 
 ON CONFLICT DO NOTHING;
 
 INSERT INTO team_inbox_requests(request_id, operation_id, team_id, sender_account, recipient_account, source_machine_id,
-  destination_machine_id, batch_id, manifest_digest, manifest, status, decision_kind, policy_generation, expires_at,
+  destination_machine_id, batch_id, manifest_digest, sealed_manifest, file_count, total_bytes, status, decision_kind, policy_generation, expires_at,
   created_at, updated_at)
 SELECT pg_temp.pid('request', i), pg_temp.pid('operation', i), 'perf-team-001',
        'user_perf_' || lpad((1 + i % 200)::text, 4, '0'), 'user_perf_' || lpad((1 + (i + 1) % 200)::text, 4, '0'),
        pg_temp.pid('machine', 1 + i % 1000), pg_temp.pid('machine', 1 + (i + 3) % 1000), 'batch_' || i, md5('d' || i) || md5('e' || i),
-       '[{"name":"report.pdf","size":1024}]', CASE WHEN i % 10 = 0 THEN 'pending' ELSE 'completed' END, 'manual', 1,
+       decode(repeat('ab', 1084), 'hex'), 1, 1024, CASE WHEN i % 10 = 0 THEN 'pending' ELSE 'completed' END, 'manual', 1,
        now() + interval '1 day', now() - ((i % 60) || ' days')::interval, now()
 FROM generate_series(1, 5000) i;
 

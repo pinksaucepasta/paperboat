@@ -1,11 +1,11 @@
 "use client"
 
 import { CaretDownIcon, XIcon } from "@phosphor-icons/react"
-import { useApiQuery, useMachines, useWorkspace, type App, type Machine } from "@/lib/api"
-import { appListQuery } from "@/lib/app-list"
+import { useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
+import type { PhoneMachine } from "@/lib/phones"
 import { useShellState } from "@/lib/use-shell-state"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { appIconType, DeviceIcon } from "@/components/device-icon"
+import { DeviceIcon } from "@/components/device-icon"
 import { StatusDot } from "@/components/machine-status"
 import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Badge } from "@/components/ui/badge"
@@ -28,35 +28,26 @@ export const canUpload = (machine: Machine) => canReceive(machine) && canHostTer
  */
 export type Destination = { id: string; label: string; online: boolean; lastSeen?: string | null } & (
   | { kind: "machine"; machine: Machine }
-  | { kind: "app"; app: App }
+  | { kind: "phone"; machine: PhoneMachine }
 )
 
-export const machineDestination = (machine: Machine): Destination => ({
-  kind: "machine",
+const entry = (machine: Machine) => ({
   id: machine.id,
   label: machine.alias,
   online: machine.online,
   lastSeen: machine.last_seen_at,
-  machine,
 })
-export const appDestination = (app: App): Destination => ({
-  kind: "app",
-  id: app.id,
-  label: app.label,
-  online: app.online,
-  lastSeen: app.last_seen_at,
-  app,
-})
+export const machineDestination = (machine: Machine): Destination => ({ kind: "machine", ...entry(machine), machine })
+export const phoneDestination = (phone: PhoneMachine): Destination => ({ kind: "phone", ...entry(phone), machine: phone })
 
 /** Every machine and phone of the workspace, and the machines that can take an upload now. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
   // Phones belong to the account: a team workspace has none.
-  const apps = useApiQuery({ ...appListQuery(workspace?.id ?? "", ""), enabled: workspace?.kind === "personal" })
-  const receiving = (apps.data?.items ?? []).filter((app) => app.capabilities.includes("file_receive"))
+  const phones = usePhones(workspace?.kind === "personal")
   return {
-    all: [...(machines.data ?? []).map(machineDestination), ...receiving.map(appDestination)],
+    all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
     holders: (machines.data ?? []).filter(canUpload),
     pending: machines.isPending,
   }
@@ -66,23 +57,14 @@ export function useDestinations() {
 function useBlocked(canHold: boolean) {
   const time = useTimeFormat()
   return (destination: Destination): string | undefined => {
-    if (destination.kind === "app") return canHold ? undefined : "No machine to hold files"
+    if (destination.kind === "phone") return canHold ? undefined : "No machine to hold files"
     if (destination.online) return canUpload(destination.machine) ? undefined : "Can’t receive files"
     return destination.lastSeen && time.now ? `Last seen ${time.relative(destination.lastSeen)}` : "Offline"
   }
 }
 
-function DestinationIcon({ destination }: { destination: Destination }) {
-  return (
-    <DeviceIcon
-      type={destination.kind === "app" ? appIconType(destination.app) : destination.machine.device_type}
-      className="size-4"
-    />
-  )
-}
-
 /**
- * "To homelab ✕ Pixel 6a ✕ Add device ▾": the chosen destinations as removable chips (the last one stays), then every
+ * "To homelab ✕ Pixel 6a ✕ Add machine ▾": the chosen destinations as removable chips (the last one stays), then every
  * other machine and phone in one searchable list. One that can't be sent to now is listed with the reason.
  */
 export function DestinationChips({
@@ -131,25 +113,25 @@ export function DestinationChips({
           )}
         </Badge>
       ))}
-      {!selected.length && !rest.length && <span className="font-medium text-foreground">{pending ? "…" : "no device"}</span>}
+      {!selected.length && !rest.length && <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>}
       {rest.length > 0 && (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
             data-choice="files-add-destination"
             className="inline-flex h-6 items-center gap-0.5 rounded-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
-            {selected.length ? "Add device" : "Choose device"}
+            {selected.length ? "Add machine" : "Choose machine"}
             <CaretDownIcon className="size-3 text-muted-foreground" />
           </PopoverTrigger>
           <PopoverContent align="start" className="w-72 max-w-(--available-width) gap-0 p-0">
             <Command>
-              {rest.length > 6 && <CommandInput placeholder="Search devices" />}
+              {rest.length > 6 && <CommandInput placeholder="Search machines" />}
               <CommandList>
-                <CommandEmpty>No devices found</CommandEmpty>
+                <CommandEmpty>No machines found</CommandEmpty>
                 <CommandGroup>
                   {listed.map((entry) => {
                     const reason = blocked(entry)
-                    const closed = entry.kind === "app" && !entry.online
+                    const closed = entry.kind === "phone" && !entry.online
                     return (
                       <CommandItem
                         key={entry.id}
@@ -162,11 +144,11 @@ export function DestinationChips({
                           onAdd(entry.id)
                         }}
                       >
-                        <DestinationIcon destination={entry} />
+                        <DeviceIcon type={entry.machine.device_type} className="size-4" />
                         <span className="min-w-0 truncate" title={entry.label}>
                           {entry.label}
                         </span>
-                        <StatusDot online={entry.online} />
+                        <StatusDot online={entry.online} letters="mixed" />
                         {(reason || closed) && (
                           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                             {reason ??

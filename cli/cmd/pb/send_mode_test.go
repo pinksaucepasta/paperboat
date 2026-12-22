@@ -26,7 +26,7 @@ func TestSendUnlimitedDeclaresItsModeAndRefusalReadsAsAdvice(t *testing.T) {
 		case "GET /v1/machines":
 			writeAPIData(t, writer, map[string]any{"items": []api.UserMachine{{ID: "machine_host", EnvironmentID: "environment_host", Alias: "hn", State: "ready", Online: true, Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/root", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/team-inbox/send-mode":
-			writeAPIData(t, writer, map[string]bool{"stored": false})
+			writeAPIData(t, writer, map[string]bool{"own": true})
 		case "POST /v1/sends/prepare":
 			body, _ := io.ReadAll(request.Body)
 			declared = string(body)

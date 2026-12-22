@@ -23,12 +23,10 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -343,28 +341,6 @@ func TestCommandGenericENVFailureInheritsCause(t *testing.T) {
 	}
 	if classifyCommandFailure(&envHostRefreshFailure{cause: errors.Join(environmentmanager.ErrVaultLocked, syscall.EIO)}).kind != commandUnexpected {
 		t.Fatal("phase-owned recovery hid independent IO")
-	}
-}
-
-func TestApproveRefusalsAreCodedAndChangeNothing(t *testing.T) {
-	for _, test := range []struct {
-		code, category, want string
-		retryable            bool
-	}{
-		{localdaemon.RefusalMachineNotFound, "conflict", "pb machine list", false},
-		{localdaemon.RefusalApprovalNotPending, "conflict", "already approved", false},
-		{localdaemon.RefusalApprovalAmbiguous, "conflict", "more than one pending", true},
-		{localdaemon.RefusalSignerUnavailable, "authorization_or_entitlement", "signing key", false},
-	} {
-		err := rejectApprovalRefusal(&daemoncmd.ApprovalRefusal{Code: test.code, Machine: "machine_x"})
-		result := classifyCLIJSONError(err)
-		if classifyCommandFailure(err).kind != commandRejected || result.Code != test.code || result.Category != test.category || result.StateChanged != false || result.Retryable != test.retryable || result.Target != "machine_x" || !strings.Contains(result.Message, test.want) || !strings.Contains(result.Message, "machine_x") {
-			t.Fatalf("%s: %+v", test.code, result)
-		}
-	}
-	other := errors.New("unrelated")
-	if rejectApprovalRefusal(other) != other {
-		t.Fatal("an ordinary failure must not be presented as an approval refusal")
 	}
 }
 

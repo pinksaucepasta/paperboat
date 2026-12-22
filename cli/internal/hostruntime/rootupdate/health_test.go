@@ -71,7 +71,7 @@ func TestUpdateConfirmationComparesWithThePreSwapBaseline(t *testing.T) {
 	}
 }
 
-// An owner who switches the machine off (pb service stop) while the update settles is not a failed update: no host
+// An owner who switches the machine off (pb daemon stop) while the update settles is not a failed update: no host
 // child reports then, as when it was switched off before the confirmation started.
 func TestUpdateSwitchedOffWhileSettlingIsConfirmed(t *testing.T) {
 	h := setup(t, oldVersion)

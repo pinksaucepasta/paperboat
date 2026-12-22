@@ -49,9 +49,28 @@ type policyDoc struct {
 	expiry     time.Time // the configuration's refresh hint (exp), as built
 	validUntil time.Time
 	keys       []string // sorted (policyKeys): put binary-searches it
+	signals    []accountSignal
 	// An account-wide entry (account_basis.go) has validUntil, keys and one of these.
 	basis *accountBasis
 	hosts []offlinePeer
+}
+
+// accountSignal is the change signal (meshSignal) of accounts a document was built from. A reader compares it with the
+// database (current): this replica's LISTEN session may lag behind, or have silently lost, the notification whose
+// daemon wake-up another replica delivered, and the daemon that asks once for a revocation must not get the old document.
+type accountSignal struct {
+	accounts []string
+	signal   int64
+}
+
+// current reports whether the accounts d was built from have not changed since.
+func (s *NetworkService) current(ctx context.Context, d *policyDoc) bool {
+	for _, built := range d.signals {
+		if signal, err := meshSignal(ctx, s.store.SQL(), built.accounts...); err != nil || signal != built.signal {
+			return false
+		}
+	}
+	return true
 }
 
 type policyNotice struct {

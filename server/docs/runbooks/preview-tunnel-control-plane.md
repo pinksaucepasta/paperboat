@@ -43,6 +43,12 @@ region. A node that dies, is drained or retired leaves the set on the next tick;
 passed `verify-ingress`) joins it. The server never publishes an empty set: with no ready edge it logs
 `edge_wildcard_dns_empty` and leaves the old records. Nothing to remove by hand any more.
 
+The AAAA of an edge is the public IPv6 address it was claimed at (an edge without one has none). The leader checks that
+address alone every 15 s with the node's own credential on TCP 443: after three failures in a row it leaves both
+wildcards, with the error `managed_ingress_ipv6_withdrawn`; after five passes it returns
+(`managed_ingress_ipv6_published`). The A record stays, so visitors fall back to IPv4. An IPv4 path that breaks while
+the edge still reports is not withdrawn: the outside probes report it. UDP 443 over IPv6 is not checked.
+
 A node whose load (`load_percent` in the admin panel: the worst of its sustained CPU and its connections against its
 own limit) reaches `node_capacity.load_out_percent` (85) is left out of the names and comes back only
 below `node_capacity.load_in_percent` (70); a region always keeps its least loaded ready node, and a
@@ -92,12 +98,12 @@ Do not retire first: with one node in the region the region has no edge until th
 
 ## Public TCP tunnel ports on the edges
 
-Plan limits (`billing.limits.public_tcp`, user decision 2026-11-28): Free 0, Pro 10, Team 10 per paid seat
-pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
+Plan limits (`billing.limits.public_tcp` and `billing.limits.public_udp`, each counted on its own, user decisions
+2026-11-28 and 2026-12-22): Free 0, Pro 10, Team 10 per paid seat pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
 is self-hosted-only (the only mode that can place a tunnel on its own edge) is not limited on any plan. A Free workspace's new public TCP route or tunnel is
-refused with 409 `public_tcp_limit_reached` ("Public TCP tunnels need Pro. Or run them on your own edge …"); the
+refused with 409 `public_tcp_limit_reached` (UDP: `public_udp_limit_reached`) ("Public TCP tunnels need Pro. Or run them on your own edge …"); the
 check runs only on create, so public TCP tunnels a Free workspace made before keep serving until stopped, and an
-operator override (`public_tcp`) still raises one workspace's limit.
+operator override (`public_tcp`, `public_udp`) still raises one workspace's limit.
 
 Raw TCP tunnels get a port from 10000-59999 (`shared/edgeports`, the one value the server allocator, the edge
 listener, pbh and `pbh doctor` all use) and the edge listens only on ports owned by a live public TCP tunnel; it

@@ -19,13 +19,10 @@ func activityRequest(w http.ResponseWriter, r *http.Request, extra ...string) (s
 		writeError(w, r, 401, "unauthenticated", "Sign in to view activity.")
 		return "", workspace.Scope{}, activity.Query{}, false
 	}
-	scope, present, err := requestWorkspace(r)
+	scope, err := selectedWorkspace(r)
 	if err != nil {
 		writeWorkspaceError(w, r, err)
 		return "", scope, activity.Query{}, false
-	}
-	if !present {
-		scope = workspace.Scope{ID: "personal"}
 	}
 	values := r.URL.Query()
 	allowed := map[string]bool{"workspace": true, "limit": true, "cursor": true, "machine_id": true, "area": true, "q": true,

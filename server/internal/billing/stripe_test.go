@@ -29,6 +29,22 @@ func TestStripeRejectsLiveKeyBeforeSendingRequest(t *testing.T) {
 	}
 }
 
+func TestStripeTakesALiveKeyOnlyWhenAllowed(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"cus_live","livemode":true}`)
+	}))
+	defer server.Close()
+	client := HTTPStripeClient{BaseURL: server.URL, APIKey: "sk_live_test", Client: server.Client(), AllowLive: true}
+	if id, err := client.CreateCustomer(context.Background(), "team:one", "test@example.test", "op"); err != nil || id != "cus_live" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	client.APIKey, client.AllowLive = "sk_test_secret", false
+	if _, err := client.CreateCustomer(context.Background(), "team:one", "test@example.test", "op"); err == nil {
+		t.Fatal("a live answer was accepted")
+	}
+}
+
 func TestHTTPStripeClientRequestsPreserveWorkspaceCustomerAndQuantity(t *testing.T) {
 	var requests []url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

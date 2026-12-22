@@ -57,7 +57,7 @@ type runtimeObservationService struct {
 	servicesWatch time.Duration
 	cancel        context.CancelFunc
 	done          chan struct{}
-	// ownerStopped reports that the machine is going away, not being replaced: `pb service stop` (hostd's
+	// ownerStopped reports that the machine is going away, not being replaced: `pb daemon stop` (hostd's
 	// owner-stopped flag) or hostd itself stopping (OS shutdown, uninstall, a service stop: hostd's goodbye
 	// marker). The final observation is then the offline goodbye, so peers and the console see Offline at once
 	// instead of after the server's offline cutoff. A handover to a new generation writes neither.
@@ -260,7 +260,7 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		waitErr = ctx.Err()
 	}
-	// The last observation (the goodbye of `pb service stop`) is sent even when the caller's context ended: it is
+	// The last observation (the goodbye of `pb daemon stop`) is sent even when the caller's context ended: it is
 	// bounded by the service's own timeout, and a machine that never says goodbye shows online until the server's
 	// OfflineAfter (60 s).
 	final, stop := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)
@@ -330,10 +330,11 @@ type runtimeObservationSender struct {
 	machineServicesScan                                 []machineservices.Service
 	machineServicesScanErr                              error
 	machineServicesScanAt                               time.Time
+	machineServicesAbsent                               portAbsences // guarded by machineServicesMu
 	machineServicesFaultMu                              sync.Mutex
 	machineServicesFaults                               [2]errorreport.Fault
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
-	machineServicesPorts                                []clientapi.MachineServicePort
+	machineServicesPorts, machineServicesUDPPorts       []clientapi.MachineServicePort
 	machineServicesGeneration                           uint64
 	machineServicesLimitShown                           bool      // the service-limit refusal was printed this episode
 	machineServicesLimitOut                             io.Writer // tests; nil is stderr
@@ -659,35 +660,27 @@ type lazyRuntimeObservation struct {
 }
 
 type terminalStateObservation struct {
-	ID           string                `json:"id"`
-	State        session.State         `json:"state"`
-	Generation   uint64                `json:"generation"` // the server ends a share whose process restarted
-	Participants []session.Participant `json:"participants,omitempty"`
+	ID         string        `json:"id"`
+	State      session.State `json:"state"`
+	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
 }
 
 const (
-	// maxReportedParticipants and maxReportedParticipantsTotal are the server's bounds on one session's and one
-	// report's attachments (usermachines/terminal_state.go).
-	maxReportedParticipants      = 32
-	maxReportedParticipantsTotal = 1024
 	// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
 	maxTerminalSessionOrders = 1024
 	// maxParallelTerminalOrders bounds the sessions closed at once (each may wait for its shell to end).
 	maxParallelTerminalOrders = 8
 )
 
-// terminalStates is each session's lifecycle state, process generation and live attachments; a change (create, exit,
-// close, restart, attach, detach) is sent at the next state poll.
+// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart) is
+// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails).
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
-	out, total := []terminalStateObservation{}, 0
+	out := []terminalStateObservation{}
 	for _, snapshot := range s.terminals.List() {
-		// shortcut: attachments past the bounds go unreported; a host with that many viewers would need paging.
-		attached := snapshot.Participants[:min(len(snapshot.Participants), maxReportedParticipants, maxReportedParticipantsTotal-total)]
-		total += len(attached)
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, Participants: attached})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
 	}
 	return out
 }

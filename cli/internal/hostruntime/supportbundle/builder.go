@@ -8,11 +8,12 @@ import (
 	"errors"
 	"path"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -24,8 +25,8 @@ const (
 )
 
 var (
-	collectorNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
-	pathSegmentPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$`)
+	collectorNamePattern = lazyre.New(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+	pathSegmentPattern   = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$`)
 	allowedPathRoots     = map[string]struct{}{
 		"diagnostics": {},
 		"events":      {},

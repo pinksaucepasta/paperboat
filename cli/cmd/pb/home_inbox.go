@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,26 +24,17 @@ func actionHomeInbox(command *cobra.Command) error {
 		return err
 	}
 	account := signedInAccount(command).ID
-	for {
-		view, err := homeLoad(command, "Team Inbox", "Loading file requests", func(ctx context.Context) (teamInboxView, error) { return loadTeamInbox(ctx, client, &account) })
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		choice, err := chooseIn(command, selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(view), Empty: "Nothing is waiting for you."})
-		if err != nil {
-			return err
-		}
-		request := view.pending[slices.IndexFunc(view.pending, func(request api.TeamInboxRequest) bool { return request.RequestID == choice.ID })]
-		err = answerInboxRequest(command, client, request, view.sender(request))
-		if errors.Is(err, selector.ErrInterrupted) {
-			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
+	return listScreen[teamInboxView]{
+		id: "inbox", title: "Team Inbox", detail: "Loading file requests", pick: true,
+		load: func(ctx context.Context) (teamInboxView, error) { return loadTeamInbox(ctx, client, &account) },
+		menu: func(view teamInboxView) selector.Options {
+			return selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(view), Empty: "Nothing is waiting for you. Files a teammate wants to send you show up here."}
+		},
+		act: func(view teamInboxView, selection selector.Result) error {
+			request := view.pending[slices.IndexFunc(view.pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
+			return answerInboxRequest(command, client, request, view.sender(request))
+		},
+	}.run(command)
 }
 
 func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (teamInboxView, error) {
@@ -62,6 +52,7 @@ func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (te
 	pending := slices.DeleteFunc(requests, func(request api.TeamInboxRequest) bool {
 		return request.RecipientAccount != *account || request.Status != "pending"
 	})
+	nameRequests(ctx, client, pending)
 	return teamInboxView{pending: pending, sender: inboxSenders(ctx, client, pending)}, nil
 }
 
@@ -105,21 +96,17 @@ func teamInboxItems(view teamInboxView) []selector.Item {
 
 // inboxFilesSummary names the files as far as they are known: "report.pdf and 2 more, 4.1 MB".
 func inboxFilesSummary(request api.TeamInboxRequest) string {
-	if summary, sealed := sealedFilesSummary(request); sealed {
-		return summary
+	if request.FilesDiffer {
+		return fmt.Sprintf("%d file%s, %s declared, but the file list differs", request.FileCount, plural(request.FileCount), transferSize(request.TotalBytes))
 	}
 	if len(request.Files) == 0 {
-		return "No files"
-	}
-	var total int64
-	for _, file := range request.Files {
-		total += file.Size
+		return unnamedFilesSummary(request)
 	}
 	name := request.Files[0].Basename
 	if more := len(request.Files) - 1; more > 0 {
 		name += fmt.Sprintf(" and %d more", more)
 	}
-	return name + ", " + transferSize(total)
+	return name + ", " + transferSize(request.TotalBytes)
 }
 
 func answerInboxRequest(command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sender string) error {

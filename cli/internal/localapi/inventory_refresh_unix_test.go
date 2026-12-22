@@ -85,3 +85,31 @@ func TestInventoryRefreshHasItsOwnLongTimeout(t *testing.T) {
 		t.Fatalf("status=%d budget=%v, want 204 and at least 30s", response.Code, source.budget)
 	}
 }
+
+type switchingSnapshotSource struct {
+	refreshingSnapshotSource
+	switched int
+}
+
+func (s *switchingSnapshotSource) WorkspaceChanged(context.Context) error { s.switched++; return nil }
+
+// pb switch's request names machines after the saved workspace; it does not wait for a full refresh.
+func TestAWorkspaceChangeIsNotAFullRefresh(t *testing.T) {
+	source := &switchingSnapshotSource{}
+	server, err := NewServer(ServerConfig{SocketPath: filepath.Join(localAPITestDir(t), "api.sock"), OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: source, Authorize: func(Peer) bool { return true }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for uid, status := range map[int]int{os.Geteuid(): http.StatusNoContent, os.Geteuid() + 1: http.StatusForbidden} {
+		request := httptest.NewRequest(http.MethodPost, "/v1/inventory/refresh", nil)
+		request.Header.Set(workspaceChangedHeader, "1")
+		response := httptest.NewRecorder()
+		server.handler().ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), peerContextKey{}, Peer{UID: uid})))
+		if response.Code != status {
+			t.Fatalf("uid %d: status=%d want=%d", uid, response.Code, status)
+		}
+	}
+	if source.switched != 1 || source.calls != 0 {
+		t.Fatalf("switched=%d refreshed=%d, want 1 and 0", source.switched, source.calls)
+	}
+}

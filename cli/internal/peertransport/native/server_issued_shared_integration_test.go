@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -101,6 +102,7 @@ type serverIssuedSharedFixture struct {
 	TerminalRevokedConfiguration            string                         `json:"terminal_revoked_configuration"`
 	FileBatchID                             string                         `json:"file_batch_id"`
 	FileDescriptor                          serverIssuedFileDescriptor     `json:"file_descriptor"`
+	FileSealedManifest                      []byte                         `json:"file_sealed_manifest"`
 	FinalSharedExecDescriptor               serverIssuedDescriptor         `json:"final_shared_exec_descriptor"`
 	FinalSharedConfiguration                string                         `json:"final_shared_configuration"`
 	FinalMachineConfiguration               string                         `json:"final_machine_configuration"`
@@ -248,6 +250,7 @@ func TestServerIssuedCrossAccountNativeRuntime(t *testing.T) {
 	streamAuthorize := hostserver.CredentialStreamAuthorizer(authorizer)
 	filePayload := []byte("server-issued-native-file")
 	fileDigest := sha256.Sum256(filePayload)
+	listDigest := fmt.Sprintf("%x", sha256.Sum256(fixture.FileSealedManifest)) // what the approval binds
 	transferRoot := shorttemp.Dir(t)
 	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(transferRoot, "state")})
 	if err != nil {
@@ -259,7 +262,7 @@ func TestServerIssuedCrossAccountNativeRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	transferHandler, err := hostserver.NewNativeFileTransferHandler(hostserver.FileTransferHandlerConfig{Service: transferService, Journal: journal, Authorizer: authorizer, AuthorizeCreate: func(authorization hostserver.Authorization, request hostserver.CreateFileTransferRequest) bool {
-		return authorization.MachineID == fixture.Machine.EndpointID && authorization.UserID == fixture.FileDescriptor.InitiatingUserID && authorization.SourceMachineID == fixture.FileDescriptor.SourceMachineID && request.SourceMachineID == authorization.SourceMachineID && request.DestinationMachineID == authorization.MachineID && request.InitiatingUserID == authorization.UserID && request.SessionID == "" && authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == hostserver.FileTransferManifestDigest(request.Files)
+		return authorization.MachineID == fixture.Machine.EndpointID && authorization.UserID == fixture.FileDescriptor.InitiatingUserID && authorization.SourceMachineID == fixture.FileDescriptor.SourceMachineID && request.SourceMachineID == authorization.SourceMachineID && request.DestinationMachineID == authorization.MachineID && request.InitiatingUserID == authorization.UserID && request.SessionID == "" && authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == listDigest
 	}})
 	if err != nil {
 		t.Fatal(err)

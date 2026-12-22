@@ -1,5 +1,5 @@
-// Devices list and terminal tabs check, against scripts/flow-state-mock.mjs (see check-flow-state.mjs for how to
-// start the mock and the console). Phones are rows of the Devices list with the actions their capabilities allow;
+// Machines list and terminal tabs check, against scripts/flow-state-mock.mjs (see check-flow-state.mjs for how to
+// start the mock and the console). Phones are rows of the machines list with the actions that apply to them;
 // "New terminal" replaces Quick terminal; the terminal page holds terminals as tabs.
 //   CONSOLE_ORIGIN=http://127.0.0.1:3101 CHROME=/path/to/chrome [PW_MODULE=.../playwright-core/index.mjs] [SHOTS=/tmp/shots] \
 //     node scripts/check-devices-terminal.mjs
@@ -29,9 +29,9 @@ for (const [name, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
   }
   const visible = (text) => page.getByText(text, { exact: true }).filter({ visible: true })
 
-  // Item 6: one Devices list.
+  // Item 6: one machines list.
   await goto("/")
-  pass(`${name} / machines and apps are rows of one list`, (await visible("flow-alpha").count()) > 0 && (await visible("Pixel 9").count()) > 0 && (await visible("Living room TV").count()) > 0)
+  pass(`${name} / computers and phones are rows of one list`, (await visible("flow-alpha").count()) > 0 && (await visible("Pixel 9").count()) > 0 && (await visible("Spare phone").count()) > 0)
   pass(`${name} / no separate Apps tab`, (await page.getByRole("tab", { name: /^Apps/ }).count()) === 0)
   await page.screenshot({ path: `${shots}/${name}-devices.png` })
   await page.getByRole("button", { name: "Actions for Pixel 9" }).filter({ visible: true }).first().click()

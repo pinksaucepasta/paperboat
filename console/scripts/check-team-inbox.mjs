@@ -1,7 +1,7 @@
 // F6-06: a team owner sees pending Team Inbox requests on the console Files page and approves or declines them there.
 // Fixture (the caller makes it first, no devices needed here): a teammate runs `pb send` of two files with distinct
 // names to the owner's team machine, so two requests are pending; APPROVE_FILE and DECLINE_FILE are those names
-// (the owner needs no machine online for the UI part; delivery of the approved bytes is the CLI driver's check).
+// (the machine must be online: it names the files; delivery of the approved bytes is the CLI driver's check).
 //   STATE=<owner's storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> TEAM=<team workspace slug>
 //   APPROVE_FILE=<file name to approve> DECLINE_FILE=<file name to decline> node check-team-inbox.mjs
 // Steps: both requests are pending in GET /v1/team-inbox/requests and listed under "Waiting for you"; Approve on one
@@ -28,16 +28,21 @@ const requests = async () => {
   const body = await res.json()
   return (body.data ?? body).requests ?? []
 }
-const named = (list, name) => list.filter((r) => (r.files ?? []).some((f) => f.basename === name))
-const statusOf = async (name) => named(await requests(), name).map((r) => r.status)
+// The API holds no file names, only sealed lists: which request is which, the page says (its machine named the files).
+const answered = {}
+const statusOf = async (name) => (await requests()).filter((r) => r.request_id === answered[name]).map((r) => r.status)
 
 const before = await requests()
-// A stored (offline) request lists no names (files: [], sealed_manifest, file_count): its row reads "Encrypted file(s)".
-const stored = before.filter((r) => r.status === "pending" && (r.files ?? []).length === 0 && r.file_count > 0)
-log(named(before, approveFile).some((r) => r.status === "pending"), "the API lists the request to approve as pending", approveFile)
-log(named(before, declineFile).some((r) => r.status === "pending"), "the API lists the request to decline as pending", declineFile)
+// A stored (offline) request's row reads "Encrypted file(s)".
+const stored = before.filter((r) => r.status === "pending" && r.stored)
+log(before.filter((r) => r.status === "pending" && !r.stored).length >= 2, "the API lists the two requests as pending")
+log(![approveFile, declineFile].some((name) => JSON.stringify(before).includes(name)), "the API holds no file name")
 
 const page = await ctx.newPage()
+page.on("request", (request) => {
+  const id = request.url().match(/team-inbox\/requests\/([^/]+)\/(approve|decline)$/)
+  if (id && request.method() === "POST") answered[id[2] === "approve" ? approveFile : declineFile] = id[1]
+})
 await page.goto(`${origin}/files`, { waitUntil: "networkidle", timeout: 120000 })
 const waiting = page.locator("div.py-3", { has: page.getByRole("button", { name: "Approve" }) })
 const rowOf = (name) => waiting.filter({ hasText: name }).first()
@@ -46,6 +51,7 @@ try {
 } catch {
   log(false, "Files shows the 'Waiting for you' section", `not shown for ${team}; is STATE the team owner or an admin with a machine named in the requests?`)
 }
+await rowOf(declineFile).waitFor({ timeout: 15000 }).catch(() => {}) // named by the receiving machine
 log((await rowOf(approveFile).count()) === 1 && (await rowOf(declineFile).count()) === 1, "both requests are listed under Waiting for you")
 if (failed) {
   await browser.close()

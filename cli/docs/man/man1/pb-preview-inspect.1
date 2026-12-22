@@ -10,15 +10,16 @@ pb-preview-inspect - Show daemon-local HTTP captures
 
 
 .SH DESCRIPTION
-Read or manage the HTTP requests this machine's daemon captured for a preview. Filter with
---id, and page with --cursor and --limit (1-100, default 20). --enable and --disable turn
-capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
+Read or manage the HTTP requests this machine's daemon captured for a preview. --id
+shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
+--cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
+bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
 .PP
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.
 
 .PP
 JSON output is supported with --json.
@@ -27,6 +28,10 @@ JSON output is supported with --json.
 .SH OPTIONS
 \fB--body\fP[=false]
 	capture request/response bodies with --enable
+
+.PP
+\fB--curl\fP[=false]
+	print the capture named by --id as a curl command
 
 .PP
 \fB--cursor\fP=""
@@ -46,7 +51,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--id\fP=""
-	show one capture by ID
+	show one capture by ID, with its headers and bodies
 
 .PP
 \fB--json\fP[=false]
@@ -57,12 +62,24 @@ JSON output is supported with --json.
 	maximum captures per request (1-100)
 
 .PP
+\fB--min-request-size\fP=""
+	only captures whose request body is at least this big
+
+.PP
+\fB--min-size\fP=""
+	only captures whose response body is at least this big, for example 100KB or 2MB
+
+.PP
 \fB--purge\fP[=false]
 	purge retained captures for this resource
 
 .PP
 \fB--raw\fP[=false]
 	retain exact raw requests for replay with --enable
+
+.PP
+\fB--shell\fP=""
+	write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -85,7 +102,9 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb preview inspect preview_abc123 --limit 10
+  pb preview inspect preview_abc123 --min-size 1MB
   pb preview inspect preview_abc123 --enable --body
+  pb preview inspect preview_abc123 --id cap_123 --curl
   pb preview inspect preview_abc123 --id cap_123 --json
 .EE
 

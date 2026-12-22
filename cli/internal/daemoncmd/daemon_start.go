@@ -30,8 +30,7 @@ type daemonStarter struct {
 
 func (s daemonStarter) start(ctx context.Context, out io.Writer, budget, interval time.Duration) error {
 	if s.running() && s.ready() {
-		_, err := fmt.Fprintln(out, "The Paperboat daemon is already running.")
-		return err
+		return nil
 	}
 	if !s.running() {
 		if err := s.spawn(); err != nil {
@@ -51,8 +50,8 @@ func (s daemonStarter) start(ctx context.Context, out io.Writer, budget, interva
 		}
 		fmt.Fprintf(out, "\r%s Paperboat daemon: %s (%ds)", frames[i%len(frames)], step, int(time.Since(started).Seconds()))
 		if s.running() && s.ready() {
-			_, err := fmt.Fprintf(out, "\rPaperboat daemon is running (%ds).%s\n", int(time.Since(started).Seconds()), "          ")
-			return err
+			fmt.Fprintf(out, "\r%s\r", strings.Repeat(" ", 60)) // the command prints the result
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -69,41 +68,65 @@ func (s daemonStarter) start(ctx context.Context, out io.Writer, budget, interva
 	}
 }
 
-// daemonStartCommand is registered on every OS so the CLI reference is the same everywhere; it runs
-// only on Linux (containers without an init).
+// managedByService is hasServiceManager; a variable for tests.
+var managedByService = hasServiceManager
+
 func daemonStartCommand() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "start",
-		Short: "Start Paperboat in the background and return once it runs with the recipe ENV",
-		Long:  "Starts Paperboat and returns once it runs and, on a machine paired from a recipe, has loaded the recipe's ENV. Where Paperboat is installed as a service (systemd, launchd, the Windows service) it starts that service; in a container without an init it starts pb daemon --foreground detached. In a container: pb daemon start && pb env run -- npm start. Does nothing when Paperboat already runs.",
+		Short: "Bring this machine online: start Paperboat in the background (undoes pb daemon stop)",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE:  func(command *cobra.Command, _ []string) error { return runDaemonStart(command) },
 	}
+	command.Flags().Bool("json", false, "print JSON")
+	return command
 }
 
+// runDaemonStart brings this machine online: it starts paperboatd when it does not run (the installed unit, or
+// pb daemon --foreground detached in a container without an init), undoes the owner's stop, and returns once the
+// host is ready and, on a recipe machine, the recipe's ENV is machine-wide.
 func runDaemonStart(command *cobra.Command) error {
-	if !hasServiceManager() {
-		return runDetachedDaemonStart(command)
+	progress := command.ErrOrStderr()
+	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
+		progress = io.Discard
 	}
-	// With a service manager going online starts the host child, and first a stopped unit (pb service start).
-	onlineCtx, cancel := context.WithTimeout(command.Context(), serviceTimeout)
-	_, err := AdminDoStarting(onlineCtx, adminapi.Request{Op: adminapi.OpOnline})
-	cancel()
-	if err != nil {
-		return err
+	ctx, cancel := context.WithTimeout(command.Context(), serviceTimeout)
+	defer cancel()
+	before, statusErr := AdminStatus(ctx)
+	if errors.Is(statusErr, adminapi.ErrUnavailable) && !managedByService() {
+		if err := runDetachedDaemonStart(command, progress); err != nil {
+			return err
+		}
+		if _, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil { // a stop from before the container restarted
+			return err
+		}
+	} else {
+		// An administrator's systemctl/launchctl/SCM stop is undone too (P-14).
+		if _, err := AdminDoStarting(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
+			return err
+		}
+		if err := reportHostReady(ctx, command, "start"); err != nil {
+			return err
+		}
+		configPath, _ := command.Flags().GetString("config")
+		keyPath := configPath
+		if keyPath == "" {
+			keyPath, _ = config.DefaultPath()
+		}
+		env := systemenv.Host(goruntime.GOOS)
+		if err := (daemonStarter{
+			running: func() bool { return true },
+			ready:   func() bool { return recipeEnvReady(keyPath, env) },
+			logPath: "pb doctor",
+		}).start(command.Context(), progress, daemonStartWait, 500*time.Millisecond); err != nil {
+			return err
+		}
 	}
-	configPath, _ := command.Flags().GetString("config")
-	keyPath := configPath
-	if keyPath == "" {
-		keyPath, _ = config.DefaultPath()
+	message := "The Paperboat daemon is running: this machine is online."
+	if statusErr == nil && before.Online && before.HostReady {
+		message = "The Paperboat daemon is already running."
 	}
-	env := systemenv.Host(goruntime.GOOS)
-	return daemonStarter{
-		running: func() bool { return true },
-		spawn:   func() error { return nil },
-		ready:   func() bool { return recipeEnvReady(keyPath, env) },
-		logPath: "pb doctor",
-	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500*time.Millisecond)
+	return writeDaemonCommandResult(command, map[string]any{"service": daemonServiceName, "action": "start", "completed": true}, message)
 }
 
 // recipeEnvReady: without a recipe (no key, no PB_RECIPE) there is nothing to wait for; with one, the

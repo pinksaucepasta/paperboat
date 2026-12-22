@@ -1,5 +1,6 @@
-import { TerminalOutputFlow } from "./output-flow.js"
-
+// The version this worker was asked for with, for the files it loads too: browsers keep them for good (next.config.ts).
+const version = self.location.search
+let TerminalOutputFlow
 const flows = new Map()
 const connections = new Map()
 let ended = false
@@ -14,9 +15,13 @@ function fatal(reason) {
 }
 
 async function start() {
-  await import("./wasm_exec.js")
+  const [flow, , response] = await Promise.all([
+    import(`./output-flow.js${version}`),
+    import(`./wasm_exec.js${version}`),
+    fetch(`./browserterminal.wasm${version}`),
+  ])
+  TerminalOutputFlow = flow.TerminalOutputFlow
   const go = new globalThis.Go()
-  const response = await fetch("./browserterminal.wasm", { cache: "no-cache" })
   if (!response.ok) throw new Error("runtime unavailable")
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject)
   void go.run(instance).then(() => fatal("runtime exited"), (error) => fatal(`runtime failed: ${error}`))
@@ -84,10 +89,11 @@ self.onmessage = async ({ data }) => {
         flow.close()
         flows.delete(callbackID)
       }
-    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "inspectorRequest", "recordingControl", "recordingRead"].includes(data.method)) {
+    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "inspectorRequest", "recordingControl", "recordingRead", "machineRequest", "machineRead"].includes(data.method)) {
       value = await api[data.method](...data.args)
     } else throw new Error("invalid method")
-    self.postMessage({ type: "result", id: data.id, value })
+    // A file range moves to the page instead of being copied.
+    self.postMessage({ type: "result", id: data.id, value }, value?.data instanceof Uint8Array ? [value.data.buffer] : [])
   } catch {
     self.postMessage({ type: "result", id: data.id, error: true })
   }

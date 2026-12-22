@@ -29,7 +29,7 @@ func postGoodbye(t *testing.T, repository runtimeObservationRepository, identity
 	return recorder
 }
 
-// `pb service stop`: the signed goodbye marks the machine offline at once instead of after OfflineAfter (90 s).
+// `pb daemon stop`: the signed goodbye marks the machine offline at once instead of after OfflineAfter (90 s).
 func TestRuntimeOfflineGoodbyeMarksTheMachineOfflineNow(t *testing.T) {
 	repository := &fakeOfflineRuntimeRepository{}
 	now := time.Now().UTC().Format(time.RFC3339)

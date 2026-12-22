@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
@@ -62,25 +60,9 @@ type CreateFileTransferRequest struct {
 	InitiatingUserID     string              `json:"initiating_user_id"`
 	SessionID            string              `json:"session_id,omitempty"`
 	Files                []filetransfer.File `json:"files,omitempty"`
-}
-
-// FileTransferManifestDigest is the canonical approval binding shared with
-// the control plane. Transport-only IDs and ordinals are intentionally absent.
-func FileTransferManifestDigest(files []filetransfer.File) string {
-	projected := make([]struct {
-		Basename string `json:"basename"`
-		Size     int64  `json:"size"`
-		SHA256   string `json:"sha256"`
-	}, len(files))
-	for i, file := range files {
-		projected[i].Basename, projected[i].Size, projected[i].SHA256 = file.Basename, file.Size, file.SHA256
-	}
-	payload, err := json.Marshal(projected)
-	if err != nil {
-		return ""
-	}
-	digest := sha256.Sum256(payload)
-	return hex.EncodeToString(digest[:])
+	// SealedManifest and ManifestKey prove that Files is the list a teammate approved (shared/storedfiles).
+	SealedManifest []byte `json:"sealed_manifest,omitempty"`
+	ManifestKey    []byte `json:"manifest_key,omitempty"`
 }
 
 type createFileTransferResponse struct {
@@ -559,7 +541,7 @@ func (h *FileTransferHandler) servePending(writer http.ResponseWriter, request *
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		transfers, err := h.config.Service.Pending(request.Context(), authorization.ClientID, sessionID, 10)
+		transfers, err := h.config.Service.Pending(request.Context(), collector(authorization), sessionID, 10)
 		if err != nil {
 			writeFileTransferError(request.Context(), "delivery", writer, requestID, err)
 			return
@@ -624,6 +606,15 @@ func validReceipt(code, path string) bool {
 	}
 }
 
+// collector is who the credential collects held files as: the phone a collection credential names, else the connected
+// client. An upload credential names a phone too, as who may collect, and must not collect as it.
+func collector(authorization Authorization) string {
+	if authorization.TransferDirection == "receive" {
+		return authorization.DeliveryClientID
+	}
+	return authorization.ClientID
+}
+
 func (h *FileTransferHandler) owned(writer http.ResponseWriter, request *http.Request, requestID string, authorization Authorization, id string) (store.FileTransfer, bool) {
 	transfer, err := h.config.Service.Get(request.Context(), id)
 	if err != nil {
@@ -634,7 +625,7 @@ func (h *FileTransferHandler) owned(writer http.ResponseWriter, request *http.Re
 		}
 		return store.FileTransfer{}, false
 	}
-	owned := transfer.DeliveryClientID != "" && transfer.DeliveryClientID == authorization.ClientID && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID)
+	owned := transfer.DeliveryClientID != "" && transfer.DeliveryClientID == collector(authorization) && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID)
 	if authorization.SourceMachineID != "" && transfer.SourceMachineID == authorization.SourceMachineID && (authorization.UserID == "" || transfer.InitiatingUserID == authorization.UserID) && (authorization.SessionID == "" || transfer.SessionID == authorization.SessionID) {
 		owned = true
 	}

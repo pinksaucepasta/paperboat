@@ -25,6 +25,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/spf13/cobra"
@@ -357,6 +359,21 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 	}
 }
 
+// A new computer added with a one-time token: noting the replaced machine leaves nothing behind, so the cleanup that
+// follows still sees a computer Paperboat was never installed on (a real Windows 11 PC, 2026-12-22: "pb reset failed
+// with exit code 1" on every try).
+func TestRememberReplacedMachineLeavesANewComputerUntouched(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "state")
+	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(t.TempDir(), "run")))
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
+	if id, err := rememberReplacedMachine(); id != "" || err != nil {
+		t.Fatalf("new computer: got %q, %v", id, err)
+	}
+	if !neverInstalled() {
+		t.Fatalf("%s was created on a computer Paperboat was never installed on", base)
+	}
+}
+
 // pb reset only asks paperboatd: OpReset, nothing deleted by the CLI. A refusal (other account) is returned as the
 // sentence; any other failure is a freshResetCleanupError (the retained-state marker only for state_kept).
 func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
@@ -403,6 +420,33 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 func TestFreshEnrollmentCleanupStartsAStoppedService(t *testing.T) {
 	if reflect.ValueOf(resetAdminDo).Pointer() != reflect.ValueOf(daemoncmd.AdminDoStarting).Pointer() {
 		t.Fatal("the reset does not start a stopped Paperboat service first")
+	}
+}
+
+// A pairing that failed in a container before `pb daemon --foreground` says to run pb reset, which had no service to ask.
+func TestFreshEnrollmentCleanupStartsTheContainerService(t *testing.T) {
+	oldDo, oldStart, oldSystemd, oldNever := resetAdminDo, startContainerSupervisor, hostruntimecmd.NoSystemd, neverInstalled
+	t.Cleanup(func() {
+		resetAdminDo, startContainerSupervisor, hostruntimecmd.NoSystemd, neverInstalled = oldDo, oldStart, oldSystemd, oldNever
+	})
+	started := 0
+	startContainerSupervisor = func(context.Context, string) error { started++; return nil }
+	resetAdminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		if started == 0 {
+			return adminapi.Response{}, adminapi.ErrUnavailable
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	neverInstalled = func() bool { return false }
+	command := &cobra.Command{}
+	command.SetContext(t.Context())
+	hostruntimecmd.NoSystemd = func() bool { return false }
+	if err := runFreshEnrollmentCleanup(command); !errors.Is(err, adminapi.ErrUnavailable) || started != 0 {
+		t.Fatalf("with systemd: err=%v starts=%d", err, started)
+	}
+	hostruntimecmd.NoSystemd = func() bool { return true }
+	if err := runFreshEnrollmentCleanup(command); err != nil || started != 1 {
+		t.Fatalf("container without a running service: err=%v starts=%d", err, started)
 	}
 }
 

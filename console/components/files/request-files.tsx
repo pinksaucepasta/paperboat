@@ -3,20 +3,23 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LockSimpleIcon } from "@phosphor-icons/react"
-import { displayRequestFiles, storedNames, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, liveNamesOf, storedNames, type InboxRequest } from "@/lib/files"
+import { useWorkspace } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 const storedNamesKey = ["stored-names"] as const
 
 /**
- * A request's file name line: the first name and "and N more", or "Encrypted file(s)" with a lock for a stored request.
- * While ENV is unlocked, a stored request this account holds a grant for shows its names; locking drops them.
+ * A request's file name line: the first name and "and N more". Paperboat has only the number of files: the account's own
+ * machine names a live request's, and "Encrypted file(s)" with a lock is a stored one, which names them on the receiving
+ * machine, and here while ENV is unlocked and this account holds a grant; locking drops them.
  */
 export function RequestFileName({ request }: { request: InboxRequest }) {
   const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
   const queryClient = useQueryClient()
-  const sealed = Boolean(request.sealed_manifest) && !request.files?.length
+  const workspace = useWorkspace()
+  const sealed = request.stored
   const names = useQuery({
     // The sender posts the grants before it marks the upload done: a lookup made earlier finds none and must not stick.
     queryKey: [...storedNamesKey, request.request_id, request.manifest_digest, request.stored_uploaded],
@@ -25,10 +28,18 @@ export function RequestFileName({ request }: { request: InboxRequest }) {
     staleTime: Infinity,
     retry: false,
   })
+  const live = useQuery({
+    queryKey: ["live-names", request.request_id],
+    queryFn: () => liveNamesOf(request, workspace!.id),
+    enabled: Boolean(workspace) && Boolean(request.sealed_manifest) && !sealed,
+    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.data ? false : 60_000), // its machine may be back
+    retry: false,
+  })
   useEffect(() => {
     if (!unlocked) queryClient.removeQueries({ queryKey: storedNamesKey })
   }, [unlocked, queryClient])
-  const shown = displayRequestFiles(request, unlocked ? names.data?.[request.request_id] : undefined)
+  const shown = displayRequestFiles(request, (sealed ? unlocked && names.data?.[request.request_id] : live.data) || undefined)
   // A failed name lookup is not the same as a sealed name that is simply not shown: say the names are unavailable.
   const failed = sealed && names.isError
   const { title, more, encrypted } = failed ? { ...shown, title: "File names unavailable", more: 0 } : shown

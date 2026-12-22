@@ -53,7 +53,7 @@ class Containers(unittest.TestCase):
                 self.assertGreater(len(row.box), 10, test_id)
         for test_id in ('G-04', 'G-09', 'G-13', 'G-22', 'G-25', 'G-26', 'G-27', 'G-32', 'G-33', 'G-35', 'G-37', 'G-39', 'G-45',
                         'G-46', 'G-47', 'G-48', 'G-51'):
-            # installer, pb service stop, sshd restarts, systemd units, updater, uninstall, network cuts, docker on the machine, reboot
+            # installer, pb daemon stop, sshd restarts, systemd units, updater, uninstall, network cuts, docker on the machine, reboot
             self.assertEqual(plan.ROWS[test_id].box, '', test_id)
 
     def test_containers_split_the_eligible_rows_off_into_a_box_cell_on_linux_and_web_only(self):

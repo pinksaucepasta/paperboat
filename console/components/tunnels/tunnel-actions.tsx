@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, CopyIcon, PauseIcon, PencilSimpleIcon, PlayIcon, Tr
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { deleteTunnel, hostOf, pauseTunnel, resumeTunnel, type Tunnel } from "@/lib/tunnels"
+import { deleteTunnel, hostOf, isWebAddress, pauseTunnel, resumeTunnel, type Tunnel } from "@/lib/tunnels"
 import { ConfirmAction } from "@/components/list-toolbar"
 import type { Entry } from "@/components/row-menus"
 import { RenameTunnelDialog } from "@/components/tunnels/tunnel-rename"
@@ -34,12 +34,16 @@ export function useTunnelActions(tunnel: Tunnel, { onDeleted }: { onDeleted?: ()
   })
 
   const entries: Entry[] = [
-    {
-      kind: "item",
-      label: "Open",
-      icon: ArrowSquareOutIcon,
-      onSelect: () => window.open(tunnel.stable_endpoint, "_blank", "noopener"),
-    },
+    ...(isWebAddress(tunnel.stable_endpoint)
+      ? [
+          {
+            kind: "item" as const,
+            label: "Open",
+            icon: ArrowSquareOutIcon,
+            onSelect: () => window.open(tunnel.stable_endpoint, "_blank", "noopener"),
+          },
+        ]
+      : []),
     {
       kind: "item",
       label: "Copy address",

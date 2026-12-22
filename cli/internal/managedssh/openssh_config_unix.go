@@ -95,7 +95,7 @@ func openExistingOpenSSHConfigDirectory(home string, ownerUID uint32) (int, func
 	if err := validateOwnedDirectory(directory, ownerUID, true); err != nil {
 		return -1, func() {}, err
 	}
-	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	fd, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return -1, func() {}, err
 	}
@@ -222,11 +222,14 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 
 func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigResult, resultErr error) {
 	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()
-	directoryFD, closeDirectory, err := openSSHConfigDirectory(home, ownerUID)
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
+	if errors.Is(err, unix.ENOENT) {
+		return OpenSSHConfigResult{}, nil
+	}
 	if err != nil {
 		return OpenSSHConfigResult{}, err
 	}
-	defer closeDirectory()
+	defer unix.Close(directoryFD)
 	unlock, err := lockOpenSSHConfig(directoryFD, ownerUID)
 	if err != nil {
 		return OpenSSHConfigResult{}, err
@@ -239,24 +242,24 @@ func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigR
 	if err != nil {
 		return OpenSSHConfigResult{}, err
 	}
+	main, mainMode, mainErr := readForRemoval(directoryFD, "config", ownerUID, maxOpenSSHConfigSize)
 	if !recordSet {
-		main, _, mainErr := readOpenSSHFileAt(directoryFD, "config", ownerUID)
+		// A link or a config others may write to is one install refuses too: nothing of Paperboat is in it.
 		_, ownedSet, ownedErr := readOpenSSHFileAt(directoryFD, "paperboat_config", ownerUID)
-		if mainErr != nil || ownedErr != nil {
-			return OpenSSHConfigResult{}, errors.Join(mainErr, ownedErr)
+		if ownedErr != nil {
+			return OpenSSHConfigResult{}, ownedErr
 		}
 		if ownedSet || bytes.Contains(main, []byte(openSSHIncludeMarker)) || bytes.Contains(main, []byte(openSSHBeginMarker)) {
 			return OpenSSHConfigResult{}, ErrOpenSSHConfigConflict
 		}
 		return OpenSSHConfigResult{}, nil
 	}
-	main, mainSet, err := readOpenSSHFileAt(directoryFD, "config", ownerUID)
-	if err != nil {
-		return OpenSSHConfigResult{}, err
+	if mainErr != nil {
+		return OpenSSHConfigResult{}, errors.Join(ErrOpenSSHConfigConflict, mainErr)
 	}
 	owned, ownedSet, err := readOpenSSHFileAt(directoryFD, "paperboat_config", ownerUID)
 	includeLine := "Include ~/.ssh/paperboat_config # " + openSSHIncludeMarker + "\n"
-	if err != nil || !mainSet || !ownedSet || !validRecordedInclude(record.IncludeChunk, includeLine) ||
+	if err != nil || !ownedSet || !validRecordedInclude(record.IncludeChunk, includeLine) ||
 		record.OwnedHash != hashOpenSSHBytes(owned) {
 		return OpenSSHConfigResult{}, ErrOpenSSHConfigConflict
 	}
@@ -274,6 +277,11 @@ func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigR
 	}
 	if err := applyOpenSSHTransaction(directoryFD, ownerUID, transaction); err != nil {
 		return OpenSSHConfigResult{}, err
+	}
+	if nextMainSet { // written 0600; the user's own mode comes back
+		if err := unix.Fchmodat(directoryFD, "config", mainMode, 0); err != nil {
+			return OpenSSHConfigResult{Changed: true}, err
+		}
 	}
 	return OpenSSHConfigResult{Changed: true}, nil
 }
@@ -372,7 +380,7 @@ func openSSHConfigDirectory(home string, ownerUID uint32) (int, func(), error) {
 	if err := validateOwnedDirectory(directory, ownerUID, true); err != nil {
 		return -1, func() {}, err
 	}
-	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	fd, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return -1, func() {}, err
 	}

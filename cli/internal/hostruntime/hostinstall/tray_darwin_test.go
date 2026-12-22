@@ -46,12 +46,18 @@ func fakeDarwinTray(t *testing.T, payload []byte, console int) *darwinTray {
 	f := &darwinTray{root: root, console: console, failures: map[string]error{}, agentAt: map[string]bool{}}
 	oldApp, oldAgent, oldConsole, oldRun := trayDarwinApp, trayDarwinAgent, trayDarwinConsole, trayRun
 	oldPayload, oldOwner, oldVersion := trayPayload, fileOwner, buildinfo.Version
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
 	t.Cleanup(func() {
 		trayDarwinApp, trayDarwinAgent, trayDarwinConsole, trayRun = oldApp, oldAgent, oldConsole, oldRun
 		trayPayload, fileOwner, buildinfo.Version = oldPayload, oldOwner, oldVersion
 	})
 	trayDarwinApp = filepath.Join(root, "Applications", "Paperboat.app")
 	trayDarwinAgent = filepath.Join(root, "LaunchAgents", trayDarwinLabel+".plist")
+	for _, dir := range []string{filepath.Dir(trayDarwinApp), statedir.RootDir()} { // both are there on a Mac with pb
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	trayDarwinConsole = func() int { return f.console }
 	trayRun = func(_ context.Context, name string, args ...string) error {
 		line := strings.Join(append([]string{name}, args...), " ")
@@ -85,10 +91,12 @@ func (f *darwinTray) files() []string {
 
 func placeFakeTray(t *testing.T) []string {
 	t.Helper()
+	base, run := statedir.Base(), statedir.RunDir()
 	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
 	if err := f.ensure(t); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(statedir.SetBaseForTest(base, run)) // the caller's state decides whether pb was installed before
 	return append(f.files(), trayDarwinApp)
 }
 
@@ -120,7 +128,7 @@ func TestEnsureTrayPlacesTheBundleItsIconAndTheLoginItem(t *testing.T) {
 	wellFormedXML(t, agent)
 	for _, want := range []string{
 		"<key>LSUIElement</key>\n\t<true/>",
-		"<key>CFBundleIdentifier</key>\n\t<string>com.pinksaucepasta.paperboat-menu</string>",
+		"<key>CFBundleIdentifier</key>\n\t<string>paperboat.menubar</string>",
 		"<key>CFBundleExecutable</key>\n\t<string>Paperboat</string>",
 		"<key>CFBundleIconFile</key>\n\t<string>Paperboat</string>",
 		"<key>CFBundlePackageType</key>\n\t<string>APPL</string>",
@@ -135,7 +143,7 @@ func TestEnsureTrayPlacesTheBundleItsIconAndTheLoginItem(t *testing.T) {
 		t.Errorf("Paperboat.icns is not the app icon (%d bytes)", len(icon))
 	}
 	for _, want := range []string{
-		"<key>Label</key>\n\t<string>com.pinksaucepasta.paperboat-menu</string>",
+		"<key>Label</key>\n\t<string>paperboat.menubar</string>",
 		"<string>" + trayDarwinExecutable() + "</string>\n\t\t<string>--login</string>",
 		"<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>",
 		"<key>RunAtLoad</key>\n\t<true/>",
@@ -167,7 +175,7 @@ func TestTrayPlistsEscapeWhatIsNotXML(t *testing.T) {
 
 func TestEnsureTraySealsTheBundleOnlyWhenSomethingChanged(t *testing.T) {
 	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
-	sign := "/usr/bin/codesign --force --sign - " + filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update", "Paperboat.app")
+	sign := "/usr/bin/codesign --force --sign - " + filepath.Join(statedir.RootDir(), "menu-bar", "Paperboat.app")
 	if err := f.ensure(t); err != nil || len(f.commands) != 1 || f.commands[0] != sign {
 		t.Fatalf("first run: %v, commands %q, want exactly %q", err, f.commands, sign)
 	}
@@ -305,7 +313,7 @@ func TestRemoveTrayUnloadsTheLoginItemThenRemovesTheAgentAndTheBundle(t *testing
 	if err := removeTray(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	bootout := "/bin/launchctl bootout gui/501/com.pinksaucepasta.paperboat-menu"
+	bootout := "/bin/launchctl bootout gui/501/paperboat.menubar"
 	if len(f.commands) != 1 || f.commands[0] != bootout {
 		t.Fatalf("commands %q, want only %q", f.commands, bootout)
 	}
@@ -401,6 +409,25 @@ func TestRemoveTrayStopsEveryRunningCopyAndNothingElse(t *testing.T) {
 	}
 }
 
+// Every admin can write to /Applications: nothing but the finished app is ever there while root builds and seals it.
+func TestEnsureTrayBuildsTheAppOutsideApplications(t *testing.T) {
+	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
+	run, sealed := trayRun, false
+	trayRun = func(ctx context.Context, name string, args ...string) error {
+		if name == "/usr/bin/codesign" {
+			sealed = true
+			entries, err := os.ReadDir(filepath.Dir(trayDarwinApp))
+			if bundle := args[len(args)-1]; err != nil || len(entries) != 0 || !strings.HasPrefix(bundle, statedir.RootDir()+"/") {
+				t.Errorf("sealing %s with %v in Applications (%v)", bundle, entries, err)
+			}
+		}
+		return run(ctx, name, args...)
+	}
+	if err := f.ensure(t); err != nil || !sealed || !exists(trayDarwinExecutable()) {
+		t.Fatalf("placing the app: %v, sealed %v", err, sealed)
+	}
+}
+
 // paperboatd runs with umask 077: the bundle's folders and files must still be open to every account, or launchd
 // cannot start the app for the person at the screen (EX_CONFIG, found on a real Mac).
 func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
@@ -419,7 +446,7 @@ func TestEnsureTrayOpensTheBundleToEveryAccountUnderARootUmask(t *testing.T) {
 	if mode := modeOf(t, trayDarwinExecutable()); mode != 0o755 {
 		t.Errorf("executable mode %v, want 0755", mode)
 	}
-	if exists(filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update")) {
+	if exists(filepath.Join(statedir.RootDir(), "menu-bar")) {
 		t.Error("the staging folder was left behind")
 	}
 	if mode := modeOf(t, filepath.Join(contents, "_CodeSignature", "CodeResources")); mode != 0o644 {

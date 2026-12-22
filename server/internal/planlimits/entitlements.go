@@ -40,6 +40,7 @@ var GrantKinds = map[Kind]struct{ Personal, Team bool }{
 	Publications:       {true, true},
 	BrowserTerminals:   {true, true},
 	PublicTCP:          {true, true},
+	PublicUDP:          {true, true},
 	Seats:              {false, true},
 	ViewersPerTerminal: {true, true},
 	SSO:                {false, true},
@@ -256,18 +257,17 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	if err != nil {
 		return nil, err
 	}
+	seats, err := paidSeatsTx(ctx, tx, scope)
+	if err != nil {
+		return nil, err
+	}
 	set := current.Load()
 	out := []LimitRow{}
-	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP} {
+	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
-		if kind == PublicTCP {
-			own, e := ownEdgesTx(ctx, tx, scope)
-			if e != nil {
-				return nil, e
-			}
-			row.Plan, _, err = publicTCPLimitTx(ctx, tx, set.limits.PublicTCP, scope, plan, own)
-			if err != nil {
-				return nil, err
+		if kind == PublicTCP || kind == PublicUDP {
+			if !usage[kind].SelfHosted {
+				row.Plan = publicPortLimit(set.limits, kind, plan, seats)
 			}
 		} else {
 			row.Plan = limitFor(set.limits, kind, plan)

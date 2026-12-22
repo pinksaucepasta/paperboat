@@ -8,7 +8,7 @@ import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
 import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
-  answerMachine,
+  changeTeamMachine,
   assignableRoles,
   cancelInvitation,
   resendInvitation,
@@ -46,7 +46,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { ListSkeleton } from "@/components/skeletons"
+import { ListSkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,7 +59,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
- * managed by the company directory changes role or leaves only through the directory.
+ * managed by the company directory changes role only through the directory, and can always leave.
  */
 function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
   const owner = actor === "owner"
@@ -69,7 +69,7 @@ function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
     roles,
     transfer: owner && !you && !managed,
     remove: !you && !managed && target.role !== "owner" && (owner || (actor === "admin" && target.role !== "admin")),
-    leave: you && actor !== "owner" && !managed,
+    leave: you && actor !== "owner",
   }
 }
 
@@ -276,7 +276,10 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            <Skeleton className="my-1 h-3 w-48" />
+            {/* Members, then seats: two lines on a phone, like the loaded header. */}
+            <Skeleton className="my-1 h-3 w-20" />
+            <span aria-hidden className="max-sm:hidden">·</span>
+            <Skeleton className="my-1 h-3 w-28" />
             <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[role]}</span>
           </p>
@@ -300,7 +303,20 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           />
           <div className="flex flex-col gap-3">
             <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <ListSkeleton rows={4} />
+            <table className="w-full table-fixed text-sm">
+              {membersHead}
+              <tbody className="divide-y divide-divider">
+                <TableRowsSkeleton
+                  rows={4}
+                  columns={[
+                    { bar: "w-32", second: "w-40" },
+                    { bar: "w-16" },
+                    { className: "hidden md:table-cell", bar: "w-20" },
+                    { empty: true },
+                  ]}
+                />
+              </tbody>
+            </table>
           </div>
         </section>
       ) : (
@@ -344,6 +360,26 @@ function Person({ email, name, you }: { email?: string; name?: string; you?: boo
   )
 }
 
+/** The members table's columns, the same while it loads. */
+const membersHead = (
+  <>
+      <colgroup>
+        <col />
+        <col className="w-32 sm:w-36" />
+        <col className="hidden w-36 md:table-column" />
+        <col className="w-12" />
+      </colgroup>
+      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <th>Member</th>
+          <th>Role</th>
+          <th className="hidden md:table-cell">Joined</th>
+          <th aria-label="Actions" />
+        </tr>
+      </thead>
+  </>
+)
+
 function MembersTable({
   team,
   members,
@@ -359,20 +395,7 @@ function MembersTable({
 }) {
   return (
     <table className="w-full table-fixed text-sm">
-      <colgroup>
-        <col />
-        <col className="w-32 sm:w-36" />
-        <col className="hidden w-36 md:table-column" />
-        <col className="w-12" />
-      </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-          <th>Member</th>
-          <th>Role</th>
-          <th className="hidden md:table-cell">Joined</th>
-          <th aria-label="Actions" />
-        </tr>
-      </thead>
+      {membersHead}
       <tbody className="divide-y divide-divider">
         {members.map((member) => (
           <MemberRow
@@ -656,7 +679,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
   const queryClient = useQueryClient()
   const answer = useMutation({
     mutationFn: ({ machineId, action }: { machineId: string; action: "approve" | "decline" | "unshare" }) =>
-      answerMachine(team, machineId, action),
+      changeTeamMachine(team, machineId, action),
     onSuccess: async () => {
       await refresh()
       await queryClient.invalidateQueries({ queryKey: ["machines"] })

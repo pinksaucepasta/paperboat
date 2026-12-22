@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
@@ -253,10 +254,12 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 			capability, consumer = "inspector.v1", "inspector"
 		case BrowserChannelRecording:
 			capability, consumer = recording.Capability, "recording"
+		case BrowserChannelMachine:
+			capability, consumer = machinechannel.Capability, "machine"
 		}
 		authorization, authorizeErr := authorizer.Authorize(request.Context(), protocol.Frame{Capability: capability})
 		bindingID := authorization.BrowserAttachmentID
-		matches := authorization.BrowserTerminal == (channel == BrowserChannelTerminal) && authorization.BrowserInspector == (channel == BrowserChannelInspector) && authorization.BrowserRecording == (channel == BrowserChannelRecording)
+		matches := authorization.BrowserTerminal == (channel == BrowserChannelTerminal) && authorization.BrowserInspector == (channel == BrowserChannelInspector) && authorization.BrowserRecording == (channel == BrowserChannelRecording) && authorization.BrowserMachine == (channel == BrowserChannelMachine)
 		if authorizeErr != nil || bindingID == "" || !matches {
 			authorityUnavailable := reportAuthorizationFailure(request.Context(), authorizeErr)
 			if closer, ok := authorizer.(AuthorizationCloser); ok {
@@ -273,7 +276,7 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 		}
 		// The authorization's revocation ends the flow revoked.
 		revocable := revocableConn{Conn: tlsConnection, revoked: func() bool { return authorization.Revoked != nil && authorization.Revoked.Load() }}
-		plaintext = h.config.Bandwidth.Wrap(revocable, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
+		plaintext = h.config.Bandwidth.Wrap(revocable, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, bandwidth.Edge{})
 	}
 	endAuthorize(nil)
 	diagnostics.ReconnectEvent(traced, "redial_step", "serving", nil)

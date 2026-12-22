@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -57,7 +57,7 @@ type Frame struct {
 }
 
 var allowedTypes = map[string]bool{"hello": true, "welcome": true, "request": true, "response": true, "error": true, "event": true, "cancel": true, "heartbeat": true, "detach": true}
-var capabilityPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{1,63}$`)
+var capabilityPattern = lazyre.New(`^[a-z][a-z0-9_.-]{1,63}$`)
 
 func (f Frame) Validate() error {
 	if !allowedTypes[f.Type] {

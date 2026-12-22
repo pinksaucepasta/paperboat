@@ -27,7 +27,7 @@ func refreshSignedInDaemon(ctx context.Context, cfg *config.Config, newSignIn bo
 	if newSignIn {
 		if err := restartDaemonForNewSignIn(ctx, cfg); err != nil {
 			// The sign-in stands; the old identity stays until the daemon restarts.
-			return fmt.Errorf("signed in, but the running daemon could not restart for the new sign-in; run `pb service restart`: %w", err)
+			return fmt.Errorf("signed in, but the running daemon could not restart for the new sign-in; run `pb daemon restart`: %w", err)
 		}
 	}
 	_, _, err = startLocalDaemonAndWait(ctx, cfg, installDependenciesOf(ctx).installService)
@@ -59,6 +59,15 @@ const renameInventoryRefreshTimeout = 20 * time.Second
 // refreshLocalInventory asks the running daemon to re-read the account's machines, so `pb status`
 // shows a change this command just made. Without a running daemon there is nothing to refresh.
 func refreshLocalInventory(ctx context.Context) error {
+	return askLocalInventory(ctx, (*localapi.Client).RefreshInventory)
+}
+
+// applyLocalWorkspace has the running daemon name local machines after the workspace just saved.
+func applyLocalWorkspace(ctx context.Context) error {
+	return askLocalInventory(ctx, (*localapi.Client).WorkspaceChanged)
+}
+
+func askLocalInventory(ctx context.Context, ask func(*localapi.Client, context.Context) error) error {
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
 		return err
@@ -67,5 +76,5 @@ func refreshLocalInventory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return client.RefreshInventory(ctx)
+	return ask(client, ctx)
 }

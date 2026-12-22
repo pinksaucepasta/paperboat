@@ -181,7 +181,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 		t.Fatalf("accepted edge projection=%+v %v", got, err)
 	}
 	terminal, attachment := "terminal_"+suffix, "attachment_"+suffix
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account) VALUES($1,$2,'usage-terminal','/workspace',$3)`, terminal, machine, a)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'usage-terminal',$3)`, terminal, machine, a)
 	defer func() {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM user_machine_terminal_sessions WHERE id=$1`, terminal)
 	}()
@@ -284,7 +284,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 			mode, hosting    string
 			upload, download int64
 		}{
-			{"direct", "none", 7, 11}, {"edge", "self_hosted", 13, 17}, {"unknown", "unknown", 19, 23},
+			{"direct", "none", 7, 11}, {"edge", "self_hosted", 13, 17}, {"relay", "self_hosted", 19, 23},
 		} {
 			exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end) VALUES($1,$2,'paging','page_200','page_200',$3,'Machine',$4,$5,'','',$6,$7,$8,$9)`, fmt.Sprintf("aggregate_%s_%d", suffix, i), "personal:"+a, machine, path.mode, path.hosting, path.upload, path.download, now, now.Add(30*time.Second))
 		}
@@ -297,7 +297,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 			{Mode: "direct", Hosting: "none", Bytes: Bytes{Upload: 7, Download: 11}},
 			{Mode: "edge", Hosting: "self_hosted", Bytes: Bytes{Upload: 13, Download: 17}},
 			{Mode: "relay", Hosting: "managed", Bytes: Bytes{Upload: 233, Download: 466}},
-			{Mode: "unknown", Hosting: "unknown", Bytes: Bytes{Upload: 19, Download: 23}},
+			{Mode: "relay", Hosting: "self_hosted", Bytes: Bytes{Upload: 19, Download: 23}},
 		}
 		var split Bytes
 		for _, path := range first.Totals.ByPath {
@@ -370,6 +370,11 @@ func TestUsageBounds(t *testing.T) {
 	if err := validateNativeReport(r, now.Add(time.Minute)); err != nil {
 		t.Fatalf("relay unknown node: %v", err)
 	}
+	r.Mode = "unknown"
+	if validateNativeReport(r, now.Add(time.Minute)) == nil {
+		t.Fatal("accepted bytes without a path")
+	}
+	r.Mode = "relay"
 	r.IntervalStart = r.IntervalStart.Add(time.Second)
 	if validateNativeReport(r, now.Add(time.Minute)) == nil {
 		t.Fatal("accepted unbounded interval key")

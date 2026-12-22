@@ -64,10 +64,16 @@ func homeMenu(command *cobra.Command, home *homeData, revealEmail bool, selected
 		email = "hide email"
 	}
 	ctx := command.Context()
+	header, short := homeHeader(command, revealEmail)
+	view := home.snapshot()
+	items := homeRows(ctx, view)
+	if selected == "" && view.known && !view.loaded {
+		selected = items[0].ID // the sessions that arrive above it must not take the cursor
+	}
 	return selector.Options{
 		Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(),
-		Header: homeHeader(command, revealEmail), HeaderActions: map[int]string{0: "toggle-email"},
-		Items: homeRows(ctx, home.snapshot()), Selected: selected, Typed: homeTypedRows,
+		Header: header, ShortHeader: short, HeaderAction: "toggle-email",
+		Items: items, Selected: selected, Typed: homeTypedRows,
 		Refresh: func(refreshCtx context.Context) ([]selector.Item, error) {
 			err := home.refresh(refreshCtx)
 			return homeRows(ctx, home.snapshot()), err
@@ -75,10 +81,10 @@ func homeMenu(command *cobra.Command, home *homeData, revealEmail bool, selected
 		RefreshEvery: homeRefreshEvery, RefreshNow: true,
 		Select: "open", Back: "quit",
 		Keys: []selector.Key{
-			{Key: "tab", Action: "actions", Desc: "actions"},
+			{Key: "tab", Action: "actions", Desc: "actions", Row: true},
 			{Key: "ctrl+s", Action: "share", Desc: "share port"},
 			{Key: "ctrl+t", Action: "send", Desc: "send files"},
-			{Key: "ctrl+f", Action: "pin", Desc: "pin"},
+			{Key: "ctrl+f", Action: "pin", Desc: "pin", Row: true},
 			{Key: "ctrl+r", Action: "refresh", Desc: "refresh"},
 			{Key: "ctrl+e", Action: "toggle-email", Desc: email},
 		},
@@ -180,18 +186,18 @@ func versionDisplay(version string) string {
 	return brandDisplay(version, "") + "\n"
 }
 
-// homeHeader is the one line above home: version, account and workspace.
-func homeHeader(command *cobra.Command, revealEmail bool) string {
+// homeHeader is what stands above home: the boat with version, account and workspace beside it, and the same in one
+// line for a short terminal.
+func homeHeader(command *cobra.Command, revealEmail bool) (header, short string) {
 	saved := signedInAccount(command)
 	account := firstNonEmpty(saved.Email, saved.DisplayName, saved.ID, "Not signed in")
 	if !revealEmail {
 		account = maskEmail(account)
 	}
-	header := "Paperboat " + buildinfo.Version + " · " + account
 	if workspace, err := effectiveWorkspace(command); err == nil && workspace != "" {
-		header += " · " + workspaceDisplayName(workspace)
+		account += " · " + workspaceDisplayName(workspace)
 	}
-	return header
+	return brandDisplay(buildinfo.Version, account), "Paperboat " + buildinfo.Version + " · " + account
 }
 
 func workspaceDisplayName(selector string) string {
@@ -217,7 +223,7 @@ func maskEmail(value string) string {
 }
 
 func brandDisplay(version, account string) string {
-	art := []string{"      ▄█▄", "  ▄▄▝▀▀▀▀▀▘▄▄", "   ▀███████▀"}
+	art := selector.Boat
 	details := []string{"Paperboat", "Version " + version, account}
 	artWidth := 0
 	for _, line := range art {

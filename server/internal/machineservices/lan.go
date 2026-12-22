@@ -224,7 +224,8 @@ func (s *Service) RecordProbe(ctx context.Context, machine string, p wire.ProbeR
 		} else if e != nil {
 			return e
 		}
-		if ports = unionPorts(ports, strings.Join(open, ",")); subnet {
+		ports = unionPorts(ports, strings.Join(open, ","))
+		if ports = unionPorts(ports, wire.UDPPorts(p.OpenUDPPorts)); subnet {
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_subnet_hosts SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE service_id=$1 AND ip=$3::inet`, p.ServiceID, ports, p.Target)
 		} else {
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET ports=nullif($2,''),ports_check_requested_at=NULL WHERE id=$1`, p.ServiceID, ports)

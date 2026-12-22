@@ -127,7 +127,7 @@ func writeMachineProofFailure(w http.ResponseWriter, r *http.Request, err error,
 	if machineProofRejected(err) {
 		if reason := controlplane.ProofRejectionReason(err); reason != "" {
 			// A fixed reason code (no credential or request content) names the check that refused it.
-			serverdiagnostics.LoggerWithRequest(r.Context(), slog.Default()).WarnContext(r.Context(), "machine proof rejected", "reason", reason, "path", r.URL.Path)
+			serverdiagnostics.LoggerWithRequest(r.Context(), slog.Default()).WarnContext(r.Context(), "machine proof rejected", "reason", reason, "route", r.Pattern)
 		}
 		logHTTPRejection(r, http.StatusUnauthorized, rejectedCode, err)
 		writeError(w, r, http.StatusUnauthorized, rejectedCode, rejectedMessage)
@@ -226,6 +226,9 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			status, code, message, causes = http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine or action. Add it to [[reach]] and run pb recipe update.", nil
 			break
 		}
+	}
+	if refusal := phoneRefusal(r, status, code); refusal != "" {
+		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
 	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."

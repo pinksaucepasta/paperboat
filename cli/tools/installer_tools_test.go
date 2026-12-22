@@ -128,6 +128,76 @@ func TestInstallerStopsWhenSshKeygenCannotBeInstalled(t *testing.T) {
 	}
 }
 
+// A container run as an ordinary user can neither install ssh-keygen nor, for a user id without an account, run it:
+// openssl checks the same signature, as strictly.
+func TestInstallerVerifiesWithOpenSSLWhereSshKeygenCannotRun(t *testing.T) {
+	skipOnWindows(t)
+	if out, err := exec.Command("openssl", "version").Output(); err != nil || !strings.HasPrefix(string(out), "OpenSSL 3") {
+		t.Skipf("needs OpenSSL 3: %s %v", out, err)
+	}
+	otherKey := func(t *testing.T, r *fakeRelease) {
+		key := filepath.Join(r.root, "other")
+		if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		_ = os.Remove(r.file("SHA256SUMS.sig"))
+		if out, err := exec.Command("ssh-keygen", "-Y", "sign", "-f", key, "-n", "paperboat-release", r.file("SHA256SUMS")).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	otherNamespace := func(t *testing.T, r *fakeRelease) {
+		_ = os.Remove(r.file("SHA256SUMS.sig"))
+		if out, err := exec.Command("ssh-keygen", "-Y", "sign", "-f", filepath.Join(r.root, "signing-key"), "-n", "file", r.file("SHA256SUMS")).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	changed := func(t *testing.T, r *fakeRelease) {
+		body, _ := os.ReadFile(r.file("SHA256SUMS"))
+		write(t, r.file("SHA256SUMS"), string(body)+"\n", 0o600)
+	}
+	cut := func(t *testing.T, r *fakeRelease) { write(t, r.file("SHA256SUMS.sig"), "", 0o600) }
+	for _, c := range []struct {
+		name   string
+		keygen bool // present, and refusing to run: "No user exists for uid 4711"
+		spoil  func(*testing.T, *fakeRelease)
+	}{
+		{"no ssh-keygen", false, nil}, {"ssh-keygen refuses the user id", true, nil},
+		{"another key", false, otherKey}, {"another namespace", false, otherNamespace}, {"changed sums", true, changed}, {"empty signature", false, cut},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := linuxRelease(t)
+			r.path = limitedTools(t, r, "4711")
+			for _, tool := range []string{"openssl", "tail"} {
+				real, err := exec.LookPath(tool)
+				if err != nil {
+					t.Skip(err)
+				}
+				_ = os.Symlink(real, filepath.Join(r.path, tool))
+			}
+			if c.keygen {
+				write(t, filepath.Join(r.path, "ssh-keygen"), "#!/bin/sh\nexit 255\n", 0o700)
+			}
+			if c.spoil != nil {
+				c.spoil(t, r)
+			}
+			calls := filepath.Join(r.root, "calls")
+			output, err := r.run(t, []string{"--no-setup"}, "SCENARIO=ok", "CALLS="+calls, "CANONICAL="+filepath.Join(r.root, "installed"))
+			if c.spoil == nil {
+				if err != nil {
+					t.Fatalf("a valid release was refused: %v %s", err, output)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(output, "release signature on SHA256SUMS is not valid") {
+				t.Fatalf("want a refusal: %v %s", err, output)
+			}
+			if _, statErr := os.Stat(calls); !os.IsNotExist(statErr) {
+				t.Fatal("pb ran without a verified release")
+			}
+		})
+	}
+}
+
 // Like Tailscale's installer (scripts/installer.sh 399-407): no download tool is an error that says what to install.
 func TestInstallerAsksForCurlWhenItIsMissing(t *testing.T) {
 	skipOnWindows(t)

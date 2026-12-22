@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+import mac_names
 import winhost
 
 
@@ -143,7 +144,7 @@ def main():
                          '--property=MainPID', '--value']
                 result = subprocess.run(query, capture_output=True, text=True, timeout=5)
                 return int(result.stdout.strip() or '0')
-            query = ['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd']
+            query = ['sudo', '-n', 'launchctl', 'print', 'system/' + mac_names.DAEMON]
             result = subprocess.run(query, capture_output=True, text=True, timeout=5)
             match = re.search(r'^\s*pid = (\d+)$', result.stdout, re.MULTILINE)
             return int(match.group(1)) if match else 0
@@ -175,7 +176,7 @@ def main():
                 error.timeline = timeline
                 raise error
         finally:
-            command(pb, 'service', 'start', '--json')
+            command(pb, 'daemon', 'start', '--json')
     elif args.check == 'interrupt-install' and device:
         try:  # Ctrl-C through pb's console while its elevated installer is at work
             # a reinstall hashes and copies ~99 MB before its elevated part starts (120 s+ on a hosted runner)
@@ -238,21 +239,21 @@ def main():
     else:
         try:
             for operation in ['stop', 'start', 'restart']:
-                receipt = command(pb, 'service', operation, '--json')
+                receipt = command(pb, 'daemon', operation, '--json')
                 if receipt.get('completed') is not True:
                     raise RuntimeError('service operation was not acknowledged')
                 expected = 'stopped' if operation == 'stop' else 'running'
                 deadline = time.time() + 30  # online returns before the host child answers ('starting')
-                while (state := command(pb, 'service', 'status', '--json').get('status')) == 'starting' and time.time() < deadline:
+                while (state := command(pb, 'daemon', 'status', '--json').get('status')) == 'starting' and time.time() < deadline:
                     time.sleep(1)
                 if state != expected:
                     raise RuntimeError('service status does not match completed operation')
         finally:
             # Leave the machine online even when an intermediate assertion fails.
-            command(pb, 'service', 'start', '--json')
+            command(pb, 'daemon', 'start', '--json')
     if registration() != before:
         raise RuntimeError('operation changed the protected enrollment')
-    if command(pb, 'service', 'status', '--json').get('status') != 'running':
+    if command(pb, 'daemon', 'status', '--json').get('status') != 'running':
         raise RuntimeError('local daemon was not left running')
     result = {'check': args.check, 'status': 'PASS',
               'seconds': round(time.monotonic() - started, 1),

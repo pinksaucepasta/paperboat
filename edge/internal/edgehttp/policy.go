@@ -105,9 +105,9 @@ type Config struct {
 	AddressAllowed func(host, address string) bool
 	// RequestLimited, when set with FreeRequests, reports a host a Free account owns: its requests meet the Free request rates.
 	RequestLimited func(host string) bool
-	// PreviewSignIn reports a public preview whose owner saved a list of viewers: the edge serves it as a private
-	// one, to signed-in viewers on their browser decision only.
-	PreviewSignIn func(host string) bool
+	// RouteListed reports a public route whose owner saved a list of people (any plan): its page loads sign in, and a
+	// page is withheld from a request that did not (withholdPage). An empty routeID asks for any route of the host.
+	RouteListed func(host, routeID string) bool
 	// NavigationGated reports a public host on the Free plan: a browser page load (pageLoad) needs a browser sign-in
 	// through BrowserAccess, every other request (API, webhook, WebSocket, subresource) passes as public.
 	NavigationGated func(host string) bool
@@ -157,8 +157,11 @@ func New(config Config, next http.Handler) (*Policy, error) {
 	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.PreviewBaseDomain == "" || config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 || config.MaxBodyBytes < 1 {
 		return nil, http.ErrNotSupported
 	}
-	if config.BrowserAccess != nil && config.BrowserAccess.NavigationGated == nil {
-		config.BrowserAccess.NavigationGated = config.NavigationGated
+	if config.BrowserAccess != nil && config.BrowserAccess.NavigationGated == nil && config.NavigationGated != nil {
+		// Its refusals name the Free plan, which is not why a listed link asks for a sign-in.
+		config.BrowserAccess.NavigationGated = func(host string) bool {
+			return config.NavigationGated(host) && (config.RouteListed == nil || !config.RouteListed(host, ""))
+		}
 	}
 	trusted := make([]net.IPNet, 0, len(config.TrustedProxies))
 	for _, network := range config.TrustedProxies {
@@ -213,6 +216,9 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 			return originFailure(code)
 		}
 		if request != nil {
+			if err := withheldPage(config.RouteListed, request, response); err != nil {
+				return err
+			}
 			// the route's response-header rules; the edge's own headers are set after, in ModifyResponse
 			if match, ok := RouteMatchFromContext(request.Context()); ok && match.Rule.RewriteRules != nil && match.Rule.Kind == route.TunnelHTTPSWSS {
 				tunnelrouterules.ApplyHeaders(response.Header, match.Rule.RewriteRules.ResponseHeaders)
@@ -324,21 +330,16 @@ func setStrictEdgeHeaders(header http.Header) {
 }
 
 // appResponseHeaders applies the edge's headers to an app's response. A gated (team or private) route
-// keeps the strict set: framing or leaking its URL would expose the edge's session. A public route
-// keeps the app's own framing and referrer choices (Grafana panels, embedded docs) and gets the
-// strict ones only where it set none. Previews are never indexed; a tunnel on a real domain is the
-// owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
+// may not be framed, and other sites learn only its origin, never its path. Not no-referrer: a browser
+// then posts the app's own forms with "Origin: null", which Django and Rails refuse. A public route's
+// framing and referrer are the app's choice, as with cloudflared and ngrok. Previews are never indexed; a tunnel on a real
+// domain is the owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
 func appResponseHeaders(header http.Header, gated, preview bool) {
 	header.Del("Alt-Svc")
 	if gated {
 		setStrictEdgeHeaders(header)
+		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		return
-	}
-	if header.Get("Referrer-Policy") == "" {
-		header.Set("Referrer-Policy", "no-referrer")
-	}
-	if header.Get("X-Frame-Options") == "" && !strings.Contains(strings.ToLower(strings.Join(header.Values("Content-Security-Policy"), ";")), "frame-ancestors") {
-		header.Set("X-Frame-Options", "DENY")
 	}
 	if preview {
 		header.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
@@ -425,6 +426,11 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			status, message := failure.page()
 			writer.Header().Set("X-Paperboat-Error", "origin_"+string(failure))
 			writeErrorPage(writer, status, message)
+			return
+		}
+		var withheld pageWithheld
+		if errors.As(err, &withheld) {
+			writeErrorPage(writer, int(withheld), listedSignInMessage)
 			return
 		}
 		if errors.Is(err, errOriginRedirectLoop) {
@@ -762,7 +768,8 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	acquiredRoute:
 		defer lease.Close()
 		host, expectedKind, ok = matched.Host, string(matched.Rule.Kind), true
-		if expectedKind == string(route.TunnelHTTPSWSS) && (matched.Rule.MatchType == route.MatchManagedExact || strings.HasSuffix(host, "."+strings.ToLower(p.config.TunnelBaseDomain))) && !route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) {
+		if expectedKind == string(route.TunnelHTTPSWSS) && (matched.Rule.MatchType == route.MatchManagedExact || strings.HasSuffix(host, "."+strings.ToLower(p.config.TunnelBaseDomain))) &&
+			!route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) && !route.ValidManagedTunnelHostname(host, p.config.PreviewBaseDomain) { // a preview made permanent keeps its name
 			writeErrorPage(w, http.StatusNotFound, "")
 			return
 		}
@@ -813,15 +820,6 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del("X-Paperboat-Private-Carrier")
 	r.Header.Del("X-Paperboat-Private-Connection")
 	browserAuthorized := false
-	if expectedKind == dataCarrierPreviewRouteKind && matched.Rule.AccessMode == "public" && p.config.PreviewSignIn != nil && p.config.PreviewSignIn(host) {
-		// The match is this request's copy: the carrier route stays public, and the transport accepts the browser
-		// decision on it only when the decision is restricted (previewSignInDecision).
-		if p.config.BrowserAccess == nil {
-			answerInternalFailure(w, r, p.config.OnFailure, "browser_access", "", errors.New("the preview needs sign-in and browser access is off"))
-			return
-		}
-		matched.Rule.AccessMode = "private"
-	}
 	if (matched.Rule.AccessMode == "private" || matched.Rule.AccessMode == "team") && p.config.BrowserAccess != nil && !privateAuthorized {
 		var finish func()
 		r, finish, browserAuthorized = p.config.BrowserAccess.authorize(w, r, matched)
@@ -835,22 +833,28 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	navigationGated := false
-	if matched.Rule.AccessMode == "public" && !privateAuthorized && isAppRouteKind(expectedKind) && p.config.NavigationGated != nil && p.config.NavigationGated(host) && pageLoad(r) {
-		// Free plan: a page load signs in like a private route; the request then still rides the route's public
+	openApp := matched.Rule.AccessMode == "public" && !privateAuthorized && isAppRouteKind(expectedKind)
+	listed := openApp && p.config.RouteListed != nil && p.config.RouteListed(host, ruleRouteID(matched.Rule))
+	if openApp && (listed || p.config.NavigationGated != nil && p.config.NavigationGated(host)) && pageLoad(r) {
+		message := freeSignInMessage
+		if listed {
+			message = listedSignInMessage
+		}
+		// Free plan, or a link whose owner chose the people: a page load signs in like a private route; the request then still rides the route's public
 		// ingress decision (the sign-in is only a gate).
 		if p.config.BrowserAccess == nil {
-			writeErrorPage(w, http.StatusUnauthorized, freeSignInMessage)
+			writeErrorPage(w, http.StatusUnauthorized, message)
 			return
 		}
 		if _, hasCookie := browserCookie(r, browserEdgeCookie); !hasCookie && len(r.Header.Values("Paperboat-Access-Token")) == 0 && !browserNavigation(r) {
-			writeErrorPage(w, http.StatusUnauthorized, freeSignInMessage)
+			writeErrorPage(w, http.StatusUnauthorized, message)
 			return
 		}
 		gated := matched
 		gated.Rule.AccessMode = "private"
 		var finish func()
 		var ok bool
-		r, finish, ok = p.config.BrowserAccess.authorize(w, r.WithContext(context.WithValue(r.Context(), navigationGateKey{}, true)), gated)
+		r, finish, ok = p.config.BrowserAccess.authorize(w, r, gated)
 		if !ok {
 			return
 		}
@@ -864,6 +868,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			assertion = decision.VisitorAssertion
 		}
 		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), browserDecisionKey{}, nil), gateVisitorAssertionKey{}, assertion))
+	} else if listed {
+		r = r.WithContext(context.WithValue(r.Context(), withholdPageKey{}, p.signedInCheck(r, matched)))
+	} else if openApp && p.config.RouteListed != nil {
+		r = r.WithContext(context.WithValue(r.Context(), openAppKey{}, true))
 	}
 	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && (expectedKind == dataCarrierPreviewPrivateRouteKind || expectedKind == string(route.TunnelHTTPSWSS))
 	if privateRoute {
@@ -1035,8 +1043,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancelCause := context.WithCancelCause(r.Context())
 		cancel := func() { cancelCause(errHelperAccessRevoked) }
 		defer cancel()
-		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=path-class-presence-only
-		slog.InfoContext(ctx, "runtime_helper_access", "path", r.URL.Path, "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
+		// The path would name one file, terminal or transfer; the class says what kind of access it is.
+		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=credential-class-presence-only
+		slog.InfoContext(ctx, "runtime_helper_access", "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
 		// The edge accounts no helper stream: what a CLI or host carries (exec, ssh, terminal,
 		// file transfer, inbox, private access) is reported natively by the host runtime, which
 		// also meters it when it rides this edge. Only console browser terminals, which have no
@@ -1129,24 +1138,24 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 }
 
 func helperAccessPath(path string) bool {
-	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
-		path == "/v1/inbox-files" || strings.HasPrefix(path, "/v1/inbox-files/")
+	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
+		strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
-// credentialAllowsHelperPath keeps each credential class on its own capability path; the Inbox paths
-// also depend on the method (list and read are GETs, delete is a DELETE, holding a file for an app is a POST).
+// credentialAllowsHelperPath keeps each credential class on its own capability path. Of a machine's Inbox the control
+// plane may only have a file held for an app (POST) and ask for one file's size (HEAD): no name and no content passes.
 func credentialAllowsHelperPath(class, method, path string) bool {
 	switch {
-	case path == "/v1/inbox-files":
-		return class == "inbox_list" && method == http.MethodGet
 	case strings.HasPrefix(path, "/v1/inbox-files/"):
-		return class == "inbox_read" && method == http.MethodGet || class == "inbox_delete" && method == http.MethodDelete || class == "inbox_hold" && method == http.MethodPost
+		return class == "inbox_size" && method == http.MethodHead || class == "inbox_hold" && method == http.MethodPost
 	case path == "/v1/runtime":
 		return class == "terminal_operation"
 	case path == "/v1/browser-terminal":
 		return class == "browser_terminal_operation"
 	case path == "/v1/preview-launches":
 		return class == "preview_launch"
+	case path == "/v1/tunnel-creates":
+		return class == "tunnel_create" && method == http.MethodPost
 	case path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/"):
 		return class == "file_transfer"
 	default:

@@ -40,16 +40,9 @@ type AuthenticatedMachineSource struct {
 	SSHLocalCode    string
 	HTTPClient      *http.Client
 	SourceMachineID string
-	// AutoApprovePeerEnrollments is invoked after the authenticated machine
-	// list is loaded. Production wires this to the account-root signer so a
-	// one-shot enrollment never requires a separate trust-approval command.
-	AutoApprovePeerEnrollments func(context.Context, *api.Client, []api.UserMachine) error
-	// ReportPeerApprovalSignerUnavailable observes the one non-fatal approval
-	// condition without making ordinary machine inventory unavailable.
-	ReportPeerApprovalSignerUnavailable func(PeerApprovalSignerUnavailableError)
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
-	// on a computer without the app.
-	Account func(context.Context) (*localapi.AccountStatus, error)
+	// on a computer without the app. It asks the server only for the Team Inbox counts, when readInbox says so.
+	Account func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error)
 }
 
 func (s *AuthenticatedMachineSource) SetManagedSSHReadiness(ready bool, code string) {
@@ -150,8 +143,9 @@ func (s AuthenticatedMachineSource) IssuePeerStream(ctx context.Context, request
 	return request, nil
 }
 
+const maximumCompletionItems = 1024
+
 func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, machines []api.UserMachine) ([]localapi.CompletionItem, error) {
-	const maximumCompletionItems = 1024
 	if strings.TrimSpace(s.ServerURL) == "" || s.Auth == nil {
 		return nil, ErrInvalidInventoryConfig
 	}
@@ -160,31 +154,20 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 		return nil, err
 	}
 	client := api.New(s.ServerURL, credential, s.HTTPClient)
-	items := make([]localapi.CompletionItem, 0, len(machines)*3)
-	for _, machine := range machines {
-		description := completionDescription(machine.Alias, machine.State)
-		if machine.Alias != "" {
-			items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
-		}
-		items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
-		if machine.Capabilities.FileReceive.Configured && !machine.PolicyOff("files") && machine.State != "revoked" && machine.State != "deleted" {
-			if machine.Alias != "" {
-				items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
-			}
-			items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
-		}
-	}
+	items := machineCompletionItems(machines)
 	// Machine names complete even when the preview or session lists cannot be read: those lists are
 	// only added to them. The failure is still returned for the refresh to report.
+	var previews []localapi.CompletionItem
 	var partial error
-	previews, err := previewCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
-	if err != nil {
-		partial = err
-	}
-	items = append(items, previews...)
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		previews, partial = previewCompletionItems(ctx, client, machines, maximumCompletionItems-len(items))
+	})
 	// One catalog page for the caller's own sessions on every machine, stored rows only: listing
 	// each machine separately cost N requests per daemon per refresh (O(N²) across an account).
-	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "live": {"false"}, "closed": {"false"}})
+	sessions, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "closed": {"false"}})
+	wait.Wait()
+	items = append(items, previews...)
 	if err != nil {
 		partial = errors.Join(partial, inventorySourceFailure("completion_list", err))
 	}
@@ -203,6 +186,29 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 			items = append(items, localapi.CompletionItem{Kind: "session", Value: session.Name, Description: description, EnvironmentID: environment})
 		}
 	}
+	return boundedCompletionItems(items), partial
+}
+
+// machineCompletionItems are the names the machine list alone gives.
+func machineCompletionItems(machines []api.UserMachine) []localapi.CompletionItem {
+	items := make([]localapi.CompletionItem, 0, len(machines)*3)
+	for _, machine := range machines {
+		description := completionDescription(machine.Alias, machine.State)
+		if machine.Alias != "" {
+			items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
+		}
+		items = append(items, localapi.CompletionItem{Kind: "machine", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
+		if machine.Capabilities.FileReceive.Configured && !machine.PolicyOff("files") && machine.State != "revoked" && machine.State != "deleted" {
+			if machine.Alias != "" {
+				items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.Alias, Description: description, EnvironmentID: machine.EnvironmentID})
+			}
+			items = append(items, localapi.CompletionItem{Kind: "transfer_target", Value: machine.ID, Description: description, EnvironmentID: machine.EnvironmentID})
+		}
+	}
+	return items
+}
+
+func boundedCompletionItems(items []localapi.CompletionItem) []localapi.CompletionItem {
 	sort.Slice(items, func(left, right int) bool {
 		if items[left].Kind != items[right].Kind {
 			return items[left].Kind < items[right].Kind
@@ -215,7 +221,7 @@ func (s AuthenticatedMachineSource) ListCompletionItems(ctx context.Context, mac
 	if len(items) > maximumCompletionItems {
 		items = items[:maximumCompletionItems]
 	}
-	return items, partial
+	return items
 }
 
 func completionDescription(values ...string) string {
@@ -266,52 +272,20 @@ func (s AuthenticatedMachineSource) ListUserMachines(ctx context.Context) ([]api
 	if err != nil {
 		return nil, inventorySourceFailure("machine_list", err)
 	}
-	if s.AutoApprovePeerEnrollments != nil {
-		if err := s.AutoApprovePeerEnrollments(ctx, client, machines); err != nil {
-			var unavailable *PeerApprovalSignerUnavailableError
-			if !errors.As(err, &unavailable) {
-				return nil, inventorySourceFailure("peer_approval", err)
-			}
-			if s.ReportPeerApprovalSignerUnavailable != nil {
-				s.ReportPeerApprovalSignerUnavailable(*unavailable)
-			}
-		}
-	}
 	for index := range machines {
 		if err := managedssh.ValidateAlias(machines[index].Alias); err != nil {
 			return nil, inventorySourceFailure("machine_alias", err)
 		}
-		machines[index].SSHLocalReady = s.SSHLocalReady
-		machines[index].SSHLocalCode = s.SSHLocalCode
 	}
+	s.StampLocal(machines)
 	return applyListedSSH(machines), nil
 }
 
-// RateLimitedPeerApprovalReporter bounds repeated diagnostics from inventory
-// refreshes. The returned closure is concurrency-safe and reports immediately,
-// then at most once per interval.
-func RateLimitedPeerApprovalReporter(clock func() time.Time, interval time.Duration, report func(PeerApprovalSignerUnavailableError)) func(PeerApprovalSignerUnavailableError) {
-	if clock == nil {
-		clock = time.Now
-	}
-	if interval <= 0 {
-		interval = time.Minute
-	}
-	var mu sync.Mutex
-	var last time.Time
-	return func(issue PeerApprovalSignerUnavailableError) {
-		if report == nil {
-			return
-		}
-		now := clock()
-		mu.Lock()
-		if !last.IsZero() && now.Sub(last) < interval {
-			mu.Unlock()
-			return
-		}
-		last = now
-		mu.Unlock()
-		report(issue)
+// StampLocal sets this computer's managed SSH state on machines.
+func (s AuthenticatedMachineSource) StampLocal(machines []api.UserMachine) {
+	for index := range machines {
+		machines[index].SSHLocalReady = s.SSHLocalReady
+		machines[index].SSHLocalCode = s.SSHLocalCode
 	}
 }
 

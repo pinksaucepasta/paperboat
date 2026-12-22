@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,6 +28,7 @@ type DaemonConfig struct {
 	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
 	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
+	ServerRelay      http.Handler // localapi.ServerConfig.ServerRelay
 	Paths            localapi.Paths
 	Source           MachineSource
 	OwnerUID         int
@@ -55,14 +57,18 @@ type DaemonConfig struct {
 	WarmPeerMetadata        func(context.Context, []api.UserMachine) error
 	IssuePeerStream         func(context.Context, localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error)
 	FileTransfers           localapi.FileTransferBroker
-	ReconcileMachines       func(context.Context, []api.UserMachine) error
-	OnMachines              func(context.Context, []api.UserMachine)
+	ReconcileMachines       func(context.Context, []api.UserMachine, Reads) error
+	// ApplyWorkspace names local machines after a just saved workspace (see InventoryConfig.ApplyWorkspace).
+	ApplyWorkspace func(context.Context) bool
+	OnMachines     func(context.Context, []api.UserMachine)
 	// SharedSSHMachines are machines teams shared for managed SSH, added to the OpenSSH aliases only.
 	SharedSSHMachines func() []api.UserMachine
 	// InventoryEvents wakes the machine inventory refresh when the server reports a change.
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
+	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).
 	LocalAccessChanged <-chan struct{}
 	// Steps is the daemon's step tracker: start steps and background loops that are failing show in the
@@ -139,7 +145,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		return err
 	}
 	diagnosticAPI := &diagnosticService{recorder: recorder, snapshots: store, stateRoot: config.Paths.StateRoot, ownerUID: config.OwnerUID, clock: diagnosticClock, peer: config.PeerDiagnostics}
-	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
+	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, InboxEvents: config.InboxEvents, WarmPeers: peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata), Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
 		if config.OnMachines != nil {
 			config.OnMachines(refreshCtx, machines)
 		}
@@ -154,22 +160,12 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 			publishSSHNames(store, managedSSH.names())
 			cancelSSH()
 		}
-		if config.WarmPeerMetadata != nil {
-			warmTimeout := config.RequestTimeout
-			if warmTimeout <= 0 {
-				warmTimeout = defaultRequestTimeout
-			}
-			warmCtx, cancelWarm := context.WithTimeout(refreshCtx, warmTimeout)
-			warmErr := config.WarmPeerMetadata(warmCtx, machines)
-			cancelWarm()
-			observePeerMetadata(warmErr)
-		}
 	}})
 	if err != nil {
 		return err
 	}
 	if managedSSH != nil {
-		managedSSH.onStarted = inventory.RequestRefresh
+		managedSSH.onStarted = inventory.LocalChange
 	}
 	observations, err := NewObservationStore(ObservationConfig{Store: store, OwnerUID: config.OwnerUID, Clock: config.Clock})
 	if err != nil {
@@ -186,6 +182,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 	defer func() { runErr = daemonCleanupFailure(runErr, vaultCustody.Close()) }()
 	server, err := localapi.NewServer(localapi.ServerConfig{
 		MachineEvents: config.MachineEvents,
+		ServerRelay:   config.ServerRelay,
 		RecordCause: func(operation, supportReference string, causeErr error) {
 			_ = causetext.Record(filepath.Join(config.Paths.StateRoot, "diagnostics"), "last-daemon-failure.txt", operation, supportReference, causeErr)
 		},

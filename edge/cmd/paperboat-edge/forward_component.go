@@ -103,7 +103,7 @@ func newForwardComponent(spec forwardSpec) (*forwardComponent, error) {
 	sources := forwardSources{client: spec.client, nodeID: spec.nodeID, epoch: spec.epoch}
 	mesh, err := forward.New(forward.Config{
 		NodeID: spec.nodeID, Certificate: spec.certificate,
-		Peers: sources, Holders: sources, Held: spec.held, Injector: spec.public, TCPInjector: spec.public,
+		Peers: sources, Holders: sources, Held: spec.held, Injector: spec.public, TCPInjector: spec.public, UDPInjector: spec.public,
 		DialTimeout: d.ForwardDial(), OpenTimeout: d.ForwardOpen(), PeerInterval: d.ForwardPeers(), MaxPeerStale: d.ForwardPeerStale(), SeedInterval: d.ForwardSeed(), MaxStreamsPerPeer: d.ForwardMaxStreams(),
 		OnFailure: func(stage string, err error) { spec.reporter.ObserveFailure(context.Background(), stage, err) },
 		OnOutcome: func(outcome string) {

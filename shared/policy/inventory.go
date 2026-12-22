@@ -2,12 +2,12 @@ package policy
 
 import (
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Inventory is what a policy is compiled against: the workspace's current members, machines,
@@ -54,6 +54,8 @@ type Resource struct {
 	Name      string
 	MachineID string
 	Owner     string
+	// MadeFrom is the ID of the preview a tunnel was made permanent from: rules that name that preview apply to the tunnel.
+	MadeFrom string
 }
 
 // Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
@@ -136,7 +138,7 @@ type Limits struct {
 	MaxTests          int
 }
 
-var nameExpression = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var nameExpression = lazyre.New(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // ValidName reports whether s is a valid tag or group name (the part after the prefix):
 // lowercase letters, digits, '.', '_' and '-', up to 63 characters.
@@ -159,13 +161,14 @@ type index struct {
 	resourceIDs  map[string]Resource  // "preview:<id>"
 	byMachineSvc map[string][]Service // services by machine ID
 	serviceIDs   map[string]Service
+	permanent    map[Target]Target  // the tunnel each preview made permanent became
 	gone         map[string]Service // unpublished services a deny still names, by "<machine>/<goneName>"
 }
 
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
-		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}}
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}, permanent: map[Target]Target{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -186,6 +189,9 @@ func newIndex(inv Inventory) *index {
 		}
 		x.resources[r.Kind+":"+name] = r
 		x.resourceIDs[r.Kind+":"+r.ID] = r
+		if r.MadeFrom != "" {
+			x.permanent[Target{Kind: "preview", ID: r.MadeFrom}] = Target{Kind: r.Kind, ID: r.ID}
+		}
 	}
 	for _, s := range inv.Services {
 		x.byMachineSvc[s.MachineID] = append(x.byMachineSvc[s.MachineID], s)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 // Data-carrier limits bound the number of streams which can hold a connection permit and the number of stream
@@ -265,6 +266,8 @@ const (
 	ClosePoolDialFailed DataCarrierCloseReason = "pool_dial_failed"
 	// CloseLocal: closed by the caller without a more specific reason.
 	CloseLocal DataCarrierCloseReason = "local_close"
+	// CloseReplacedByQUIC: a QUIC carrier serves its slot and its last stream ended.
+	CloseReplacedByQUIC DataCarrierCloseReason = "replaced_by_quic"
 )
 
 // DataCarrier owns one transport-native session and its bounded stream
@@ -287,6 +290,10 @@ type DataCarrier struct {
 	reason    DataCarrierCloseReason
 	// peer is where the pool dialed this carrier; only the lifecycle log reads it.
 	peer atomic.Pointer[carrierPeer]
+	// datagrams is set by the pool before the carrier's first stream is handed out; nil on a TCP carrier.
+	datagrams *udpflow.Mux
+	// wantsDatagrams: a UDP route uses this carrier, and preferDatagrams looks for a better one.
+	wantsDatagrams atomic.Bool
 }
 
 type dataCarrierAcceptResult struct {

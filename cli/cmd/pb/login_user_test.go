@@ -18,7 +18,7 @@ func TestAdminCommandsStayRoot(t *testing.T) {
 		{[]string{"uninstall"}, true},
 		{[]string{"update"}, true},
 		{[]string{"daemon"}, true},
-		{[]string{"service", "start"}, true},
+		{[]string{"daemon", "start"}, true},
 		{[]string{"pair", "pbr_abc"}, true},
 		{[]string{"pair"}, false},
 		{[]string{"auth", "status"}, false},
@@ -93,7 +93,7 @@ func TestSudoBeforeInstallIsRefused(t *testing.T) {
 func TestSudoBeforeInstallKeepsAdminCommands(t *testing.T) {
 	notInstalledRoot(t)
 	for _, args := range [][]string{
-		{"install"}, {"uninstall"}, {"doctor"}, {"service", "start"}, {"reset"}, {"set", "--user", "bob"}, {"pair", "pbr_abc"}, {"--version"},
+		{"install"}, {"uninstall"}, {"doctor"}, {"daemon", "start"}, {"reset"}, {"set", "--user", "bob"}, {"pair", "pbr_abc"}, {"--version"},
 	} {
 		if err := becomeLoginUserUnlessAdmin(args); err != nil {
 			t.Errorf("sudo pb %v before install: %v", args, err)

@@ -389,8 +389,8 @@ func TestWhoCanAndWhatCan(t *testing.T) {
 		t.Fatalf("got %q", who)
 	}
 	what := c.WhatCan("cy")
-	if len(what) != 2 || what[0].Reason != "owner" || what[0].Action != ActionInspect {
-		t.Fatalf("cy owns web1, so inspect/replay on it only: %+v", what)
+	if len(what) != 3 || what[0].Reason != "owner" || what[0].Action != ActionInspect || what[2].Target != "service:web1/lan" {
+		t.Fatalf("cy owns web1 and published its lan, so inspect/replay and that service only: %+v", what)
 	}
 }
 
@@ -560,5 +560,71 @@ func TestScopedAPITokenNarrowsItsCreator(t *testing.T) {
 	}
 	if errs := untagged.ValidateTokenScope(inv.Tokens[0].Scope); len(errs) != 1 || errs[0].Code != "unknown_tag" {
 		t.Fatalf("creating a token with an unknown tag is refused: %v", errs)
+	}
+}
+
+// A workspace that sets nothing gets public; each kind is set on its own.
+func TestDefaultAccess(t *testing.T) {
+	for src, want := range map[string]DefaultAccess{
+		`{}`: {Previews: AccessPublic, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "private"}}`:                    {Previews: AccessPrivate, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "team", "tunnels": "private"}}`: {Previews: AccessTeam, Tunnels: AccessPrivate},
+	} {
+		d, errs := Parse([]byte(src))
+		if len(errs) > 0 || d.Defaults() != want {
+			t.Errorf("%s: %+v %v, want %+v", src, d.Defaults(), errs, want)
+		}
+	}
+}
+
+// The rules that name a preview apply to the tunnel it was made permanent as, a deny over a broader allow above all.
+func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
+	inv := team()
+	inv.Resources = append(inv.Resources, Resource{Kind: "tunnel", ID: "tn-1", Name: "api", MachineID: "m-web1", Owner: "cy", MadeFrom: "pv-1"},
+		Resource{Kind: "tunnel", ID: "tn-2", Name: "other", MachineID: "m-web1", Owner: "cy"})
+	allow := `{"src": ["user:bo@example.test"], "dst": ["%s"], "allow": ["inspect", "replay"]}`
+	deny := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect", "replay"]}`
+	for _, action := range []string{"inspect", "replay"} {
+		for _, broad := range []string{"machine:*", "machine:web1", "tunnel:api"} {
+			c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", broad, 1)+`, `+deny+`]}`, inv)
+			if c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed {
+				t.Errorf("%s over %s: the deny on the preview is lost on its tunnel", action, broad)
+			}
+			if broad != "tunnel:api" && !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
+				t.Errorf("%s over %s: the deny reached another tunnel", action, broad)
+			}
+		}
+		c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", "preview:p1", 1)+`]}`, inv)
+		if !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed || c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
+			t.Errorf("%s: an allow on the preview applies to its tunnel and to no other", action)
+		}
+	}
+	// What is shown to a person names the tunnel, whichever of the two names the rule has, and never the old preview.
+	onTunnel := `{"src": ["user:bo@example.test"], "dst": ["tunnel:api"], "allow": ["inspect"]}`
+	onPreview := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]}`
+	denied := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect"]}`
+	none := mustCompile(t, `{"rules": []}`, inv)
+	inspects := func(c Compiled) (out []string) {
+		for _, a := range c.WhatCan("bo") {
+			if a.Action == "inspect" {
+				out = append(out, a.Target)
+			}
+		}
+		return out
+	}
+	for _, allow := range []string{onTunnel, onPreview, onTunnel + "," + onPreview} {
+		c := mustCompile(t, `{"rules": [`+allow+`]}`, inv)
+		if what := inspects(c); !slices.Equal(what, []string{"tunnel:api"}) {
+			t.Errorf("%s: what bo can do = %+v", allow, what)
+		}
+		closed := mustCompile(t, `{"rules": [`+allow+`,`+denied+`]}`, inv)
+		if what := inspects(closed); len(what) != 0 {
+			t.Errorf("%s: denied, but shown as allowed: %+v", allow, what)
+		}
+		for _, after := range []Compiled{none, closed} {
+			if got := Changes(c, after); len(got) != 1 || got[0].Change != "lost" || got[0].Target != "tunnel:api" {
+				t.Errorf("%s: the change to confirm = %+v", allow, got)
+			}
+		}
 	}
 }

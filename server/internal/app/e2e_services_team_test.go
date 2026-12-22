@@ -152,12 +152,13 @@ func TestE2ETeamServices(t *testing.T) {
 		{"ssh to another service's name", "web on e2e-print", ssh + print.FQDN + " 'echo web on $(hostname)'"},
 		{"a host of the subnet", "web on e2e-print", ssh + lanPrint + "." + publisher + "." + domain + " 'echo web on $(hostname)'"},
 		{"the exit node", "exit-42", team + "exit use " + publisher + " && echo exit-$((6*7)); s=$?; " + team + "exit off >/dev/null; exit $s"},
-		{"the machine in the machine list", publisher, team + "machine list"},
 		{"another service in the list", "print", team + "service ls"},
 	} {
 		works(owner, c.what, c.want, c.command)
 		refused(c.what, c.want, c.command)
 	}
+	// The rule shows the member the machine's name and what they may use there (14164cad6a).
+	works(member, "the machine in the list, with only its service", "services nas", team+"machine list")
 	for what, command := range open { // all of it still open, so none of the refusals was a broken connection
 		works(member, what+" after the refusals", "web on e2e-nas", command)
 	}

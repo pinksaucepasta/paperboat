@@ -1,6 +1,10 @@
 package main
 
-import "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+import (
+	"slices"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+)
 
 // launchWarning is the typed form of a launch notice in JSON output.
 type launchWarning struct {
@@ -9,11 +13,14 @@ type launchWarning struct {
 }
 
 const (
-	environmentPendingMessage       = "Paperboat ENV not applied: ENV needs Paperboat online or an unlocked vault; delivery to this machine is pending. The command ran without your managed values; run `pb env unlock` on any of your devices, or run it again once `pb status` shows Paperboat is reachable."
+	environmentPendingMessage       = "Paperboat ENV not applied: ENV needs Paperboat online or an unlocked vault; delivery to this machine is pending. The command ran without your managed values; run `pb env unlock` on any of your machines, or run it again once `pb status` shows Paperboat is reachable."
 	environmentOfflineMessage       = "Paperboat ENV not applied: ENV needs Paperboat online. The command ran without your managed values; run it again once `pb status` shows Paperboat is reachable."
+	environmentHeldMessage          = "Paperboat did not answer; using the last known ENV."
 	environmentUndeliverableMessage = "Paperboat ENV not applied: delivery to this machine failed. The command ran without your managed values; run `pb env host show` to see its delivery state."
 )
 
+// launchWarnings are the notices of a launch that ran without its managed ENV; one that ran with the last known ENV is
+// told to a person only (launchWarningLine).
 func launchWarnings(codes []string) []launchWarning {
 	var out []launchWarning
 	for _, code := range codes {
@@ -33,6 +40,9 @@ func launchWarnings(codes []string) []launchWarning {
 func launchWarningLine(codes []string) string {
 	for _, warning := range launchWarnings(codes) {
 		return warning.Message
+	}
+	if slices.Contains(codes, envinject.LaunchNoticeHeld) {
+		return environmentHeldMessage
 	}
 	return ""
 }

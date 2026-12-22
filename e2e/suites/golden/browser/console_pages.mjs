@@ -10,8 +10,8 @@ import { drive, scrub } from "./lib.mjs"
 import { atSignIn, settled } from "./pages.mjs"
 
 export const NAV_HREFS = [
-  "/", "/terminals", "/previews", "/tunnels", "/files", "/recipes", "/environment", "/config", "/network",
-  "/usage", "/logs", "/team", "/access", "/settings/api-tokens", "/billing",
+  "/", "/terminals", "/tunnels", "/files", "/recipes", "/environment", "/config", "/network",
+  "/usage", "/logs", "/team", "/access", "/settings/agents", "/billing",
 ]
 
 const ERROR_BOUNDARY = /Something went wrong/

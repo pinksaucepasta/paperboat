@@ -45,7 +45,7 @@ func TestTransitionTableTriggersAreLinearOnPostgres(t *testing.T) {
 		{"endpoint_edge_assignments", "publish_private_routes_assignments", "old_rows", "new_rows",
 			"route_id,edge_node_id,endpoint_id,desired,observed_ready,generation,carrier_session_id,edge_process_epoch", "'r'||g,'e','ep'||g%100,'active',false,1,'c','p'", "generation=generation+1"},
 		{"runtime_carrier_attachments", "publish_private_routes_carriers", "old_rows", "new_rows",
-			"route_id,account_id,session_id,edge_process_epoch,admission", "'r'||g,'a'||g%100,'s'||g,'p','{}'::jsonb", "session_id=session_id||'x'"},
+			"route_id,account_id,machine_id,session_id,edge_process_epoch,admission", "'r'||g,'a'||g%100,'m'||g,'s'||g,'p','{}'::jsonb", "session_id=session_id||'x'"},
 		{"endpoints", "publish_private_routes_endpoints", "old_rows", "new_rows",
 			"id,account_id,desired_state,access_mode", "'ep'||g,'a'||g%100,'active','private'", "desired_state=CASE WHEN desired_state='active' THEN 'removed' ELSE 'active' END"},
 		{"preview_leases", "publish_private_routes_leases", "old_rows", "new_rows",

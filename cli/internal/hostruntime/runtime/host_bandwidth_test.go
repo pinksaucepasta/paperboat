@@ -38,7 +38,7 @@ func TestHostBandwidthLifecycleSharesGenerationCounters(t *testing.T) {
 	t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
 	for _, binding := range []bandwidth.Binding{{AccessSessionID: "native-session", StreamID: "generation-one", Consumer: "terminal"}, {AccessSessionID: "native-session", StreamID: "generation-two", Consumer: "terminal"}, {AccessSessionID: "browser-attachment", StreamID: "browser-attachment", Consumer: "terminal"}} {
 		local, remote := net.Pipe()
-		metered := recorder.Wrap(local, binding, func(string) bandwidth.Path { return bandwidth.Path{Mode: "direct"} })
+		metered := recorder.Wrap(local, binding, bandwidth.Edge{})
 		received := make(chan error, 1)
 		go func() { var b [1]byte; _, err := remote.Read(b[:]); received <- err }()
 		if _, err := metered.Write([]byte{1}); err != nil {
@@ -75,7 +75,7 @@ func TestNewHostFailureDrainsOwnedBandwidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	local, remote := net.Pipe()
-	connection := recorder.Wrap(local, bandwidth.Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "direct"} })
+	connection := recorder.Wrap(local, bandwidth.Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, bandwidth.Edge{})
 	read := make(chan error, 1)
 	go func() { var p [1]byte; _, err := remote.Read(p[:]); read <- err }()
 	if _, err := connection.Write([]byte{1}); err != nil {

@@ -4,19 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
-var preferenceTemplate = regexp.MustCompile(`\{(args|[1-9][0-9]*)\}`)
-var numericShortcut = regexp.MustCompile(`^[0-9]+$`)
+var preferenceTemplate = lazyre.New(`\{(args|[1-9][0-9]*)\}`)
+var numericShortcut = lazyre.New(`^[0-9]+$`)
 
 type preferenceResolution struct {
 	Arguments []string `json:"arguments"`

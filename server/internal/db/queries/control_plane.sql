@@ -582,7 +582,7 @@ SELECT
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
          WHERE recipe_machine.machine_id = machine.id
-           AND recipe.canonical->'config'->>'repository' IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
+           AND coalesce(nullif(recipe.config_repository, ''), recipe.canonical->'config'->>'repository') IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
        ELSE 'machine' END::text AS source
 FROM control_environments environment
 LEFT JOIN control_config_assignments assignment
@@ -1064,9 +1064,6 @@ SET desired_revision = desired_revision + 1, applied_revision = 0, applied_node_
     applied_generation = NULL, version = version + 1, updated_at = sqlc.arg(now)
 WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached','replacing');
 
--- name: GetControlRouteForUpdate :one
-SELECT * FROM control_routes WHERE id = $1 FOR UPDATE;
-
 -- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 -- This is a complete desired snapshot for one edge process.  A missing row is
 -- therefore an explicit authorization absence, while a failed query must
@@ -1076,11 +1073,8 @@ SELECT * FROM control_routes WHERE id = $1 FOR UPDATE;
 -- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 -- edge process that serves tunnel endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
- -- runtime_carrier_valid and the account's edge eligibility run once per carrier and per account on this edge, not
- -- once per route (~1 ms per call each: 1,000 routes took 2 s).
- SELECT a.route_id FROM runtime_carrier_attachments a
- WHERE a.edge_node_id = sqlc.arg(edge_node_id) AND a.edge_process_epoch = sqlc.arg(edge_process_epoch)
-   AND paperboat.runtime_carrier_valid(a.route_id, a.edge_node_id, a.edge_process_epoch, false)
+ -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
+ SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false)::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -1112,7 +1106,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        x.edge_node_id AS edge_node_id,
        x.edge_process_epoch AS edge_process_epoch,
        node.failure_domain::text AS edge_failure_domain,
-       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
+       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'udp' THEN 'tunnel_udp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
        (CASE WHEN tr.match_type = 'one_label_wildcard' THEN '*.' || tr.wildcard_suffix
              WHEN tr.match_type = 'catch_all' THEN substring(t.stable_endpoint from 9)
              ELSE COALESCE(tr.match_hostname, '') END)::text AS public_host,
@@ -1128,6 +1122,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
        tr.rewrite_rules AS rewrite_rules,
+       tr.sealed_rules AS sealed_rules,
        COALESCE(engine_scoped_domain.hostname, '')::text AS scoped_domain_hostname,
        COALESCE(engine_scoped_domain.match_type, '')::text AS scoped_domain_match_type,
        COALESCE((
@@ -1178,7 +1173,7 @@ WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
-  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'tls', 'private_tcp')
+  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
   AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > sqlc.arg(now)))
@@ -1266,26 +1261,6 @@ RETURNING *;
 -- name: CreateControlRoute :one
 INSERT INTO control_routes (id, environment_id, connector_id, kind, public_host, target_host, target_port)
 VALUES (sqlc.arg(id), sqlc.arg(environment_id), sqlc.arg(connector_id), sqlc.arg(kind), sqlc.arg(public_host), sqlc.arg(target_host), sqlc.arg(target_port))
-RETURNING *;
-
--- name: ReserveControlRouteOperation :one
-INSERT INTO control_route_operations (operation_key, operation_type, request_hash, route_id, result_revision)
-VALUES (sqlc.arg(operation_key), sqlc.arg(operation_type), sqlc.arg(request_hash), sqlc.arg(route_id), sqlc.narg(result_revision))
-ON CONFLICT (operation_key) DO UPDATE SET operation_key = EXCLUDED.operation_key
-RETURNING *;
-
--- name: GetControlRouteOperation :one
-SELECT * FROM control_route_operations WHERE operation_key = $1;
-
--- name: SetControlRouteOperationResult :execrows
-UPDATE control_route_operations SET result_revision = sqlc.arg(result_revision), result = sqlc.arg(result)::jsonb
-WHERE operation_key = sqlc.arg(operation_key) AND result_revision IS NULL;
-
--- name: AdvanceControlRouteRevision :one
-UPDATE control_routes
-SET desired_revision = desired_revision + 1, desired_state = sqlc.arg(desired_state),
-    drain_deadline = sqlc.narg(drain_deadline), version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_revision = sqlc.arg(expected_revision)
 RETURNING *;
 
 -- name: ApplyControlRouteObservation :one
