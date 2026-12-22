@@ -122,12 +122,18 @@ jobs:
       - id: ghostty-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: mobile/android/app/src/main/jniLibs
+          path: |
+            mobile/android/app/src/main/jniLibs
+            mobile/native/libghostty-vt/host
           key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
       - id: ghostty
         if: steps.ghostty-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         run: mobile/tool/build-libghostty-android.sh
+      - id: resize
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: mobile/tool/test-terminal-resize.sh
       - id: core
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -229,7 +235,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for result in '${{ steps.ghostty.outcome }}' '${{ steps.core.outcome }}' '${{ steps.pubget.outcome }}' '${{ steps.debugmeta.outcome }}' '${{ steps.universal.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
+          for result in '${{ steps.ghostty.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.core.outcome }}' '${{ steps.pubget.outcome }}' '${{ steps.debugmeta.outcome }}' '${{ steps.universal.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
             [ "$result" = failure ] && status=1
           done
           exit "$status"
