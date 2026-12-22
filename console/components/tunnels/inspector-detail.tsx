@@ -4,13 +4,15 @@ import { ArrowClockwiseIcon, ArrowLeftIcon, PencilSimpleIcon, TerminalIcon } fro
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { bodyText, bodyView } from "@/lib/inspector/body"
-import { curlOf, headerOf, pathOf, publicUrl, visitorOf, type ReplayEdit } from "@/lib/inspector/capture"
+import { headerOf, pathOf, publicUrl, visitorOf, type ReplayEdit } from "@/lib/inspector/capture"
+import { curlOf, shellNames, type Shell } from "@/lib/inspector/curl"
 import type { Capture, OpenRequest } from "@/lib/inspector/feed"
 import { CopyButton } from "@/components/copy-button"
 import { errorToast } from "@/components/error-reference"
 import { EditReplay } from "@/components/tunnels/inspector-edit"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { copyText } from "@/lib/clipboard"
 import { formatBytes } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
@@ -275,6 +277,10 @@ function Section({
   )
 }
 
+/** The shells to copy for, this system's first. Read when the menu opens, so only in the browser. */
+const shells = (): Shell[] =>
+  /^Win/i.test(navigator.platform) ? ["powershell", "cmd", "bash"] : ["bash", "powershell", "cmd"]
+
 /** Request and response of one capture, exactly as captured, headers in full. */
 export function CaptureDetail({
   record,
@@ -310,8 +316,8 @@ export function CaptureDetail({
       setReplaying(false)
     }
   }
-  const curl = async () => {
-    const result = curlOf(record)
+  const curl = async (shell: Shell) => {
+    const result = curlOf(record, shell)
     if ("refused" in result) toast.error("Can’t copy as curl", { description: result.refused })
     else if (await copyText(result.command)) toast.success("Copied as curl")
     else toast.error("Couldn’t copy")
@@ -363,10 +369,19 @@ export function CaptureDetail({
             </>
           )}
           {!opaque && (
-            <Button size="sm" variant="outline" onClick={() => void curl()}>
-              <TerminalIcon />
-              Copy as curl
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
+                <TerminalIcon />
+                Copy as curl
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-max">
+                {shells().map((shell) => (
+                  <DropdownMenuItem key={shell} onClick={() => void curl(shell)}>
+                    For {shell === "bash" ? "bash or zsh" : shellNames[shell]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
         {onReplay && !opaque && record.replay_ineligible && (

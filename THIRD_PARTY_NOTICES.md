@@ -2,8 +2,8 @@
 
 Paperboat's own licenses are in [LICENSE](LICENSE). This file lists third-party code and assets
 that ship inside the console and the site, beyond what a package manager installs and licenses
-by itself. Go dependency licenses are checked by `cli/tools/verify-licenses.sh` and
-`server/tools/verify-licenses.sh`; the Tailscale-derived sources are in
+by itself. Go dependency licenses are checked by `tools/verify-licenses.sh cli` and
+`tools/verify-licenses.sh server`; the Tailscale-derived sources are in
 [cli/upstream/NOTICE.md](cli/upstream/NOTICE.md).
 
 | What | Where it ships | License | Source |

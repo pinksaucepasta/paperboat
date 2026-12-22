@@ -176,8 +176,10 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     await fits("a request")
     await shot("tunnel-request")
     await detail.getByRole("button", { name: "Copy as curl" }).click()
+    await page.getByRole("menuitem", { name: "For bash or zsh" }).click()
+    await page.getByText("Copied as curl").first().waitFor()
     const curl = await page.evaluate(() => navigator.clipboard.readText())
-    pass(`${at}: copied as curl`, /^curl \\\n {2}-X 'POST'/.test(curl) && curl.includes("--data-raw") && !/X-Forwarded/i.test(curl), curl.slice(0, 60).replace(/\s+/g, " "))
+    pass(`${at}: copied as curl`, /^curl -g \\\n {2}-X 'POST'/.test(curl) && curl.includes("--data-raw") && !/X-Forwarded/i.test(curl), curl.slice(0, 60).replace(/\s+/g, " "))
 
     await detail.getByRole("button", { name: "Edit and replay" }).click()
     const dialog = page.getByRole("dialog")

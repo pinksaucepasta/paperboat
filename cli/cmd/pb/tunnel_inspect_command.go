@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -314,6 +315,7 @@ func tunnelInspectCommand() *cobra.Command {
 	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
 	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
 	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
+	command.Flags().String("shell", "", "write the --curl command for bash (also zsh), powershell or cmd (default: this system's)")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
 	command.Flags().Bool("disable", false, "disable capture for this resource")
 	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
@@ -331,6 +333,7 @@ func previewInspectCommand() *cobra.Command {
 	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
 	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
 	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
+	command.Flags().String("shell", "", "write the --curl command for bash (also zsh), powershell or cmd (default: this system's)")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
 	command.Flags().Bool("disable", false, "disable capture for this resource")
 	command.Flags().Bool("body", false, "capture request/response bodies with --enable")
@@ -350,6 +353,7 @@ type tunnelInspectOptions struct {
 	withRaw   bool
 	purge     bool
 	curl      bool
+	shell     string
 	minSize   int64
 	minBody   int64
 }
@@ -380,6 +384,11 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	options.purge, _ = command.Flags().GetBool("purge")
 	if options.curl, _ = command.Flags().GetBool("curl"); options.curl && options.captureID == "" {
 		return options, usageError{err: errors.New("--curl requires --id"), publicMessage: "--curl prints one capture: name it with --id"}
+	}
+	if options.shell, _ = command.Flags().GetString("shell"); options.shell == "" {
+		options.shell = localCurlShell()
+	} else if !options.curl || !slices.Contains(curlShells, options.shell) {
+		return options, usageError{err: errors.New("invalid --shell"), publicMessage: "--shell goes with --curl and is bash, powershell or cmd"}
 	}
 	if (options.withBody || options.withRaw) && !options.enable {
 		return options, usageError{err: errors.New("--body and --raw require --enable"),
@@ -487,7 +496,7 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 				return false, err
 			}
 			if options.curl {
-				line, err := captureCurl(record)
+				line, err := captureCurl(record, options.shell)
 				if err != nil {
 					return false, err
 				}

@@ -88,6 +88,7 @@ manifest and chunks of a stored send in plaintext.
 | File traversal or substitution | Absolute regular files only; symlinks/traversal rejected; one descriptor is hashed and streamed; signed size policy | `pb` host-runtime transfer verification and cleanup |
 | Static-serve traversal or source substitution | Loopback-only listener; pinned canonical source identity; root-scoped opens; dotfile, listing, traversal, and symlink-escape denial; identity revalidation before start and on every request | A user with local filesystem write access can make the source unavailable, but cannot silently replace the pinned source |
 | Static-serve path disclosure | Source paths and browsing activity stay in owner-only local state and are omitted from control-plane, dashboard, telemetry, and diagnostics | An authorized local user can inspect their own descriptor and served path |
+| Captured requests | Capture is off until the owner turns it on; captures stay in the machine's memory for at most 24 hours; inspecting and replaying are separate rights, checked again for every call | Captures are kept as sent: whoever may inspect and replay can act as the captured visitor on the service, cookies and tokens included |
 | Compromised machine endpoint | CLI receives only short-lived, scoped operation credentials; endpoint revocation and generation fencing stop future authorization | Content already decrypted or keys already exposed on that endpoint cannot be recovered cryptographically |
 
 ## Incident actions

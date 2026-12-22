@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 )
 
 // captureText is one capture as a person reads it: what was asked, what the service answered, both in full.
@@ -133,34 +131,6 @@ func publicCaptureURL(record inspectorCapture) string {
 		parsed.Host = host
 	}
 	return parsed.String()
-}
-
-// captureCurl is a command that sends the captured request again from any machine, through the public address.
-func captureCurl(record inspectorCapture) (string, error) {
-	switch {
-	case record.RequestBodyEnc == "base64":
-		return "", errors.New("this request has a binary body, which a curl command can't carry; use replay")
-	case record.RequestBodyState == "truncated" || record.RequestBody == "" && record.RequestBytes > 0:
-		return "", errors.New("the request body was not kept in full, so a curl command would send something else")
-	}
-	quote := systemenv.ShellQuote
-	parts := []string{"curl"}
-	if record.Method != "GET" || record.RequestBody != "" {
-		parts = append(parts, "-X "+quote(record.Method))
-	}
-	parts = append(parts, quote(publicCaptureURL(record)))
-	for _, name := range slices.Sorted(maps.Keys(record.RequestHeaders)) {
-		if !curlHeader(name) {
-			continue
-		}
-		for _, value := range record.RequestHeaders[name] {
-			parts = append(parts, "-H "+quote(name+": "+value))
-		}
-	}
-	if record.RequestBody != "" {
-		parts = append(parts, "--data-raw "+quote(record.RequestBody))
-	}
-	return strings.Join(parts, " \\\n  "), nil
 }
 
 // curlHeader leaves out what curl writes itself and what the edge added on the way in.
