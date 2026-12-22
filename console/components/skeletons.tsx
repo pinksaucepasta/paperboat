@@ -1,5 +1,6 @@
 import { Section } from "@/components/section"
 import { Empty, EmptyHeader, EmptyMedia } from "@/components/ui/empty"
+import { ShellRowCount } from "@/components/shell-scripts"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
@@ -75,11 +76,20 @@ export type SkeletonColumn =
 /**
  * Table rows while they load: one cell per column carrying its header cell's classes (so columns
  * hidden at this width stay hidden and the widths hold), each with a placeholder shaped like the
- * loaded cell. Pass the last known row count; the default fills a large screen.
+ * loaded cell. Pass the last known row count, and as `list` the key it is kept under, for the static shell (ShellRowCount);
+ * the default fills a large screen.
  */
-export function TableRowsSkeleton({ rows = 12, columns }: { rows?: number; columns: SkeletonColumn[] }) {
+export function TableRowsSkeleton({
+  rows = 12,
+  columns,
+  list,
+}: {
+  rows?: number
+  columns: SkeletonColumn[]
+  list?: string
+}) {
   const shown = columns.filter((column) => column !== false)
-  return Array.from({ length: rows }, (_, row) => (
+  const placeholders = Array.from({ length: rows }, (_, row) => (
     <tr key={row} className="[&>td]:h-14 [&>td]:px-3">
       {shown.map((column, index) => {
         const end = column.className?.includes("text-right")
@@ -102,4 +112,10 @@ export function TableRowsSkeleton({ rows = 12, columns }: { rows?: number; colum
       })}
     </tr>
   ))
+  return (
+    <>
+      {placeholders}
+      {list && <ShellRowCount list={list} />}
+    </>
+  )
 }

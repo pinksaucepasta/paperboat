@@ -21,16 +21,17 @@ import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { isPhone } from "@/lib/phones"
-import { shownTabs, type MachineTab } from "@/lib/machine-tab"
+import { machineUrl, shownTabs, type MachineTab } from "@/lib/machine-tab"
 import { tagsLive, tagsQuery } from "@/lib/policy"
 import { servicesQuery } from "@/lib/services"
 import { useLastCount } from "@/lib/last-count"
+import { useShellHtml } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
-import { useMachineQuery, useMachineUrl } from "@/components/machine-query"
+import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
@@ -43,6 +44,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LoadError } from "@/components/load-error"
+import { ShellTab } from "@/components/shell-scripts"
 import { TableRowsSkeleton } from "@/components/skeletons"
 
 export function MachineTable() {
@@ -161,6 +163,7 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
+                list={`machines:{workspace}:${tab}:{q}:{page}`}
                 rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
@@ -202,6 +205,27 @@ export function MachineTable() {
         )}
       </div>
     </section>
+  )
+}
+
+/** The table in the static shell, which doesn't know `?tab=`: its HTML has every tab's form, and ShellTab keeps one. */
+export function MachineTableShell() {
+  const html = useShellHtml()
+  return (
+    <div>
+      <div data-tab="direct">
+        <MachineTable />
+      </div>
+      {html &&
+        (["recipes", "services"] as const).map((tab) => (
+          <div key={tab} data-tab={tab} hidden>
+            <MachineQueryProvider initial={machineUrl(`tab=${tab}`)}>
+              <MachineTable />
+            </MachineQueryProvider>
+          </div>
+        ))}
+      <ShellTab />
+    </div>
   )
 }
 
