@@ -69,3 +69,63 @@ func TestRealPFPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 	})
 	t.Logf("flushed anchor and removed alias restored in %v", took)
 }
+
+// On real PF: pfGeneration stands still while nobody touches PF and moves on every kind of change the check looks for, in
+// the guard's anchor, in another anchor and in PF itself. A macOS that changes PF's structures fails here.
+func TestRealPFGenerationMovesOnEveryChange(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root for pfctl")
+	}
+	pfctl := func(input string, args ...string) string {
+		t.Helper()
+		command := exec.Command("/sbin/pfctl", args...)
+		command.Stdin = strings.NewReader(input)
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("pfctl %q: %v: %s", args, err, output)
+		}
+		return string(output)
+	}
+	const anchor = "com.apple/001.paperboat-generation-test"
+	t.Cleanup(func() { _ = exec.Command("/sbin/pfctl", "-a", anchor, "-F", "all").Run() })
+	token := ""
+	filter := "block drop quick on lo0 inet from any to 127.100.253.90\n"
+	last := ""
+	for _, step := range []struct {
+		name   string
+		change func()
+		moves  bool
+	}{
+		{"start", func() {}, true},
+		{"nothing", func() {}, false},
+		{"reading the rules", func() { pfctl("", "-a", anchor, "-sr"); pfctl("", "-s", "info") }, false},
+		{"filter rule loaded", func() { pfctl(filter, "-a", anchor, "-f", "-") }, true},
+		{"same rule loaded again", func() { pfctl(filter, "-a", anchor, "-f", "-") }, true},
+		{"redirect loaded", func() {
+			pfctl("rdr pass on lo0 inet proto tcp from any to 127.100.253.90 port 80 -> 127.0.0.1 port 8080\n", "-a", anchor, "-N", "-f", "-")
+		}, true},
+		{"nested anchor loaded", func() { pfctl(filter, "-a", anchor+"/child", "-f", "-") }, true},
+		{"nested anchor flushed", func() { pfctl("", "-a", anchor+"/child", "-F", "rules") }, true},
+		{"anchor flushed", func() { pfctl("", "-a", anchor, "-F", "rules") }, true},
+		{"PF enabled", func() {
+			for line := range strings.Lines(pfctl("", "-E")) {
+				if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Token :"); ok {
+					token = strings.TrimSpace(value)
+				}
+			}
+		}, !strings.Contains(pfctl("", "-s", "info"), "Status: Enabled")},
+	} {
+		step.change()
+		generation, err := pfGeneration()
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if moved := generation != last; moved != step.moves {
+			t.Errorf("%s: moved=%v, want %v\nbefore:\n%safter:\n%s", step.name, moved, step.moves, last, generation)
+		}
+		last = generation
+	}
+	if token != "" {
+		pfctl("", "-X", token)
+	}
+}

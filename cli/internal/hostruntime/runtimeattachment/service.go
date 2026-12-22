@@ -434,7 +434,7 @@ func (s *Service) run(ctx context.Context) {
 			pacer.wake()
 		default:
 		}
-		if s.leaving.Load() || !pacer.due(time.Now(), carriersReady(lives, publisherKey, noTerminalEdge)) {
+		if s.leaving.Load() || !pacer.due(time.Now(), carrierLost(lives, publisherKey)) {
 			return nil
 		}
 		checkCtx, cancelCheck := context.WithTimeout(ctx, attachmentCheckTimeout)
@@ -476,7 +476,9 @@ func (s *Service) run(ctx context.Context) {
 				}
 			}
 		}
-		if err == nil {
+		answered := err == nil
+		var retryAt time.Time // when the first carrier that did not connect may be dialed again
+		if answered {
 			s.hubsMu.Lock()
 			s.served = response.EndpointsServed
 			if s.tunnelsServed != response.TunnelEndpointsServed {
@@ -539,9 +541,11 @@ func (s *Service) run(ctx context.Context) {
 					s.broadcaster.SetCarrier(key, item.open)
 				}
 			}
-			for key := range retries {
+			for key, retry := range retries {
 				if !wanted[key] {
 					delete(retries, key)
+				} else if lives[key] == nil && (retryAt.IsZero() || retry.next.Before(retryAt)) {
+					retryAt = retry.next
 				}
 			}
 			chosen, chosenAdmission := chooseLive(ordered, lives, response.ActiveEdgeNodeID, response.ActiveEdgeProcessEpoch)
@@ -550,7 +554,7 @@ func (s *Service) run(ctx context.Context) {
 				if updateErr == nil {
 					response = updated
 				} else {
-					err = updateErr
+					err, answered = updateErr, false
 				}
 			}
 			if chosen == nil || response.ActiveEdgeNodeID != chosenAdmission.Binding.EdgeNodeID || response.ActiveEdgeProcessEpoch != chosenAdmission.Binding.EdgeProcessEpoch {
@@ -604,7 +608,18 @@ func (s *Service) run(ctx context.Context) {
 		case err == nil:
 			refusedSince = time.Time{}
 		}
-		pacer.finished(time.Now(), err == nil && wantedCount > 0 && len(lives) == wantedCount && carriersReady(lives, publisherKey, noTerminalEdge), time.Now().Add(serverclock.Until(expiresAt)))
+		switch now := time.Now(); {
+		case err == nil && wantedCount > 0 && len(lives) == wantedCount && carriersReady(lives, publisherKey, noTerminalEdge):
+			pacer.healthy(now, now.Add(serverclock.Until(expiresAt)))
+		case !answered || anyDraining(lives): // a draining edge's replacement may be listed any second
+			pacer.unhealthy(time.Time{})
+		case !retryAt.IsZero():
+			pacer.unhealthy(retryAt)
+		case err != nil:
+			pacer.unhealthy(time.Time{})
+		default:
+			pacer.settling(now)
+		}
 		if err != nil {
 			s.lastProbe = time.Time{}
 			lastFailure = s.observeFailure(ctx, err, lastFailure)
@@ -632,6 +647,26 @@ func carriersReady(lives map[string]*live, publisherKey string, noTerminalEdge b
 		}
 	}
 	return true
+}
+
+// carrierLost reports whether a carrier ended since the last round, which leaves only ready ones, or the publisher's edge
+// said it is going away.
+func carrierLost(lives map[string]*live, publisherKey string) bool {
+	for _, item := range lives {
+		if item.active.Pool().State() != connector.DataCarrierPoolReady {
+			return true
+		}
+	}
+	return lives[publisherKey] != nil && lives[publisherKey].edgeDraining()
+}
+
+func anyDraining(lives map[string]*live) bool {
+	for _, item := range lives {
+		if item.edgeDraining() {
+			return true
+		}
+	}
+	return false
 }
 
 // maxHeldCarriers is the admitted carriers: every ready node of the pair's two regions, and up to two managed terminal edges (two managed regions) next to a self-hosted pair. A ready carrier the server no longer lists stays up while the pair has room; the edge ends it when its admission leaves the pull snapshot (a node past its drain deadline).

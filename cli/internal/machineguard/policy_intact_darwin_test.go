@@ -34,7 +34,9 @@ func fakeDarwinRun(t *testing.T, pf map[string]string) *[]string {
 		}
 		return false, nil
 	}
-	t.Cleanup(func() { darwinRun, darwinValidate = previous, previousValidate })
+	previousGeneration := pfGeneration
+	pfGeneration = func() (string, error) { return "", errors.New("no PF in this test") }
+	t.Cleanup(func() { darwinRun, darwinValidate, pfGeneration = previous, previousValidate, previousGeneration })
 	return &calls
 }
 
@@ -110,7 +112,7 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 				t.Fatal(err)
 			}
 			darwinPlatform.Lock()
-			darwinPlatform.applied = applied
+			darwinPlatform.applied, darwinPlatform.verified = applied, ""
 			darwinPlatform.Unlock()
 			t.Cleanup(func() { darwinPlatform.Lock(); darwinPlatform.applied = ""; darwinPlatform.Unlock() })
 			c.change(pf)
@@ -125,5 +127,62 @@ func TestDarwinProtectionIntactReadsWithoutReloading(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// While PF's own counters stand still the check starts no process. A moved or unreadable counter, a minute gone by and a
+// policy found missing each make it read everything again.
+func TestDarwinProtectionIntactReadsPFOnlyAfterAChange(t *testing.T) {
+	covR3mac03ResetDarwinPlatform(t, t.TempDir(), map[string]bool{}, nil)
+	filter := "pfctl -a " + darwinAnchor + " -sr"
+	pf := map[string]string{
+		filter:          "block drop quick on ! lo0 inet from any to 127.100.0.0/16\n",
+		"pfctl -sr":     "scrub-anchor \"com.apple/*\" all\nanchor \"com.apple/*\" all\n",
+		"pfctl -s nat":  "rdr-anchor \"com.apple/*\" all\n",
+		"pfctl -s info": "Status: Enabled\n",
+	}
+	calls := fakeDarwinRun(t, pf)
+	generation, generationErr := "1", error(nil)
+	pfGeneration = func() (string, error) { return generation, generationErr }
+	previous := darwinAliasPresent
+	aliases := true
+	darwinAliasPresent = func(string) (bool, error) { return aliases, nil }
+	t.Cleanup(func() { darwinAliasPresent = previous })
+	applied, err := darwinAnchorRules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	darwinPlatform.Lock()
+	darwinPlatform.applied, darwinPlatform.verified = applied, ""
+	darwinPlatform.Unlock()
+	t.Cleanup(func() {
+		darwinPlatform.Lock()
+		darwinPlatform.applied, darwinPlatform.verified = "", ""
+		darwinPlatform.Unlock()
+	})
+	good := pf[filter]
+	for _, step := range []struct {
+		name          string
+		change        func()
+		intact, reads bool
+	}{
+		{"first check", func() {}, true, true},
+		{"nothing changed", func() {}, true, false},
+		{"alias gone", func() { aliases = false }, false, false},
+		{"alias back", func() { aliases = true }, true, false},
+		{"counter moved, same rules", func() { generation = "2" }, true, true},
+		{"anchor flushed", func() { generation, pf[filter] = "3", "" }, false, true},
+		{"still flushed", func() {}, false, true},
+		{"rules back", func() { pf[filter] = good }, true, true},
+		{"a minute later", func() { darwinPlatform.verifiedAt = darwinPlatform.verifiedAt.Add(-darwinRecheck) }, true, true},
+		{"counter unreadable", func() { generationErr = errors.New("refused") }, true, true},
+		{"counter still unreadable", func() {}, true, true},
+	} {
+		step.change()
+		*calls = nil
+		intact, err := protectionIntact(t.Context(), Config{}, nil)
+		if err != nil || intact != step.intact || (len(*calls) > 0) != step.reads {
+			t.Fatalf("%s: intact=%v err=%v calls=%q, want intact=%v and PF read=%v", step.name, intact, err, *calls, step.intact, step.reads)
+		}
 	}
 }
