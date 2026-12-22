@@ -415,7 +415,7 @@ function AddRuleDialog({
                 onValueChange={(next) => next[0] && setWhere(next[0] as Where)}
                 variant="segmented"
               >
-                <ToggleGroupItem value="tag">Tagged machines</ToggleGroupItem>
+                <ToggleGroupItem value="tag">Tagged</ToggleGroupItem>
                 <ToggleGroupItem value="machine">One machine</ToggleGroupItem>
                 <ToggleGroupItem value="machine:*">All machines</ToggleGroupItem>
               </ToggleGroup>

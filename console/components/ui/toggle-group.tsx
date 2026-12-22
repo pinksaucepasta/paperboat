@@ -79,7 +79,7 @@ function ToggleGroupItem({
           variant: context.variant || variant,
           size: context.size || size,
         }),
-        context.variant === "segmented" && "h-auto min-w-0 shrink px-1",
+        context.variant === "segmented" && "h-auto min-w-0 shrink px-0",
         className
       )}
       {...props}
