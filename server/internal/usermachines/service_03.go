@@ -151,6 +151,7 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 	credentialInput.TransferMode, credentialInput.MaxBytes = intent.Mode, signedMaxBytes(intent)
 	if acceptedRequest != nil {
 		credentialInput.RequestID, credentialInput.IdempotencyKey, credentialInput.RequestHash = acceptedRequest.RequestID, acceptedRequest.BatchID, acceptedRequest.ManifestDigest
+		credentialInput.ApprovedFiles, credentialInput.ApprovedBytes = acceptedRequest.FileCount, acceptedRequest.TotalBytes
 	}
 	token, err := s.signProcessCredential(ctx, credentialInput)
 	if err != nil {

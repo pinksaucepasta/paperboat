@@ -813,6 +813,10 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The receiving machine compares the sender's list with the number of files and the size that were approved.
+	if claims, err := provider.VerifyCredential(fileDescriptor.Auth.Token, "https://api.example.test", "file_transfer", time.Now().UTC()); err != nil || claims.ApprovedFiles != 1 || claims.ApprovedBytes != fileRequest.TotalBytes {
+		t.Fatalf("file credential approves %d files, %d bytes (%v)", claims.ApprovedFiles, claims.ApprovedBytes, err)
+	}
 	sharedConfig, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_shared_config_" + suffix, UserID: sharedUser, EndpointID: sharedCLI})
 	if err != nil {
 		t.Fatal(err)

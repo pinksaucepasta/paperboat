@@ -61,3 +61,23 @@ func TestTeamInboxRequestKeepsRequestOperationBatchAndApprovalBinding(t *testing
 		t.Fatalf("approval lost identity/binding: %+v %v", result, err)
 	}
 }
+
+// A sealed list that is not what the sender declared is kept and said to differ; no answer says nothing.
+func TestNameNotesAListThatDiffersFromTheDeclaration(t *testing.T) {
+	declared := TeamInboxRequest{FileCount: 1, TotalBytes: 1024}
+	for _, test := range []struct {
+		files   []TeamInboxFile
+		differs bool
+	}{
+		{nil, false},
+		{[]TeamInboxFile{{Basename: "a", Size: 1024}}, false},
+		{[]TeamInboxFile{{Basename: "a", Size: 1 << 30}}, true},
+		{[]TeamInboxFile{{Basename: "a", Size: 1000}, {Basename: "b", Size: 24}}, true},
+	} {
+		request := declared
+		request.Name(test.files)
+		if request.FilesDiffer != test.differs || len(request.Files) != len(test.files) {
+			t.Errorf("%+v: differs %v with %d files", test.files, request.FilesDiffer, len(request.Files))
+		}
+	}
+}

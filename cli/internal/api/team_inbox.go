@@ -33,10 +33,12 @@ type TeamInboxRequest struct {
 	FileCount      int    `json:"file_count"`
 	TotalBytes     int64  `json:"total_bytes"`
 	// Files is what one of this person's machines said when it opened the list (Name).
-	Files              []TeamInboxFile `json:"files,omitempty"`
-	Status             string          `json:"status"`
-	DecisionGeneration uint64          `json:"decision_generation"`
-	ExpiresAt          time.Time       `json:"expires_at"`
+	Files []TeamInboxFile `json:"files,omitempty"`
+	// FilesDiffer says that Files are not the number of files or the size the sender declared.
+	FilesDiffer        bool      `json:"files_differ,omitempty"`
+	Status             string    `json:"status"`
+	DecisionGeneration uint64    `json:"decision_generation"`
+	ExpiresAt          time.Time `json:"expires_at"`
 	// The sender's progress on an approved request (TransferProgress).
 	TransferMode   string `json:"transfer_mode,omitempty"`
 	TransferState  string `json:"transfer_state,omitempty"`
@@ -101,15 +103,10 @@ func (c *Client) FileListGrants(ctx context.Context, requests []string) ([]termi
 	return out, nil
 }
 
-// Name adds the opened file list, if it is the number of files and the size the server was told.
+// Name adds the opened file list, nil when no machine opened it, and notes when it is not what the sender declared.
 func (r *TeamInboxRequest) Name(files []TeamInboxFile) {
-	var total int64
-	for _, file := range files {
-		total += file.Size
-	}
-	if len(files) == r.FileCount && total == r.TotalBytes {
-		r.Files = files
-	}
+	r.Files = files
+	r.FilesDiffer = files != nil && !storedfiles.Declared(files, r.FileCount, r.TotalBytes)
 }
 
 // TeamInboxRequestsPage reads at most maxItems requests and the server's total (PQ-04).

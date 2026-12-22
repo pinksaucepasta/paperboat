@@ -166,6 +166,8 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		RequestID:           claims.RequestID,
 		RequestHash:         claims.RequestHash,
 		IdempotencyKey:      claims.IdempotencyKey,
+		ApprovedFiles:       claims.ApprovedFiles,
+		ApprovedBytes:       claims.ApprovedBytes,
 		ExpiresAt:           time.Unix(claims.ExpiresAt, 0).UTC(),
 		Revoked:             revoked,
 		RevokedSignal:       a.revokedSignal,

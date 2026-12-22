@@ -94,6 +94,8 @@ type Authorization struct {
 	RequestID        string
 	RequestHash      string
 	IdempotencyKey   string
+	ApprovedFiles    int
+	ApprovedBytes    int64
 	ExpiresAt        time.Time
 	Revoked          *atomic.Bool
 	RevokedSignal    <-chan struct{}
