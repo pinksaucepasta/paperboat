@@ -7,13 +7,13 @@ import '../theme/space.dart';
 /// to 16 px text dots are used with (test/status_dot_render_test.dart measures it in the rendered picture).
 enum DotLetters {
   /// A word that starts with a capital: "Connected".
-  capital(0),
+  capital(-0.35),
 
   /// A machine's name, always lowercase.
-  small(1.1),
+  small(0.9),
 
   /// A list with names of both kinds ("homelab", "Pixel 9"): one line for all its dots.
-  mixed(0.5);
+  mixed(0.3);
 
   const DotLetters(this.drop);
   final double drop;

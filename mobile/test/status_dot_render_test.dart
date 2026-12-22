@@ -42,7 +42,8 @@ void main() {
     final wrong = <String>[];
     for (final MapEntry(key: name, value: style) in styles.entries) {
       for (final letters in DotLetters.values) {
-        for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+        // The densities phones and tablets have.
+        for (final ratio in [2.0, 2.625, 3.0]) {
           Future<double> below(String letter) async {
             final key = GlobalKey();
             await tester.pumpWidget(
@@ -64,9 +65,8 @@ void main() {
                               child: Builder(
                                 builder: (context) => Text(
                                   letter,
-                                  style: style(
-                                    Theme.of(context).textTheme,
-                                  )!.copyWith(color: Colors.black),
+                                  style: style(Theme.of(context).textTheme)!
+                                      .copyWith(color: Colors.black),
                                 ),
                               ),
                             ),
