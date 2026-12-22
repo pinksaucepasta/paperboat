@@ -115,7 +115,7 @@ func newProductionAccessMachineRuntime(command *cobra.Command, selector string) 
 	}
 	locator, err := newAccessMachineLocator(command.Context(), accountID)
 	if err != nil {
-		return nil, "", &accessMachineStepError{step: "reaching the local Paperboat service", action: "Run `pb service start`, then retry.", cause: err}
+		return nil, "", &accessMachineStepError{step: "reaching the local Paperboat service", action: "Run `pb daemon start`, then retry.", cause: err}
 	}
 	if err := waitForMachineService(command.Context(), locator, machine.ID, port); err != nil {
 		err = explainTeamPrivateAccess(command.Context(), client, machine, err)

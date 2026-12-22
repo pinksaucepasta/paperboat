@@ -5,15 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
-var managedSSHInclude = regexp.MustCompile(`(?mi)^[ \t]*Include[ \t]+~/\.ssh/paperboat_config(?:\s|$)`)
-var disabledManagedSSHInclude = regexp.MustCompile(`(?mi)^[ \t]*#[# \t]*Include[ \t]+~/\.ssh/paperboat_config(?:\s|$)`)
+var managedSSHInclude = lazyre.New(`(?mi)^[ \t]*Include[ \t]+~/\.ssh/paperboat_config(?:\s|$)`)
+var disabledManagedSSHInclude = lazyre.New(`(?mi)^[ \t]*#[# \t]*Include[ \t]+~/\.ssh/paperboat_config(?:\s|$)`)
 
 func managedSSHIncludeError(main []byte) error {
 	switch {

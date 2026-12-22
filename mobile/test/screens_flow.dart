@@ -8,6 +8,7 @@ import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/terminal/terminal_prefs.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -40,16 +41,16 @@ Future<List<String>> screensFlow(
     addTearDown(() => debugDisableShadows = true);
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch;
+    final store = MemorySettingsStore({
+      'themeMode': mode,
+      'dynamicColor': wallpaper ? 'on' : 'off',
+      'vpnExplained': 'yes',
+      ...stored,
+    });
     final models = AppModels(
       core: core,
-      settings: await Settings.load(
-        MemorySettingsStore({
-          'themeMode': mode,
-          'dynamicColor': wallpaper ? 'on' : 'off',
-          'vpnExplained': 'yes',
-          ...stored,
-        }),
-      ),
+      settings: await Settings.load(store),
+      terminalPrefs: await TerminalPrefs.load(store),
       serverUrl: 'https://server.example.test',
       terminalView: _blankTerminal,
     );
@@ -88,8 +89,14 @@ Future<List<String>> screensFlow(
   FakeCore signedOut() =>
       FakeCore()..state = const CoreState(signedIn: false, vpn: VpnState.off);
   FakeCore home() {
-    final core = FakeCore();
-    core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
+    final core = FakeCore()
+      ..onAboutInfo = (() async => const AboutInfo(
+        commit: longCommit,
+        privacyUrl: 'https://site.example.test/legal/privacy/',
+      ))
+      ..fingerprint = List.filled(32, 'A7').join(':');
+    core.onMachines = () async =>
+        MachineList([nas, laptop, desk, pi], localDomain: 'example.test');
     core.terminals = [
       TerminalRow(
         id: 'work',
@@ -197,6 +204,12 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await shot('06-home');
+    await tester.dragFrom(const Offset(80, 600), const Offset(200, 0));
+    await shot('06d-home-after-swipe-right');
+    if (find.byType(Drawer).evaluate().isNotEmpty) {
+      await tester.tapAt(const Offset(350, 400));
+      await settle();
+    }
     await openDrawer();
     await shot('06b-home-drawer');
     await tester.tapAt(const Offset(350, 400)); // the scrim closes it
@@ -226,6 +239,17 @@ Future<List<String>> screensFlow(
     await tester.tapAt(const Offset(10, 10)); // the scrim closes it
     await settle();
     await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Rename'));
+    await shot('09c-machine-rename');
+    core.renameError = failure(
+      'refused',
+      'A machine named pi already exists. Choose another name.',
+    );
+    await tester.enterText(find.byType(TextField).last, 'pi');
+    await tap(find.text('Save'));
+    await shot('09d-machine-rename-taken');
+    await tap(find.text('Cancel'));
+    await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Open in browser'));
     await shot('10-browser-http');
   });
@@ -247,6 +271,32 @@ Future<List<String>> screensFlow(
     await shot('12-browser-vpn-off');
 
     // Machine details, and why something is not available.
+  });
+
+  await step(() async {
+    core = home()..onMachines = () async => const MachineList([]);
+    await boot(core);
+    await shot('06e-home-no-machines');
+  });
+
+  await step(() async {
+    core = home();
+    await boot(core);
+    core.emit(vpnOn);
+    await tap(find.byTooltip('Actions for Pixel 9'));
+    await shot('09e-own-phone-menu');
+    await tap(find.text('Details'));
+    await shot('09f-own-phone-details');
+  });
+
+  await step(() async {
+    core = home()..onMachines = () async => MachineList([studio]);
+    await boot(core);
+    await tap(find.byTooltip('Actions for studio-workstation'));
+    await tap(find.text('Details'));
+    await shot('13g-machine-info-long-values');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await shot('13h-machine-info-long-values-end');
   });
 
   await step(() async {
@@ -339,6 +389,14 @@ Future<List<String>> screensFlow(
 
   await step(() async {
     core = home()
+      ..otherPhones = [
+        const Phone(id: 'p1', name: 'Pixel 9', online: true),
+        Phone(
+          id: 'p2',
+          name: 'Galaxy Tab',
+          lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+        ),
+      ]
       ..onInbox = () async => InboxList([
         InboxFile(
           id: 'f1',
@@ -373,6 +431,21 @@ Future<List<String>> screensFlow(
     await shot('18-files-sending');
     await tap(find.text('Send files'));
     await shot('19-files-choose-machine');
+    await tap(find.text('Galaxy Tab'));
+    core.emit(
+      const TransferEvent(
+        Transfer(
+          id: 't2',
+          phoneId: 'p2',
+          name: 'photo.jpg',
+          sent: 2048,
+          size: 2048,
+          phase: TransferPhase.done,
+          message: 'Waiting on nas. Open Paperboat on Galaxy Tab to receive; nas must be online then.',
+        ),
+      ),
+    );
+    await shot('19b-files-sent-to-phone');
   });
 
   await step(() async {

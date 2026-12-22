@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
 const hostdGenerationHelperEnv = "PAPERBOAT_TEST_HOSTD_OLD_GENERATION"
@@ -27,6 +28,7 @@ const hostdGenerationHelperEnv = "PAPERBOAT_TEST_HOSTD_OLD_GENERATION"
 // it finishes, every connection dialed throughout is accepted, and the old generation exits once its last connection
 // is done. Before the fix the new generation could not bind the busy runtime address at all.
 func TestHostdUpdateKeepsConnectionsAndAcceptsThroughout(t *testing.T) {
+	t.Setenv(hostruntime.ListenAddressEnv, "") // hostd sets it
 	root := hostdGenerationRoot(t)
 	address := freeLoopbackAddress(t)
 	exited := startOldGeneration(t, root, address)
@@ -44,7 +46,7 @@ func TestHostdUpdateKeepsConnectionsAndAcceptsThroughout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runHostdWith(ctx, output, hostdGenerationConfig(root, nil), echoHostFactory(address), echoWorkerFactory("new"))
+		done <- runHostdWith(ctx, output, hostdGenerationConfig(root, nil), takeoverHostFactory(), echoWorkerFactory("new"))
 	}()
 	for deadline := time.Now().Add(10 * time.Second); dialer.last() != "new"; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {

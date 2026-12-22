@@ -50,7 +50,13 @@ func TestNativePrivateGrantLANKindsAndDenialCodes(t *testing.T) {
 			t.Errorf("%v: %d %s, resolver got %+v", c.err, w.Code, w.Body.String(), got)
 		}
 	}
+	udp := strings.NewReplacer(`"protocol":"tcp"`, `"protocol":"udp"`, "tcp:8080", "udp:8080").Replace(lan)
+	if w := post(udp); w.Code != 403 || got.RouteID != "udp:8080" || got.Protocol != "udp" {
+		t.Errorf("udp: %d %s, resolver got %+v", w.Code, w.Body.String(), got)
+	}
 	for _, body := range []string{
+		strings.Replace(udp, "udp:8080", "tcp:8080", 1), // the route and the protocol disagree
+		strings.NewReplacer(`"protocol":"udp"`, `"protocol":"sctp"`, "udp:8080", "sctp:8080").Replace(udp),
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:22","service_id":"pn_nas","target_address":"127.0.0.1:22"}`,
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:80","service_id":"pn_nas","target_address":"169.254.169.254:80"}`,
 		`{` + op + `,"resource_kind":"machine_lan_service","route_id":"tcp:22","target_address":"192.168.1.10:22"}`,

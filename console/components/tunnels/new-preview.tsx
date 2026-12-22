@@ -1,37 +1,21 @@
 "use client"
 
-import {
-  ArrowSquareOutIcon,
-  CheckCircleIcon,
-  CircleNotchIcon,
-  PlusIcon,
-  WarningCircleIcon,
-} from "@phosphor-icons/react"
+import { CircleNotchIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { createPreview, hostOf, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
+import { useWorkspace, type Machine } from "@/lib/api"
+import { createPreview, isRouting, previewPoll, previewQuery } from "@/lib/tunnels"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
-import { Choice } from "@/components/choice"
-import { CopyRow } from "@/components/copy-button"
-import { HostnameInput } from "@/components/domains/hostname-input"
-import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
+import { alsoAt, LinkSettings, useLinkSettings } from "@/components/tunnels/link-settings"
+import { canPreview } from "@/components/tunnels/machine-choice"
+import { LinkLive } from "@/components/tunnels/link-live"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import { whoCanOpen } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-
-const lifetimes = [
-  { hours: 1, label: "1 hour" },
-  { hours: 8, label: "8 hours" },
-  { hours: 24, label: "24 hours" },
-]
-const addresses = { generated: "Generated address", own: "Address on your domain" } as const
 
 /**
  * The New preview button. With `onOpen` it only asks to open the dialog, which the caller mounts where a
@@ -59,26 +43,14 @@ export function NewPreviewButton({ machine, onOpen }: { machine?: Machine; onOpe
 export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onClose: () => void }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const gated = useBrowserGated()
-  const machines = useMachines(true)
-  const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
-  const target = chosen ?? machines.data?.find(canPreview)
-  const port = usePort()
-  const [access, setAccess] = useShellState<Audience>("tunnels/new-preview.tsx:access", "public")
-  const [hours, setHours] = useShellState("tunnels/new-preview.tsx:hours", 1)
-  // "Generated" (a random address) or a name on one of your domains.
-  const [ownAddress, setOwnAddress] = useShellState("tunnels/new-preview.tsx:ownAddress", false)
-  const [hostname, setHostname] = useShellState("tunnels/new-preview.tsx:hostname", "")
-  const hostnameProblem =
-    ownAddress && hostname && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(hostname)
-      ? "Enter an address like demo.acme.dev."
-      : undefined
+  const settings = useLinkSettings("preview", canPreview, machine)
+  const { machines, target, port, access, hours, own, hostname } = settings
 
   // Why Create is off when it is about the machine; a wrong port shows on its field.
-  const problem = !machines.data
+  const problem = !machines
     ? undefined
     : !target
-      ? machines.data.length
+      ? machines.length
         ? "None of your machines can run a preview right now. Bring one online first."
         : "Add a machine first. Previews run on it."
       : canPreview(target)
@@ -96,14 +68,14 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
         port: port.value,
         access,
         hours,
-        hostname: ownAddress ? hostname : undefined,
+        hostname: own ? hostname : undefined,
       }),
     onSuccess: () => {
-      track("preview_created", { workspace_kind: workspace?.kind ?? "personal", access, own_address: ownAddress })
+      track("preview_created", { workspace_kind: workspace?.kind ?? "personal", access, own_address: own })
       return queryClient.invalidateQueries({ queryKey: ["previews"] })
     },
   })
-  const ready = Boolean(target && canPreview(target) && port.value && (!ownAddress || (hostname && !hostnameProblem)))
+  const ready = Boolean(workspace && target && canPreview(target) && port.value && settings.addressReady)
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -112,7 +84,13 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
           <DialogTitle>New preview</DialogTitle>
         </DialogHeader>
         {create.data ? (
-          <Starting id={create.data} machineName={target?.alias ?? "the machine"} port={port.value} onDone={onClose} />
+          <Starting
+            id={create.data}
+            machineName={target?.alias ?? "the machine"}
+            port={port.value}
+            note={own ? alsoAt(hostname) : undefined}
+            onDone={onClose}
+          />
         ) : (
           <form
             className="flex min-w-0 flex-col gap-4"
@@ -121,57 +99,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
               if (ready) create.mutate()
             }}
           >
-            <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-              <Field className="min-w-0 gap-1.5">
-                <FieldLabel>Machine</FieldLabel>
-                <MachineChoice value={target} onChange={setChosen} usable={canPreview} />
-              </Field>
-              <Field className="gap-1.5">
-                <FieldLabel htmlFor="preview-port">Port</FieldLabel>
-                <Input
-                  id="preview-port"
-                  autoFocus
-                  inputMode="numeric"
-                  value={port.text}
-                  onChange={(event) => port.set(event.target.value)}
-                  aria-invalid={port.text !== "" && !port.value}
-                  className="font-mono"
-                />
-              </Field>
-            </div>
-            {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
-            {/* The defaults, each changeable in place; the port is the only thing to check. */}
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} />
-                <Choice
-                  name="preview-lifetime"
-                  label={lifetimes.find((entry) => entry.hours === hours)!.label}
-                  value={String(hours)}
-                  options={lifetimes.map((entry) => ({ value: String(entry.hours), label: entry.label }))}
-                  onChange={(value) => setHours(Number(value))}
-                />
-                <Choice
-                  name="preview-address"
-                  label={ownAddress ? addresses.own : addresses.generated}
-                  value={ownAddress ? "own" : "generated"}
-                  options={Object.entries(addresses).map(([value, label]) => ({ value, label }))}
-                  onChange={(value) => setOwnAddress(value === "own")}
-                />
-              </div>
-              {ownAddress && (
-                <Field className="gap-1.5">
-                  <HostnameInput
-                    autoFocus
-                    value={hostname}
-                    onChange={setHostname}
-                    invalid={Boolean(hostnameProblem)}
-                    placeholder="demo"
-                  />
-                  {hostnameProblem && <FieldError>{hostnameProblem}</FieldError>}
-                </Field>
-              )}
-            </div>
+            <LinkSettings settings={settings} usable={canPreview} problem={problem} />
             {isLimitReached(create.error) ? (
               <LimitReached error={create.error} />
             ) : (
@@ -227,28 +155,18 @@ export function Starting({
 
   if (data && isRouting(data)) {
     return (
-      <div className="flex flex-col items-center gap-3 py-4 text-center">
-        <CheckCircleIcon weight="fill" className="size-10 text-success" />
-        <p className="font-medium">{label} is live</p>
-        <CopyRow value={data.endpoint} className="max-w-full font-mono text-code">
-          {hostOf(data.endpoint)}
-        </CopyRow>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
-        {port !== undefined && data.origin_state === "unavailable" && (
-          <p className="text-xs text-muted-foreground">
-            Nothing answers on port {port} on {machineName} yet. Start your app and reload.
-          </p>
-        )}
-        <div className="mt-1 flex gap-2">
-          <Button variant="secondary" size="lg" onClick={onDone}>
-            Done
-          </Button>
-          <Button size="lg" render={<a href={data.endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
-            <ArrowSquareOutIcon data-icon="inline-start" />
-            Open
-          </Button>
-        </div>
-      </div>
+      <LinkLive
+        label={label}
+        endpoint={data.endpoint}
+        who={whoCanOpen(data)}
+        note={note}
+        waiting={
+          port !== undefined && data.origin_state === "unavailable"
+            ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
+            : undefined
+        }
+        onDone={onDone}
+      />
     )
   }
 

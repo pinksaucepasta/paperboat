@@ -5,6 +5,7 @@ import 'package:paperboat/core/core.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/core/usage_models.dart';
 
 PlatformException failure(String code, String message) =>
     PlatformException(code: code, message: message);
@@ -49,6 +50,29 @@ final laptop = Machine(
   canReceiveFiles: true,
 );
 
+/// Every detail filled in with values as long as the server's own.
+final studio = Machine(
+  id: 'machine_01234567-89ab-4def-8123-456789abcdef',
+  alias: 'studio-workstation',
+  online: true,
+  platform: 'linux',
+  deviceType: 'desktop',
+  deviceTypeDetected: 'desktop',
+  canManage: true,
+  address: '100.127.0.8',
+  localAddress: '127.100.0.8',
+  dnsName: 'studio-workstation.machines.example.test',
+  canTerminal: true,
+  canReceiveFiles: true,
+  architecture: 'arm64',
+  version: '2026.12.21-4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c',
+  workspaceRoot: '/home/ada/projects/clients/northwind/website-redesign',
+  enrolledAt: DateTime.now().subtract(const Duration(days: 40)),
+  publicIdentityKey: 'mF2pQ7xK9vR4tL8wZ1nB6cD3gH5jS0aE+uYiOqPfTlM=',
+);
+
+const longCommit = '4f9c2a1b7d3e6f8091a2b3c4d5e6f708192a3b4c';
+
 /// Online, but the access rules keep this device out of its terminal and files.
 const desk = Machine(
   id: 'm3',
@@ -78,6 +102,52 @@ const pi = Machine(
   canTerminal: true,
   filesBlocked: Blocked.notSetUp,
 );
+
+const _mb = 1000000;
+
+/// `usage.get` with the console's demo numbers: 6.7 of 8 GB left, 2.8 GB from Dec 4 to Dec 22.
+UsageSummary usageFixture({bool usedUp = false, bool ownEdges = false}) {
+  const days = [3, 9, 5, 7, 4, 7, 10, 13, 20, 9, 11, 2, 7, 2, 10, 6, 8, 5, 5];
+  return UsageSummary(
+    at: DateTime.now().subtract(const Duration(minutes: 5)),
+    included: IncludedTraffic(
+      usedBytes: usedUp ? 8300 * _mb : 1328 * _mb,
+      amountBytes: ownEdges ? null : 8000 * _mb,
+      ownEdges: ownEdges,
+      throttled: usedUp,
+      throttleMbit: 1,
+      resetsAt: DateTime.utc(2027, 1, 3, 12),
+    ),
+    traffic: Traffic(
+      totalBytes: 2800 * _mb,
+      paths: const PathBytes(
+        direct: 1317 * _mb,
+        relay: 664 * _mb,
+        edge: 819 * _mb,
+      ),
+      hostedRelayBytes: (usedUp ? 3100 : 509) * _mb,
+      hostedEdgeBytes: (usedUp ? 5200 : 819) * _mb,
+      series: [
+        for (final (i, d) in days.indexed)
+          TrafficBucket(
+            DateTime.utc(2026, 12, 4 + i, 12),
+            PathBytes(
+              direct: d * 9 * _mb,
+              relay: (i % 5) * 12 * _mb,
+              edge: (d % 7) * 14 * _mb,
+            ),
+          ),
+      ],
+      machines: const [
+        MachineTraffic('m1', 'nas', 1700 * _mb),
+        MachineTraffic('m2', 'laptop', 832 * _mb),
+        MachineTraffic('m3', 'desk', 177 * _mb),
+        MachineTraffic('m4', 'pi', 63 * _mb),
+        MachineTraffic('gone', 'old-thinkpad', 28 * _mb),
+      ],
+    ),
+  );
+}
 
 const personal = Workspace(
   id: 'w0',
@@ -197,11 +267,34 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<String> deviceName() async => 'Pixel 9';
+  Future<String> deviceName() async => ownPhone.alias;
+
+  /// The phone in hand, which the server lists with the account's machines.
+  Machine ownPhone = const Machine(
+    id: 'machine_own',
+    alias: 'Pixel 9',
+    online: true,
+    platform: 'android',
+    deviceType: 'phone',
+    canManage: true,
+    version: '1.0.0',
+    phone: PhoneInfo(own: true, model: 'Google Pixel 9', osVersion: '16'),
+  );
 
   @override
   Future<String> renameDevice(String name) async {
     calls.add('device.rename $name');
+    final error = renameError;
+    if (error != null) throw error;
+    ownPhone = Machine(
+      id: ownPhone.id,
+      alias: name.trim(),
+      online: true,
+      platform: 'android',
+      deviceType: 'phone',
+      canManage: true,
+      phone: ownPhone.phone,
+    );
     return name.trim();
   }
 
@@ -249,7 +342,7 @@ class FakeCore implements Core {
       ];
       throw failure(
         'not_found',
-        'This account is no longer signed in on this device.',
+        'This account is no longer signed in on this phone.',
       );
     }
     return state = next;
@@ -320,6 +413,37 @@ class FakeCore implements Core {
     if (error != null) throw error;
   }
 
+  /// Makes a rename (of a machine, or of this device) fail.
+  Object? renameError;
+
+  @override
+  Future<String> renameMachine(
+    String machineId,
+    String name, {
+    bool phone = false,
+  }) async {
+    calls.add('machine.rename $machineId $name${phone ? ' (phone)' : ''}');
+    final error = renameError;
+    if (error != null) throw error;
+    return name;
+  }
+
+  /// What `usage.get` answers, and what the device kept of it from an earlier run.
+  UsageSummary usageSummary = const UsageSummary();
+  Object? usageError;
+  UsageSummary? keptUsageSummary;
+
+  @override
+  Future<UsageSummary> usage() async {
+    calls.add('usage.get');
+    final error = usageError;
+    if (error != null) throw error;
+    return usageSummary;
+  }
+
+  @override
+  Future<UsageSummary?> keptUsage() async => keptUsageSummary;
+
   @override
   Future<MachineList?> cachedMachines() async => kept;
 
@@ -335,13 +459,17 @@ class FakeCore implements Core {
     // Like the core, the reply names the workspace it was asked in, even when it arrives after a switch.
     final workspace = workspaceCurrent;
     final list = await onMachines();
-    return list.workspace != null
-        ? list
-        : MachineList(
-            list.machines,
-            localDomain: list.localDomain,
-            workspace: workspace,
-          );
+    // As the server: the phone is in the personal list, online machines come first, then by name.
+    final rows = [...list.machines, if (workspace == personal.id) ownPhone];
+    rows.sort((a, b) {
+      if (a.online != b.online) return a.online ? -1 : 1;
+      return a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
+    });
+    return MachineList(
+      rows,
+      localDomain: list.localDomain,
+      workspace: list.workspace ?? workspace,
+    );
   }
 
   @override
@@ -520,6 +648,22 @@ class FakeCore implements Core {
     return 't1';
   }
 
+  String fingerprint = 'AB:CD:EF';
+
+  /// The account's other phones.
+  var otherPhones = <Phone>[];
+
+  @override
+  Future<List<Phone>> phones() async => otherPhones;
+
+  @override
+  Future<String> filesSendToPhone(String phoneId, List<LocalFile> files) async {
+    calls.add('files.sendToPhone $phoneId');
+    final error = sendError;
+    if (error != null) throw error;
+    return 't1';
+  }
+
   @override
   Future<void> filesCancel(String transferId) async =>
       calls.add('files.cancel $transferId');
@@ -683,7 +827,7 @@ class FakeCore implements Core {
 
   @override
   Future<CaInfo> caInfo() async =>
-      CaInfo(fingerprint: 'AB:CD:EF', installed: caInstalled);
+      CaInfo(fingerprint: fingerprint, installed: caInstalled);
 
   @override
   Future<String> caSave() async {

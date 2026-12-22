@@ -68,11 +68,20 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 		return false, err
 	}
 	client := api.New(cfg.ServerURL, credential, nil)
-	page, err := client.ListWorkspaces(ctx.Context)
+	var workspaces []clientapi.Workspace
+	list := func(listCtx context.Context) error {
+		page, err := client.ListWorkspaces(listCtx)
+		workspaces = page.Items
+		return err
+	}
+	if selector.ScreenActive() {
+		err = homeLoading(command, "Workspace", "Loading your workspaces", list)
+	} else {
+		err = list(ctx.Context)
+	}
 	if err != nil {
 		return false, friendlyCommandError(err)
 	}
-	workspaces := page.Items
 	if len(args) == 1 {
 		err := saveSelectedWorkspace(command, cfg, profile.Account.ID, args[0], workspaces)
 		return err == nil, err
@@ -83,6 +92,10 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	}
 	if !hostDependenciesOf(command.Context()).isTerminal() {
 		return false, localArgumentError("pb switch needs a workspace when it has no terminal to ask in. Run `pb switch personal` or `pb switch <team-slug>`.")
+	}
+	if selector.ScreenActive() && len(workspaces) == 1 && workspaces[0].ID == selectedWorkspace {
+		selector.SetNotice(workspaces[0].Name + " is your only workspace. Every team you join adds one.")
+		return false, nil
 	}
 	items := make([]selector.Item, 0, len(workspaces))
 	for _, workspace := range workspaces {
@@ -206,8 +219,6 @@ func workspaceIndependentCommand(command *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "service":
-		return !isServicesCommand(command) // the unit's commands are local; Services belong to the workspace
 	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "setup", "uninstall", "update", "version":
 		return true
 	case "machine":

@@ -316,7 +316,7 @@ Prerequisite: the user has formatted deployment-host and said so.
 **What:** get Paperboat onto a machine, enrolled, and off it again.
 **Surfaces:** console "Add machine" one-liners from `get.pprbt.dev` (POSIX `curl … | bash`,
 Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `pb reset`,
-`pb uninstall`, `pb service …`; console install-command dialog for every platform.
+`pb uninstall`, `pb daemon …`; console install-command dialog for every platform.
 **Start:** `cli/cmd/pb/install_command.go`, `cli/internal/hostruntimecmd/bootstrap_unix.go`,
 `bootstrap_windows.go`, `one_shot_resume.go`, `purge_unix.go`, `cli/internal/hostruntime/hostinstall/`,
 `cli/internal/machineguard/`, `cli/cmd/pb/uninstall_product_*.go`, `fresh_reset.go`.
@@ -331,7 +331,7 @@ Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `
 - F1-08: Pair with no ENV assigned and with ENV pending: pair succeeds; pending is explained.
 - F1-09: `pb uninstall` (prompts, and `--confirmation 'UNINSTALL PAPERBOAT' --hostname <h>`) removes **everything** (services, processes, files, accounts, CA trust, nft/PF/WFP rules, scheduled tasks, PATH entries, credentials); Inbox preserved; works on a broken or half-installed machine; the smoke suite's uninstall inventory check reports zero leftovers on L, M, W.
 - F1-10: `pb reset` + pair again on the same machine works; the old machine record is replaced.
-- F1-11: `pb service install/start/stop/restart/status/uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
+- F1-11: `pb install`, `pb daemon start/stop/restart/status` and `pb uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
 - F1-12: Console install dialog shows correct commands for every platform and live-updates when the machine connects.
 
 ### F2. Account and machines
@@ -588,13 +588,13 @@ shell-plugin pattern.
 - F16-03: Locked vault, stopped daemon, no network and no pb login: the shell starts within the time budget, nothing is loaded, at most one short line on interactive shells.
 - F16-04: VS Code Remote-SSH terminals and tasks see the values after the documented reload step.
 
-### F17. Preview inspector in the console (maintainer, user decision 2026-10-22)
+### F17. Preview and tunnel inspector in the console (maintainer, user decision 2026-10-22)
 
-**What:** select a preview in the console and watch its captured requests live, with replay
+**What:** select a preview or tunnel in the console and watch its captured requests live, with replay
 (like ngrok's inspector: request list, headers/body view, replay, filters). Captures stay on
 the machine (`cli/internal/inspector`); the console reads them over the same end-to-end
 encrypted browser channel as the browser terminal, never through the server.
-**Surfaces:** console Previews → preview → Inspect; daemon browser capability; server
+**Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
 `pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
@@ -695,7 +695,8 @@ parts (no per-role login lists, no conditions language).
   (terminal, exec, managed SSH, files: `usermachines.getMachineForCapability`) also checks the
   token's scope with one SQL function, `api_token_scope_allows`, over the scope's rows stored
   at token creation (machines by ID, tags and every-machine resolved per request, like policy
-  rules). Outside its scope a request is refused with `outside_token_scope`.
+  rules). A scoped token sees only what its scope covers (user decision 2026-12-22): anything else answers like a
+  thing that does not exist; an uncovered action on a machine it sees is refused with `outside_token_scope`.
 
 #### Evaluation (one function, server side)
 
@@ -811,7 +812,9 @@ JSON next to it. Unknown keys are errors. Full example and every field and error
 Owners and admins edit everything. A member who owns a personal machine shared into the team
 keeps today's right to set access for that machine: their save is accepted only if every rule
 it adds, removes or changes targets only their own machines and nothing else changes (the
-console's per-machine "Manage access" uses exactly this). Members read the policy and explain
+console's per-machine "Manage access" uses exactly this). Readers of the policy are owners, admins,
+auditors and those members; every other member sees only what they themselves can reach (user decision
+2026-12-22, as Tailscale's Member role), and explains
 their own access. In a personal workspace the owner edits everything.
 
 #### Versions, audit, rollback
@@ -1663,24 +1666,10 @@ from explicit server configuration and discovery. SDK imports no `cli/internal` 
 This section is design only; implementation and acceptance rows go in CHECKLIST before code.
 
 **Product phases (each has its own CHECKLIST acceptance rows before implementation).**
-0. `pb mcp`: stdio MCP server inside the existing CLI (maintainer approved 2026-10-26); SDK worktree
-   implements and A reviews CLI changes. Expose `list_machines`, `exec` (exact argv, bounded
-   output, timeout) and `send_file`. Inbox listing/fetching is included only if an existing
-   authorized offered-artifact API supports it; request approvals alone are not artifact fetch.
-   `read_file`/`write_file` and `create_preview` come later. Acceptance: CHECKLIST F24-00–03.
-   Claude Code, Codex and Cursor can use these tools through their MCP configuration.
-   Reuse Go command services and the user's pb login or an explicitly supplied API token,
-   never shell out to pb. Read API tokens from an explicit secret file/configuration, not MCP
-   stdin or command-line token arguments. Calls retain scopes and token-attributed audit. Stdio
-   stdout is protocol only; diagnostics go to stderr. Bound tool arguments, output bytes,
-   concurrent calls and execution time; report truncation and uncertain execution explicitly,
-   honor MCP cancellation and close on EOF. Local files used by send are explicitly selected
-   local inputs, constrained by caller-configured roots and snapshotted safely before approval.
-   Later read/write tools name a remote machine and remote path, never an implicit local path;
-   remote filesystem access follows remote permissions and explicit file capability. No exec fallback
-   to implement file-only tools. Until phase 1, MCP has the CLI's existing enrolled-source
-   requirements; MCP does not make standalone API-token exec magically work. Qualification,
-   not a promised number of days, determines which tools ship first.
+0. `pb mcp` and the hosted `/v1/mcp` (built 2026-12, CHECKLIST F30): one catalog, `shared/mcpcatalog`, served on
+   the person's computer over stdio or loopback HTTP with the pb login, and by the server for cloud agents through
+   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Calls that let more people in or lose
+   something for good need the person's approval. Publishing other people's MCP servers (the gateway) is after launch.
 1. maintainer deploys one session-bound source model for exec, native private-access grants and
    file descriptors, with destination admission enforced by maintainer. Each capability is a
    separate explicit scope granted by the token creator; no widening scopes to make an SDK

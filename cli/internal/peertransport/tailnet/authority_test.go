@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +32,7 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=authority-tests
 	"tailscale.com/tstest/integration"
 	"tailscale.com/types/key"
+	"tailscale.com/wgengine/filter"
 )
 
 type networkTestKeys map[string]ed25519.PublicKey
@@ -1277,6 +1280,40 @@ func TestPeerEntriesMayCarryCandidateEndpoints(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("%s: apply error %v, want accepted=%v", name, err, c.ok)
 		}
+	}
+}
+
+// A signed peer with a low-order disco key is left out; the configuration and its other peers stay in use, and a
+// running engine takes the remaining contacts.
+func TestSignedPeerWithALowOrderDiscoKeyIsIgnoredAlone(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	bad := cfg.Peers[0]
+	bad.Identity = networkTestBinding("machine", "machine_bad", "fd7a:115c:a1e0::3", key.NewNode())
+	bad.Identity.DiscoPublicKey = base64.RawURLEncoding.EncodeToString(append([]byte{1}, make([]byte, 31)...))
+	bad.Scopes = slices.Clone(bad.Scopes)
+	bad.Scopes[0].ResourceID = "grant_bad"
+	cfg.Peers = append(cfg.Peers, bad)
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	contacts := a.peerContactsLocked()
+	peers, _ := a.peersLocked()
+	a.mu.Unlock()
+	good, _ := publicKey(cfg.Peers[0].Identity.WireGuardPublicKey)
+	if _, ok := contacts[good]; !ok || len(contacts) != 1 {
+		t.Fatalf("contacts %+v, want only the good peer", contacts)
+	}
+	engine := &mesh.Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::9"), AllowedPeers: peers, ServedUDPPorts: []filter.PortRange{}}
+	if err := engine.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	if err := engine.SetPeerContacts(contacts); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.EnsureRelayPeer(good, contacts[good].Disco); err != nil {
+		t.Fatalf("the good peer is refused: %v", err)
 	}
 }
 

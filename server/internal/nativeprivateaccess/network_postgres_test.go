@@ -82,9 +82,10 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	protocol := "tcp"
 	grant := func(actor, kind, service, address string) (Target, error) {
 		_, port, _ := net.SplitHostPort(address)
-		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: "tcp:" + port, Protocol: "tcp", ServiceID: service, TargetAddress: address})
+		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: service, TargetAddress: address})
 	}
 	// The member holds a rule on one service: nothing else of the machine, its own port included.
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=true WHERE id=$1`, machine)
@@ -127,6 +128,12 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		{"exit to a private address", publisher, "machine_exit", "", "10.0.0.1:443", ErrInvalid},
 		{"machine service with a target", publisher, "machine_service", "", "192.168.1.10:445", ErrInvalid},
 	} {
+		protocol = "udp" // a rule names a port: UDP is exactly as reachable as TCP
+		datagrams, err := grant(c.actor, c.kind, c.service, c.address)
+		if !errors.Is(err, c.want) || (err == nil && (datagrams.Protocol != "udp" || !strings.HasPrefix(datagrams.RouteID, "udp:") || datagrams.TargetAddress != c.address)) {
+			t.Errorf("%s over udp: %+v %v, want %v", c.name, datagrams, err, c.want)
+		}
+		protocol = "tcp"
 		got, err := grant(c.actor, c.kind, c.service, c.address)
 		if !errors.Is(err, c.want) || (err == nil && (got.TargetAddress != c.address || got.ResourceKind != c.kind || got.AccessSessionID == "" || got.BootID == "")) {
 			t.Errorf("%s: %+v %v, want %v", c.name, got, err, c.want)
@@ -177,6 +184,15 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	if err := current(target); err != nil {
 		t.Fatalf("current: %v", err)
+	}
+	protocol = "udp"
+	datagrams, err := grant(member, "machine_lan_service", host, "192.168.1.10:22")
+	protocol = "tcp"
+	if err != nil || current(datagrams) != nil {
+		t.Fatalf("udp binding: %+v %v %v", datagrams, err, current(datagrams))
+	}
+	if datagrams.RouteID = "tcp:22"; !errors.Is(current(datagrams), ErrDenied) {
+		t.Fatal("a UDP binding passed as TCP")
 	}
 	moved := target
 	moved.TargetAddress = "192.168.1.11:22"

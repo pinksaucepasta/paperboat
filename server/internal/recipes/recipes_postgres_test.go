@@ -364,3 +364,32 @@ func TestRecipeReadsOnlyItsConfigRepository(t *testing.T) {
 		t.Fatalf("revoked recipe reads=%v err=%v", got, err)
 	}
 }
+
+// A recipe names machines, tags and access: a plain team member gets only the ones they created.
+func TestTeamRecipesAreForWhoReadsThePolicy(t *testing.T) {
+	f := newFixture(t)
+	team, plain := "rct-"+f.account[3:], "rcp_"+f.account[3:]
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, plain)
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.account)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, f.account, plain)
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM paperboat.recipes WHERE team_id=$1`, `DELETE FROM paperboat.team_members WHERE team_id=$1`, `DELETE FROM paperboat.teams WHERE team_id=$1`} {
+			_, _ = f.store.SQL().Exec(q, team)
+		}
+		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.users WHERE id=$1`, plain)
+	})
+	ws := workspace.Scope{ID: team, TeamID: team}
+	tok := f.token()
+	if _, err := f.service.Create(f.ctx, f.account, ws, Input{Name: "ci", Source: "{}", TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := f.service.List(f.ctx, f.account, ws); err != nil || len(all) != 1 {
+		t.Fatalf("the owner lists %d %v", len(all), err)
+	}
+	if own, err := f.service.List(f.ctx, plain, ws); err != nil || len(own) != 0 {
+		t.Fatalf("a member lists %d recipes %v", len(own), err)
+	}
+	if _, _, err := f.service.Get(f.ctx, plain, ws, "ci"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a member reads another's recipe: %v", err)
+	}
+}

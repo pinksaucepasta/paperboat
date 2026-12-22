@@ -1945,7 +1945,7 @@ class TeamFamily(unittest.TestCase):
         check.pbj = lambda *args: events.append(args) or {'endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
         with patch.object(winhost, 'device', lambda: SimpleNamespace(forward=forward)):
             self.assertEqual(('https://audit.example.test', 'tunnel_1'), team_business.tunnel(check, '8099'))
-            self.assertEqual([('open', 8099), ('tunnel', '--ephemeral', '18099', '--background')], events)
+            self.assertEqual([('open', 8099), ('preview', '18099', '--background')], events)
             check.close()
         self.assertEqual(('closed', 8099), events[-1])
 
@@ -2833,8 +2833,8 @@ class ConfigSyncPlumbing(unittest.TestCase):
         parsed = json.loads(calls[0][2].decode())
         self.assertEqual((managed, 'repo1'), (parsed['paths']['cfg/value.txt']['local_path'], parsed['pull']['repository_id']))
         self.assertEqual((winhost.PRIVATE, {'path': str(machine_file)}), calls[1])
-        # pausing is the whole daemon (`pb service stop`), the same seam on Windows as on Unix: no worker service
-        self.assertEqual([('service', 'stop'), ('service', 'start'), ('service', 'status')], serviced)
+        # pausing is the whole daemon (`pb daemon stop`), the same seam on Windows as on Unix: no worker service
+        self.assertEqual([('daemon', 'stop'), ('daemon', 'start'), ('daemon', 'status')], serviced)
         self.assertEqual(('acl', str(runtime) + r'\config-sync\repository-credentials\repository-1.json'), calls[2])
 
     def test_unix_keeps_its_commands(self):
@@ -2855,7 +2855,7 @@ class ConfigSyncPlumbing(unittest.TestCase):
             self.assertEqual(8022, sync.Fixture().reach(8022))
         self.assertEqual(['pb', 'config', 'status', '--json'], ran[0][0])
         self.assertEqual({'input': 'x', 'stdin': None, 'capture_output': True, 'text': True, 'timeout': 180, 'env': None}, ran[0][1])
-        self.assertEqual(['pb', 'service', 'stop', '--json'], ran[1][0])
+        self.assertEqual(['pb', 'daemon', 'stop', '--json'], ran[1][0])
 
     def test_device_ssh_repository_is_this_hosts_sshd_through_a_forward(self):
         import contextlib

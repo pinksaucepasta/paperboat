@@ -25,7 +25,7 @@ import { formatBytes } from "@/lib/format"
 import { Row, Section } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { CheckoutConsent } from "@/components/billing/checkout-consent"
+import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -195,8 +195,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
   const max = product?.max_quantity ?? topupDefaults.maxQuantity
   const time = useTimeFormat()
   const [units, setUnits] = useShellState("billing/billing-sections.tsx:units", 1)
-  const [terms, setTerms] = useShellState<string | null>("billing/billing-sections.tsx:terms", null)
-  const [asked, setAsked] = useState(false)
+  const terms = usePurchaseTerms()
   // Same rule as plan Checkout: an unknown provider outcome keeps the key so a retry can't buy twice.
   const [key, setKey] = useState(idempotencyKey)
   const buy = useMutation({
@@ -262,19 +261,18 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
         <span className="flex items-center gap-3">
           {total && <span className="tabular-nums">{total}</span>}
           <Button
-            disabled={!live || buy.isPending}
+            disabled={!live || !terms || buy.isPending}
             title={live ? undefined : notLiveTitle}
-            onClick={() => (terms === null ? setAsked(true) : buy.mutate())}
+            onClick={() => buy.mutate()}
           >
             Buy
           </Button>
         </span>
       </div>
-      <p className="py-2 text-xs text-muted-foreground">
+      <PurchaseTerms>
         Adds to this billing period.
         {expires && ` Unused bandwidth ends when your plan renews on ${expires}.`}
-      </p>
-      <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+      </PurchaseTerms>
       {buy.isError && (
         <p className="py-2 text-sm text-destructive">
           <ErrorMessage error={buy.error} />

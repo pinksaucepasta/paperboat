@@ -74,11 +74,39 @@ var DefaultPrivatePorts = []PortRange{{From: 80, To: 80}, {From: 443, To: 443}, 
 type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
+	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"previews\": \"private\", \"tunnels\": \"team\"}]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
 	Tests              []Test              `json:"tests,omitempty" doc:"Expectations checked each time the policy is saved; a failing test refuses the save." examples:"[[{\"src\": \"user:ana@example.test\", \"dst\": \"machine:ci-1\", \"allow\": [\"exec\"]}]]"`
 	ConfigSync         []ConfigSyncRule    `json:"config_sync,omitempty" doc:"Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it." examples:"[[{\"dst\": [\"tag:ci\"], \"repository\": \"https://git.example.test/team/ci-config.git\", \"branch\": \"main\"}]]"`
+}
+
+// Who can open a preview or tunnel (its access_mode).
+const (
+	AccessPublic  = "public"
+	AccessPrivate = "private"
+	AccessTeam    = "team"
+)
+
+// DefaultAccess is who can open what is created without a choice. Both default to public.
+type DefaultAccess struct {
+	Previews string `json:"previews,omitempty" ref:"accessMode" doc:"Access of new previews; a TCP preview is always private." default:"\"public\"" examples:"[\"private\"]"`
+	Tunnels  string `json:"tunnels,omitempty" ref:"accessMode" doc:"Access of new tunnels; a TCP tunnel that would get team is private." default:"\"public\"" examples:"[\"team\"]"`
+}
+
+// Defaults returns the default access of new previews and tunnels, with every unset one public.
+func (d Document) Defaults() DefaultAccess {
+	out := DefaultAccess{Previews: AccessPublic, Tunnels: AccessPublic}
+	if d.DefaultAccess != nil {
+		if d.DefaultAccess.Previews != "" {
+			out.Previews = d.DefaultAccess.Previews
+		}
+		if d.DefaultAccess.Tunnels != "" {
+			out.Tunnels = d.DefaultAccess.Tunnels
+		}
+	}
+	return out
 }
 
 // ConfigSyncFor returns the first config_sync rule whose targets include machine:* or one of

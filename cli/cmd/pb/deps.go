@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -120,7 +121,16 @@ func runtimeStateRoot() (string, error) {
 	return helperconfig.DefaultStateRoot(os.Getenv)
 }
 
+// configuredMachineID only reads: opening the identity store makes a key and its directories when there are none, and on
+// Windows, where any account may create in ProgramData, that left state on a computer Paperboat was never installed on.
 func configuredMachineID() (string, error) {
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(filepath.Join(stateRoot, "machine-registration.json")); errors.Is(err, os.ErrNotExist) {
+		return "", commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
+	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
 		return "", err

@@ -12,7 +12,7 @@ pb-tunnel-status - Show tunnel health
 .SH DESCRIPTION
 Show current health for one durable tunnel, by ID or name. A route that is configured is not
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
-until interrupted. With --ephemeral it shows a temporary preview's status instead.
+until interrupted.
 
 .PP
 JSON output is supported with --json.
@@ -38,10 +38,6 @@ JSON output is supported with --json.
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
-
-.PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
 
 .PP
 \fB--no-customization\fP[=false]

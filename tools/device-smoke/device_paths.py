@@ -55,7 +55,7 @@ class Mac:
         return msh(self.host, f"perl -e 'alarm shift; exec @ARGV' {timeout} {self.pb_path} {shlex.join(args)}", timeout + 20)  # macOS has no timeout(1)
 
     def restart_daemon(self):
-        return msh(self.host, f"sudo -n {self.pb_path} service restart", 120)
+        return msh(self.host, f"sudo -n {self.pb_path} daemon restart", 120)
 
     def _pf(self, anchor, rules, seconds, kill_ips=()):
         rc, out = msh(self.host, f"printf %s {shlex.quote(rules)} | sudo -n pfctl -a {anchor} -f - 2>&1 && sudo -n pfctl -E 2>&1 | sed -n 's/.*Token : //p'", 60)
@@ -142,7 +142,7 @@ class Windows:
         return done.returncode, (done.stdout + done.stderr).strip()
 
     def restart_daemon(self):
-        return self.pb("service", "restart")
+        return self.pb("daemon", "restart")
 
     def nat_front(self, seconds):
         return contextlib.nullcontext()  # the WinDivert NAT of rebind() starts during the cut

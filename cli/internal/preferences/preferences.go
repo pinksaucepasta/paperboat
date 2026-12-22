@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const maxFileBytes = 128 << 10
@@ -196,9 +197,9 @@ func write(path string, data []byte) error {
 	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0600, OwnerUID: -1, OwnerGID: -1})
 }
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
-var argumentTemplate = regexp.MustCompile(`\{(args|[1-9][0-9]*)\}`)
+var namePattern = lazyre.New(`^[a-z][a-z0-9_-]{0,63}$`)
+var hexColor = lazyre.New(`^#[0-9A-Fa-f]{6}$`)
+var argumentTemplate = lazyre.New(`\{(args|[1-9][0-9]*)\}`)
 var ErrChanged = errors.New("preferences changed since they were loaded")
 var ErrBusy = errors.New("preferences are being edited by another process")
 

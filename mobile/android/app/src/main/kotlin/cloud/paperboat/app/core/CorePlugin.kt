@@ -176,6 +176,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
+                "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, detachFiles(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
                 // A share link goes to another app as text: Android's own share sheet, like a received file's Share.
@@ -346,7 +347,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             activity.startActivityForResult(intent, REQUEST_FOLDER)
         } catch (e: android.content.ActivityNotFoundException) { // Android TV has no folder picker
             pendingFolder = null
-            result.error("unavailable", "This device has no folder picker. Saved files go to ${DeviceSave.DOWNLOADS_LABEL}.", null)
+            result.error("unavailable", "This phone has no folder picker. Saved files go to ${DeviceSave.DOWNLOADS_LABEL}.", null)
         }
     }
 
@@ -553,7 +554,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             ERROR_RISKY -> "refused" to "Paperboat opens photos, videos, audio, PDFs and text. Use Share to open other files in an app you trust."
             ERROR_FILE_TOO_BIG -> "file" to "This file is over 2 GB and its app does not tell Android its size. Send it from the Files app instead."
             ERROR_SAVE -> "file" to "Android could not save the certificate to Downloads. Free some space and try again."
-            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this device can open this file." else null
+            else -> if (e is android.content.ActivityNotFoundException) "unavailable" to "No app on this phone can open this file." else null
         }
     }
 

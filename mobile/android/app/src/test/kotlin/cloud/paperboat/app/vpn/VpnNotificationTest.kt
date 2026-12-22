@@ -49,6 +49,36 @@ class VpnNotificationTest {
     }
 
     @Test
+    fun anExitNodeThatCarriesNothingIsNamedWithOneTapToStopUsingIt() {
+        fun vpn(exit: String) = assertTrue(VpnStatus.onEvent("""{"type":"vpn","state":"on"$exit}"""))
+        VpnStatus.workspace = "Personal"
+        vpn(""","exit":{"id":"m1","alias":"homelab","state":"active"}""")
+        assertEquals("Paperboat VPN is on", title(VpnNotification.build(context)))
+
+        vpn(""","exit":{"id":"m1","alias":"homelab","state":"offline"}""")
+        val n = VpnNotification.build(context)
+        assertEquals("Internet traffic is blocked", title(n))
+        assertEquals("Exit node homelab is offline.", text(n))
+        assertEquals(listOf("Stop using it", "Disconnect"), n.actions.map { it.title.toString() })
+        val sent = shadowOf(n.actions[0].actionIntent)
+        assertTrue(sent.isService)
+        assertTrue(sent.savedIntent.filterEquals(PaperboatVpnService.stopExitIntent(context)))
+
+        vpn(""","exit":{"id":"m1","alias":"homelab","state":"not_allowed"}""")
+        assertEquals("You can’t use exit node homelab any more.", text(VpnNotification.build(context)))
+        VpnStatus.online = false
+        assertEquals("Personal · Reconnecting", text(VpnNotification.build(context)))
+        VpnStatus.online = true
+
+        vpn(""","exit":{"id":"m1","alias":"homelab","state":"active"}""")
+        assertEquals("Personal", text(VpnNotification.build(context)))
+        vpn(""","exit":{"id":"m1","alias":"homelab","state":"offline"}""")
+        vpn("") // none chosen any more
+        assertEquals("Paperboat VPN is on", title(VpnNotification.build(context)))
+        assertEquals(1, VpnNotification.build(context).actions.size)
+    }
+
+    @Test
     fun startingIsNamedAndAnUnknownWorkspaceIsLeftOut() {
         VpnStatus.phase = "starting"
         val n = VpnNotification.build(context)

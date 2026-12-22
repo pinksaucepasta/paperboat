@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,9 @@ const (
 	debounceAbove  = 500
 	filterDebounce = 50 * time.Millisecond
 )
+
+// spinnerStep is how long one frame of the Busy spinner stays, in milliseconds.
+const spinnerStep = 100
 
 const doubleClickWindow = 500 * time.Millisecond
 
@@ -123,7 +127,10 @@ func (m chooserModel) refreshTick() tea.Cmd {
 		return nil
 	}
 	every := m.options.RefreshEvery
-	if every <= 0 {
+	if every < 0 {
+		return nil
+	}
+	if every == 0 {
 		every = 5 * time.Second
 	}
 	return func() tea.Msg {
@@ -227,6 +234,9 @@ func (m *chooserModel) refreshed(message choicesRefreshed) {
 		return
 	}
 	m.refreshFailed = false
+	if m.options.FreshSubtitle != nil {
+		m.options.Subtitle = SanitizeText(m.options.FreshSubtitle())
+	}
 	m.setItems(message.items)
 }
 
@@ -296,7 +306,9 @@ func (m chooserModel) pressed(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	for _, extra := range m.options.Keys {
 		if extra.Key == pressed {
 			m.flushFilter()
-			item, _ = m.choices.Selected()
+			if item, ok = m.choices.Selected(); extra.Row && !ok {
+				return m, nil
+			}
 			return m.confirm(item, extra.Action)
 		}
 	}
@@ -323,8 +335,8 @@ func (m chooserModel) clicked(message tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if message.Button != tea.MouseLeft {
 		return m, nil
 	}
-	if action, ok := m.options.HeaderActions[message.Y]; ok {
-		return m.confirm(Item{}, action)
+	if m.options.HeaderAction != "" && message.Y < len(m.header()) {
+		return m.confirm(Item{}, m.options.HeaderAction)
 	}
 	index, ok := m.itemAtRow(message.Y)
 	if !ok {
@@ -381,17 +393,29 @@ func (m chooserModel) itemAtRow(row int) (int, bool) {
 
 func (m chooserModel) View() tea.View { return NewView(m.options.Context, m.render()) }
 
+// tallScreen is the first height with room for a header of several lines above the rows of a full menu.
+const tallScreen = 28
+
+func (m chooserModel) header() []string {
+	header := m.options.Header
+	if m.options.ShortHeader != "" && (m.height < tallScreen || !UTF8Locale(os.Getenv)) {
+		header = m.options.ShortHeader
+	}
+	if header == "" {
+		return nil
+	}
+	return strings.Split(header, "\n")
+}
+
 // top is everything above the rows: the header, the title (wrapped, so a link stays whole) and the subtitle.
 func (m chooserModel) top() []string {
 	styles := stylesForContext(m.options.Context)
 	var lines []string
-	if m.options.Header != "" {
-		for _, line := range strings.Split(m.options.Header, "\n") {
-			lines = append(lines, truncateLine(line, m.width))
-		}
-		if m.options.Title != "" {
-			lines = append(lines, "")
-		}
+	for _, line := range m.header() {
+		lines = append(lines, truncateLine(line, m.width))
+	}
+	if len(lines) > 0 && m.options.Title != "" {
+		lines = append(lines, "")
 	}
 	if m.options.Title != "" {
 		lines = append(lines, wrapStyled(styles.title.Render, m.options.Title, m.width, 4)...)
@@ -513,7 +537,19 @@ func (m chooserModel) body() []string {
 	if m.choices.offset > 0 {
 		lines[0] = styles.subtitle.Render(fmt.Sprintf(" %s %d more", up, m.choices.offset))
 	}
+	busy := ""
+	if m.options.Busy != nil {
+		busy = SanitizeText(m.options.Busy())
+	}
+	if busy != "" && m.choices.offset == 0 {
+		frames := SpinnerFrames(os.Getenv)
+		frame := frames[int(time.Now().UnixMilli()/spinnerStep)%len(frames)]
+		lines[0] = truncateLine(" "+styles.accent.Render(frame)+" "+styles.subtitle.Render(busy), m.width)
+	}
 	if len(m.choices.visible) == 0 {
+		if busy != "" && m.choices.Filter() == "" {
+			return lines
+		}
 		empty := m.options.Empty
 		if m.choices.Filter() != "" {
 			empty = "Nothing matches “" + m.choices.Filter() + "”."
@@ -544,8 +580,8 @@ func (m chooserModel) body() []string {
 	return lines
 }
 
-// bindings are the menu's own keys in footer order: Enter, the extra keys, ?, Esc.
-func (m chooserModel) bindings() (enter key.Binding, extra []key.Binding, help, back key.Binding) {
+// bindings are the menu's own keys in footer order: Enter, the extra keys, ?, Esc. Without a row there is no Enter.
+func (m chooserModel) bindings() (enter, extra []key.Binding, help, back key.Binding) {
 	ctx := m.options.Context
 	desc := func(value, fallback string) string {
 		if value == "" {
@@ -553,16 +589,19 @@ func (m chooserModel) bindings() (enter key.Binding, extra []key.Binding, help, 
 		}
 		return value
 	}
-	enter = Binding(ctx, "select", desc(m.options.Select, "select"))
-	if item, ok := m.choices.Selected(); ok && item.Cycles {
+	item, selected := m.choices.Selected()
+	if selected {
+		enter = []key.Binding{Binding(ctx, "select", desc(m.options.Select, "select"))}
+	}
+	if item.Cycles {
 		label := "←/→"
 		if !UTF8Locale(os.Getenv) {
 			label = "Left/Right"
 		}
-		enter = Hint(label, "change", "left", "right")
+		enter = []key.Binding{Hint(label, "change", "left", "right")}
 	}
 	for _, extraKey := range m.options.Keys {
-		if extraKey.Desc != "" {
+		if extraKey.Desc != "" && (selected || !extraKey.Row) {
 			extra = append(extra, Hint(keyLabel(extraKey.Key), extraKey.Desc, extraKey.Key))
 		}
 	}
@@ -577,13 +616,13 @@ func (m chooserModel) bindings() (enter key.Binding, extra []key.Binding, help, 
 func (m chooserModel) footer() string {
 	enter, extra, help, back := m.bindings()
 	for count := len(extra); ; count-- {
-		keys := append([]key.Binding{enter}, extra[:count]...)
+		keys := slices.Concat(enter, extra[:count])
 		line := Footer(0, append(keys, help, back)...)
 		if ansi.StringWidth(line) <= m.width {
 			return line
 		}
 		if count == 0 { // the narrowest menu keeps the ? without its word
-			return truncateLine(Footer(0, enter, Hint("?", "", "?"), back), m.width)
+			return truncateLine(Footer(0, append(enter, Hint("?", "", "?"), back)...), m.width)
 		}
 	}
 }
@@ -593,8 +632,7 @@ func (m chooserModel) keyList() []string {
 	ctx := m.options.Context
 	styles := stylesForContext(ctx)
 	enter, extra, _, back := m.bindings()
-	keys := append([]key.Binding{enter}, extra...)
-	keys = append(keys, Move(ctx, "move"), Hint("PgUp/PgDn", "move a screen", "pgup"), Hint("type", "filter the list; / also starts a filter", "/"),
+	keys := append(slices.Concat(enter, extra), Move(ctx, "move"), Hint("PgUp/PgDn", "move a screen", "pgup"), Hint("type", "filter the list; / also starts a filter", "/"),
 		back, Binding(ctx, "interrupt", "leave Paperboat"))
 	if NewView(ctx, "").MouseMode != tea.MouseModeNone {
 		keys = append(keys, Hint("mouse", "click selects, a second click opens; Shift+drag copies text", "mouse"))

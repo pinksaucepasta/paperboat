@@ -22,7 +22,7 @@ const sources = {
 export const teleport: Product = {
   slug: "teleport",
   label: "Teleport",
-  tagline: "Persistent terminals, previews and files, with no cluster to run.",
+  tagline: "SSH without keys and recorded sessions, with no cluster to run.",
   description: "Paperboat vs Teleport: terminals, files and previews with no cluster to run. Teleport covers compliance at scale.",
   verdict:
     "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets, previews and tunnels, with nothing to host. They cover different ground, so you can run both.",
@@ -76,7 +76,7 @@ export const teleport: Product = {
     {
       label: "Audit log and SIEM export",
       them: { text: "Yes, in every edition", source: sources.matrix },
-      us: "Pro and Team; export, SIEM and S3 streaming on Team",
+      us: "On every plan; export, SIEM and S3 streaming on Team",
     },
     {
       label: "What you run",

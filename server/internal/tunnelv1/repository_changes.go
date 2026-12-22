@@ -108,6 +108,9 @@ func validateCreateRecord(input CreateRecord) error {
 	if input.AccessMode == AccessTeam && input.Origin.Scheme == "tcp" {
 		return fmt.Errorf("%w: a team tunnel serves HTTP; create a TCP tunnel as private", ErrInvalidInput)
 	}
+	if input.AccessMode != AccessPublic && input.Origin.Scheme == "udp" {
+		return fmt.Errorf("%w: a UDP tunnel is public; create it with public access", ErrInvalidInput)
+	}
 	return validateOrigin(input.Origin)
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 func exitSnapshot(exitNode bool) []api.MachineServicesMachine {
@@ -140,5 +141,27 @@ func TestUnreadableSelectionNeverGoesDirect(t *testing.T) {
 	}
 	if _, err := Clear(path); err != nil || fresh.PAC() != "" || fresh.Unusable() != nil {
 		t.Fatalf("turning the exit node off: %v", err)
+	}
+}
+
+// The menu bar app lists what the rule last observed; a machine offered, withdrawn or renamed is a change it must hear
+// of, presence is not (that arrives with an inventory refresh of its own).
+func TestRuleListsTheNodesAndReportsChanges(t *testing.T) {
+	rule := NewRule(Path(t.TempDir()), func() ([]netip.Prefix, bool) { return nil, true }, nil)
+	for _, step := range []struct {
+		name                     string
+		online, offered, changed bool
+		listed                   int
+	}{
+		{"none offered", true, false, false, 0}, {"offered", true, true, true, 1}, {"the same again", true, true, false, 1},
+		{"offline", false, true, false, 1}, {"withdrawn", true, false, true, 0},
+	} {
+		if changed := rule.Observe(exitMachines(step.online), exitSnapshot(step.offered), ""); changed != step.changed {
+			t.Errorf("%s: changed %v", step.name, changed)
+		}
+		nodes := rule.Nodes()
+		if len(nodes) != step.listed || step.listed == 1 && nodes[0] != (localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: step.online}) {
+			t.Errorf("%s: nodes %+v", step.name, nodes)
+		}
 	}
 }

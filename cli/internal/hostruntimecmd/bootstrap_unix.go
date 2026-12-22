@@ -192,7 +192,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	if err := prepareBootstrapListener(*stateRoot, &material, &resume, strconv.Itoa(uid)); err != nil {
+	if err := checkpointBootstrapMaterial(*stateRoot, material, &resume); err != nil {
 		return err
 	}
 	if resume.RuntimeReady {
@@ -275,7 +275,7 @@ func installForPairing(ctx context.Context, serverURL string) error {
 // restartEnrolledHost has paperboatd restart its host child and go online, and waits until the host is ready (it
 // serves) and the server accepted the new host's first runtime observation, which marks the machine
 // online there: a pair that says done shows the machine online in the console at once. A new enrollment ends the
-// owner's `pb service stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
+// owner's `pb daemon stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
 // must run to serve the new enrollment.
 func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
@@ -291,7 +291,7 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
 	}
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
-		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb service start`", err)
+		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb daemon start`", err)
 	}
 	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
 	var first error    // with the last one, what a timeout reports (readinessFailures)

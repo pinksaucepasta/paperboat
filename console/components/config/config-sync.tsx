@@ -7,6 +7,7 @@ import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useQuery } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
+import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import {
   actionLabels,
@@ -33,6 +34,7 @@ import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/add-machine-dialog"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
@@ -58,28 +60,46 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
   // All machines: the ones that sync lead; the ones that don't are folded below (server `state` groups).
-  const status = useApiQuery(
-    configStatusQuery({ q, machine: scope ?? undefined, state: scope ? undefined : "configured", page: pages.page }),
-  )
+  const ws = workspace?.id ?? ""
+  const listed = useApiQuery({
+    ...configStatusQuery({
+      workspace: ws,
+      q,
+      machine: scope ?? undefined,
+      state: scope ? undefined : "configured",
+      page: pages.page,
+    }),
+    enabled: Boolean(workspace),
+  })
+  // A team lists the machines on its default repository. A machine of the team can sync its owner's own one instead,
+  // which its page says too.
+  const own = Boolean(scope) && !personal && listed.data?.total === 0
+  const ownStatus = useApiQuery({
+    ...configStatusQuery({ workspace: "personal", q, machine: scope ?? undefined, page: 1 }),
+    enabled: own,
+  })
+  const status = own ? ownStatus : listed
   const [idleAt, setIdleAt] = useState({ q, page: 1 })
   const idlePage = idleAt.q === q ? idleAt.page : 1 // a new search starts at page 1
   const idle = useApiQuery({
-    ...configStatusQuery({ q, state: "disabled", page: idlePage }),
+    ...configStatusQuery({ workspace: ws, q, state: "disabled", page: idlePage }),
     refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
-    enabled: !scope,
+    enabled: Boolean(workspace) && !scope,
   })
-  const conflicts = useApiQuery({ ...configStatusQuery({ state: "conflict" }), enabled: !scope })
+  const conflicts = useApiQuery({ ...configStatusQuery({ workspace: ws, state: "conflict" }), enabled: Boolean(workspace) && !scope })
   const environments = status.data?.items ?? []
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
-    `config:${scope ?? ""}:${q}:${pages.page}`,
+    `config:${workspaceId}:${scope ?? ""}:${q}:${pages.page}`,
     status.data ? environments.length : undefined,
   )
 
   // Remembered, so the notice above the list and the line below it are there before the answer is.
-  const lastConflicts = useLastCount("config-conflicts", conflicts.data?.total)
-  const lastIdle = useLastCount("config-idle", idle.data && !q ? idle.data.total : undefined)
+  const lastConflicts = useLastCount(`config-conflicts:${workspaceId}`, conflicts.data?.total)
+  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? idle.data.total : undefined)
 
-  if (status.isPending && scope) return <EmptySkeleton />
+  if (status.isPending && scope) return lastRows ? <MachineSyncSkeleton /> : <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
 
   if (scope) {
@@ -231,17 +251,17 @@ function MachineTable(props: {
         <colgroup>
           <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
-          <col className="hidden w-[17%] lg:table-column" />
+          <col className="hidden w-[17%] xl:table-column" />
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[8%] sm:table-column" />
           <col className="w-[45%] sm:w-[20%]" />
-          <col className="hidden w-[14%] sm:table-column" />
+          <col className="hidden w-36 sm:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
             <th>Machine</th>
             <th className="hidden md:table-cell">Repository</th>
-            <th className="hidden lg:table-cell">Direction</th>
+            <th className="hidden xl:table-cell">Direction</th>
             <th className="hidden xl:table-cell">Chosen by</th>
             <th className="hidden text-right sm:table-cell">Files</th>
             <th>Status</th>
@@ -255,7 +275,7 @@ function MachineTable(props: {
               columns={[
                 { bar: "w-28", second: "w-20 md:hidden" },
                 { className: "hidden md:table-cell", bar: "w-40" },
-                { className: "hidden lg:table-cell", bar: "w-20" },
+                { className: "hidden xl:table-cell", bar: "w-20" },
                 { className: "hidden xl:table-cell", bar: "w-16" },
                 { className: "hidden text-right sm:table-cell", bar: "w-6" },
                 { bar: "w-14" },
@@ -283,8 +303,13 @@ function MachineTable(props: {
                     </span>
                   )}
                 </td>
-                <td className="hidden truncate text-muted-foreground md:table-cell">{environment.repository_name}</td>
-                <td className="hidden truncate text-muted-foreground lg:table-cell">
+                <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
+                  {environment.repository_name}
+                </td>
+                <td
+                  className="hidden truncate text-muted-foreground xl:table-cell"
+                  title={directionLabels[environment.mode ?? ""]}
+                >
                   {directionLabels[environment.mode ?? ""]}
                 </td>
                 <td className="hidden truncate text-muted-foreground xl:table-cell">
@@ -297,7 +322,11 @@ function MachineTable(props: {
                   <span
                     className={`flex items-center gap-2 ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
                   >
-                    <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
+                    <StatusDot
+                      online={state.ok}
+                      warn={state.attention}
+                      className={state.danger ? "bg-destructive" : undefined}
+                    />
                     <span className="truncate">{state.label}</span>
                   </span>
                 </td>
@@ -379,6 +408,27 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+    </div>
+  )
+}
+
+/** The loaded page's status line and details, for a machine that synced when it was last opened. */
+function MachineSyncSkeleton() {
+  return (
+    <div className="flex flex-col gap-10">
+      <Skeleton className="my-0.5 h-4 w-48" />
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Details" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          {["Repository", "Chosen by", "Direction", "Files synced", "Updates", "Last synced", "Last attempt"].map(
+            (label) => (
+              <Detail key={label} label={label}>
+                <Skeleton className="h-4 w-24" />
+              </Detail>
+            ),
+          )}
+        </dl>
+      </section>
     </div>
   )
 }

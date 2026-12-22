@@ -27,7 +27,7 @@ func TestWorkSocketRefusalNamesTheLoginUserOrOffline(t *testing.T) {
 		t.Fatalf("login user online: %v", err)
 	}
 	status.Online = false
-	if err := workSocketRefusal(); err == nil || err.Error() != "Paperboat is offline: pb service start" {
+	if err := workSocketRefusal(); err == nil || err.Error() != "Paperboat is offline: pb daemon start" {
 		t.Fatalf("offline: %v", err)
 	}
 	adminStatusForRefusal = func(context.Context) (adminapi.Status, error) { return adminapi.Status{}, errors.New("down") }

@@ -66,7 +66,7 @@ async function commitReplacement(staged: string, send: () => Promise<unknown>): 
   const state = await readVault()
   if (state?.envelope !== staged) {
     lockVault()
-    throw new Error("Your variables changed on another device. Unlock them again and retry.")
+    throw new Error("Your variables changed on another machine. Unlock them again and retry.")
   }
   await vaultCrypto({ action: "commit", vault: state })
 }

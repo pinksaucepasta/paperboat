@@ -377,7 +377,7 @@ func TestHostChildIsReadyOnlyOnceTheOfferedEnrollmentWorked(t *testing.T) {
 	}
 }
 
-// G-47 2026-12-17: pb service restart waits for this "ready", which came once the work socket listened, while hostd
+// G-47 2026-12-17: pb daemon restart waits for this "ready", which came once the work socket listened, while hostd
 // still started; the pb ssh run next found no published host keys and no peer listener. On an enrolled machine
 // (offered an enrollment or already paired) the host child is ready only once hostd serves.
 func TestHostChildOfAPairedMachineIsReadyOnlyOnceHostdServes(t *testing.T) {

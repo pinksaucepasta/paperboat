@@ -719,7 +719,7 @@ func registerTestRoute(t *testing.T, s *PrivateAccessSource, lease Lease, admiss
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
-	s.ownerRoutes[host] = privateAccessRoute{lease: lease, admission: admission, active: active, identity: identity, token: s.next}
+	s.ownerRoutes[host] = privateAccessRoute{currentLease: func() Lease { return lease }, admission: admission, active: active, identity: identity, token: s.next}
 }
 
 // Revocation is pushed (P1/P3): while the private_routes event stream is healthy an unchanged snapshot is

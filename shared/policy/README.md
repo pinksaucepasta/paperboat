@@ -12,6 +12,8 @@ to the file. Design: PLAN.md F18.
 {
   // Team workspaces only; false (the default) means no rule gives private_access.
   "allow_private_access": true,
+  // Who can open a new preview or tunnel when its creator does not choose. Unset means public.
+  "default_access": {"previews": "private", "tunnels": "public"},
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -69,6 +71,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | Field | Meaning |
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
+| `default_access` | `previews` and `tunnels`, each `public`, `private` or `team`: who can open a new preview or tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `groups` | `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
@@ -144,6 +147,7 @@ are sorted by path, so the same file always gives the same list.
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
 | `team_only` | `allow_private_access`, `env:team`, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, previews/tunnels, services and `env:team` |
+| `unknown_access` | a `default_access` value is not `public`, `private` or `team` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
@@ -163,11 +167,11 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | Method and path | Who | Request | Response |
 |---|---|---|---|
 | `GET /v1/schemas/policy` | anyone | — | the JSON Schema |
-| `GET /v1/workspaces/{ws}/policy[?version=N]` | members | — | `Policy` |
-| `POST /v1/workspaces/{ws}/policy/validate` | members | `{"policy": "<file text>"}` | `Validation` |
+| `GET /v1/workspaces/{ws}/policy[?version=N]` | readers | — | `Policy` |
+| `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
-| `POST /v1/workspaces/{ws}/policy/explain` | members (own access), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
-| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | members | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
+| `POST /v1/workspaces/{ws}/policy/explain` | members (own access, and who can use a machine they shared), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
+| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
 ```text
@@ -193,11 +197,22 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   changes anyone's access and `confirm` is missing or not the digest of that change list, it is
   412 `policy_changes_unconfirmed` with `details.access_changes` and `details.confirm`; send the
   same request again with that `confirm`. A save that changes no access needs no `confirm`.
-- **Editors**: owners and admins (`can_edit: "all"`); a member who owns a personal machine
-  shared into the team may save a change that only adds, removes or changes rules whose `dst`
-  is only their own machines (`can_edit: "own_machines"`; otherwise 403
-  `policy_edit_forbidden`). Personal workspace: the owner.
-- **Explain** reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Editors**: owners and admins (`can_edit: "all"`); others get 403 `policy_edit_forbidden`. Personal workspace: the
+  owner. A member who shared a personal machine changes who may use it and its tags through the per-machine calls
+  (`POST /v1/teams/{team}/machine-grants`, `PUT /v1/workspaces/{ws}/machines/{machine}/tags`; `can_edit: "own_machines"`),
+  never through the file. They see those grants in the team, and explain answers who can do an action on that machine.
+- **Readers**: owners, admins and auditors. As with Tailscale's
+  Member role, any other member gets no saved rules, versions or draft testing (403 `policy_read_forbidden`), and no names
+  of machines or services they cannot reach: `tags` lists only the machines they reach and the tags those carry; explain
+  answers about themselves on the saved policy, without rule numbers; a name they cannot reach, in explain or in the scope
+  of a token they create, is refused exactly like one that does not exist. The team's machine and grant pages, services,
+  recipes (only their own) and usage (only their own traffic, except for the billing role) follow the same line.
+- **Seeing a machine**: whoever a rule lets reach anything on it (an action, a port, a service of it, the exit node it
+  offers, its recordings) sees it in the machine list. With only ports, services, the exit node or recordings they see its
+  name, whether it is online, their own local address for it and `reach` (`{ports, exit_node, services}`: what they may
+  use); system, folders, versions, tags and times are empty, and a filter on those does not find it. Without a rule it does
+  not exist for them; the last rule removed takes it away again and ends open connections.
+- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.
@@ -251,12 +266,26 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   the token's workspace only (another workspace is 403 `workspace_unavailable`), and every
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
+- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only, and a pb session made
+  from it is held to that workspace like the token itself.
+- A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
+  port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
-  it) reads as the creator, except search, which is refused; machine actions (terminal, exec,
-  managed SSH, files, the Inbox included) are checked against the scope (`outside_token_scope`);
-  other changes are refused, except the policy's
-  explain/validate, revoking API tokens and the connection plumbing pb needs (including the
-  session's own E2EE endpoint certificate). No request made
+  it) sees only what its scope covers. The lists of machines, terminals, previews, tunnels, services,
+  ports, recordings and API tokens (itself) leave the rest out; a scope cannot name a phone, so it
+  lists none. Anything outside the scope answers on every route like a thing that does not exist.
+  A machine is seen when any entry covers something on it (itself, a tag, a service of it); a
+  terminal with `terminal`, a recording with `recording_view`, a preview or tunnel when named or
+  with `preview_manage`/`tunnel_manage`, `inspect` or `replay` on its machine. On a machine it sees,
+  an action the scope leaves out is refused with `outside_token_scope`, and so is every read that a
+  scope cannot narrow: search, the policy, teams, recipes, activity, flows, usage, billing, domains,
+  favorites, on-demand policies, config sync, a machine's approvals, private access settings and
+  discovered addresses, and the counts over all machines. A machine it sees carries the actions the scope
+  gives, never what its creator may do there, and no other account's id. The peer configuration of its pb
+  session names only the machines the scope covers, the one it signed in on, and those of its open sessions. ENV needs an `env:`
+  entry. Changes other than machine actions are refused, except revoking API tokens and the
+  connection plumbing pb needs (including the session's own E2EE endpoint certificate). A pb session
+  always sees the machine it signed in on. No request made
   with an API token, directly or through its session, can create an API token (403 `forbidden`).
 - `POST /v1/auth/api-token-sessions` (bearer: the API token) `{"client_label", "device_type":
   "desktop|server|container", "os"}` returns a CLI token set for a session of the creator that

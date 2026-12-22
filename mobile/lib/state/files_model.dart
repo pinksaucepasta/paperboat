@@ -11,7 +11,7 @@ import 'machines_model.dart';
 import 'remote_inbox_model.dart';
 import 'settings.dart';
 
-/// Transfers to machines, the inbox, and files shared into the app that wait for a machine.
+/// Transfers to machines and phones, the inbox, and files shared into the app that wait for a machine.
 class FilesModel extends ChangeNotifier {
   FilesModel(this._core, this._haptics, this._settings);
 
@@ -118,19 +118,58 @@ class FilesModel extends ChangeNotifier {
 
   Future<List<LocalFile>> pick() => _core.filesPick();
 
-  Future<void> send(Machine machine, List<LocalFile> files) async {
-    final id = await _core.filesSend(machine.id, files);
+  Future<void> send(Machine machine, List<LocalFile> files) async => _started(
+    await _core.filesSend(machine.id, files),
+    files,
+    machineId: machine.id,
+  );
+
+  Future<void> sendToPhone(Phone phone, List<LocalFile> files) async =>
+      _started(
+        await _core.filesSendToPhone(phone.id, files),
+        files,
+        phoneId: phone.id,
+      );
+
+  void _started(
+    String id,
+    List<LocalFile> files, {
+    String machineId = '',
+    String? phoneId,
+  }) {
     if (transfers.any((t) => t.id == id)) return;
     final sizes = [for (final f in files) f.size];
     onTransfer(
       Transfer(
         id: id,
-        machineId: machine.id,
+        machineId: machineId,
+        phoneId: phoneId,
         name: files.length == 1 ? files.first.name : '${files.length} files',
         size: sizes.any((s) => s < 0) ? -1 : sizes.fold(0, (a, b) => a + b),
       ),
     );
   }
+
+  /// The account's other phones, as last read; [phonesError] says why that read failed.
+  List<Phone> phones = const [];
+  String? phonesError;
+
+  Future<void> loadPhones() async {
+    final epoch = _epoch;
+    try {
+      final list = await _core.phones();
+      if (epoch != _epoch) return;
+      phones = list;
+      phonesError = null;
+    } catch (e) {
+      if (epoch != _epoch) return;
+      phonesError = errorText(e);
+    }
+    notifyListeners();
+  }
+
+  String phoneName(String id) =>
+      phones.where((p) => p.id == id).firstOrNull?.name ?? 'a phone';
 
   void onTransfer(Transfer next) {
     final saved = _whenSaved[next.id];
@@ -369,7 +408,9 @@ class FilesModel extends ChangeNotifier {
       transfers = const [];
       incoming = const [];
       receiveError = null;
+      phones = const []; // the account's, whatever the workspace
     }
+    phonesError = null;
     inboxError = null;
     _inbox = const [];
     inboxQuery = '';

@@ -111,6 +111,17 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		t.Fatalf("restricted endpoint browser stream refused by the runtime admission: %v (route %+v)", err, route)
 	}
 
+	// The owner changes who can open the running preview: only the access mode of its admission differs. The route is
+	// detached, which ends what the old mode let in, and attached anew.
+	source.mu.Lock()
+	source.admissions = []runtimewire.Admission{runtimeRoute, endpointAdmission(runtimeRoute, "public")}
+	source.mu.Unlock()
+	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(route.Hostname); return ok && r.AccessMode == "public" })
+	source.mu.Lock()
+	source.admissions = []runtimewire.Admission{runtimeRoute, endpointAdmission(runtimeRoute, "private")}
+	source.mu.Unlock()
+	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(route.Hostname); return ok && r.AccessMode == "private" })
+
 	// The server withdraws the endpoint (preview stopped): the route leaves, the runtime route stays.
 	source.mu.Lock()
 	source.admissions = []runtimewire.Admission{runtimeRoute}

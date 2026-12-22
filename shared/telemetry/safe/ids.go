@@ -1,8 +1,8 @@
 package safe
 
-import "regexp"
+import "github.com/pinksaucepasta/paperboat/shared/lazyre"
 
-var safeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{2,127}$`)
+var safeIDPattern = lazyre.New(`^[a-z][a-z0-9_-]{2,127}$`)
 
 // HasPrefix reports whether value is a safe opaque ID that starts with one of
 // prefixes and carries something after it.
@@ -23,7 +23,7 @@ func HasPrefix(value string, prefixes ...string) bool {
 // (corr_, req_, support_) and UUIDs, so the rule is the opaque-ID rule.
 func CorrelationID(value string) bool { return OpaqueID(value) }
 
-var stableCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var stableCodePattern = lazyre.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // StableCode reports whether value is a machine-readable code: lowercase,
 // digits and underscores, starting with a letter.

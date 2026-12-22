@@ -209,8 +209,10 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 						closed = *filter.Closed
 					}
 					args := []any{viewer, only, scope != "", team, filter.Q, filter.State, filter.Owner, closed, filter.MachineID}
+					// The new query also takes the scoped API token, none here, before the page.
+					newArgs := func(page ...any) []any { return append(append(append([]any{}, args...), nil), page...) }
 					total := int(collect("SELECT count(*) FROM ("+oldTerminalInventoryQuery+") inventory", args...)[0][0].(int64))
-					if got := int(collect("SELECT count(*) FROM ("+terminalInventoryQuery+") inventory", args...)[0][0].(int64)); got != total {
+					if got := int(collect("SELECT count(*) FROM ("+terminalInventoryQuery+") inventory", newArgs()...)[0][0].(int64)); got != total {
 						t.Fatalf("%v: count %d, old %d", args, got, total)
 					}
 					order := " ORDER BY lower(x.name),x.id"
@@ -218,14 +220,14 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 						order = " ORDER BY coalesce(x.closed_at,x.updated_at) DESC,x.id"
 					}
 					// b.team_id settles the order of a session bound to two teams, which the service leaves open.
-					order += ",b.team_id LIMIT $10 OFFSET $11"
+					order += ",b.team_id"
 					pages := [][2]int{{512, 0}, {3, total + 5}}
 					if total > 0 {
 						pages = append(pages, [][2]int{{1, 0}, {3, 2}, {3, total - 1}, {3, total}}...)
 					}
 					for _, page := range pages {
 						pageArgs := append(append([]any{}, args...), page[0], page[1])
-						want, got := collect(oldTerminalInventoryQuery+order, pageArgs...), collect(terminalInventoryQuery+order, pageArgs...)
+						want, got := collect(oldTerminalInventoryQuery+order+" LIMIT $10 OFFSET $11", pageArgs...), collect(terminalInventoryQuery+order+" LIMIT $11 OFFSET $12", newArgs(page[0], page[1])...)
 						if len(got) != len(want) {
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}

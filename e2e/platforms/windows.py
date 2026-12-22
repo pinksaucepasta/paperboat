@@ -416,7 +416,7 @@ class WindowsDevice(Device):
                 'Sort-Object LastWriteTime -Descending | Select-Object -First 30 | ForEach-Object { "== $($_.FullName)"; '
                 'Get-Content -Tail 800 -ErrorAction SilentlyContinue -LiteralPath $_.FullName }')
         doctor = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName; '
-                  'if ($e) { & $e service status --json 2>&1 | ForEach-Object { "$_" }; & $e doctor --json 2>&1 | ForEach-Object { "$_" } } else { "pb is not installed" }; exit 0')
+                  'if ($e) { & $e daemon status --json 2>&1 | ForEach-Object { "$_" }; & $e doctor --json 2>&1 | ForEach-Object { "$_" } } else { "pb is not installed" }; exit 0')
         services = ('Get-CimInstance Win32_Service -Filter "Name like \'Paperboat%\'" | Format-List Name,State,StartMode,ProcessId,ExitCode | Out-String -Width 300; '
                     'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(pb|paperboat)" } | Format-List ProcessId,ParentProcessId,Name,CommandLine | Out-String -Width 300')
         self._collect(directory, {'eventlog': self.events_script(since), 'diagnostics': tail, 'doctor': doctor,

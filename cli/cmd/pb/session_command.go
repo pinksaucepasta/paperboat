@@ -60,11 +60,15 @@ func sessionCobraCommand() *cobra.Command {
 			if listErr != nil {
 				return friendlyCommandError(listErr)
 			}
-			selected, selectErr := selectSession(ctx.Context, client, target, sessions, "Choose a terminal session")
-			if selectErr != nil {
-				return selectErr
+			if len(sessions) == 1 {
+				sessionRef = sessions[0].ID
+			} else {
+				selected, selectErr := selectSession(ctx.Context, client, target, sessions, "Choose a terminal session")
+				if selectErr != nil {
+					return selectErr
+				}
+				sessionRef = selected.ID
 			}
-			sessionRef = selected.ID
 		}
 		if err := cobraCommand.Flags().Set("session", sessionRef); err != nil {
 			return err

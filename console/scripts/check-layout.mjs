@@ -25,9 +25,9 @@ const hrefs = await nav.evaluateAll((els) => els.map((a) => new URL(a.href).path
 log(hrefs.includes("/network"), "the sidebar has Network")
 log(!hrefs.includes("/domains") && !hrefs.includes("/recordings"), "the sidebar has no Domains or Recordings entry")
 
-// Network has tabs, like a machine page: Services, Domains, Regions (each a route).
+// Network has tabs, like a machine page: Domains, Regions (each a route); /network shows the first.
 const tabLinks = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-log(JSON.stringify(tabLinks) === JSON.stringify([["Services", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Services, Domains and Regions", JSON.stringify(tabLinks))
+log(JSON.stringify(tabLinks) === JSON.stringify([["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Domains and Regions", JSON.stringify(tabLinks))
 
 // The default domains name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
 await open("/network/domains")
@@ -71,6 +71,51 @@ log((await vault.count()) === 1, "Environment settings show the password section
 const env = await page.locator('[data-slot="sidebar-inset"]').innerText()
 log(/Unlock|Choose an environment password/.test(env), "the password section says its state")
 log(/recovery code|Forgot password/i.test(env) || /Choose an environment password/.test(env), "the recovery path is in sight (or no password is set yet)")
+
+// Closing a dialog puts the focus back on its button, also when a field in the dialog took it on opening.
+await open("/network/domains")
+const add = page.getByRole("button", { name: "Add domain" }).filter({ visible: true }).first()
+await add.waitFor({ timeout: 30000 }).catch(() => {})
+await page.waitForTimeout(1500)
+await add.focus()
+await page.keyboard.press("Enter")
+const dialog = page.getByRole("dialog")
+await dialog.waitFor({ timeout: 10000 }).catch(() => {})
+log(await dialog.locator("input").first().evaluate((input) => input === document.activeElement), "a dialog opens with its field focused")
+await page.keyboard.press("Escape")
+await dialog.waitFor({ state: "detached", timeout: 10000 }).catch(() => {})
+await page.waitForTimeout(200)
+log(await add.evaluate((button) => button === document.activeElement), "closing it puts the focus back on its button")
+
+// The open tab is in sight when its row is wider than the page.
+await page.setViewportSize({ width: 390, height: 844 })
+await open("/machines/m1/usage")
+const current = page.locator('nav[aria-label="Machine"] a[aria-current="page"]')
+await current.waitFor({ timeout: 30000 }).catch(() => {})
+await page.waitForTimeout(1500)
+const seen = await current.evaluate((tab) => {
+  const [a, b] = [tab.getBoundingClientRect(), tab.parentElement.getBoundingClientRect()]
+  return a.left >= b.left && a.right <= b.right
+})
+log(seen, "a machine page's open tab is in sight on a phone")
+await page.setViewportSize({ width: 1280, height: 900 })
+
+// A list that could not load keeps its message while it is tried again: no placeholders, no headers above nothing.
+let hold = 0
+await page.route(/\/api\/v1\/.*recordings/, async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, hold))
+  await route.fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } })
+})
+await open("/terminals")
+await recordings.first().click()
+const failure = page.getByText("Couldn’t load recordings.")
+await failure.waitFor({ timeout: 30000 }).catch(() => {})
+log((await failure.count()) === 1, "a list that fails to load says so")
+log((await page.locator("main table").count()) === 0, "and shows no table headers above it")
+hold = 1000
+await page.getByRole("button", { name: "Retry" }).click()
+await page.waitForTimeout(500)
+log((await failure.isVisible()) && (await page.getByRole("button", { name: "Retrying…" }).isDisabled()), "the message stays while it is tried again")
 
 await browser.close()
 console.log(failed ? `${failed} failed` : "all passed")

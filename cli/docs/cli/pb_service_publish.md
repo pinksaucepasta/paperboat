@@ -38,7 +38,7 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
   -h, --help           help for publish
       --json           print JSON
       --name string    the service name (a DNS label)
-      --ports string   ports of a LAN service, such as 22,80,8000-8100; common ports found on the host are added
+      --ports string   ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added
       --scope string   port services only: machine, all-machines or top-level (default "machine")
 ```
 
@@ -53,5 +53,5 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services: names for ports and LAN hosts of a machine
 

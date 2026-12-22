@@ -130,6 +130,23 @@ class LanService {
       id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
 }
 
+/// What only a phone has: a signed-in Paperboat app, which receives files and hosts nothing.
+@immutable
+class PhoneInfo {
+  const PhoneInfo({this.own = false, this.model = '', this.osVersion = ''});
+
+  factory PhoneInfo.fromJson(Json j) => PhoneInfo(
+    own: j['own'] == true,
+    model: asText(j['model']) ?? '',
+    osVersion: asText(j['osVersion']) ?? '',
+  );
+
+  /// The phone in hand.
+  final bool own;
+  final String model;
+  final String osVersion;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -159,6 +176,7 @@ class Machine {
     this.enrolledAt,
     this.publicIdentityKey,
     this.tags = const [],
+    this.phone,
   });
 
   factory Machine.fromJson(Json j) => Machine(
@@ -195,7 +213,11 @@ class Machine {
       for (final t in j['tags'] is List ? j['tags'] as List : const [])
         if (t is String && t.isNotEmpty) t,
     ],
+    phone: j['phone'] is Map ? PhoneInfo.fromJson(asJson(j['phone'])) : null,
   );
+
+  /// Set on a phone, and only there.
+  final PhoneInfo? phone;
 
   final String id;
   final String alias;
@@ -215,7 +237,7 @@ class Machine {
   /// The person's choice; null is Automatic (the detected type).
   final String? deviceTypeOverride;
 
-  /// The person may change the machine (its icon): the server decides.
+  /// The person may change the machine (its name and icon): the server decides.
   final bool canManage;
 
   /// 100.127.x.y
@@ -863,12 +885,13 @@ enum TerminalPhase { connecting, attached, reconnecting, closed, ended, failed }
 
 enum TransferPhase { preparing, sending, waiting, done, failed, cancelled }
 
-/// One file transfer to a machine, updated by `transfer` events.
+/// One file transfer to a machine or a phone, updated by `transfer` events.
 @immutable
 class Transfer {
   const Transfer({
     required this.id,
-    required this.machineId,
+    this.machineId = '',
+    this.phoneId,
     required this.name,
     this.sent = 0,
     this.size = -1,
@@ -882,6 +905,7 @@ class Transfer {
   factory Transfer.fromJson(Json j) => Transfer(
     id: asText(j['transferId']) ?? '',
     machineId: asText(j['machineId']) ?? '',
+    phoneId: asText(j['appId']),
     name: asText(j['name']) ?? '',
     sent: asInt(j['sent']),
     size: asInt(j['size'], -1),
@@ -894,6 +918,9 @@ class Transfer {
 
   final String id;
   final String machineId;
+
+  /// The phone a send is for; [machineId] is empty then.
+  final String? phoneId;
   final String name;
   final int sent;
   final int size;

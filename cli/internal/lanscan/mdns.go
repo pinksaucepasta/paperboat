@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -61,8 +63,9 @@ func mdnsQuery() ([]byte, error) {
 	return builder.Finish()
 }
 
-// queryMDNS sends the query from every up, multicast-capable IPv4 interface and collects answers for wait.
-func queryMDNS(ctx context.Context, wait time.Duration) (map[netip.Addr]*mdnsHint, error) {
+// queryMDNS sends the query from every up, multicast-capable IPv4 interface and collects answers for wait, from hosts on
+// this machine's own networks only.
+func queryMDNS(ctx context.Context, own []netip.Prefix, wait time.Duration) (map[netip.Addr]*mdnsHint, error) {
 	query, err := mdnsQuery()
 	if err != nil {
 		return nil, err
@@ -80,7 +83,7 @@ func queryMDNS(ctx context.Context, wait time.Duration) (map[netip.Addr]*mdnsHin
 	done := make(chan struct{})
 	defer close(done) // readers still running stop sending once their socket closes
 	var failures error
-	listening := 0
+	listening, blocked := 0, false
 	for _, iface := range interfaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagMulticast == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
@@ -88,12 +91,16 @@ func queryMDNS(ctx context.Context, wait time.Duration) (map[netip.Addr]*mdnsHin
 		conn, err := mdnsSend(iface, query)
 		if err != nil {
 			failures = errors.Join(failures, err)
+			blocked = blocked || iface.Flags&net.FlagBroadcast != 0 && blockedByOS(err)
 			continue
 		}
 		defer conn.Close()
 		_ = conn.SetReadDeadline(deadline)
 		listening++
 		go mdnsRead(conn, packets, done)
+	}
+	if listening == 0 && blocked {
+		return nil, ErrLocalNetworkBlocked
 	}
 	if listening == 0 {
 		return nil, errors.Join(errors.New("no interface could send an mDNS query"), failures)
@@ -111,11 +118,17 @@ func queryMDNS(ctx context.Context, wait time.Duration) (map[netip.Addr]*mdnsHin
 				ended++
 				continue
 			}
-			answers.add(packet.source, packet.payload)
+			if onOwnSubnet(packet.source, own) {
+				answers.add(packet.source, packet.payload)
+			}
 		}
 	}
 	return answers.hints(), nil
 }
+
+// blockedByOS: without the person's permission macOS fails every send to the local network at once with "no route to
+// host" (measured on macOS 26.7 and 27.0); a multicast send never waits for a host, so nothing else gives that answer.
+func blockedByOS(err error) bool { return runtime.GOOS == "darwin" && neterr.Unreachable(err) }
 
 type mdnsPacket struct {
 	source  netip.Addr
@@ -169,6 +182,9 @@ func mdnsRead(conn *net.UDPConn, packets chan<- mdnsPacket, done <-chan struct{}
 	for range MaxItems { // bounded: one reader never takes more than this many packets
 		buffer := make([]byte, 9000)
 		n, source, err := conn.ReadFromUDPAddrPort(buffer)
+		if err == nil && source.Port() != mdnsGroup.Port() {
+			continue // not an mDNS responder (RFC 6762 section 6)
+		}
 		if err != nil || !send(mdnsPacket{source: source.Addr().Unmap(), payload: buffer[:n]}) {
 			return
 		}
@@ -178,7 +194,7 @@ func mdnsRead(conn *net.UDPConn, packets chan<- mdnsPacket, done <-chan struct{}
 // add keeps the address and SRV records of one response; anything malformed ends that packet's parse.
 func (a *mdnsAnswers) add(source netip.Addr, payload []byte) {
 	var parser dnsmessage.Parser
-	if _, err := parser.Start(payload); err != nil || parser.SkipAllQuestions() != nil {
+	if header, err := parser.Start(payload); err != nil || !header.Response || header.OpCode != 0 || parser.SkipAllQuestions() != nil {
 		return
 	}
 	for section := 0; section < 3; section++ {

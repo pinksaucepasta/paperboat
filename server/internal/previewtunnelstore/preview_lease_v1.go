@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -57,6 +58,8 @@ type PreviewLeaseRecord struct {
 	PublicEndpoint      *string
 	EdgeMode            EdgeMode
 	ManagedRoutePending bool
+	// TunnelID is the tunnel this preview was made permanent as.
+	TunnelID string
 }
 
 type CreatePreviewLeaseV1Input struct {
@@ -217,7 +220,7 @@ func (s *Store) VerifyPreviewLeaseOwnerV1(ctx context.Context, accountID, ownerM
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, true)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, true)
 }
 
 // VerifyPreviewLeaseRenewOwnerV1 is the renewal check for a lease that already exists: the owner machine
@@ -227,7 +230,7 @@ func (s *Store) VerifyPreviewLeaseRenewOwnerV1(ctx context.Context, accountID, o
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, false)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, false)
 }
 
 // ResolvePreviewLeaseMachineAccountV1 proves the enrollment issuer and exact
@@ -300,7 +303,7 @@ func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeases
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	rows, err := s.db.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{
-		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	if err != nil {
 		return nil, translate(err)
@@ -324,7 +327,7 @@ func (s *Store) CountPreviewLeasesV1(ctx context.Context, accountID string) (int
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	total, err := s.db.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return int(total), translate(err)
 }
@@ -1362,23 +1365,24 @@ func (s *Store) decoratePreviewEndpoints(ctx context.Context, records []PreviewL
 		indices[record.ID] = i
 	}
 	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,paperboat.workspace_edge_mode(p.account_id,p.owner_team_id),CASE WHEN paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='self-hosted-only' THEN coalesce((SELECT 'https://'||d.hostname FROM paperboat.preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id AND d.deleted_at IS NULL AND d.match_type='exact' AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND d.preview_generation=p.generation ORDER BY d.hostname LIMIT 1),'') ELSE NULL END,
- paperboat.preview_managed_route_pending(p.id)
+ paperboat.preview_managed_route_pending(p.id),coalesce((SELECT h.tunnel_id FROM paperboat.preview_handovers h WHERE h.preview_id=p.id),'')
  FROM paperboat.preview_leases p WHERE p.id=ANY($1::text[])`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
+		var id, tunnel string
 		var endpoint *string
 		var mode EdgeMode
 		var routePending bool
-		if err := rows.Scan(&id, &mode, &endpoint, &routePending); err != nil {
+		if err := rows.Scan(&id, &mode, &endpoint, &routePending, &tunnel); err != nil {
 			return err
 		}
 		records[indices[id]].PublicEndpoint = endpoint
 		records[indices[id]].EdgeMode = mode
 		records[indices[id]].ManagedRoutePending = routePending
+		records[indices[id]].TunnelID = tunnel
 	}
 	return rows.Err()
 }

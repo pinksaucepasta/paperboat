@@ -3,8 +3,8 @@
 
   xplat_tunnel_extend_policy.py [--devices L,M,W] [--only extend,policy]
 
-extend: a durable tunnel to an origin on the device is created with a short --duration, reached, left to expire (the public URL
-stops serving the marker), extended with `pb tunnel extend NAME --duration 1h` and reached again; `tunnel show` must report an
+extend: a durable tunnel to an origin on the device is created with a short --ttl, reached, left to expire (the public URL
+stops serving the marker), extended with `pb tunnel extend NAME --ttl 1h` and reached again; `tunnel show` must report an
 expiry about an hour away. policy: `pb tunnel policy allow <this machine> <port> --expires 90s` returns a policy ID and
 generation, `policy list` shows that ID with that generation, and after the policy expired it is re-approved by ID
 (`allow ... --id ID --generation G --expires 1h`): same ID, a higher generation, an expiry about an hour away; it is then revoked.
@@ -82,26 +82,26 @@ def t_extend(dev):
     marker, name = 'c304-' + dev.os, 'c304-' + uuid.uuid4().hex[:8]
     threading.Thread(target=lambda: dev.run([xt.py(dev), '-c', xt.ORIGIN, '127.0.0.1', str(port), marker], timeout=900), daemon=True).start()
     assert dev.run([xt.py(dev), '-c', xt.WAIT_ORIGIN, '127.0.0.1', str(port)], timeout=180).rc == 0, 'origin never answered'
-    created = pbj(dev, 'tunnel', 'create', name, '--port', str(port), '--duration', TTL, '--wait', timeout=240)
+    created = pbj(dev, 'tunnel', 'create', name, '--port', str(port), '--ttl', TTL, '--wait', timeout=240)
     try:
         url = xt.endpoint(created)
         assert serving(url, marker), 'new tunnel does not serve the marker'
         first = find(created, 'expires_at')
         wait('the tunnel to expire (public URL stops serving)', lambda: not serving(url, marker), 420, every=10)
         gone = xt.curl(url + '/', '--http1.1', timeout=20).stdout.decode(errors='replace').replace('\n', ' ')[:80]
-        done = dev.pb('tunnel', 'extend', name, '--duration', '1h', '--json', timeout=120)
+        done = dev.pb('tunnel', 'extend', name, '--ttl', '1h', '--json', timeout=120)
         assert done.rc == 0, 'extend failed: ' + (done.text + done.errtext)[-300:]
         stamp = find(unwrap(done.text), 'expires_at')
         assert stamp and 50 < minutes_from_now(stamp) < 70, 'extend result expiry %r is not about 1h away' % stamp
         back = wait('the extended tunnel to serve again', lambda: serving(url, marker), 180, every=6)
         shown = find(pbj(dev, 'tunnel', 'show', name), 'expires_at')
         assert shown and 50 < minutes_from_now(shown) < 70, 'tunnel show expiry %r is not about 1h away' % shown
-        human = dev.pb('tunnel', 'extend', name, '--duration', '2h', timeout=120)
+        human = dev.pb('tunnel', 'extend', name, '--ttl', '2h', timeout=120)
         assert human.rc == 0 and 'now expires' in human.text, 'human extend output: ' + human.text[-200:]
         refused = dev.pb('tunnel', 'extend', name, timeout=60)
-        assert refused.rc != 0, 'extend without --duration was accepted'
+        assert refused.rc != 0, 'extend without --ttl was accepted'
         xt.curl(url + '/__stop', '--http1.1')
-        return 'created with --duration %s (expiry %s); expired -> %r; extend 1h -> expiry %s, serving again, show %s; human output ok; no-duration refused' % (TTL, first, gone, stamp, shown)
+        return 'created with --ttl %s (expiry %s); expired -> %r; extend 1h -> expiry %s, serving again, show %s; human output ok; no-ttl refused' % (TTL, first, gone, stamp, shown)
     finally:
         xt.confirm_delete(dev, name)
 

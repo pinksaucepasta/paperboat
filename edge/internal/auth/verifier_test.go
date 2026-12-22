@@ -497,7 +497,7 @@ func TestVerifierAcceptsInboxCredentialsWithoutCLIClientSession(t *testing.T) {
 			delete(claims, "edge_node_id")
 		})
 	}
-	for class, scope := range map[string]string{"inbox_list": "inbox:list", "inbox_read": "inbox:read", "inbox_delete": "inbox:delete", "inbox_hold": "inbox:hold"} {
+	for class, scope := range map[string]string{"inbox_list": "inbox:list", "inbox_read": "inbox:read", "inbox_delete": "inbox:delete", "inbox_hold": "inbox:hold", "tunnel_create": "tunnel:create"} {
 		claims, err := verifier.VerifyHelperAccess(context.Background(), build(class, scope, "inbox_file", "0123456789abcdef"))
 		if err != nil || claims.CredentialClass != class || claims.MachineID != "machine_22222222-2222-4222-8222-222222222222" {
 			t.Errorf("%s: claims=%+v err=%v", class, claims, err)

@@ -113,13 +113,13 @@ func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
 // usage error, never the generic "could not finish" text with a support reference.
 func TestTunnelCreateLocalMistakesAreShortUsageErrors(t *testing.T) {
 	for name, args := range map[string][]string{
-		"bad name":      {".bad", "--port", "3000"},
-		"no origin":     {"my-app"},
-		"both origins":  {"my-app", "--port", "3000", "--from", "http://127.0.0.1:3000"},
-		"bad scheme":    {"my-app", "--from", "ftp://127.0.0.1:21"},
-		"no scheme":     {"my-app", "--from", "127.0.0.1:3000"},
-		"bad port":      {"my-app", "--port", "70000"},
-		"zero duration": {"my-app", "--port", "3000", "--duration", "0s"},
+		"bad name":     {".bad", "--port", "3000"},
+		"no origin":    {"my-app"},
+		"both origins": {"my-app", "--port", "3000", "--from", "http://127.0.0.1:3000"},
+		"bad scheme":   {"my-app", "--from", "ftp://127.0.0.1:21"},
+		"no scheme":    {"my-app", "--from", "127.0.0.1:3000"},
+		"bad port":     {"my-app", "--port", "70000"},
+		"zero ttl":     {"my-app", "--port", "3000", "--ttl", "0s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := withTunnelDependencies(t.Context(), func(tunnel *tunnelDependencies) {

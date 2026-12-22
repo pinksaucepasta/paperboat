@@ -8,7 +8,7 @@ Cancel an unfinished key replacement
 
 Drops a key replacement that was interrupted before it finished, so you can start again. A finished one cannot be undone.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

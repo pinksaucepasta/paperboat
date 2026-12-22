@@ -16,15 +16,15 @@ export function ErrorReference({ error, reference }: { error?: unknown; referenc
   }, [error, reference])
   if (!shown) return null
   return (
-    <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
+    <span className="mt-1 flex max-w-full items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
       Reference:
-      <code className="font-mono break-all" data-error-reference>
+      <code className="truncate font-mono" title={shown} data-error-reference>
         {shown}
       </code>
       <button
         type="button"
         aria-label={copied ? "Copied" : "Copy reference"}
-        className="inline-flex size-5 items-center justify-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()

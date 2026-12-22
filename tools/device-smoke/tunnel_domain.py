@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tunnel domains end to end (C100-C105) and the ephemeral tunnel start/stop (C089, C123).
+"""Tunnel domains end to end (C100-C105) and a background preview start/stop.
 
 Runs on an enrolled Linux machine. A workspace domain in the given DNS zone is added (pb domain add),
 its records written through the fixtures endpoint (token file, zone name from the command line) and
 verified; a durable tunnel then serves a hostname under it over HTTPS, the domain refuses removal
-while used, and hostname and domain are removed. Then `pb tunnel
---ephemeral` starts a preview and `pb tunnel stop` ends it. Everything created (tunnel, domain,
+while used, and hostname and domain are removed. Before that `pb preview
+--background` starts a preview and `pb preview stop` ends it. Everything created (tunnel, domain,
 DNS records) is removed on every exit path.
 """
 import argparse
@@ -77,9 +77,8 @@ def fetch(url):
         return 0, ''
 
 
-def ephemeral(binary, port):
-    """C089 (`pb tunnel --ephemeral`) and C123 (`pb tunnel stop`)."""
-    started = invoke(binary, 'tunnel', '--ephemeral', str(port), '--json', '--background', '--ttl', '10m',
+def preview_start_stop(binary, port):
+    started = invoke(binary, 'preview', str(port), '--json', '--background', '--ttl', '10m',
                      timeout=120)
     identifier = started['id']
     try:
@@ -87,15 +86,15 @@ def ephemeral(binary, port):
         assert started['target']['address'].endswith(':%d' % port)
         endpoint = started['endpoint']
         status, body = wait(lambda: (lambda r: r if r[0] == 200 else None)(fetch(endpoint)),
-                            'the ephemeral endpoint to serve', 90)
-        assert body == BODY, 'ephemeral tunnel served the wrong content'
-        stopped = invoke(binary, 'tunnel', 'stop', identifier, '--json', timeout=60)
+                            "the preview's endpoint to serve", 90)
+        assert body == BODY, 'the preview served the wrong content'
+        stopped = invoke(binary, 'preview', 'stop', identifier, '--json', timeout=60)
         assert stopped['id'] == identifier and stopped['state'] == 'stopped'
         wait(lambda: fetch(endpoint)[0] != 200, 'the stopped endpoint to stop serving', 60)
         identifier = None
     finally:
         if identifier:
-            command_result(binary, 'tunnel', 'stop', identifier, '--json', timeout=60)
+            command_result(binary, 'preview', 'stop', identifier, '--json', timeout=60)
 
 
 def domain(binary, dns, port):
@@ -124,7 +123,7 @@ def domain(binary, dns, port):
         verified = invoke(binary, 'domain', 'verify', workspace_domain, '--timeout', '4m', '--json', timeout=300)
         assert verified['state'] == 'verified' and verified['certificate']['state'] == 'ready', verified
 
-        created = call('create', name, '--port', str(port), '--duration', '2h', '--wait', '--timeout', '60s')
+        created = call('create', name, '--port', str(port), '--ttl', '2h', '--wait', '--timeout', '60s')
         tunnel = created['tunnel']['id']
         route = call('route', 'list', tunnel)['items'][0]['id']
         added = call('domain', 'add', tunnel, hostname, '--route', route)
@@ -175,7 +174,7 @@ def domain(binary, dns, port):
 
 
 ROWS = {'C089': ['tunnel'], 'C100': ['tunnel', 'domain'], 'C101': ['tunnel', 'domain', 'add'],
-        'C103': ['tunnel', 'domain', 'list'], 'C104': ['tunnel', 'domain', 'remove'], 'C123': ['tunnel', 'stop'],
+        'C103': ['tunnel', 'domain', 'list'], 'C104': ['tunnel', 'domain', 'remove'],
         'C267': ['domain'], 'C268': ['domain', 'add'], 'C269': ['domain', 'list'], 'C270': ['domain', 'show'],
         'C271': ['domain', 'verify'], 'C272': ['domain', 'remove']}
 BAD = ('panic', 'goroutine', 'Traceback', 'runtime error', 'nil pointer')
@@ -199,9 +198,9 @@ def help_and_errors(binary):
         text = missing.stdout + missing.stderr
         assert missing.returncode != 0 and text.strip() and not any(word in text for word in BAD), \
             row + ': a missing tunnel was not refused with a clear message'
-    unknown = command_result(binary, 'tunnel', 'stop', 'preview_zz_missing', '--json', timeout=60)
+    unknown = command_result(binary, 'preview', 'stop', 'preview_zz_missing', '--json', timeout=60)
     assert unknown.returncode != 0 and not any(word in unknown.stdout + unknown.stderr for word in BAD), \
-        'C123: stopping an unknown preview was not refused cleanly'
+        'stopping an unknown preview was not refused cleanly'
 
 
 def main():
@@ -220,10 +219,10 @@ def main():
     before = registration()
     dns = FixtureDns(args.fixtures_token_file, args.fixtures_url, args.zone)
     with serving(BODY) as port:
-        ephemeral(binary, port)
+        preview_start_stop(binary, port)
         domain(binary, dns, port)
     assert registration() == before
-    print(json.dumps({'check': 'tunnel-domain', 'status': 'PASS', 'ephemeral_start_stop': True,
+    print(json.dumps({'check': 'tunnel-domain', 'status': 'PASS', 'preview_start_stop': True,
                       'workspace_domain_add_verify_use_remove': True, 'served_over_https': True,
                       'help_and_errors': True, 'enrollment_preserved': True}))
 

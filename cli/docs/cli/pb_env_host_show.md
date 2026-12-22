@@ -8,7 +8,7 @@ Show whether a machine has received its variables
 
 PUBLISHED means the variables were sent, encrypted for this machine; APPLIED means the machine reported using them. Use --machine for another of your machines.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

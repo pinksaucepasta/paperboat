@@ -20,14 +20,14 @@ function serverFilters(filters: Filters): Record<string, string> {
 export type MachineSource = "direct" | "recipe"
 
 /**
- * One page of the workspace's machines in name order, searched, filtered and counted by the
+ * One page of the workspace's machines online first and then by name, searched, filtered and counted by the
  * server; only the page on screen is loaded and refreshed. Revoked machines appear only when the
  * Status filter asks for them (the server's default leaves them out).
  */
 export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
   queryOptions({
     queryKey: queryKeys.machineList(workspace, text, filters, page, source),
-    queryFn: ({ signal }) =>
+    queryFn: async ({ signal }) =>
       cursorPage<Machine>(
         "machines",
         { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },

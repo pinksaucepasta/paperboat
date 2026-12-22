@@ -111,7 +111,7 @@ func (c *Core) workspacesList(arguments) (any, error) {
 		return nil, err
 	}
 	if !c.signedIn(s) { // the signed-out account's workspaces must not reach the next one's screen
-		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, item := range page.Items {
@@ -189,7 +189,7 @@ func (c *Core) signedIn(s *session) bool {
 // same id, so the UI's workspace check cannot tell) or the workspace changed since.
 func (c *Core) stillCurrent(s *session, scope uint64) error {
 	if !c.signedIn(s) {
-		return failure("signed_out", "This device signed out. Sign in again.", nil)
+		return failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	if _, now := s.selected(); now != scope {
 		return failure("conflict", "The workspace changed while this list was loading. Refresh it.", nil)
@@ -234,7 +234,7 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	}
 	c.mu.Unlock()
 	if !current {
-		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	if hook := afterSwitchDecided.Load(); hook != nil {
 		(*hook)(c)
@@ -248,7 +248,7 @@ func (c *Core) switchWorkspace(s *session, w workspace, message, from string) (a
 	c.cancelAllTransfers("Switched to " + w.Name + "; start this transfer again there.")
 	c.restartVPN(s)
 	if !c.signedIn(s) { // signed out during the switch: nothing of it is saved, read or announced
-		return nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+		return nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	c.saveWorkspace(s, w)
 	_, _, err := c.refreshInventory(c.lifetime)

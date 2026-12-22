@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"github.com/spf13/cobra"
 )
 
@@ -23,8 +22,8 @@ var (
 	viewerAllowSavePause  = 500 * time.Millisecond
 )
 
-func addViewerAllowFlag(command *cobra.Command, noun string) {
-	command.Flags().StringSlice(viewerAllowFlag, nil, "let these people open the private "+noun+" too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)")
+func addViewerAllowFlag(command *cobra.Command) {
+	command.Flags().StringSlice(viewerAllowFlag, nil, "let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)")
 }
 
 // viewerAllowList is the checked --allow list, or nil without the flag. It is checked before anything is created, by
@@ -34,18 +33,7 @@ func viewerAllowList(command *cobra.Command) ([]string, error) {
 	if flag == nil || !flag.Changed {
 		return nil, nil
 	}
-	values, err := command.Flags().GetStringSlice(viewerAllowFlag)
-	if err != nil {
-		return nil, err
-	}
-	for i := range values {
-		values[i] = strings.TrimSpace(values[i])
-	}
-	list, err := viewerallow.Canonical(values)
-	if err != nil {
-		return nil, localArgumentError("--allow: " + strings.TrimPrefix(err.Error(), viewerallow.ErrInvalid.Error()+": "))
-	}
-	return list, nil
+	return accessListFlag(command, viewerAllowFlag)
 }
 
 // saveViewerAllowList makes the route's browser audience exactly this list. The resource is already private, so until

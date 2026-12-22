@@ -74,9 +74,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
 | [pb config unset](pb_config_unset.md) | Remove a local configuration value |
 | [pb connect](pb_connect.md) | Open a terminal on a machine |
-| [pb daemon](pb_daemon.md) | Paperboat endpoint daemon |
+| [pb daemon](pb_daemon.md) | Take this machine online or offline and show Paperboat's state |
+| [pb daemon restart](pb_daemon_restart.md) | Restart Paperboat's connection and terminals host on this machine |
 | [pb daemon run](pb_daemon_run.md) | Run Paperboat daemon under service supervision |
-| [pb daemon start](pb_daemon_start.md) | Start Paperboat in the background and return once it runs with the recipe ENV |
+| [pb daemon start](pb_daemon_start.md) | Bring this machine online: start Paperboat in the background (undoes pb daemon stop) |
+| [pb daemon status](pb_daemon_status.md) | Show whether Paperboat is running and online on this machine |
+| [pb daemon stop](pb_daemon_stop.md) | Take this machine offline until pb daemon start; the service keeps running |
 | [pb discover](pb_discover.md) | Find hosts on a machine's network to publish |
 | [pb doctor](pb_doctor.md) | Find out what is wrong and repair it |
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
@@ -149,7 +152,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
 | [pb machine revoke](pb_machine_revoke.md) | Disconnect and revoke a machine |
 | [pb machine tag](pb_machine_tag.md) | Show or change a machine's tags |
-| [pb new](pb_new.md) | Open a fresh terminal on this device in the current directory |
+| [pb mcp](pb_mcp.md) | Let AI agents use Paperboat on this computer |
+| [pb mcp install](pb_mcp_install.md) | Connect AI agents to Paperboat |
+| [pb mcp uninstall](pb_mcp_uninstall.md) | Take Paperboat out of AI agents |
+| [pb new](pb_new.md) | Open a fresh terminal on this machine in the current directory |
 | [pb pair](pb_pair.md) | Pair this machine from a recipe token or a one-shot enrollment token |
 | [pb ping](pb_ping.md) | Measure authenticated connectivity to a machine |
 | [pb policy](pb_policy.md) | Read, test and change the workspace access policy |
@@ -163,11 +169,13 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
 | [pb preview](pb_preview.md) | Expose a local target through a temporary preview |
+| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
 | [pb preview delete](pb_preview_delete.md) | Delete a temporary preview |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
 | [pb preview list](pb_preview_list.md) | List temporary previews |
-| [pb preview replay](pb_preview_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb preview make-permanent](pb_preview_make-permanent.md) | Make a preview permanent: same link, no time limit |
+| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb preview status](pb_preview_status.md) | Show temporary preview status |
 | [pb preview stop](pb_preview_stop.md) | Stop a temporary preview |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
@@ -201,7 +209,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb send destination set](pb_send_destination_set.md) | Set the default transfer destination |
 | [pb send list](pb_send_list.md) | List file transfers |
 | [pb send status](pb_send_status.md) | Inspect a file transfer |
-| [pb service](pb_service.md) | Publish Services, or take this machine online or offline and show the Paperboat service's state |
+| [pb service](pb_service.md) | Publish Services: names for ports and LAN hosts of a machine |
 | [pb service hosts](pb_service_hosts.md) | Show the hosts of a published subnet and their addresses |
 | [pb service ls](pb_service_ls.md) | List published services |
 | [pb service ports](pb_service_ports.md) | Add or remove the ports of a published LAN service |
@@ -209,10 +217,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb service ports remove](pb_service_ports_remove.md) | Stop a published service opening these ports |
 | [pb service publish](pb_service_publish.md) | Publish a port, a host or a subnet through a machine |
 | [pb service rename](pb_service_rename.md) | Rename a published service |
-| [pb service restart](pb_service_restart.md) | Restart Paperboat's connection and terminals host on this machine |
-| [pb service start](pb_service_start.md) | Bring this machine online (undoes pb service stop) |
-| [pb service status](pb_service_status.md) | Show whether Paperboat is running and online on this machine |
-| [pb service stop](pb_service_stop.md) | Take this machine offline until pb service start; the service keeps running |
 | [pb service unpublish](pb_service_unpublish.md) | Remove a published service |
 | [pb session](pb_session.md) | List, reopen, share and close terminal sessions |
 | [pb session attach](pb_session_attach.md) | Choose and attach to a durable terminal session |
@@ -279,6 +283,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
 | [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
+| [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
 | [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |
 | [pb tunnel delete](pb_tunnel_delete.md) | Delete endpoints and routes while preserving user DNS records |
@@ -287,7 +292,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel domain add](pb_tunnel_domain_add.md) | Serve a tunnel route at a hostname under a verified workspace domain (pb domain add) |
 | [pb tunnel domain list](pb_tunnel_domain_list.md) | List tunnel domains |
 | [pb tunnel domain remove](pb_tunnel_domain_remove.md) | Stop serving a tunnel at a hostname |
-| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's expiry to now plus a duration |
+| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's time limit to now plus --ttl |
 | [pb tunnel inspect](pb_tunnel_inspect.md) | Show daemon-local HTTP captures |
 | [pb tunnel ip-rules](pb_tunnel_ip-rules.md) | Show or set which client addresses may open this tunnel |
 | [pb tunnel list](pb_tunnel_list.md) | List durable tunnels |
@@ -299,7 +304,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel policy list](pb_tunnel_policy_list.md) | List on-demand port policies (their IDs and generations) |
 | [pb tunnel policy revoke](pb_tunnel_policy_revoke.md) | Revoke an on-demand port policy |
 | [pb tunnel rename](pb_tunnel_rename.md) | Rename a durable tunnel |
-| [pb tunnel replay](pb_tunnel_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb tunnel replay](pb_tunnel_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb tunnel resume](pb_tunnel_resume.md) | Resume new traffic for a preserved tunnel |
 | [pb tunnel route](pb_tunnel_route.md) | Manage tunnel routes |
 | [pb tunnel route add](pb_tunnel_route_add.md) | Add a tunnel route |
@@ -308,7 +313,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel route update](pb_tunnel_route_update.md) | Update a tunnel route |
 | [pb tunnel show](pb_tunnel_show.md) | Show a durable tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
-| [pb tunnel stop](pb_tunnel_stop.md) | Stop an ephemeral tunnel |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
 | [pb update](pb_update.md) | Update pb from the signed Paperboat release |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |

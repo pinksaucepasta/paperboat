@@ -68,6 +68,7 @@ function usedBy(domain: WorkspaceDomain) {
   const uses = [
     tunnels && plural(tunnels, "tunnel hostname", "tunnel hostnames"),
     previews && plural(previews, "preview", "previews"),
+    domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
 }
@@ -79,6 +80,8 @@ function Access({ kind }: { kind: "Private" | "Public" }) {
     </Badge>
   )
 }
+
+const inUse = (domain: WorkspaceDomain) => domain.used_by.length + domain.used_by_others > 0
 
 const columns = (
   <>
@@ -108,7 +111,7 @@ export function DomainList() {
   const list = useApiQuery({ ...workspaceDomainsQuery(ws), enabled: Boolean(workspace) })
   const [adding, setAdding] = useShellState("domains/domain-list.tsx:adding", false)
   const [open, setOpen] = useShellState<string>("domains/domain-list.tsx:open")
-  const lastRows = useLastCount("network/domains", list.data?.length)
+  const lastRows = useLastCount(`network/domains:${workspace?.id ?? ""}`, list.data?.length)
   const selected = list.data?.find((domain) => domain.id === open)
 
   return (
@@ -177,10 +180,10 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
   const menu: Entry[] = [
     {
       kind: "item",
-      label: domain.used_by.length ? "Remove (in use)" : "Remove",
+      label: inUse(domain) ? "Remove (in use)" : "Remove",
       icon: TrashIcon,
       destructive: true,
-      disabled: domain.used_by.length > 0,
+      disabled: inUse(domain),
       onSelect: () => setRemoving(true),
     },
   ]
@@ -306,7 +309,7 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
         </PanelSection>
 
         <PanelSection title="Used by">
-          {domain.used_by.length ? (
+          {inUse(domain) ? (
             <ul className="flex flex-col divide-y divide-divider border-y border-divider">
               {domain.used_by.map((use) => (
                 <li key={`${use.kind}-${use.hostname}`} className="flex min-h-11 items-center gap-3 text-sm">
@@ -325,6 +328,12 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
                   )}
                 </li>
               ))}
+              {domain.used_by_others > 0 && (
+                <li className="flex min-h-11 items-center text-sm text-muted-foreground">
+                  {domain.used_by.length ? "and " : ""}
+                  {plural(domain.used_by_others, "other", "others")} you can’t see
+                </li>
+              )}
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -344,14 +353,14 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <p className="text-sm font-medium">Remove domain</p>
             <p className="text-sm text-muted-foreground">
-              {domain.used_by.length
+              {inUse(domain)
                 ? "Remove the hostnames that use it first."
                 : "Your DNS records stay at your provider."}
             </p>
           </div>
           <Button
             variant="secondary"
-            disabled={domain.used_by.length > 0}
+            disabled={inUse(domain)}
             className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
             onClick={() => setRemoving(true)}
           >

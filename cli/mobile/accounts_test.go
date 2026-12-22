@@ -32,7 +32,7 @@ func issuerCore(t *testing.T, handler http.HandlerFunc, expires time.Time) (*Cor
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	c.issuer = server.URL
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"}, AccessExpiresAt: expires}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1", Account: config.Account{ID: "acct_me"}, AccessExpiresAt: expires}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: expires}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func signInSlot(t *testing.T, c *Core, account string) {
 	if err := os.WriteFile(filepath.Join(slotDir(c.dataDir, c.slot), slotServer), []byte(c.issuer+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_" + account,
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_" + account, MachineID: "machine_" + account,
 		Account: config.Account{ID: account, Email: account + "@example.test"}, AccessExpiresAt: time.Now().Add(time.Hour)}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a-" + account, RefreshToken: "r-" + account, TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)

@@ -71,7 +71,7 @@ String machineStatus(Machine m, DateTime now) {
   }
   if (why == Blocked.notAllowed && workspace?.kind == 'personal') {
     return (
-      title: 'Your access rules do not let this device $act',
+      title: 'Your access rules do not let this phone $act',
       fix: 'You can change them in the console under Access, in the policy file.',
     );
   }
@@ -81,7 +81,7 @@ String machineStatus(Machine m, DateTime now) {
       fix: 'Turn it on and connect it to the internet, then try again.',
     ),
     Blocked.notAllowed => (
-      title: 'Access rules do not let this device $act',
+      title: 'Access rules do not let this phone $act',
       fix: 'An owner or admin can change the access rules in the console.',
     ),
     Blocked.notSetUp || Blocked.none => (

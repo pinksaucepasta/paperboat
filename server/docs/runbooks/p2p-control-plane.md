@@ -23,14 +23,14 @@ credentials, candidate addresses, commands, paths, payloads, private keys, or en
 3. For a binding collision, revoke the ambiguous pending operation and require supported re-pairing.
 4. Verify stale results cannot commit and unrelated targets remain available.
 
-## Endpoint rotation, recovery loss, or explicit reset
+## Endpoint rotation or key compromise
 
-1. Revoke the affected endpoint generation. For account-root compromise, revoke all endpoint
-   certificates and advance the account authorization generation.
-2. The server must not generate, escrow, or recover the account private root. Use the explicit
-   client-owned recovery/reset ceremony and re-pair every endpoint.
-3. Keep pending certificates fail-closed until root-signed enrollment completes; never activate a
-   hand-edited database row or trust document.
+1. Revoke the affected endpoint generation. If the server's list of accepted keys may have been changed,
+   revoke all endpoint certificates and advance the account authorization generation.
+2. The server must not hold endpoint private keys. Each signed-in pb and each machine makes and signs its
+   own; sign in or pair every affected endpoint again.
+3. Keep pending certificates fail-closed until enrollment completes; never activate a hand-edited
+   database row or trust document.
 4. Verify old credentials, replayed handshakes, and transfer resources fail, then verify
    fresh direct and peer-network relay operations with the new generations.
 

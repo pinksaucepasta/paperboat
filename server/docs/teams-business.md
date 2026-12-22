@@ -33,7 +33,8 @@ Access), never by a role. Every role takes a seat.
 | `team.own` | ✓ |  |  |  |  |
 <!-- roles-matrix:end -->
 
-- `team.read`: see the team, members, machines, settings and policy.
+- `team.read`: see the team, its members and settings, and the machines the policy lets you reach. The policy itself and
+  every machine's name need `settings.manage` or `audit.read`, or a machine of your own shared into the team.
 - `members.manage`: invite and remove members, change roles. Admins manage only people
   without `members.manage` and never make someone an admin; only the owner makes or removes admins.
 - `settings.manage`: team name, machine approval, private access, team machines, resource grants.
@@ -128,7 +129,7 @@ The same shape in the API, the export and the stream:
 | `occurred_at` | When it happened (UTC, RFC 3339). |
 | `workspace` | `personal:<account>` or `team:<team>`. |
 | `action` | What happened, `<namespace>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
-| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
+| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
 | `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email` | The account and its email when the event happened. |
@@ -185,6 +186,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `helper` | Self-hosted helper enrollment and replacement. |
 | `machine` | Machine setup and access: `machine.access_started`, `machine.access_denied`. |
 | `managed_ssh` | Managed SSH targets and host keys. |
+| `mcp` | AI agents (`agents` area): a hosted agent connected, expired or disconnected; the toolsets it may change; the approvals it asked for; every tool call, hosted and from `pb mcp` (`mcp.tool.called`, details `tool`, `client_name`, `outcome`, `duration_ms`, `source`, never arguments or output). |
 | `mint` | Paperboat operations: credential signing keys. |
 | `operation` | Preview and tunnel operations completed or cancelled. |
 | `operator` | Paperboat operations: staff actions on an account. |

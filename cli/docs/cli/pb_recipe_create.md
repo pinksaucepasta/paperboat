@@ -7,7 +7,7 @@ Create a recipe from a file and print its token once
 Create a recipe from a .jsonc file (JSON with comments); its name is the file's base name (ci.jsonc
 makes ci). The file is checked on this computer first, with file:line:col errors.
 The token is made here and printed once: save it as the secret PB_RECIPE. Paperboat
-stores only a hash of it and can never read the ENV vaults the recipe reads.
+stores only a hash of it, and holds no key to the ENV vaults the recipe reads.
 
 JSON output is supported with --json.
 

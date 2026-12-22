@@ -12,18 +12,13 @@ pb-tunnel-list - List durable tunnels
 .SH DESCRIPTION
 List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
-instead, and --all adds ones that ended in the last 30 days.
+--cursor and --limit (1-200, default 100). Previews are in pb preview list.
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--all\fP[=false]
-	with --ephemeral, include ended previews (kept 30 days after they end)
-
-.PP
 \fB--cursor\fP=""
 	continue a previous page
 
@@ -57,10 +52,6 @@ JSON output is supported with --json.
 	path to the CLI config file
 
 .PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
-
-.PP
 \fB--no-customization\fP[=false]
 	ignore local shortcuts, command defaults, and TUI preferences
 
@@ -78,7 +69,6 @@ JSON output is supported with --json.
   pb tunnel list
   pb tunnel list --state active --limit 50
   pb tunnel list --owner mine --json
-  pb tunnel --ephemeral list --all
 .EE
 
 

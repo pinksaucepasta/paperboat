@@ -89,7 +89,7 @@ func TestStoppedLocalServiceNamesServiceStart(t *testing.T) {
 			isolateCommandCredentialLocation(t, shorttemp.Dir(t))
 			var stdout, stderr bytes.Buffer
 			code := run(noServiceStart(t), append(append([]string{"--config", configPath, "--no-customization"}, command...), "--json"), &stdout, &stderr)
-			if code == 0 || !strings.Contains(stdout.String(), `"code":"service_not_running"`) || !strings.Contains(stdout.String(), "`pb service start`") {
+			if code == 0 || !strings.Contains(stdout.String(), `"code":"service_not_running"`) || !strings.Contains(stdout.String(), "`pb daemon start`") {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
 		})

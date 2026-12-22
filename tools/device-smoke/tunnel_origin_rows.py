@@ -105,7 +105,7 @@ def pb(*argv, timeout=300, text=False, check=True):
 # --- tunnels ------------------------------------------------------------------------------------------------
 def create(scenario, *origin):
     name = 'tor-%s-%s' % (SUFFIX, scenario)
-    data = pb('tunnel', 'create', name, *origin, '--duration', '3h', '--wait', '--timeout', '90s', timeout=240)
+    data = pb('tunnel', 'create', name, *origin, '--ttl', '3h', '--wait', '--timeout', '90s', timeout=240)
     TUNNELS.append(name)
     host = data['tunnel']['stable_endpoint'].split('://', 1)[1].rstrip('/')
     return name, host, pb('tunnel', 'route', 'list', name)['items'][0]['id']

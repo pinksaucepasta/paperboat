@@ -5,11 +5,10 @@ fast, obvious. These rules come from product review; follow them for every new s
 
 ## Words
 
-- The product object is a **machine** (as in the API and the Go code), never "device". The one exception is
-  the **Devices** list: it holds the machines and, after them, the phones and TVs signed in with the Paperboat
-  app. An app is not a machine: its row offers only the actions its capabilities allow. A row's main action
-  is a button beside its "…" menu, in the same place for every kind of device: "New terminal" on a machine, "Send
-  files" on a phone that receives files.
+- The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
+  Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
+  main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
+  files" on a phone that receives files. "Device" stays only for the sign-in device code and other products' own words.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field
@@ -46,9 +45,14 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
 - Panels are filled (`surface` utility), not outlined. Lines inside lists use `border-divider`.
-- Large display panels (stat cards, edge tiles) use `surface-pattern`: the same fill with faint
+- Stat cards are dense, useful and calm: the figure with what explains it (counts, split, dates), filled top to bottom with
+  no empty middle, and low (about 156 px), so the list below starts high. On a phone two small cards share a row. A count
+  filters the list it counts; a label links to the page with the rest.
+- Traffic is one chart everywhere (`components/usage/traffic.tsx`): bars whose height is the total, stacked in shades of
+  the brand blue (`--path-direct/relay/edge`), a legend with each path's total, exact values on hover, touch or arrow keys.
+- Large display panels (stat cards, Usage's traffic, edge tiles) use `surface-pattern`: the same fill with faint
   diagonal stripes drifting slowly (`--surface-pattern`, ΔL* 1.0 per theme, still under reduced
-  motion). Controls, inputs and panels holding
+  motion); `StripedPanel` when something in it reaches past its edge. Controls, inputs and panels holding
   forms or lists stay plain `surface`.
 - Numbers are tabular everywhere (global rule).
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.
@@ -110,6 +114,10 @@ line box's spacing differs by font and browser (Safari sits about 1px off Chrome
   height and baseline), and keep `items-center` on the row.
 - A trimmed text that can overflow uses `truncate-x`, not `truncate`; `overflow: hidden` would cut
   off descenders that now hang outside its box.
+- A status dot sits on the middle of the letters it is beside. Centred in the row that is a capital's ("Online"); beside a
+  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with phones
+  ("Pixel 9") `letters="mixed"`, one line between the two. Set it in the text's own font size.
+  `scripts/check-status-dots.mjs` measures the rendered pixels.
 - A row holding trimmed text gets a fixed height, `h-[1lh]`, and every text in it is trimmed.
   Otherwise an optional extra (a status word, a badge) changes the row's height, and the same
   row no longer lines up across cards or list items that lack it.
@@ -131,6 +139,9 @@ Model every dialog on **Add machine** (`components/add-machine-dialog.tsx`):
   either `FieldError` or one muted `text-xs` hint.
 - Results and status sit directly under the thing they describe (status line under the command),
   not in a footer.
+- **Sharing** reads the same everywhere: "Share <name>" as the title, one main button in the footer, "Shared with" and
+  "Stop sharing" for what is shared, a toast that names the team. Never a button that only opens another page, except
+  "Create a team" for someone who has none. A machine is shared from either side in `components/share-machine-dialog.tsx`.
 - Footer buttons (`DialogFooter`, Cancel + primary, `size="lg"`) only for forms that commit on
   submit. Destructive confirmations use `AlertDialog` with a `destructive` action.
 - Mount dialog bodies only while open, so each opening starts from current data.
@@ -170,26 +181,29 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 (search, Filter, actions on the right) → applied filters as chips → the list**.
 
 - **Tabs** are `PageTabs` (`components/page-tabs.tsx`), the first thing above the content they switch, never
-  inside or after the search row. Use them for views of a page, including views of one list (Open / Closed,
-  Live / Ended) with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
+  inside or after the search row. Use them for views of a page, including views of one list (Open / Closed)
+  with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
+  In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
+  controls (a section's heading, a player, a row of inputs) it is `variant="outline" spacing={0}`.
 - **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with
+  applied, so there is no "All …" option. A list that starts narrowed (previews: Live) names that option as `initial`, so the
+  menu marks it while the filter is off. A setting that always has a value (a period) is a `FilterChip` with
   `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
-  <PageTabs label="Previews" tabs={[{ id: "live", title: "Live", count }, …]} value={view} onChange={setView} />
+  <PageTabs label="Terminals" tabs={[{ id: "open", title: "Open", count }, …]} value={view} onChange={setView} />
   <div {...tabPanelProps(view)} className="flex flex-col gap-3">
     <ListToolbar
-      search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}
+      search={{ value: search, onChange: setSearch, placeholder: "Search terminals" }}
       filters={[{ key: "kind", label: "Kind", value: kind, options: { http: "HTTP" }, onChange: setKind }]}
     >
-      <NewPreviewButton />
+      <NewTerminalButton />
     </ListToolbar>
     <table>…</table>
   </div>
@@ -202,13 +216,17 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Navigation
 
+- Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
+- Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What
+  both have is asked and shown under the same names, in the same order (`components/tunnels/link-settings.tsx`).
 - Pickers that can grow (machines) show a short smart list and search the server when typing.
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
-  (IP, role), and the current item in bold instead of a check.
+  (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
+  a field (`<MachinePicker field>`): full width, bordered, the inputs' height.
 
 ## Motion
 

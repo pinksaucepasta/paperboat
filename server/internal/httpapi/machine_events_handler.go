@@ -191,7 +191,7 @@ func machineEventsWaitForUser(machines machineLookup, waiter machineEventWaiter,
 			return
 		}
 		machine, err := machines.Get(r.Context(), principal.User.ID, r.PathValue("machine_id"))
-		if errors.Is(err, usermachines.ErrNotFound) {
+		if errors.Is(err, usermachines.ErrNotFound) || err == nil && machine.Reach != nil {
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 			return
 		}

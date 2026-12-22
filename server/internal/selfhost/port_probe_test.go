@@ -69,7 +69,7 @@ func TestProbePortRefusesPortsAndNoncesOutsideWhatItMayDo(t *testing.T) {
 	}{
 		{"tcp", 22, nonce}, {"tcp", 9999, nonce}, {"tcp", 60000, nonce}, {"tcp", 25000, "short"}, {"tcp", 25000, "abcdefghijklmnop 0123"},
 		{"tcp", 22, ""}, {"tcp", 443, ""}, {"tcp", 7271, ""}, {"tcp", 7276, ""}, {"tcp", 7277, ""}, {"tcp", 9999, ""}, {"tcp", 25000, ""},
-		{"tcp", 7272, nonce}, {"", 7272, ""}, {"quic", 7273, ""}, {"udp", 7273, ""}, {"udp", 7275, ""}, {"udp", 53, ""}, {"udp", 25000, nonce}, {"udp", 7274, nonce},
+		{"tcp", 7272, nonce}, {"", 7272, ""}, {"quic", 7273, ""}, {"udp", 7273, ""}, {"udp", 7275, ""}, {"udp", 53, ""}, {"udp", 53, nonce}, {"udp", 25000, ""}, {"udp", 25000, "short"}, {"udp", 7274, nonce},
 	} {
 		if _, err := s.ProbePort(t.Context(), "credential", test.transport, test.port, test.nonce); !errors.Is(err, ErrPortProbeInvalid) {
 			t.Errorf("%s %d nonce %q: err = %v, want ErrPortProbeInvalid", test.transport, test.port, test.nonce, err)
@@ -80,7 +80,7 @@ func TestProbePortRefusesPortsAndNoncesOutsideWhatItMayDo(t *testing.T) {
 		transport string
 		port      int
 		nonce     string
-	}{{"tcp", 25000, nonce}, {"tcp", 7272, ""}, {"tcp", 7275, ""}, {"udp", 7274, ""}} {
+	}{{"tcp", 25000, nonce}, {"tcp", 7272, ""}, {"tcp", 7275, ""}, {"udp", 7274, ""}, {"udp", 25000, nonce}} {
 		if _, err := s.ProbePort(t.Context(), "credential", test.transport, test.port, test.nonce); errors.Is(err, ErrPortProbeInvalid) {
 			t.Errorf("%s %d refused", test.transport, test.port)
 		}
@@ -285,4 +285,48 @@ func addrs(ips ...string) []netip.Addr {
 		out = append(out, netip.MustParseAddr(ip))
 	}
 	return out
+}
+
+// A public UDP port counts as open only when the nonce comes back; a lost first packet is sent again.
+func TestReturnsNonce(t *testing.T) {
+	const nonce = "abcdefghijklmnop0123"
+	for name, test := range map[string]struct {
+		answer func(try int, packet []byte) []byte
+		want   PortProbe
+	}{
+		"echo":           {func(_ int, p []byte) []byte { return p }, PortProbe{Reachable: true, Detail: "connected"}},
+		"first one lost": {func(try int, p []byte) []byte { return map[bool][]byte{true: p}[try > 0] }, PortProbe{Reachable: true, Detail: "connected"}},
+		"something else": {func(int, []byte) []byte { return []byte("hello") }, PortProbe{Detail: "nonce_mismatch"}},
+		"longer":         {func(_ int, p []byte) []byte { return append(p, 'x') }, PortProbe{Detail: "nonce_mismatch"}},
+		"nobody answers": {func(int, []byte) []byte { return nil }, PortProbe{Detail: "timeout"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer server.Close()
+			go func() {
+				b := make([]byte, 1500)
+				for try := 0; ; try++ {
+					n, from, err := server.ReadFrom(b)
+					if err != nil {
+						return
+					}
+					if out := test.answer(try, b[:n]); out != nil {
+						_, _ = server.WriteTo(out, from)
+					}
+				}
+			}()
+			client, err := net.Dial("udp", server.LocalAddr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			if got := returnsNonce(t.Context(), client, nonce); got != test.want {
+				t.Fatalf("got %+v, want %+v", got, test.want)
+			}
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 func TestTeamHTTPPrincipalAndStrictBody(t *testing.T) {
@@ -108,6 +110,37 @@ func TestTeamMachineHTTPExactResourceAndActor(t *testing.T) {
 	}
 	if s.calls != 2 || s.actor != "actor" || s.team != "team_a" || s.grant.AccountID != "recipient" || len(s.grant.Capabilities) != 1 || s.grant.Capabilities[0] != "exec" || s.machine.MachineID != "machine_a" {
 		t.Fatal("machine request authority or exact capability lost")
+	}
+}
+
+// A team change the policy's own tests refuse is a refusal that names the failing test, not a 500 that asks for a retry.
+func TestTeamChangeRefusedByPolicyTests(t *testing.T) {
+	failing := policy.Error{Path: "/tests/0/deny/0", Code: "test_failed", Message: "expected user:a@example.test to be denied exec on machine:db1, but the policy says allow"}
+	for _, tc := range []struct {
+		errors policy.Errors
+		want   string
+	}{
+		{policy.Errors{failing}, "The access policy refuses this change, so nothing changed: " + failing.Message + " (/tests/0/deny/0 in the policy file)."},
+		{policy.Errors{failing, failing, failing}, "The access policy refuses this change, so nothing changed: " + failing.Message + " (/tests/0/deny/0 in the policy file), and 2 more."},
+		{policy.Errors{{Code: "policy_refuses", Message: "ask an owner or admin"}}, "The access policy refuses this change, so nothing changed: ask an owner or admin."},
+	} {
+		s := &suspendedTeamHTTPStub{err: fmt.Errorf("save: %w", &teams.PolicyInvalidError{Errors: tc.errors})}
+		mux := http.NewServeMux()
+		pass := func(h http.Handler) http.Handler { return h }
+		registerTeamRoutes(mux, s, pass, pass)
+		r := httptest.NewRequest(http.MethodPost, "/v1/teams/team_a/actions", strings.NewReader(`{"operation_id":"op_a","expected_generation":1,"action":"private_access","allow_private_access":true}`))
+		r.Header.Set("Content-Type", "application/json")
+		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: "actor"}}))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		var body ErrorResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		listed, _ := body.Error.Details["errors"].([]any)
+		if w.Code != http.StatusUnprocessableEntity || body.Error.Code != "policy_refuses_change" || body.Error.Message != tc.want || len(listed) != len(tc.errors) {
+			t.Errorf("%d %+v, want %q", w.Code, body.Error, tc.want)
+		}
 	}
 }
 

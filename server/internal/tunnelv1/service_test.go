@@ -17,6 +17,7 @@ import (
 )
 
 type fakeTunnelRepository struct {
+	preview          PreviewSource
 	countCalls       int
 	managementOwner  string
 	managementShared bool
@@ -116,6 +117,12 @@ func (f *fakeTunnelRepository) Patch(_ context.Context, input PatchRecord) (Muta
 func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettleRecord) error {
 	return nil
 }
+
+func (f *fakeTunnelRepository) PreviewSource(context.Context, string, string) (PreviewSource, error) {
+	return f.preview, nil
+}
+
+func (f *fakeTunnelRepository) SettlePreviewHandovers(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
 	return ViewFacts{AddressChanges: f.addressChanges}, nil
@@ -518,3 +525,52 @@ func TestListTunnelsCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
 		t.Fatalf("later page counts=%d err=%v", repository.countCalls, err)
 	}
 }
+
+type defaultAccessRepository struct {
+	*fakeTunnelRepository
+	mode string
+	err  error
+}
+
+func (r defaultAccessRepository) DefaultTunnelAccess(context.Context, string) (string, error) {
+	return r.mode, r.err
+}
+
+// A tunnel created without an access mode takes the workspace policy's default; a choice wins, TCP never becomes a team
+// tunnel, and an unreadable policy refuses the create instead of publishing.
+func TestCreateTunnelTakesTheWorkspaceDefaultAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, workspace, chosen, scheme, want string
+		err                                   error
+	}{
+		{"default", AccessPrivate, "", "http", AccessPrivate, nil},
+		{"team default", AccessTeam, "", "http", AccessTeam, nil},
+		{"team default on tcp", AccessTeam, "", "tcp", AccessPrivate, nil},
+		{"choice wins", AccessPrivate, AccessPublic, "http", AccessPublic, nil},
+		{"unreadable policy", "", "", "http", "", errors.New("policy unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeTunnelRepository{}
+			service := testService(t, fake, sequentialID())
+			service.repository = defaultAccessRepository{fake, tc.workspace, tc.err}
+			result, err := service.CreateTunnel(context.Background(), testRequest(true), CreateTunnelRequest{
+				Name: "demo", AccessMode: tc.chosen, Origin: OriginRequest{Scheme: tc.scheme, Address: "127.0.0.1:3000"},
+				MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()},
+			})
+			if tc.err != nil {
+				if !errors.Is(err, tc.err) || fake.create.HostID != "" {
+					t.Fatalf("err = %v, created %+v", err, fake.create)
+				}
+				return
+			}
+			if err != nil || result.Tunnel.AccessMode != tc.want {
+				t.Fatalf("access = %q, err = %v, want %q", result.Tunnel.AccessMode, err, tc.want)
+			}
+		})
+	}
+}
+
+// The production repository reads the workspace policy; without this method a private default would silently be public.
+var _ interface {
+	DefaultTunnelAccess(context.Context, string) (string, error)
+} = (*SQLRepository)(nil)

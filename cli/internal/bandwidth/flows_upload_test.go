@@ -57,7 +57,7 @@ func TestFlowStatePersistsInItsOwnFile(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	dir := t.TempDir()
 	r := openFlowRecorder(t, dir, &flowSink{})
-	r.Denied("acct", "ep", "terminal", "", "scope")
+	r.Denied("acct", "ep", "terminal", "", "scope", directly)
 	if err := r.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestFlowStateWrittenOnlyWhenChanged(t *testing.T) {
 	sink := &flowSink{fail: true}
 	r := openFlowRecorder(t, dir, sink)
 	defer r.Close(context.Background())
-	r.Denied("acct", "ep", "terminal", "", "scope")
+	r.Denied("acct", "ep", "terminal", "", "scope", directly)
 	advance(time.Minute) // the refusal's minute has passed: it is due
 	path := flowStatePath(filepath.Join(dir, "usage.json"))
 	if err := r.flushFlows(context.Background(), minuteStart); err == nil {
@@ -167,7 +167,7 @@ func TestFlowStateOverCapIsNotWritten(t *testing.T) {
 	}
 	long := string(bytes.Repeat([]byte("x"), 6000))
 	for i := range maxDeniedBuckets {
-		r.Denied("acct", fmt.Sprintf("ep_%d_%s", i, long), "exec", "", "scope")
+		r.Denied("acct", fmt.Sprintf("ep_%d_%s", i, long), "exec", "", "scope", directly)
 	}
 	if err := r.persistFlows(); err == nil {
 		t.Fatal("an over-cap flow log was written")
@@ -184,7 +184,7 @@ func TestFlowUploadBatchesReceiptAndRetry(t *testing.T) {
 	r := openFlowRecorder(t, t.TempDir(), sink)
 	defer r.Close(context.Background())
 	for i := range nativeflow.MaxFlows + 44 {
-		r.Denied("acct", fmt.Sprintf("ep_%d", i), "exec", "", "scope")
+		r.Denied("acct", fmt.Sprintf("ep_%d", i), "exec", "", "scope", directly)
 	}
 	advance(2 * time.Minute)
 	now := time.Now()
@@ -206,7 +206,7 @@ func TestFlowUploadBatchesReceiptAndRetry(t *testing.T) {
 	if r.flowsDirty() || r.flowsDue(now.Add(batchInterval)) {
 		t.Fatal("delivered flows still pending")
 	}
-	r.Denied("acct", "ep_late", "exec", "", "scope")
+	r.Denied("acct", "ep_late", "exec", "", "scope", directly)
 	advance(2 * time.Minute)
 	if r.flowsDue(now.Add(time.Minute)) || !r.flowsDue(now.Add(batchInterval)) {
 		t.Fatal("the next upload is not spaced by batchInterval")
@@ -219,7 +219,7 @@ func TestUsageReportUnaffectedByFlowFailure(t *testing.T) {
 	sink := &flowSink{fail: true}
 	r := openFlowRecorder(t, t.TempDir(), sink)
 	defer r.Close(context.Background())
-	r.Denied("acct", "ep", "exec", "", "scope")
+	r.Denied("acct", "ep", "exec", "", "scope", directly)
 	r.uploadFlows(context.Background(), time.Now())
 	if err := r.Flush(context.Background()); err != nil || sink.usage != 1 {
 		t.Fatalf("usage flush: %v, reports %d", err, sink.usage)
@@ -256,7 +256,7 @@ func TestUploadsWaitOutRetryAfter(t *testing.T) {
 		if r.idle(time.Now().Add(tc.held + time.Second)) {
 			t.Fatalf("Retry-After %v: the report was not retried after %v", tc.retryAfter, tc.held)
 		}
-		r.Denied("acct", "ep_1", "exec", "", "scope")
+		r.Denied("acct", "ep_1", "exec", "", "scope", directly)
 		advance(2 * time.Minute)
 		now := time.Now()
 		if err := r.flushFlows(context.Background(), now); err == nil {

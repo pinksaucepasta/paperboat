@@ -26,7 +26,7 @@ install bundled manuals automatically. For source installs, use
 `make install` or `make install-man`; see the guide for custom manual paths.
 
 ```sh
-pb new                       # fresh terminal on this device in the current directory
+pb new                       # fresh terminal on this machine in the current directory
 pb <machine>             # fresh terminal on an enrolled machine
 pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
@@ -39,7 +39,8 @@ pb exec Studio --cwd /src -- make test
 pb config path|show          # inspect the local config
 pb preview 3000              # publish a local port (pb 3000 does the same)
 pb preview unix:///tmp/app.sock # publish a local Unix socket
-pb preview 3000 --private    # limit the preview to this account
+pb preview 3000 --private    # only you can open it (--allow EMAIL adds people)
+pb preview access PREVIEW --allow ana@example.com # add or remove people later (pb tunnel access does the same)
 ```
 
 Flags may appear before or after the environment name.
@@ -64,11 +65,10 @@ From anywhere on home, Ctrl+S shares a port and Ctrl+T sends files. Typing a por
 Screens need a terminal. Scripts use the commands with `--json`; without a terminal no command asks a question.
 
 `pb preview` or `pb tunnel` without a target opens the same Share a port screen: it lists the ports something
-listens on here and the links you already have. Enter makes a private link and copies it; Tab sets who can open it,
+listens on here and the links you already have. Enter makes a link and copies it; Tab sets who can open it,
 how long it lives and a permanent name on one screen. With `pb preview PORT` in a terminal, `o` opens the URL, `c`
-copies it, `b` hands the preview to the daemon, `t` creates a durable tunnel, and `s` or Ctrl+C stops it. A handoff
-keeps the URL. A durable tunnel gets a new URL and is ready before the preview ends. Custom domains cannot be moved
-between those resources automatically. Redirected and JSON output do not start a screen.
+copies it, `b` hands the preview to the daemon, `t` makes it permanent, and `s` or Ctrl+C stops it. Both keep the URL: a permanent
+one becomes a tunnel with the same access and custom domains and no time limit, as `pb preview make-permanent PREVIEW` does. Redirected and JSON output do not start a screen.
 
 ## Make the CLI yours
 
@@ -187,7 +187,7 @@ A machine without managed ENV runs commands normally. When ENV is assigned but c
 be applied to a launch, the command still runs and Paperboat says so once on stderr (in
 JSON mode as an entry in the event's `warnings` list with the same `code`):
 `environment_pending` ("delivery to this machine is pending") means the machine has not
-received its values yet; run `pb env unlock` on any of your devices.
+received its values yet; run `pb env unlock` on any of your machines.
 `environment_undeliverable` ("delivery to this machine failed") means delivery was
 attempted and failed; `pb env host show` shows the machine's delivery state. Values are
 applied only when a process launches, so `pb env host show` reports a delivery as applied
@@ -203,7 +203,6 @@ keeps the server lease, route, and origin readiness synchronized.
 pb preview 3000
 pb preview http://127.0.0.1:8080
 pb preview unix:///tmp/app.sock --ttl 1h
-pb tunnel --ephemeral 3000
 pb preview 3000 --background --ttl 1h
 pb preview 3000 --domain preview.example.com
 pb preview 3000 --private
@@ -224,7 +223,7 @@ Use `pb team invitations` to discover invitations received by your account and
 invitation with `pb team invitation ID`; accept with `pb team accept ID`, or cancel
 with `pb team cancel-invite TEAM ID`. The Teams home menu provides these actions.
 
-Use `pb preview list` or `pb preview status <preview>` to inspect ephemeral tunnels;
+Use `pb preview list` or `pb preview status <preview>` to inspect previews;
 `stop` and `delete` both withdraw one. Background ownership defaults to 30 minutes and is
 capped at 24 hours; it keeps the same URL through a daemon or host-service restart and is
 not restored after reboot. `--domain` attaches a verified

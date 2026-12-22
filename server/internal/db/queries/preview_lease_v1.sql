@@ -102,14 +102,17 @@ SELECT c.id, c.endpoint, c.account_id, c.actor_id, c.owner_machine_id, c.owner_s
 FROM preview_leases AS c
 WHERE c.id IN (SELECT paperboat.manageable_preview_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
   sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,
-  sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text, sqlc.arg(row_limit)::integer))
+  sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text,
+  CASE WHEN sqlc.narg(scoped_token)::text IS NULL THEN sqlc.arg(row_limit)::integer END)) -- the page is cut after a token's scope
+ AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'preview', c.id))
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: CountPreviewLeasesV1 :one
 -- Every preview ListPreviewLeasesV1 can page through with the same filters.
-SELECT count(*) FROM paperboat.manageable_preview_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
-  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL);
+SELECT count(*) FROM (SELECT paperboat.manageable_preview_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
+  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL) AS id) AS c
+WHERE sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'preview', c.id);
 
 -- name: AdvancePreviewLeaseLifecycleV1 :one
 UPDATE preview_leases

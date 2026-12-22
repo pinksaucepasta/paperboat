@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // maxPortRanges bounds one service's port set (CONTRACT §1: ≤32 ranges).
@@ -14,7 +16,16 @@ type portSet [][2]uint16
 
 var errPortSet = errors.New(`a service port set is ports and ranges like "22,80,8000-8100" (at most 32)`)
 
-// parsePorts reads the canonical port set the server sends ("22,80,8000-8100", "" for none). Any other spelling
+// parseServicePorts reads a service's canonical port set, TCP and UDP ("22,80,8000-8100,53/udp").
+func parseServicePorts(value string) (tcp, udp portSet, err error) {
+	tcpPorts, udpPorts := wire.SplitPorts(value)
+	if tcp, err = parsePorts(tcpPorts); err == nil {
+		udp, err = parsePorts(udpPorts)
+	}
+	return tcp, udp, err
+}
+
+// parsePorts reads the canonical ports of one protocol ("22,80,8000-8100", "" for none). Any other spelling
 // (unsorted, overlapping, padded, "all") is refused, so one set has one form.
 func parsePorts(value string) (portSet, error) {
 	if value == "" {

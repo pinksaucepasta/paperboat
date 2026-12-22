@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/spf13/cobra"
 )
 
@@ -23,7 +24,7 @@ const (
 // shareOptions are the answers of the one options screen.
 type shareOptions struct {
 	target   string
-	access   string // private, team or public
+	access   string // public, private or team; empty takes the workspace's default
 	lifetime string
 	name     string // set for a permanent address
 }
@@ -45,13 +46,13 @@ func (o shareOptions) args() []string {
 			args = append(args, "--ttl", o.lifetime)
 		}
 	}
-	if o.access != "public" {
+	if o.access != "" {
 		args = append(args, "--"+o.access)
 	}
 	return args
 }
 
-var shareAccessModes = []string{"private", "team", "public"}
+var shareAccessModes = []string{"public", "private", "team"}
 var shareLifetimes = []string{lifetimeStopped, "30m", "1h", "8h", "24h", lifetimeWindow}
 
 func lifetimeLabel(value string) string {
@@ -71,31 +72,64 @@ func nextValue(values []string, current string, delta int) string {
 
 // shareForm is the options screen: every choice is a row changed in place, and Enter on the first row does it.
 type shareForm struct {
-	options shareOptions
-	submit  selector.Item
-	tunnel  bool // editing a permanent link: it always has a name and no lifetime
+	options  shareOptions
+	submit   selector.Item
+	defaults policy.DefaultAccess // shown until the person chooses
+	tunnel   bool                 // editing a permanent link: it always has a name and no lifetime
+	change   bool                 // editing a preview: who can open it and making it permanent change it in place
+	fixed    bool                 // editing a preview that this computer cannot make a new link for, so its lifetime stays
+	file     bool                 // editing a shared file, which cannot be made permanent
+	suggest  string               // the name offered when the link has none
+}
+
+// access is what the link gets: the person's choice, else the workspace's default for this kind of link.
+func (f *shareForm) access() string {
+	if f.options.access != "" {
+		return f.options.access
+	}
+	if f.options.name != "" {
+		return f.defaults.Tunnels
+	}
+	return f.defaults.Previews
 }
 
 func (f *shareForm) items() []selector.Item {
 	name, lifetime := "No · the address changes with every share", selector.Item{ID: "lifetime", Title: "How long", Description: lifetimeLabel(f.options.lifetime), Cycles: true}
+	if f.change {
+		name = "No · a name keeps this address for good"
+	}
 	if f.options.name != "" {
 		name, lifetime = f.options.name, selector.Item{ID: "always", Title: "How long", Description: "Always, also after a restart"}
 	}
-	access := accessLabel(f.options.access)
-	if f.options.access == "public" {
-		access += " (HTTPS ends at the Paperboat edge)"
+	access := firstNonEmpty(accessLabel(f.access()), "Your workspace's default")
+	if f.access() == "public" {
+		access += " (on Free: you and people you add; HTTPS ends at the Paperboat edge)"
+	}
+	if f.change {
+		f.submit.Description = "The link stays the same"
+		if f.options.name != "" {
+			f.submit.Description = "The link stays the same and has no time limit"
+		} else if f.options.lifetime != lifetimeStopped {
+			f.submit.Description = "Makes a new link; this one stops"
+		}
 	}
 	items := []selector.Item{f.submit, {ID: "access", Title: "Who can open it", Description: access, Cycles: true}}
 	if f.tunnel {
 		return append(items, selector.Item{ID: "name", Title: "Name", Description: name})
 	}
-	return append(items, lifetime, selector.Item{ID: "name", Title: "Permanent address", Description: name})
+	if !f.fixed || f.options.name != "" {
+		items = append(items, lifetime)
+	}
+	if f.file {
+		return items
+	}
+	return append(items, selector.Item{ID: "name", Title: "Permanent address", Description: name})
 }
 
 func (f *shareForm) cycle(id string, delta int) []selector.Item {
 	switch id {
 	case "access":
-		f.options.access = nextValue(shareAccessModes, f.options.access, delta)
+		f.options.access = nextValue(shareAccessModes, f.access(), delta)
 	case "lifetime":
 		f.options.lifetime = nextValue(shareLifetimes, f.options.lifetime, delta)
 	}
@@ -105,7 +139,7 @@ func (f *shareForm) cycle(id string, delta int) []selector.Item {
 // typed takes a duration of the person's own, such as 45m.
 func (f *shareForm) typed(value string) []selector.Item {
 	duration, err := time.ParseDuration(strings.TrimSpace(value))
-	if err != nil || duration <= 0 || duration > previewMaximumTTL || f.options.name != "" {
+	if err != nil || duration <= 0 || duration > previewMaximumTTL || f.options.name != "" || f.fixed {
 		return nil
 	}
 	return []selector.Item{{ID: "for:" + strings.TrimSpace(value), Title: "Stop after " + strings.TrimSpace(value), Action: true}}
@@ -114,7 +148,7 @@ func (f *shareForm) typed(value string) []selector.Item {
 // ask shows the form until its first row is chosen.
 func (f *shareForm) ask(command *cobra.Command, title string) error {
 	subtitle := "Change a row with the arrow keys; type a time such as 45m for your own."
-	if f.tunnel {
+	if f.tunnel || f.fixed {
 		subtitle = "Change a row with the arrow keys."
 	}
 	selected := f.submit.ID
@@ -140,12 +174,14 @@ func (f *shareForm) ask(command *cobra.Command, title string) error {
 	}
 }
 
+const permanentNameTitle = "Name of the permanent address"
+
 func (f *shareForm) askName(command *cobra.Command) error {
 	description := "The link keeps working after a restart. Leave it empty for a temporary link."
 	if f.tunnel {
 		description = "A label: the address stays the same."
 	}
-	name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Name of the permanent address", Description: description, Placeholder: "my-app", Initial: f.options.name, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+	name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: permanentNameTitle, Description: description, Placeholder: "my-app", Initial: firstNonEmpty(f.options.name, f.suggest), Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 		if value == "" && !f.tunnel {
 			return nil
 		}
@@ -158,12 +194,12 @@ func (f *shareForm) askName(command *cobra.Command) error {
 	return nil
 }
 
-func shareWithOptions(command *cobra.Command, target string) error {
+func shareWithOptions(command *cobra.Command, target string, defaults policy.DefaultAccess) error {
 	parsed, err := parsePreviewTarget(target)
 	if err != nil {
 		return err
 	}
-	form := &shareForm{options: shareOptions{target: target, access: "private"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	form := &shareForm{options: shareOptions{target: target}, defaults: defaults, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
 	if err := form.ask(command, "Share "+targetLabel(parsed)); err != nil {
 		return err
 	}
@@ -175,7 +211,7 @@ func linkMenu(command *cobra.Command, link shareLink) error {
 	for {
 		selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{
 			Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: firstNonEmpty(link.url, link.name),
-			Subtitle: facts(accessLabel(link.access)+" can open it", link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
+			Subtitle: facts(link.who()+" can open it", link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
 		})
 		if err != nil {
 			return err
@@ -202,8 +238,14 @@ func linkItems(link shareLink) []selector.Item {
 		items = nil // a tunnel on the workspace's own relay has no address until a domain is attached
 	}
 	if link.kind == "preview" {
-		if link.here { // changing it makes a new link, which only the computer with the app can do
-			items = append(items, selector.Item{ID: "change", Title: "Change", Description: "Who can open it, how long, permanent address"})
+		change := selector.Item{ID: "change", Title: "Change", Description: "Who can open it"}
+		if link.here && !isSharedFile(link.target) { // a new lifetime is a new link, which only the computer with the app can make
+			change.Description += ", how long"
+		}
+		items = append(items, change)
+		if !isSharedFile(link.target) {
+			items[len(items)-1].Description += ", permanent address"
+			items = append(items, selector.Item{ID: "permanent", Title: "Make permanent", Description: "The same link without a time limit"})
 		}
 		return append(items,
 			selector.Item{ID: "details", Title: "Details", Description: "Address, target and expiry"},
@@ -228,6 +270,9 @@ func runLinkAction(command *cobra.Command, link shareLink, action string) (share
 		return link, false, err
 	case "change":
 		changed, err := changeLink(command, link)
+		return changed, false, err
+	case "permanent":
+		changed, err := makeLinkPermanent(command, link)
 		return changed, false, err
 	case "details":
 		return link, false, runHomeResult(command, []string{"preview", "status", link.id})
@@ -267,13 +312,45 @@ func confirmHomeAction(command *cobra.Command, title, description string) error 
 	return err
 }
 
-// changeLink edits a link on the options screen. A tunnel keeps its address; a preview's access and lifetime are
-// fixed when it is made, so it is replaced: the new link first, then the old one stops.
-func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
-	form := &shareForm{tunnel: link.kind == "tunnel", options: shareOptions{target: link.target, access: link.access, name: link.name}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
-	if !form.tunnel {
-		form.submit.Description = "Makes a new link; this one stops"
+// makeLinkPermanent asks for the name, with the first label of the address ready, and makes the preview a tunnel.
+func makeLinkPermanent(command *cobra.Command, link shareLink) (shareLink, error) {
+	name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: permanentNameTitle, Description: "The link stays the same, keeps working after a restart and has no time limit.", Placeholder: "my-app", Initial: permanentName(link.url), Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
+	if err != nil {
+		return link, err
 	}
+	return savePermanentLink(command, link, link.access, name)
+}
+
+// savePermanentLink changes who can open the preview when that was chosen too, then makes it permanent in place.
+func savePermanentLink(command *cobra.Command, link shareLink, access, name string) (shareLink, error) {
+	err := homeLoading(command, "Change "+link.url, "Saving", func(ctx context.Context) error {
+		if access != link.access {
+			client, err := tunnelDependenciesOf(ctx).client(command)
+			if err != nil {
+				return err
+			}
+			lease, err := client.SetPreviewAccess(ctx, link.id, access)
+			if err != nil {
+				return err
+			}
+			link.access, link.effective = lease.AccessMode, lease.EffectiveAccess
+		}
+		out, err := makePreviewPermanent(ctx, command, link.id, name)
+		if err == nil {
+			target, here := link.target, link.here
+			link = tunnelShareLink(out.Tunnel)
+			link.target, link.here = target, here
+			selector.SetNotice("Permanent now, as tunnel " + link.name + ". The link stays the same.")
+		}
+		return err
+	})
+	return link, err
+}
+
+// changeLink edits a link on the options screen. Who can open it and a permanent address change it in place. A
+// preview's lifetime is fixed when it is made, so changing that replaces it: the new link first, then the old one stops.
+func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
+	form := &shareForm{tunnel: link.kind == "tunnel", change: link.kind == "preview", fixed: link.kind == "preview" && (!link.here || isSharedFile(link.target)), file: isSharedFile(link.target), suggest: permanentName(link.url), options: shareOptions{target: link.target, access: link.access, name: link.name}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
 	before := form.options
 	if err := form.ask(command, "Change "+firstNonEmpty(link.name, link.url)); err != nil {
 		return link, err
@@ -288,7 +365,24 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 			background.SetContext(ctx)
 			out, err := patchTunnel(&background, link.id, patch)
 			if err == nil {
-				link.name, link.access = out.Tunnel.Name, out.Tunnel.AccessMode
+				link.name, link.access, link.effective = out.Tunnel.Name, out.Tunnel.AccessMode, out.Tunnel.EffectiveAccess
+			}
+			return err
+		})
+		return link, err
+	}
+	if form.options.name != "" {
+		return savePermanentLink(command, link, form.options.access, form.options.name)
+	}
+	if form.options.lifetime == before.lifetime {
+		err := homeLoading(command, "Change "+link.url, "Saving", func(ctx context.Context) error {
+			client, err := tunnelDependenciesOf(ctx).client(command)
+			if err != nil {
+				return err
+			}
+			lease, err := client.SetPreviewAccess(ctx, link.id, form.options.access)
+			if err == nil {
+				link.access, link.effective = lease.AccessMode, lease.EffectiveAccess
 			}
 			return err
 		})

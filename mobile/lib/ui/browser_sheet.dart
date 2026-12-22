@@ -123,7 +123,7 @@ class _BrowserSheet extends StatelessWidget {
                     action: Align(
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton(
-                        onPressed: () => openConsole(context, '/network'),
+                        onPressed: () => openConsole(context, '/?tab=services'),
                         child: const Text('Open console'),
                       ),
                     ),
@@ -287,8 +287,8 @@ class _Https extends StatelessWidget {
         Text(
           forced
               ? 'Opens over http. Chrome sends .dev and .app names to https, '
-                    'which needs this device’s certificate.'
-              : 'Opens over http. Install this device’s certificate for https.',
+                    'which needs this phone’s certificate.'
+              : 'Opens over http. Install this phone’s certificate for https.',
           style: muted,
         ),
         const SizedBox(height: Space.x2),

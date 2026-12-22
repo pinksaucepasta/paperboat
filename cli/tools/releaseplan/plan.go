@@ -13,12 +13,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
@@ -41,8 +41,8 @@ var (
 )
 
 var (
-	commitPattern    = regexp.MustCompile(`^[a-f0-9]{40,64}$`)
-	toolchainPattern = regexp.MustCompile(`^go[0-9]+\.[0-9]+\.[0-9]+$`)
+	commitPattern    = lazyre.New(`^[a-f0-9]{40,64}$`)
+	toolchainPattern = lazyre.New(`^go[0-9]+\.[0-9]+\.[0-9]+$`)
 )
 
 type safeFileFailure struct {

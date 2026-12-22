@@ -73,9 +73,10 @@ type StripeSubscription struct {
 }
 
 type HTTPStripeClient struct {
-	BaseURL   string
-	APIKey    string
-	Client    *http.Client
+	BaseURL string
+	APIKey  string
+	Client  *http.Client
+	// AllowLive accepts live keys and live-mode answers; only a production server sets it.
 	AllowLive bool
 	// AutomaticTax turns on Stripe Tax for new checkouts (config business.stripe_tax).
 	AutomaticTax bool
