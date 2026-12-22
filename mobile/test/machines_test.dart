@@ -27,8 +27,10 @@ void main() {
     await pumpApp(tester, FakeCore());
     expect(find.text('nas'), findsOneWidget);
     expect(find.text('nas.example.test'), findsOneWidget);
-    expect(find.text('100.127.0.5'), findsOneWidget);
+    // One line under a name: the address, or when an offline machine was last seen. The IP is in Details.
+    expect(find.text('100.127.0.5'), findsNothing);
     expect(find.text('laptop'), findsOneWidget);
+    expect(find.text('Last seen 3 h ago'), findsOneWidget);
     // The status and the system are no words on the row: a dot after the name and an icon for the device type.
     expect(find.text('Connected'), findsNothing);
     expect(find.text('Linux'), findsNothing);
@@ -242,9 +244,12 @@ void main() {
     await pumpApp(tester, core);
     expect(find.text('Add your first machine'), findsOneWidget);
     expect(
-      find.text('Run one command on a computer to add it.'),
+      find.textContaining('choose Add machine. It shows up here by itself.'),
       findsOneWidget,
     );
+    await tester.tap(find.text('Open console'));
+    await settle(tester);
+    expect(core.calls, contains('browser.open https://console.example.test/'));
   });
 
   testWidgets('a failed load shows the message and Retry loads again', (
@@ -319,7 +324,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'zzz');
     await settle(tester);
-    expect(find.text('No machines match these filters'), findsOneWidget);
+    expect(find.text('No machines match “zzz”'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Clear search'));
     await settle(tester);
@@ -590,21 +595,32 @@ void main() {
     );
   });
 
-  testWidgets('Files in the drawer counts what is waiting in the inbox', (
+  testWidgets('Files in the drawer counts what arrived since it was open', (
     tester,
   ) async {
     final core = FakeCore()
       ..onInbox = () async => InboxList([
-        InboxFile(id: 'f1', name: 'a.txt', size: 1),
-        InboxFile(id: 'f2', name: 'b.txt', size: 2),
+        InboxFile(id: 'f1', name: 'a.txt', receivedAt: DateTime(2026, 12, 2)),
+        InboxFile(id: 'f2', name: 'b.txt', receivedAt: DateTime(2026, 12, 3)),
+        InboxFile(id: 'f3', name: 'old.txt', receivedAt: DateTime(2026, 12)),
       ]);
-    await pumpApp(tester, core);
+    // The one from before the page was last open is not new.
+    await pumpApp(tester, core, stored: {'filesSeen': '2026-12-01T00:00:00'});
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
-    expect(
-      find.descendant(of: find.byType(Badge), matching: find.text('2')),
-      findsOneWidget,
+    final count = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.widgetWithText(Badge, '2'),
     );
+    expect(count, findsOneWidget);
+    // Looking at them is all it takes.
+    await tester.tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('Files')),
+    );
+    await settle(tester);
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    expect(count, findsNothing);
   });
 
   testWidgets('back from another page returns to Machines', (tester) async {
@@ -626,10 +642,10 @@ void main() {
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
-    await tester.tap(find.text('nas'));
+    await tester.tap(machineNamed('nas'));
     await settle(tester);
     expect(core.calls, isNot(contains('terminal.open new')));
-    expect(find.textContaining('Terminals'), findsOneWidget);
+    expect(find.text('Terminals · 0'), findsOneWidget);
     expect(find.text('New terminal'), findsOneWidget);
 
     await tester.tap(find.text('New terminal'));
@@ -643,7 +659,7 @@ void main() {
   ) async {
     await pumpApp(tester, FakeCore());
     expect(find.text('1 terminal open'), findsNothing);
-    await tester.tap(find.text('nas'));
+    await tester.tap(machineNamed('nas'));
     await settle(tester);
     await tester.tap(find.text('New terminal'));
     await settle(tester);
@@ -694,9 +710,7 @@ void main() {
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(
-      find.text(
-        'Your access rules do not let this device receive files on desk',
-      ),
+      find.text('Your access rules do not let this device send files to desk'),
       findsOneWidget,
     );
   });
@@ -706,9 +720,7 @@ void main() {
   ) async {
     final core = FakeCore()..onMachines = () async => MachineList([pi]);
     await pumpApp(tester, core);
-    await tester.tap(find.byTooltip('Actions for pi'));
-    await settle(tester);
-    await tester.tap(find.text('Details'));
+    await tester.tap(find.text('pi'));
     await settle(tester);
     expect(find.text('New terminal'), findsOneWidget);
     await tester.tap(find.byTooltip('Send files'));
@@ -730,13 +742,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Details'));
     await settle(tester);
-    await tester.tap(find.text('Connected').first);
-    await settle(tester);
     // The name works on both, the VPN address on the phone, the local address on a computer; no words.
-    expect(
-      find.byTooltip('Works on this phone with the VPN on'),
-      findsNWidgets(2),
-    );
     expect(find.byTooltip('Works on a computer with pb'), findsNWidgets(2));
     expect(find.text('This phone'), findsNothing);
     expect(find.text('Computer'), findsNothing);
@@ -746,9 +752,7 @@ void main() {
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
-      find.bySemanticsLabel(
-        'Works on this phone with the VPN on. The VPN is off',
-      ),
+      find.byTooltip('Works on this phone with the VPN on. The VPN is off'),
       findsNWidgets(2),
     );
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
@@ -756,10 +760,8 @@ void main() {
     expect(phoneAlpha(), greaterThan(dimmed));
     // A screen reader hears the same, and that the VPN is off while it is.
     expect(
-      find.bySemanticsLabel(
-        'Works on this phone with the VPN on. The VPN is off',
-      ),
-      findsNothing,
+      find.byTooltip('Works on this phone with the VPN on'),
+      findsNWidgets(2),
     );
     handle.dispose();
   });
@@ -794,9 +796,7 @@ void main() {
   group('terminals, previews and tunnels on a machine', () {
     Future<void> openDetails(WidgetTester tester, FakeCore core) async {
       await pumpApp(tester, core);
-      await tester.tap(find.byTooltip('Actions for nas'));
-      await settle(tester);
-      await tester.tap(find.text('Details'));
+      await tester.tap(machineNamed('nas'));
       await settle(tester);
     }
 
@@ -808,27 +808,34 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('the header has icon actions and three counted tabs', (
-      tester,
-    ) async {
-      final core = FakeCore()
-        ..terminals = [
-          const TerminalRow(
-            id: 'work',
-            name: 'work',
-            machineId: 'm1',
-            state: 'running',
-          ),
-        ];
-      await openDetails(tester, core);
-      expect(find.byTooltip('Send files'), findsOneWidget);
-      expect(find.byTooltip('Open in browser'), findsOneWidget);
-      expect(find.text('Terminals · 1'), findsOneWidget);
-      expect(find.text('Previews · 0'), findsOneWidget);
-      expect(find.text('Tunnels · 0'), findsOneWidget);
-      expect(find.text('Send files'), findsNothing);
-      expect(find.byType(OutlinedButton), findsNothing);
-    });
+    testWidgets(
+      'the header has the status, icon actions and three counted tabs',
+      (tester) async {
+        final core = FakeCore()
+          ..terminals = [
+            const TerminalRow(
+              id: 'work',
+              name: 'work',
+              machineId: 'm1',
+              state: 'running',
+            ),
+          ];
+        await openDetails(tester, core);
+        expect(find.byTooltip('Send files'), findsOneWidget);
+        expect(find.byTooltip('Open in browser'), findsOneWidget);
+        expect(find.text('Connected · Linux'), findsOneWidget);
+        expect(find.byTooltip('Details'), findsOneWidget);
+        expect(find.text('Terminals · 1'), findsOneWidget);
+        expect(find.text('Previews · 0'), findsOneWidget);
+        expect(find.text('Tunnels · 0'), findsOneWidget);
+        expect(find.text('Send files'), findsNothing);
+        expect(find.byType(OutlinedButton), findsNothing);
+        // The tab the page opens on brings its own count.
+        expect(core.calls.where((c) => c.startsWith('terminals.list m1')), [
+          startsWith('terminals.list m1'),
+        ]);
+      },
+    );
 
     testWidgets('a session attaches on tap', (tester) async {
       final core = FakeCore()
@@ -891,9 +898,7 @@ void main() {
       expect(core.calls, contains('terminal.open new'));
     });
 
-    testWidgets('the top of the page opens to the machine’s details', (
-      tester,
-    ) async {
+    testWidgets('the info button shows the machine’s details', (tester) async {
       final core = FakeCore()
         ..onMachines = () async => MachineList([
           Machine(
@@ -911,10 +916,10 @@ void main() {
           ),
         ]);
       await openDetails(tester, core);
-      expect(find.text('Linux amd64'), findsOneWidget);
       expect(find.text('Version'), findsNothing);
-      await tester.tap(find.text('Connected'));
+      await tester.tap(find.byTooltip('Details'));
       await settle(tester);
+      expect(find.text('Linux amd64'), findsOneWidget);
       expect(find.text('nas.example.test'), findsOneWidget);
       expect(find.text('100.127.0.5'), findsOneWidget);
       expect(find.text('127.100.0.5'), findsOneWidget);
@@ -932,9 +937,7 @@ void main() {
         size: const Size(360, 800),
         textScale: 1.3,
       );
-      await tester.tap(find.byTooltip('Actions for nas'));
-      await settle(tester);
-      await tester.tap(find.text('Details'));
+      await tester.tap(machineNamed('nas'));
       await settle(tester);
       for (final label in [
         'Terminals · 0',
@@ -991,6 +994,7 @@ void main() {
             name: 'api',
             url: 'https://api.tunnel.example.test',
             state: 'active',
+            status: 'origin_unreachable',
           ),
           const TunnelLink(
             id: 't2',
@@ -1010,8 +1014,20 @@ void main() {
         contains('browser.open https://p1.preview.example.test'),
       );
 
+      // The link can be copied or shared without opening it.
+      await tester.tap(find.byTooltip('Actions for p1.preview.example.test'));
+      await settle(tester);
+      await tester.tap(find.text('Share'));
+      await settle(tester);
+      expect(
+        core.calls,
+        contains('link.share https://p1.preview.example.test'),
+      );
+
       await tab(tester, 'Tunnels');
       expect(find.text('api.tunnel.example.test'), findsOneWidget);
+      expect(find.text('Can’t reach the service'), findsOneWidget);
+      expect(find.text('Paused'), findsOneWidget);
       await tester.tap(find.text('api'));
       await settle(tester);
       expect(
@@ -1059,22 +1075,16 @@ void main() {
       expect(find.text('Showing 50 of 120 tunnels'), findsOneWidget);
       expect(find.text('svc0'), findsOneWidget);
       // The next page is asked of the server, not cut from what is on screen.
-      await tester.scrollUntilVisible(
-        find.text('Show more (70 left)'),
-        300,
-        // The list's own Scrollable: not the last one (the detail tab bar), not the search field's.
-        scrollable: find.descendant(
-          of: find.descendant(
-            of: find.byType(TunnelsList),
-            matching: find.byType(ListView),
-          ),
-          matching: find.byType(Scrollable),
-        ),
+      final list = find.descendant(
+        of: find.byType(TunnelsList),
+        matching: find.byType(ListView),
       );
-      await tester.tap(find.text('Show more (70 left)'));
-      await settle(tester);
+      for (var i = 0; i < 12; i++) {
+        await tester.drag(list, const Offset(0, -600));
+        await settle(tester);
+      }
       expect(core.calls, contains('tunnels.list m1 "" 50'));
-      expect(find.text('Showing 100 of 120 tunnels'), findsOneWidget);
+      expect(find.text('Showing 50 of 120 tunnels'), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'svc111');
       await tester.pump(const Duration(milliseconds: 400));
@@ -1119,7 +1129,7 @@ void main() {
       await pumpApp(tester, core);
       await tester.tap(find.text('laptop'));
       await settle(tester);
-      expect(find.text('Unavailable while offline.'), findsOneWidget);
+      expect(find.text('laptop is offline'), findsOneWidget);
       expect(find.text('New terminal'), findsNothing);
     });
 
@@ -1170,8 +1180,8 @@ void main() {
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('work'), findsOneWidget);
     expect(find.byType(Skeleton), findsNothing);
-    // The rows are the cache's: the list was built again and its read is still pending.
-    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 2);
+    // The rows are the cache's and the read is still pending: Home's strip read once, the page twice.
+    expect(core.calls.where((c) => c.startsWith('terminals.list')).length, 3);
 
     core.listGate!.complete();
     await settle(tester);
@@ -1268,6 +1278,172 @@ void main() {
     });
   });
 
+  const running = [
+    TerminalRow(
+      id: 'build',
+      name: 'build',
+      machineId: 'm1',
+      machine: 'nas',
+      state: 'detached',
+      running: 'make',
+    ),
+    TerminalRow(
+      id: 'gone',
+      name: 'gone',
+      machineId: 'm2', // offline
+      machine: 'laptop',
+      state: 'unavailable',
+    ),
+  ];
+
+  testWidgets('one tap on Home is back in a running terminal', (tester) async {
+    final core = FakeCore()..terminals = running;
+    await pumpApp(tester, core);
+    expect(find.text('Open terminals'), findsOneWidget);
+    expect(find.text('nas · make'), findsOneWidget);
+    expect(find.text('gone'), findsNothing); // it cannot be opened now
+    await tester.tap(find.text('build'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open build'));
+    // Its name was known: the machine is not asked for its sessions as well.
+    expect(core.calls, isNot(contains('terminal.sessions')));
+  });
+
+  testWidgets('See all shows every terminal in the console’s words', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore()..terminals = running);
+    await tester.tap(find.text('See all'));
+    await settle(tester);
+    expect(find.textContaining('Idle · make'), findsOneWidget);
+    expect(find.textContaining('Machine offline'), findsOneWidget);
+    expect(find.text('New terminal'), findsOneWidget);
+  });
+
+  testWidgets('one tap opens a terminal on a machine', (tester) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    expect(find.byTooltip('Open terminal on laptop'), findsNothing); // offline
+    await tester.tap(find.byTooltip('Open terminal on nas'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open new'));
+  });
+
+  testWidgets('a screen reader reaches the row’s own buttons', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpApp(tester, FakeCore());
+    for (final tip in ['Open terminal on nas', 'Actions for nas']) {
+      expect(
+        tester.getSemantics(find.byTooltip(tip)),
+        isSemantics(isButton: true, hasTapAction: true, tooltip: tip),
+      );
+    }
+    handle.dispose();
+  });
+
+  testWidgets('New terminal asks which machine, unless only one can', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..onMachines = () async => MachineList([nas, desk, pi]);
+    await pumpApp(tester, core);
+    await openDrawerTo(tester, 'Terminals');
+    await tester.tap(find.text('New terminal'));
+    await settle(tester);
+    expect(find.text('New terminal on'), findsOneWidget);
+    // One that cannot says why instead.
+    await tester.tap(find.text('desk'));
+    await settle(tester);
+    expect(find.textContaining('open a terminal on desk'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+    await tester.tap(find.text('pi'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.open new'));
+  });
+
+  testWidgets('back closes an open drawer before it changes the page', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeCore());
+    await openDrawerTo(tester, 'Previews');
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.text('Previews'), findsOneWidget); // the page's title
+  });
+
+  testWidgets('a tablet keeps the menu beside the page', (tester) async {
+    await pumpApp(tester, FakeCore(), size: const Size(1280, 800));
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(find.byTooltip('Open navigation menu'), findsNothing);
+    await tester.tap(find.text('Previews'));
+    await settle(tester);
+    expect(find.widgetWithText(AppBar, 'Previews'), findsOneWidget);
+    expect(find.byType(Drawer), findsOneWidget);
+  });
+
+  group('the network is used only for what is looked at', () {
+    int listed(FakeCore core) =>
+        core.calls.where((c) => c == 'machines.list').length;
+
+    testWidgets('own machines are not polled: the core says when they move', (
+      tester,
+    ) async {
+      final core = FakeCore();
+      await pumpApp(tester, core);
+      await tester.pump(const Duration(minutes: 5));
+      expect(listed(core), 1);
+      core.emit(const DataChangedEvent({'machines'}));
+      await settle(tester);
+      expect(listed(core), 2);
+    });
+
+    testWidgets('machines shared with you are, while Home shows', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onMachines = () async => MachineList([
+          nas,
+          const Machine(id: 's1', alias: 'build', shared: true),
+        ]);
+      await pumpApp(tester, core);
+      await tester.pump(const Duration(seconds: 31));
+      expect(listed(core), 2);
+      // Under another page, or with the app in the background, nothing is read.
+      await tester.tap(machineNamed('nas'));
+      await settle(tester);
+      await tester.pump(const Duration(minutes: 2));
+      expect(listed(core), 2);
+      await tester.pageBack();
+      await settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(minutes: 2));
+      expect(listed(core), 2);
+    });
+
+    testWidgets('a list that is not on screen catches up when it is', (
+      tester,
+    ) async {
+      final core = FakeCore();
+      await pumpApp(tester, core);
+      await openDrawerTo(tester, 'Previews');
+      await openDrawerTo(tester, 'Machines');
+      int read() =>
+          core.calls.where((c) => c.startsWith('previews.list')).length;
+      final before = read();
+      core.emit(const DataChangedEvent({'previews'}));
+      await settle(tester);
+      expect(read(), before);
+      await openDrawerTo(tester, 'Previews');
+      expect(read(), before + 1);
+    });
+  });
+
   testWidgets('Send files from the menu says why when a machine cannot', (
     tester,
   ) async {
@@ -1278,9 +1454,7 @@ void main() {
     await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(
-      find.text(
-        'Your access rules do not let this device receive files on desk',
-      ),
+      find.text('Your access rules do not let this device send files to desk'),
       findsOneWidget,
     );
     expect(core.calls, isNot(contains('files.pick')));

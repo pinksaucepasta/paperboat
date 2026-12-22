@@ -147,10 +147,10 @@ func TestAccountEventsFirstAnswerIsSilentThenMovedTopicsEmitOnceMapped(t *testin
 	if _, asked := known["stored_files"]; asked {
 		t.Fatalf("known %v waits on stored_files, which the app does not read from events", known)
 	}
-	// Three topics moved at once (and one the app ignores): one event, kinds deduplicated.
-	s.reply(200, `{"topics":{"previews":3,"private_routes":1,"tunnels":1,"team_inbox":5}}`)
-	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"previews", "tunnels"}) {
-		t.Fatalf("kinds %v; want [previews tunnels]", kinds)
+	// Four topics moved at once (and one the app ignores): one event, kinds deduplicated.
+	s.reply(200, `{"topics":{"previews":3,"private_routes":1,"tunnels":1,"team_inbox":5,"stored_files":10}}`)
+	if kinds := kindsOf(t, nextEvent(t, p)); !slices.Equal(kinds, []string{"files", "previews", "tunnels"}) {
+		t.Fatalf("kinds %v; want [files previews tunnels]", kinds)
 	}
 	if known = s.next(t); known["previews"] != 3 || known["tunnels"] != 1 || known["private_routes"] != 1 {
 		t.Fatalf("known after the move %v", known)

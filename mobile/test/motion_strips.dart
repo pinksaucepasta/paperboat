@@ -11,7 +11,7 @@ import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/state/app_models.dart';
 
 import 'fake_core.dart';
-import 'harness.dart' show FakeTerminalController;
+import 'harness.dart' show FakeTerminalController, machineNamed;
 
 /// Frame strips: the app is pumped at fixed times through each transition and loading state and the frames are laid
 /// side by side in one PNG (`strip-<flow>-<mode>.png`, each frame labelled with its time in ms). Motion is judged
@@ -164,7 +164,7 @@ Future<void> motionStrips(Strips s) async {
 
   // Home -> the machine's page (a tap on the machine), then its New terminal.
   await s.boot(_home());
-  await s.tap(find.text('nas'));
+  await s.tap(machineNamed('nas'));
   await s.strip('home-to-machine', [16, 60, 120, 200, 300, 400]);
   await s.settle();
   await s.tap(find.text('New terminal'));

@@ -1,5 +1,14 @@
 import '../core/models.dart';
 
+/// "1 terminal", "2 terminals": [noun] is the plural.
+String countOf(int n, String noun) =>
+    '$n ${n == 1 ? noun.substring(0, noun.length - 1) : noun}';
+
+/// "2 files", or "Showing 3 of 12 files" when only some of them show.
+String shownOf(int shown, int total, String noun) => shown == total
+    ? countOf(total, noun)
+    : 'Showing $shown of ${countOf(total, noun)}';
+
 /// "just now", "5 min ago", "3 h ago", "2 d ago".
 String relativeTime(DateTime when, DateTime now) {
   final d = now.difference(when);
@@ -49,11 +58,12 @@ String machineStatus(Machine m, DateTime now) {
   required String what,
   Workspace? workspace,
 }) {
-  final noun = what == 'files' ? 'receive files' : 'open a terminal';
+  final act = what == 'files'
+      ? 'send files to ${m.alias}'
+      : 'open a terminal on ${m.alias}';
   if (why == Blocked.notAllowed && workspace?.kind == 'team') {
     return (
-      title:
-          '${workspace!.name} has not given you access to $noun on ${m.alias}',
+      title: '${workspace!.name} has not given you access to $act',
       fix:
           'An owner or admin of ${workspace.name} gives members access under '
           'Machine access on the Team page in the console.',
@@ -61,7 +71,7 @@ String machineStatus(Machine m, DateTime now) {
   }
   if (why == Blocked.notAllowed && workspace?.kind == 'personal') {
     return (
-      title: 'Your access rules do not let this device $noun on ${m.alias}',
+      title: 'Your access rules do not let this device $act',
       fix: 'You can change them in the console under Access, in the policy file.',
     );
   }
@@ -71,11 +81,13 @@ String machineStatus(Machine m, DateTime now) {
       fix: 'Turn it on and connect it to the internet, then try again.',
     ),
     Blocked.notAllowed => (
-      title: 'Access rules do not let this device $noun on ${m.alias}',
+      title: 'Access rules do not let this device $act',
       fix: 'An owner or admin can change the access rules in the console.',
     ),
     Blocked.notSetUp || Blocked.none => (
-      title: 'Paperboat on ${m.alias} cannot $noun yet',
+      title:
+          'Paperboat on ${m.alias} cannot '
+          '${what == 'files' ? 'receive files' : 'open a terminal'} yet',
       fix: 'Install or update Paperboat on ${m.alias}.',
     ),
   };

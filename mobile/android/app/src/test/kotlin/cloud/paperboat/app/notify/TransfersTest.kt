@@ -25,6 +25,7 @@ class TransfersTest {
     fun clean() {
         Transfers.reset()
         Notices.appVisible = false
+        FilesOpenActivity.opener = null
     }
 
     /** The core's `transfers` event (CONTRACT.md: what is moving now, over every transfer). */
@@ -91,6 +92,21 @@ class TransfersTest {
         val n = result("t1")
         assertEquals("Received t1.pdf", title(n))
         assertEquals(Notices.FILES, n.channelId)
+        assertEquals(FilesOpenActivity::class.java.name, shadowOf(n.contentIntent).savedIntent.component?.className)
+    }
+
+    @Test
+    fun aTappedFileNotificationShowsFilesNowOrOnceTheAppIsUp() {
+        var shown = 0
+        FilesOpenActivity.opener = { shown++ }
+        Robolectric.buildActivity(FilesOpenActivity::class.java).create()
+        assertEquals(1, shown)
+        FilesOpenActivity.opener = null
+        Robolectric.buildActivity(FilesOpenActivity::class.java).create()
+        FilesOpenActivity.opener = { shown++ }
+        assertEquals(2, shown)
+        FilesOpenActivity.opener = { shown++ } // asked for once
+        assertEquals(2, shown)
     }
 
     @Test

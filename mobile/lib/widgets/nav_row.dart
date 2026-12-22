@@ -12,6 +12,8 @@ class NavRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.iconColor,
+    this.titleColor,
+    this.opens = true,
     this.external = false,
     this.onTap,
   });
@@ -20,6 +22,10 @@ class NavRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Color? iconColor;
+  final Color? titleColor;
+
+  /// False for a row that acts here (sign out): no chevron.
+  final bool opens;
 
   /// Leaves the app (browser, Android settings): shown with the open-in mark instead of a chevron.
   final bool external;
@@ -33,22 +39,24 @@ class NavRow extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          Icon(icon, size: 22, color: iconColor ?? cs.onSurfaceVariant),
+          Icon(icon, size: 24, color: iconColor ?? cs.onSurfaceVariant),
           const SizedBox(width: Space.x3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: text.titleMedium),
+                Text(title, style: text.bodyLarge?.copyWith(color: titleColor)),
                 if (subtitle != null)
                   Text(
                     subtitle!,
-                    style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    style: text.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
               ],
             ),
           ),
-          if (onTap != null)
+          if (onTap != null && opens)
             Icon(
               external ? Icons.open_in_new : Icons.chevron_right,
               size: 18,

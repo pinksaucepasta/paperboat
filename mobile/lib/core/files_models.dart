@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 
+/// Where `inbox.save` put a received file.
+typedef SavedFile = ({String name, String folder});
+
 /// One file in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {

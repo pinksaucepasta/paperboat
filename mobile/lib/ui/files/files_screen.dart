@@ -11,21 +11,28 @@ import '../../theme/space.dart';
 import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
 import '../../widgets/reason_card.dart';
-import '../../widgets/section_header.dart';
 import '../../widgets/row_skeletons.dart';
+import '../../widgets/search_field.dart';
+import '../../widgets/section_header.dart';
+import '../../widgets/shown.dart';
 import '../../widgets/states.dart';
 import '../../widgets/tap_row.dart';
 import '../format.dart';
+import '../machine_actions.dart';
 import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
-import 'inbox_scope.dart';
 import 'remote_inbox.dart';
 import 'team_rows.dart';
 import 'transfer_row.dart';
 
-/// Picks files and asks which machine gets them: the Send files action in the app bar, where the console puts it.
-Future<void> pickAndSend(BuildContext context) async {
+/// The Send files button: to the machine whose Inbox shows, else picks files and asks which machine gets them.
+Future<void> sendFromFiles(BuildContext context) async {
   final models = AppScope.of(context);
+  final shown = models.machines.byId(models.files.scope ?? '');
+  if (shown != null && shown.filesReady) {
+    await sendFilesTo(context, shown);
+    return;
+  }
   try {
     final files = await models.files.pick();
     if (files.isEmpty || !context.mounted) return;
@@ -41,7 +48,7 @@ bool noMachineTakesFiles(MachinesModel machines) =>
     !machines.machines.any((m) => m.filesReady);
 
 /// The Files page, in the console's order: what waits for you, running transfers, then an Inbox
-/// (this device's, or a machine's). Sending is the app bar's action.
+/// (this device's, or a machine's). Sending is the page's floating button.
 class FilesScreen extends StatefulWidget {
   const FilesScreen({super.key});
 
@@ -49,25 +56,33 @@ class FilesScreen extends StatefulWidget {
   State<FilesScreen> createState() => _FilesScreenState();
 }
 
-class _FilesScreenState extends State<FilesScreen> {
-  Timer? _poll;
+class _FilesScreenState extends State<FilesScreen> with Shown {
+  late final FilesModel _files = AppScope.read(context).files;
 
   @override
   void initState() {
     super.initState();
-    final files = AppScope.read(context).files;
-    unawaited(files.loadShared());
-    // The console reads requests and transfers every 30 s while the page is open.
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
-      unawaited(files.loadShared());
-      unawaited(files.refreshRemote());
-    });
+    _files.addListener(_seen);
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _files.removeListener(_seen);
     super.dispose();
+  }
+
+  /// What is on this page while the person looks at it is not new any more.
+  void _seen() {
+    if (shown) _files.markSeen();
+  }
+
+  @override
+  void onShown() {
+    unawaited(_files.loadShared());
+    // Not while the tree is being built: the drawer's count listens.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _seen();
+    });
   }
 
   Future<void> _refresh(FilesModel files) => Future.wait([
@@ -79,54 +94,73 @@ class _FilesScreenState extends State<FilesScreen> {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    return ListenableBuilder(
-      listenable: Listenable.merge([models.files, models.machines]),
-      builder: (context, _) {
-        final files = models.files;
-        String machineName(String id) =>
-            models.machines.byId(id)?.alias ?? 'a machine';
-        return RefreshIndicator(
-          onRefresh: () => _refresh(files),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              if (noMachineTakesFiles(models.machines))
-                _NoMachineCard(machines: models.machines.machines),
-              if (files.requests.isNotEmpty) ...[
-                const SectionHeader('Waiting for you'),
-                for (final r in files.requests)
-                  RequestRow(key: ValueKey(r.id), request: r),
-              ],
-              if (files.transfers.isNotEmpty ||
-                  files.serverTransfers.isNotEmpty) ...[
-                const SectionHeader('Transfers'),
-                for (final tr in files.transfers)
-                  TransferRow(
-                    transfer: tr,
-                    machineName: machineName(tr.machineId),
-                    download: files.isDownload(tr.id),
-                  ),
-                for (final t in files.serverTransfers)
-                  ServerTransferRow(key: ValueKey(t.id), transfer: t),
-              ],
-              SectionHeader(
-                'Inbox',
-                trailing: files.receiving ? const _Receiving() : null,
-              ),
-              const ScopeButton(),
-              if (files.scope == null) ...[
-                if (files.receiveError != null)
-                  _ReceiveError(message: files.receiveError!),
-                ..._inbox(context, files),
-              ] else
-                RemoteInboxSection(
-                  key: ValueKey(files.scope),
-                  machineId: files.scope!,
-                ),
-            ],
-          ),
-        );
+    // The core says when a request arrives (data.changed); it cannot say how far a transfer between two machines is, or
+    // what lands in a machine's Inbox.
+    return PollWhileShown(
+      onTick: () {
+        if (_files.serverTransfers.isNotEmpty) unawaited(_files.loadShared());
+        unawaited(_files.refreshRemote());
       },
+      child: ListenableBuilder(
+        listenable: Listenable.merge([models.files, models.machines]),
+        builder: (context, _) {
+          final files = models.files;
+          String machineName(String id) =>
+              models.machines.byId(id)?.alias ?? 'a machine';
+          return RefreshIndicator(
+            onRefresh: () => _refresh(files),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverList.list(
+                  children: [
+                    if (noMachineTakesFiles(models.machines))
+                      _NoMachineCard(machines: models.machines.machines),
+                    if (files.requests.isNotEmpty) ...[
+                      const SectionHeader('Waiting for you'),
+                      for (final r in files.requests)
+                        RequestRow(key: ValueKey(r.id), request: r),
+                    ],
+                    if (files.transfers.isNotEmpty ||
+                        files.serverTransfers.isNotEmpty) ...[
+                      TransfersHeader(files: files),
+                      for (final tr in files.transfers)
+                        TransferRow(
+                          transfer: tr,
+                          machineName: machineName(tr.machineId),
+                          download: files.isDownload(tr.id),
+                        ),
+                      for (final t in files.serverTransfers)
+                        ServerTransferRow(key: ValueKey(t.id), transfer: t),
+                    ],
+                    SectionHeader(
+                      'Inbox',
+                      trailing: _Scope(
+                        name: files.scope == null
+                            ? 'This device'
+                            : machineName(files.scope!),
+                      ),
+                    ),
+                    if (files.receiving && files.scope == null)
+                      const _Receiving(),
+                    if (files.scope == null) ...[
+                      if (files.receiveError != null)
+                        _ReceiveError(message: files.receiveError!),
+                      ..._inbox(context, files),
+                    ],
+                  ],
+                ),
+                if (files.scope != null)
+                  RemoteInboxSection(
+                    key: ValueKey(files.scope),
+                    machineId: files.scope!,
+                  ),
+                SliverPadding(padding: Space.list(context, bottom: Space.fab)),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -178,39 +212,43 @@ class _InboxSearch extends StatelessWidget {
   final int shown;
 
   @override
-  Widget build(BuildContext context) {
-    final total = files.inbox.length;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.x4,
-        Space.x2,
-        Space.x4,
-        Space.x1,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SearchField(hint: 'Search received files', onChanged: files.searchInbox),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+        child: Text(
+          shownOf(shown, files.inbox.length, 'files'),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SearchBar(
-            hintText: 'Search received files',
-            elevation: const WidgetStatePropertyAll(0),
-            leading: const Icon(Icons.search),
-            onChanged: files.searchInbox,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: Space.x1),
-            child: Text(
-              shown == total
-                  ? '$total files'
-                  : 'Showing $shown of $total files',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
+    ],
+  );
+}
+
+/// Whose Inbox shows, and the way to another one.
+class _Scope extends StatelessWidget {
+  const _Scope({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+    ),
+    child: Tooltip(
+      message: 'Show another Inbox',
+      child: TextButton.icon(
+        onPressed: () => chooseInbox(context),
+        iconAlignment: IconAlignment.end,
+        icon: const Icon(Icons.arrow_drop_down),
+        label: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Receiving files failed: what the core says (the path and the support reference), copyable to send to support.
@@ -285,25 +323,33 @@ class _Receiving extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Semantics(
       liveRegion: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: Space.x2),
-          Text(
-            'Receiving',
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.x4,
+          vertical: Space.x2,
+        ),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: Space.x2),
+            Text(
+              'Receiving',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
+
+/// How many machines the card names; the picker has them all.
+const _namedAtMost = 3;
 
 /// No machine can take files: why, per machine, and what to do about it.
 class _NoMachineCard extends StatelessWidget {
@@ -328,7 +374,7 @@ class _NoMachineCard extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final m in machines)
+                  for (final m in machines.take(_namedAtMost))
                     Padding(
                       padding: const EdgeInsets.only(bottom: Space.x3),
                       child: MergeSemantics(
@@ -347,6 +393,13 @@ class _NoMachineCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                  if (machines.length > _namedAtMost)
+                    Text(
+                      'and ${countOf(machines.length - _namedAtMost, 'more machines')}',
+                      style: text.bodyMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                 ],
@@ -371,12 +424,14 @@ class _InboxRow extends StatelessWidget {
     }
   }
 
-  /// Copies the file to Downloads, where other apps and the Files app find it, and says what it was saved as.
+  /// Copies the file to the folder chosen in Settings, where other apps find it, and says what it was saved as.
   Future<void> _save(BuildContext context) async {
     final files = AppScope.of(context).files;
     try {
-      final name = await files.saveToDevice(file.id);
-      if (context.mounted) showMessage(context, 'Saved to Downloads as $name');
+      final saved = await files.saveToDevice(file.id);
+      if (context.mounted) {
+        showMessage(context, 'Saved to ${saved.folder} as ${saved.name}');
+      }
     } catch (e) {
       if (context.mounted) showMessage(context, errorText(e));
     }
@@ -432,6 +487,31 @@ class _InboxRow extends StatelessWidget {
       ),
       child: TapRow(
         onTap: () => _call(context, () => models.files.open(file.id)),
+        trailing: PopupMenuButton<_InboxAction>(
+          tooltip: 'Actions for ${file.name}',
+          icon: const Icon(Icons.more_vert),
+          onSelected: (a) {
+            switch (a) {
+              case _InboxAction.open:
+                _call(context, () => models.files.open(file.id));
+              case _InboxAction.save:
+                _save(context);
+              case _InboxAction.share:
+                _call(context, () => models.files.share(file.id));
+              case _InboxAction.delete:
+                _delete(context);
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
+            PopupMenuItem(
+              value: _InboxAction.save,
+              child: Text('Save to device'),
+            ),
+            PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
+            PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
+          ],
+        ),
         child: Row(
           children: [
             FileTile(name: file.name),
@@ -455,34 +535,6 @@ class _InboxRow extends StatelessWidget {
                     ),
                 ],
               ),
-            ),
-            PopupMenuButton<_InboxAction>(
-              tooltip: 'Actions for ${file.name}',
-              icon: const Icon(Icons.more_vert),
-              onSelected: (a) {
-                switch (a) {
-                  case _InboxAction.open:
-                    _call(context, () => models.files.open(file.id));
-                  case _InboxAction.save:
-                    _save(context);
-                  case _InboxAction.share:
-                    _call(context, () => models.files.share(file.id));
-                  case _InboxAction.delete:
-                    _delete(context);
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
-                PopupMenuItem(
-                  value: _InboxAction.save,
-                  child: Text('Save to device'),
-                ),
-                PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
-                PopupMenuItem(
-                  value: _InboxAction.delete,
-                  child: Text('Delete'),
-                ),
-              ],
             ),
           ],
         ),
