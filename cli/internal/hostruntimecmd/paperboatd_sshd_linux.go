@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"io"
 	"net"
 	"os"
@@ -212,6 +213,9 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 	return []string{sshd, "-D", "-e", "-f", config}, nil
 }
 
+// plainConfigWord is what sshd_config takes as one word without quoting.
+var plainConfigWord = lazyre.New(`^[A-Za-z0-9/._+-]+$`)
+
 // containerVolume is ownerpath.ContainerVolume; a variable for tests.
 var containerVolume = ownerpath.ContainerVolume
 
@@ -240,6 +244,9 @@ func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
 		self, err := os.Executable()
 		if err != nil {
 			return "", err
+		}
+		if !plainConfigWord.MatchString(self) || !plainConfigWord.MatchString(account.Username) {
+			return "", fmt.Errorf("sshd cannot be told to run %q as %q: use a path and a user name of plain letters", self, account.Username)
 		}
 		config = strings.Replace(config, "AuthorizedKeysFile .ssh/authorized_keys", "AuthorizedKeysFile none\nAuthorizedKeysCommand "+self+" daemon __userdir authorized-keys\nAuthorizedKeysCommandUser "+account.Username, 1)
 	}
