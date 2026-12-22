@@ -321,6 +321,17 @@ func TestDiscoverWaitsForTheScanAndPrintsPublishHints(t *testing.T) {
 	}
 }
 
+// Nothing found: what was tried and what to do next, not a table header above nothing.
+func TestDiscoverSaysWhatItTriedWhenItFoundNothing(t *testing.T) {
+	fake, url := newServiceFake(t)
+	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)
+	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
+	code, out, errOut := runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab")
+	if code != 0 || strings.Contains(out, "ADDRESS") || !strings.Contains(out, "greeted the addresses near it") || !strings.Contains(out, "pb service publish homelab <address>") {
+		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
+	}
+}
+
 func TestDiscoverTimeoutAndFailureSayWhatToDo(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 202, `{"data":{"state":"pending"}}`)

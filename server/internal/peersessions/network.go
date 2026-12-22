@@ -359,6 +359,9 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		}
 	}
 	doc := s.cache.get(in.EndpointID, key, now)
+	if doc != nil && !s.current(ctx, doc) {
+		doc = nil
+	}
 	trace.hit = doc != nil
 	if doc == nil {
 		step = time.Now()
@@ -691,6 +694,20 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 			}
 		}
 	}
+	signals := []accountSignal{{[]string{self.AccountID}, basis.mesh.signal}}
+	var others []string // the peers' accounts, read from the snapshot their rows came from
+	for _, p := range byPeer {
+		if account := p.Identity.AccountID; account != self.AccountID && !slices.Contains(others, account) {
+			others = append(others, account)
+		}
+	}
+	if len(others) > 0 {
+		signal, err := meshSignal(ctx, tx, others...)
+		if err != nil {
+			return nil, err
+		}
+		signals = append(signals, accountSignal{others, signal})
+	}
 	if err = tx.Commit(); err != nil { // no connection is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
@@ -701,8 +718,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		if err != nil {
 			return nil, err
 		}
+		signals = append(signals, hosts.signals...)
 	teamHosts:
-		for _, h := range hosts {
+		for _, h := range hosts.hosts {
 			p := byPeer[h.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
@@ -756,7 +774,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if end := now.Add(meshMaxAge); scoped && end.Before(validUntil) {
 		validUntil = end // the services a scope names change with no policy notification
 	}
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: policyKeys(self, peers)}, nil
+	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: policyKeys(self, peers), signals: signals}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's

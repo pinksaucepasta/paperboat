@@ -51,7 +51,9 @@ func newLANRequestService(base *url.URL, transport http.RoundTripper, credential
 	// The scan itself is bounded by lanscan.MaxDuration; requests by the client timeout.
 	client := api.New(base.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect})
 	client.SetMachineAuth(credentials)
-	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: lanscan.Scan, probe: lanscan.NewProber().Probe, wake: lanscan.Wake,
+	prober := lanscan.NewProber()
+	prober.Dial = dialLAN
+	return &lanRequestService{client: client, operationID: operationID, events: events.Subscribe(machineevents.TopicLANRequests), scan: scanLAN, probe: prober.Probe, wake: wakeLAN,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
 		}, done: make(chan struct{})}

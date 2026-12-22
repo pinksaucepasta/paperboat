@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go4.org/mem"
 	"tailscale.com/types/key"
 	"tailscale.com/wgengine"
 	"tailscale.com/wgengine/filter"
@@ -196,4 +197,29 @@ func TestEngineRelearnsEndpointsAfterALateStaleStatus(t *testing.T) {
 	if len(server.LocalEndpoints()) == 0 {
 		t.Fatal("a late stale engine status left the engine without endpoints")
 	}
+}
+
+// An admitted peer that announces a low-order disco key is refused: the engine keeps running (sealing to that key
+// panics) and still admits its other peer.
+func TestEngineRefusesALowOrderDiscoKeyAndKeepsItsOtherPeers(t *testing.T) {
+	bad, good := key.NewNode().Public(), key.NewNode().Public()
+	s := &Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::20"), ServedUDPPorts: []filter.PortRange{},
+		AllowedPeers: map[key.NodePublic]netip.Addr{bad: netip.MustParseAddr("fd7a:115c:a1e0::21"), good: netip.MustParseAddr("fd7a:115c:a1e0::22")}}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lowOrder := [key.DiscoPublicRawLen]byte{0: 1}
+	if s.lb.onMeow(bad, key.DiscoPublicFromRaw32(mem.B(lowOrder[:]))) {
+		t.Error("a low-order disco key was admitted")
+	}
+	if !s.lb.onMeow(good, key.NewDisco().Public()) {
+		t.Error("the other peer was refused")
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(s.LocalEndpoints()) == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the engine found no local endpoint")
+		}
+	}
+	s.lb.advertiseEndpoints() // seals to every admitted peer
 }

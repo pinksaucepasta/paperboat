@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -107,6 +108,84 @@ void main() {
     expect(find.text('Couldn’t load the Inbox.'), findsOneWidget);
     expect(find.text('The Inbox could not be read.'), findsOneWidget);
   });
+
+  testWidgets(
+    'send to another phone: listed after the machines, open or closed',
+    (tester) async {
+      final core = FakeCore()
+        ..otherPhones = [
+          const Phone(id: 'p1', name: 'Pixel', online: true),
+          Phone(
+            id: 'p2',
+            name: 'Tablet',
+            lastSeenAt: DateTime.now().subtract(const Duration(hours: 2)),
+          ),
+        ];
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      await tester.tap(find.text('Send files'));
+      await settle(tester);
+      expect(find.text('nas'), findsOneWidget);
+      expect(find.text('Pixel'), findsOneWidget);
+      expect(find.text('Closed · last seen 2 h ago'), findsOneWidget);
+      for (final (name, open) in [('Pixel', true), ('Tablet', false)]) {
+        final dot = find.descendant(
+          of: find.ancestor(of: find.text(name), matching: find.byType(Row)),
+          matching: find.byType(StatusDot),
+        );
+        expect(tester.widget<StatusDot>(dot.first).on, open, reason: name);
+      }
+
+      await tester.tap(find.text('Tablet'));
+      await settle(tester);
+      expect(core.calls, contains('files.sendToPhone p2'));
+      expect(find.text('Sending to Tablet'), findsOneWidget);
+      expect(find.text('To Tablet · Preparing'), findsOneWidget);
+
+      const waits =
+          'Waiting on nas. Open Paperboat on Tablet to receive; nas must be online then.';
+      core.emit(
+        const TransferEvent(
+          Transfer(
+            id: 't1',
+            phoneId: 'p2',
+            name: 'photo.jpg',
+            sent: 2048,
+            size: 2048,
+            phase: TransferPhase.done,
+            message: waits,
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.text('To Tablet · Sent'), findsOneWidget);
+      expect(find.text(waits), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a phone cannot be sent files while no own machine can hold them',
+    (tester) async {
+      const teamHost = Machine(
+        id: 'm9',
+        alias: 'team-host',
+        online: true,
+        canReceiveFiles: true,
+        shared: true,
+      );
+      final core = FakeCore()
+        ..onMachines = (() async => const MachineList([teamHost]))
+        ..otherPhones = [const Phone(id: 'p1', name: 'Pixel', online: true)];
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      await tester.tap(find.text('Send files'));
+      await settle(tester);
+      expect(find.text('Needs one of your machines online'), findsOneWidget);
+      await tester.tap(find.text('Pixel'));
+      await settle(tester);
+      expect(core.calls, isNot(contains('files.sendToPhone p1')));
+    },
+  );
 
   testWidgets('send: pick, choose a machine, watch progress, cancel, retry', (
     tester,

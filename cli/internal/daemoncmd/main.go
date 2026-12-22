@@ -11,6 +11,7 @@ import (
 	goruntime "runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -307,7 +308,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			steps.Fail(localdaemon.StepPeerAuthority, err, 0)
 		}
 	}
-	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, LocalMachineID: machineID})
+	// Set once the event stream exists (below); a computer without a machine identity has none.
+	var changesHeard atomic.Pointer[machineevents.Hub]
+	hearsChanges := func() bool { hub := changesHeard.Load(); return hub == nil || hub.Healthy() }
+	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, HearsChanges: hearsChanges, LocalMachineID: machineID})
 	if err != nil {
 		return err
 	}
@@ -417,6 +421,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}))
 		if eventsErr != nil {
 			return eventsErr
+		}
+		if source.SourceMachineID != "" {
+			changesHeard.Store(events.hub)
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
 		// A Team Inbox change joins the same debounced refresh, which reads the menu bar app's Inbox counts again.

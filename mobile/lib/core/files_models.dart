@@ -5,6 +5,31 @@ import 'models.dart';
 /// Where `inbox.save` put a received file.
 typedef SavedFile = ({String name, String folder});
 
+/// Another phone of the account, signed in with the app: files can be sent to it, open or closed.
+@immutable
+class Phone {
+  const Phone({
+    required this.id,
+    required this.name,
+    this.online = false,
+    this.lastSeenAt,
+  });
+
+  factory Phone.fromJson(Json j) => Phone(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    online: j['online'] == true,
+    lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
+  );
+
+  final String id;
+  final String name;
+
+  /// Paperboat is open on it.
+  final bool online;
+  final DateTime? lastSeenAt;
+}
+
 /// One file in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {

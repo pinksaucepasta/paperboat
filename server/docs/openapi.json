@@ -36380,7 +36380,7 @@
       "post": {
         "operationId": "create_app_send_descriptor",
         "summary": "Send files to an app through this machine",
-        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. An app may send to another app of the same account: source_machine_id is then a machine that account owns, never a team's, and the descriptor's source is the sending app. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
         "security": [
           {
             "bearerAccess": []
