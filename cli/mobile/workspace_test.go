@@ -72,7 +72,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions/details":
-		reply(w, map[string]any{"grants": []any{}})
+		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
