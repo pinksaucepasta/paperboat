@@ -1577,6 +1577,7 @@ csrf
 csrf_failed
 csrf_token
 csv
+curl
 currency
 current
 current_descriptors
@@ -2104,6 +2105,9 @@ edgeplacement
 edgeports
 edges
 edgeset
+edit_header
+edit_path
+edit_path_outside
 edited
 ee
 effect
@@ -2634,6 +2638,7 @@ fresh
 freshness
 from
 from_address
+from_preview
 from_segment
 from_sequence
 from_sshd
@@ -3546,6 +3551,7 @@ lazy_policy
 lazy_registration_denied
 lazy_runtime
 lazyaccess
+lazyre
 leading
 leads
 leaf
@@ -3933,6 +3939,7 @@ maintenance_approval_not_found
 maintenance_approval_unavailable
 maintenance_busy
 make
+make-permanent
 makes
 making
 malformed
@@ -4139,6 +4146,8 @@ milestones_ms
 min
 min_generation
 min_push_interval
+min_request_bytes
+min_response_bytes
 min_version
 minimum
 minimum_1200
@@ -4298,6 +4307,7 @@ never
 never_seen
 new
 new-name
+new-root
 new_flow_rate
 new_key_missing
 new_owner
@@ -4323,6 +4333,7 @@ next_payment_attempt
 next_retry_at
 next_sequence
 next_window
+nf_tables
 nft
 nftables
 nginx
@@ -4550,6 +4561,7 @@ open_at_login
 open_ports
 open_ssh
 open_streams
+open_udp_ports
 openat
 opened
 opener
@@ -5141,6 +5153,7 @@ perf
 period
 period_end
 period_start
+permanent
 permission
 permission_denied
 permissions
@@ -5356,6 +5369,7 @@ preview_domain
 preview_domain_binding
 preview_domain_required
 preview_domains
+preview_ended
 preview_expires_at
 preview_forwarded
 preview_generation
@@ -5370,6 +5384,7 @@ preview_limit_reached
 preview_manage
 preview_not_active
 preview_not_found
+preview_not_permanent
 preview_observation
 preview_observation_failed
 preview_open
@@ -5487,6 +5502,7 @@ private_tcp
 private_tcp_access
 private_tcp_access_heartbeat
 private_tcp_access_request
+private_udp
 privateaccess
 privatepreviewproxy
 privateproxyconfig
@@ -5758,7 +5774,6 @@ rate_limits
 ratelimit
 raw
 raw_disabled
-raw_expired
 raw_frames
 raw_missing
 raw_too_large
@@ -7252,7 +7267,6 @@ stop_recording
 stopped
 stopped_by_owner
 stopping
-stops
 storage
 storage_failures
 storage_unavailable
@@ -7314,7 +7328,6 @@ strong
 structure
 structured
 stun
-subcommand
 subdomain
 subdomain_reserved
 subdomain_taken
@@ -7941,9 +7954,11 @@ udp_ipv4
 udp_ipv6
 udp_over_tcp
 udp_public
+udp_services
 udp_write_end
 udp_write_start
 udpflow
+udplink
 udpsocket
 ufw
 uid

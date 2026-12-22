@@ -450,7 +450,7 @@ Both regions of a pair serve at once and every machine stays connected to both, 
 panel lists nodes. Gaps:
 
 - Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  `paperboat-private/dashboard-regions-plan.md`. The dialog's steps are command, pair, wait.
+  the operators' notes. The dialog's steps are command, pair, wait.
 - Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
   takes the slug, not an internal ID.
 - Installations carry no region-level health, so the list can't show it; `ready`
