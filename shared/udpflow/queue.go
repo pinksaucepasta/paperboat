@@ -7,9 +7,8 @@ import (
 )
 
 const (
-	queuePackets  = 1024 // packets waiting on one connection, all clients together
-	clientPackets = 256  // of them, one client's
-	quantum       = 1500 // bytes a client may send per round
+	queuePackets = 1024 // packets waiting on one connection, all clients together
+	quantum      = 1500 // bytes a client may send per round
 	// maxAge is how long a packet may wait. A game, a call or a VPN has already moved on by then, and passing it on
 	// late only keeps the queue long.
 	maxAge = 250 * time.Millisecond
@@ -60,9 +59,7 @@ func (q *queue) push(p queued) {
 	c.packets = append(c.packets, p)
 	q.total++
 	var dropped *Channel
-	if len(c.packets) > clientPackets {
-		dropped = q.dropOldest(c)
-	} else if q.total > queuePackets {
+	if q.total > queuePackets {
 		longest := c
 		for _, other := range q.active {
 			if len(other.packets) > len(longest.packets) {

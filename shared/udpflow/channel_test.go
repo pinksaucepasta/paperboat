@@ -189,7 +189,7 @@ func TestAFloodDropsOnlyItsOwnPackets(t *testing.T) {
 			want++
 		}
 	}
-	if opened.Stats().DroppedQueue.Load() < 6000 {
+	if opened.Stats().DroppedQueue.Load() < 7000-queuePackets {
 		t.Fatalf("only %d dropped", opened.Stats().DroppedQueue.Load())
 	}
 }
