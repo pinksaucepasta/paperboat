@@ -535,7 +535,15 @@ const terminalStartTimeout = 30 * time.Second
 // (ConnectTerminalSession).
 func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, userMachineID, name, idempotencyKey string) (TerminalSession, error) {
 	created, err := s.CreateTerminalSession(ctx, userID, userMachineID, name, idempotencyKey)
-	if err == nil {
+	if err != nil {
+		return created, err
+	}
+	// The start is this call's until its timeout: the worker, or a repeated request, takes it over only after that.
+	claimed, claimErr := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now()+make_interval(secs=>$2),updated_at=now() WHERE terminal_session_id=$1 AND operation='create' AND state='pending' AND next_attempt_at<=now()`, created.ID, terminalStartTimeout.Seconds())
+	if claimErr != nil {
+		return created, nil // stored: the worker starts it
+	}
+	if rows, _ := claimed.RowsAffected(); rows > 0 {
 		go func() {
 			defer safego.Report()
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalStartTimeout)
@@ -543,7 +551,7 @@ func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, u
 			_ = s.applyTerminalSessionOperationsForSession(ctx, userMachineID, created.ID)
 		}()
 	}
-	return created, err
+	return created, nil
 }
 
 // CreateConfiguredTerminalSessionInDirectory creates an owner-machine session at
@@ -705,14 +713,11 @@ func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine
 // applyTerminalSessionOperationsForSession applies terminalSessionID's pending operations among the machine's oldest
 // 32 once, now; the worker applies the rest when they are due.
 func (s *Service) applyTerminalSessionOperationsForSession(ctx context.Context, userMachineID, terminalSessionID string) error {
-	items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, BatchSize: 32})
+	items, err := s.db.Queries().ListPendingUserMachineTerminalSessionOperations(ctx, dbsqlc.ListPendingUserMachineTerminalSessionOperationsParams{UserMachineID: userMachineID, TerminalSessionID: terminalSessionID})
 	if err != nil {
 		return err
 	}
 	for _, item := range items {
-		if item.TerminalSessionID != terminalSessionID {
-			continue
-		}
 		if err := s.applyTerminalSessionOperation(ctx, item.ID, item.UserMachineID, item.TerminalSessionID, item.Operation, item.Attempts, item.UserID, item.EnvironmentID, item.ProviderRouteHttpBaseUrl); err != nil {
 			return err
 		}
@@ -837,7 +842,7 @@ func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID
 					err = errors.New("host did not start terminal process")
 				}
 				if err == nil {
-					_, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,runtime_generation=greatest(runtime_generation,$4::bigint),last_runtime_sync_at=now(),last_runtime_sequence=$3,updated_at=now() WHERE id=$1`, terminalSessionID, observed.State, int64(observed.LatestSequence), int64(min(observed.Generation, math.MaxInt64)))
+					_, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=CASE WHEN runtime_state IN ('closed','exited','deleted') THEN runtime_state ELSE $2 END,runtime_generation=greatest(runtime_generation,$4::bigint),last_runtime_sync_at=now(),last_runtime_sequence=$3,updated_at=now() WHERE id=$1`, terminalSessionID, observed.State, int64(observed.LatestSequence), int64(min(observed.Generation, math.MaxInt64)))
 				}
 			}
 		} else {

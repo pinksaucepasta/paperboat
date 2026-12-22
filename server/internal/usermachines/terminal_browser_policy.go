@@ -298,9 +298,12 @@ const (
 // instead of asking the host again; the host enforces it at attach, so one that restarted meanwhile refuses it. Every
 // other terminal is asked for live. The account policy is rechecked after either.
 func (s *Service) TerminalGenerationForBrowser(ctx context.Context, want TerminalBrowserDecision) (uint64, error) {
-	generation, err := s.startedTerminalGeneration(ctx, want.SessionID)
-	if err != nil {
-		return 0, err
+	var generation uint64
+	if s.controlRuntime != nil && want.HostWSSURL != "" {
+		var err error
+		if generation, err = s.startedTerminalGeneration(ctx, want.SessionID); err != nil {
+			return 0, err
+		}
 	}
 	if generation == 0 {
 		snapshot, err := s.SnapshotTerminalForBrowser(ctx, want)
