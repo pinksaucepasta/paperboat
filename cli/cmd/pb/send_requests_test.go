@@ -81,9 +81,32 @@ func (s *countedServer) before(at time.Time) (names []string, inRow int) {
 	return names, inRow
 }
 
+// settled is every request made, once none has come for a while.
+func (s *countedServer) settled() (all []string) {
+	for quiet := 0; quiet < 6; quiet++ {
+		time.Sleep(countedAnswerDelay)
+		s.mu.Lock()
+		if len(s.requests) != len(all) {
+			all, quiet = nil, 0
+			for _, request := range s.requests {
+				all = append(all, request.name)
+			}
+		}
+		s.mu.Unlock()
+	}
+	return all
+}
+
 // runCounted runs one pb command of a signed-in person (account_me) whose running daemon holds machines and relays the
 // command's requests to a test server.
 func runCounted(t *testing.T, machines []localapi.MachineStatus, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, err error) {
+	t.Helper()
+	names, inRow, _, err = runCountedToTheEnd(t, machines, answer, args...)
+	return names, inRow, err
+}
+
+// runCountedToTheEnd is runCounted that also names every request made because of the command, those after it too.
+func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer map[string]http.HandlerFunc, args ...string) (names []string, inRow int, all []string, err error) {
 	t.Helper()
 	backend := newCountedServer(t, answer)
 	_, configPath := localDaemonReadinessTestConfig(t, true)
@@ -122,7 +145,7 @@ func runCounted(t *testing.T, machines []localapi.MachineStatus, answer map[stri
 	defer finish()
 	commandErr := command.ExecuteContext(commandCtx)
 	names, inRow = backend.before(time.Now())
-	return names, inRow, commandErr
+	return names, inRow, backend.settled(), commandErr
 }
 
 func countedMachine(owner string) localapi.MachineStatus {
