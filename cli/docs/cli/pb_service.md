@@ -30,10 +30,11 @@ pb service [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
+* [pb service hosts](pb_service_hosts.md)	 - Show the hosts of a published subnet and their addresses
 * [pb service ls](pb_service_ls.md)	 - List published services
 * [pb service ports](pb_service_ports.md)	 - Add or remove the ports of a published LAN service
-* [pb service publish](pb_service_publish.md)	 - Publish a port, a LAN host or a LAN network of a machine
+* [pb service publish](pb_service_publish.md)	 - Publish a port, a host or a subnet through a machine
 * [pb service rename](pb_service_rename.md)	 - Rename a published service
 * [pb service restart](pb_service_restart.md)	 - Restart Paperboat's connection and terminals host on this machine
 * [pb service start](pb_service_start.md)	 - Bring this machine online (undoes pb service stop)

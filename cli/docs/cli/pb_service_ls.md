@@ -4,9 +4,9 @@ List published services
 
 ### Synopsis
 
-List the services you may see: the ports and LAN hosts and networks published on
-your machines, with the local 127.100.128.x address of each LAN host and whether you can
-reach it. Say a machine to list only its services.
+List published services with the address to use: a 127.100.128.x address for a host, which works
+in every app on this computer, or a browser address for a port. Name a machine to list only its
+services; pb service hosts lists a subnet's hosts.
 
 JSON output is supported with --json.
 

@@ -10,11 +10,12 @@ pb-exit-use - Send browser traffic through a machine
 
 
 .SH DESCRIPTION
-Send this computer's browser and proxy-aware app traffic through <machine>\&. The machine
+Send web browsing and apps that use the system proxy on this computer through <machine>\&. The machine
 must be offered as an exit node and the policy must allow you the action exit_node on it.
 Addresses on your own network, private ranges and Paperboat's own names never go through
-it. The choice is kept for this OS user until pb exit off; the local proxy picks it up within
-a few seconds.
+it. The choice is kept for this OS user until pb exit off or pb auth logout; the local proxy
+picks it up within a few seconds. A proxy setting you or your company already made is left in
+place, and web browsing then does not go through the machine.
 
 .PP
 JSON output is supported with --json.

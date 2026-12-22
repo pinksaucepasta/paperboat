@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb env team rotate <team> [flags]
 ```
 
+### Examples
+
+```
+  pb env team rotate team_abc123 --confirm "ROTATE ENV TEAM team_abc123"
+```
+
 ### Options
 
 ```

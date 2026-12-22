@@ -1,14 +1,14 @@
 ## pb env grants
 
-Reconcile encrypted ENV team grants
+Accept team keys other members gave you
 
 ### Synopsis
 
-Reconcile encrypted ENV team grants
+Accept team keys other members gave you
 
-Reconcile encrypted grants offered by a team into this account's vault. Current grants are accepted automatically on unlock and refresh; sync provides an explicit recovery action.
+An owner or admin gives you a team's key with pb env team grant. pb env unlock accepts it by itself; sync does it without unlocking again.
 
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 With --json, this command group lists its available commands.
 
@@ -34,6 +34,6 @@ pb env grants [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
-* [pb env grants sync](pb_env_grants_sync.md)	 - Accept pending team grants into this account's encrypted vault
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env grants sync](pb_env_grants_sync.md)	 - Accept team keys now (pb env unlock does it too)
 

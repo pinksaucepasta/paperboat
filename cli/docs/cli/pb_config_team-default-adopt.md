@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config team-default-adopt <team> [flags]
 ```
 
+### Examples
+
+```
+  pb config team-default-adopt acme
+```
+
 ### Options
 
 ```

@@ -4,9 +4,9 @@ Add or remove the ports of a published LAN service
 
 ### Synopsis
 
-A LAN service opens only the ports it lists: the ones you gave, the ones found on the host
-when it was published, and the ones the device announced. Add the port an app uses with
-pb service ports add, and remove one the service should no longer open with pb service ports remove.
+A published host's address listens on the ports the service lists: the ones you gave, the ones
+found on the host when it was published, and the ones it announced. Add the port an app uses with
+pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
 <service> is <name>.<machine> or its id.
 
 With --json, this command group lists its available commands.

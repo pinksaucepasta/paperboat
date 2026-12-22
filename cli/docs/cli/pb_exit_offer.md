@@ -36,5 +36,5 @@ pb exit offer <machine> [flags]
 
 ### SEE ALSO
 
-* [pb exit](pb_exit.md)	 - Offer a machine as an exit node and choose one to use
+* [pb exit](pb_exit.md)	 - Send browser traffic through one of your machines
 

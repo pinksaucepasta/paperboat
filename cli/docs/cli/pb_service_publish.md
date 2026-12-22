@@ -1,24 +1,27 @@
 ## pb service publish
 
-Publish a port, a LAN host or a LAN network of a machine
+Publish a port, a host or a subnet through a machine
 
 ### Synopsis
 
-Publish a name on a machine. A port number names one of the machine's own ports
-(--name is required). An IP address or a DNS name publishes a host the machine can reach on
-its LAN; a network such as 192.168.1.0/24 publishes the whole range. A LAN service has a
-list of ports: the ones you give with --ports, plus the ones found on the host when you publish
-(the machine tries a short list of common ports on that one host) and the ones the device
-announced. Add or remove ports later with pb service ports. --scope applies to port services
-only. Without --name a LAN service is named after what the device announced, else
-host-<last octet> or net-<a>-<b>-<c>-<d>-<length>. The service is reachable only by you until
-a policy rule allows others. pb discover lists the devices a machine can see and prints a ready
-pb service publish command for each.
+Publish something a machine can reach, so you can use it from your other machines.
+
+A port number names one of the machine's own ports (--name is required). An IP address or a
+DNS name publishes one host on the machine's network. A subnet such as 192.168.1.0/24 publishes
+every host in it: pb scans it, and each host gets its own address when it is found or first used.
+
+Every published host gets a 127.100.128.x address that works in every app on your computers:
+browsers, ssh, databases. pb prints it with ready commands for the ports it finds; add a port
+with --ports or pb service ports add. A host also has the name <name>.<machine>.<domain> for
+browsers (https) and ssh.
+
+Only you can reach a new service until an access rule allows others. pb discover lists the hosts
+a machine sees.
 
 JSON output is supported with --json.
 
 ```
-pb service publish <machine> <port|ip|host|cidr> [flags]
+pb service publish <machine> <port|ip|host|subnet> [flags]
 ```
 
 ### Examples

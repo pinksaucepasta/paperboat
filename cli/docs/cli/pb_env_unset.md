@@ -1,14 +1,10 @@
 ## pb env unset
 
-Remove one environment variable
+Remove a variable
 
 ### Synopsis
 
-Remove one environment variable
-
-Delete one ENV name from the selected personal, team, or host scope. The confirmation names the entry. Authorized devices receive refreshed encrypted layers with the deleted value omitted; running processes retain their environment.
-
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Remove the value set for all your machines, or for one machine (--machine) or your team (--team). Only that value goes: one set for another place stays, and is then the one your machines use. Open terminals keep the old value.
 
 JSON output is supported with --json.
 
@@ -16,14 +12,21 @@ JSON output is supported with --json.
 pb env unset <name> [flags]
 ```
 
+### Examples
+
+```
+  pb env unset API_URL
+  pb env unset API_URL --yes
+```
+
 ### Options
 
 ```
   -h, --help             help for unset
-      --json             print redacted JSON metadata
-      --machine string   Private device override in the active workspace; omitted uses your global values
-      --team string      team scope; cannot be combined with --machine
-      --vault string     remove the name from this named vault instead of your ENV
+      --json             print the result as JSON
+      --machine string   one of your machines only
+      --team             everyone in the active team workspace
+      --vault string     a vault that recipes read (pb env vault list)
       --yes              do not ask for confirmation
 ```
 
@@ -38,5 +41,5 @@ pb env unset <name> [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

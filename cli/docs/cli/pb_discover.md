@@ -1,6 +1,6 @@
 ## pb discover
 
-Scan a machine's LAN for devices to publish
+Find hosts on a machine's network to publish
 
 ### Synopsis
 
@@ -28,7 +28,7 @@ pb discover <machine> [flags]
 ```
   -h, --help   help for discover
       --json   print JSON
-      --warm   ping the machine's /24 first so quiet devices show up
+      --warm   ping the machine's /24 first so quiet hosts show up
 ```
 
 ### Options inherited from parent commands
@@ -42,5 +42,5 @@ pb discover <machine> [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 

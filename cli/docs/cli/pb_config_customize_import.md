@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config customize import <file> [flags]
 ```
 
+### Examples
+
+```
+  pb config customize import preferences.json
+```
+
 ### Options
 
 ```

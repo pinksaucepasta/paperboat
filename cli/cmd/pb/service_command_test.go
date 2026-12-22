@@ -333,7 +333,7 @@ func TestDiscoverTimeoutAndFailureSayWhatToDo(t *testing.T) {
 
 	fake, url = newServiceFake(t)
 	fake.on("POST /v1/machines/m_1/discover", 429, `{"error":{"code":"rate_limited","message":"one scan per 30 s"}}`)
-	if code, _, errOut = runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "rate limit") {
+	if code, _, errOut = runServiceCLIIn(withDiscover(2*time.Second, time.Millisecond), t, url, "discover", "homelab"); code == 0 || !strings.Contains(errOut, "too many requests") {
 		t.Fatalf("rate limit: code=%d err=%s", code, errOut)
 	}
 }

@@ -4,11 +4,11 @@ Send browser traffic through one of your machines
 
 ### Synopsis
 
-Use a machine as an exit node: browsers and proxy-aware apps on this computer then reach
-the internet through that machine, through Paperboat's local proxy. Other apps keep using
-your own network, and this is not a kill switch: when the exit node is offline nothing goes
-through it. Machine managers offer a machine; the policy action exit_node decides who may
-use it (its owner always may).
+Use a machine as an exit node: web browsing and apps that use the system proxy on this
+computer then reach the internet through that machine. Other apps keep using your own
+network; one that supports a SOCKS5 proxy can use the address pb exit status prints. While
+the exit node is offline, what goes to it is blocked, not sent directly. Machine managers
+offer a machine; the policy action exit_node decides who may use it (its owner always may).
 
 With --json, this command group lists its available commands.
 
@@ -34,8 +34,10 @@ pb exit [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb exit off](pb_exit_off.md)	 - Stop sending browser traffic through an exit node
+* [pb exit offer](pb_exit_offer.md)	 - Offer a machine as an exit node
 * [pb exit status](pb_exit_status.md)	 - Show whether traffic goes through an exit node
+* [pb exit stop](pb_exit_stop.md)	 - Stop offering a machine as an exit node
 * [pb exit use](pb_exit_use.md)	 - Send browser traffic through a machine
 

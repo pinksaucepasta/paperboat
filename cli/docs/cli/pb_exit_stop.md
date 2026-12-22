@@ -4,8 +4,8 @@ Stop offering a machine as an exit node
 
 ### Synopsis
 
-Machine managers only. Withdraw the machine's offer as an exit node: everyone who was using it as
-their exit node leaves it at once and goes back to their normal network. The machine itself is not touched, and you can offer it again later.
+Machine managers only. Withdraw the machine's offer as an exit node: what the people using it as
+their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.
 
 JSON output is supported with --json.
 
@@ -37,5 +37,5 @@ pb exit stop <machine> [flags]
 
 ### SEE ALSO
 
-* [pb exit](pb_exit.md)	 - Offer a machine as an exit node and choose one to use
+* [pb exit](pb_exit.md)	 - Send browser traffic through one of your machines
 

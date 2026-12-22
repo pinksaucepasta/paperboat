@@ -13,7 +13,7 @@ Terminal sessions persist independently of a single connection and can be reatta
 JSON output is supported with --json.
 
 ```
-pb session delete <environment> [<session>] [flags]
+pb session delete <machine> [<session>] [flags]
 ```
 
 ### Examples

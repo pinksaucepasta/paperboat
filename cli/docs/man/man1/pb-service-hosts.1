@@ -1,0 +1,55 @@
+.nh
+.TH "PB-SERVICE-HOSTS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-hosts - Show the hosts of a published subnet and their addresses
+
+
+.SH SYNOPSIS
+\fBpb service hosts <subnet> [ip] [flags]\fP
+
+
+.SH DESCRIPTION
+List the hosts of a published subnet with the 127.100.128.x address each one has on your
+computers. Hosts appear when the machine finds them or when someone first uses them. Name an IP
+address in the subnet to give that host an address now. <subnet> is <name>\&.<machine> or its id.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for hosts
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb service hosts office.homelab
+  pb service hosts office.homelab 192.168.1.50
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

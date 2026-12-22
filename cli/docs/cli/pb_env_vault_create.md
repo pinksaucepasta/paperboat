@@ -13,6 +13,12 @@ JSON output is supported with --json.
 pb env vault create <vault> [flags]
 ```
 
+### Examples
+
+```
+  pb env vault create staging
+```
+
 ### Options
 
 ```

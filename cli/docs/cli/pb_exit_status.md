@@ -4,10 +4,9 @@ Show whether traffic goes through an exit node
 
 ### Synopsis
 
-Show the exit node this computer uses and whether anything goes through it now. An exit
-node that went offline, or that the policy no longer allows you, carries nothing: your apps
-then use your own network, and the status says so. Only browsers and proxy-aware apps ever
-go through an exit node.
+Show the exit node this computer uses, what goes through it and what does not. While the
+exit node is offline, or you may no longer use it, web browsing is blocked instead of going
+out through your own network. The status also prints the SOCKS5 address for other apps.
 
 JSON output is supported with --json.
 

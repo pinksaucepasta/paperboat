@@ -5,7 +5,7 @@ Stop sending browser traffic through an exit node
 ### Synopsis
 
 Stop using the exit node on this computer: within a few seconds the local proxy stops
-sending anything to it, and browsers and proxy-aware apps go back to your own network.
+sending anything to it, and web browsing goes back to your own network.
 Running it when no exit node is in use changes nothing and still succeeds.
 
 JSON output is supported with --json.
