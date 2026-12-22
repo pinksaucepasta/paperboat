@@ -70,7 +70,7 @@ function ChooseMachine() {
   const drop = usePageFileDrop()
   return (
     <>
-      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the devices" />}
+      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the machines" />}
       {drop.files.length > 0 && <SendFilesDialog choose files={drop.files} onClose={drop.clear} />}
       <MachineChooser
         href={filesOf}

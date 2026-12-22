@@ -26,7 +26,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	apps, err := client.ListApps(ctx)
+	machines, err := client.ListPhones(ctx, "")
 	if err != nil {
 		return nil, apiFailure("Paperboat could not load your phones", err)
 	}
@@ -34,13 +34,13 @@ func (c *Core) phonesList(arguments) (any, error) {
 		return nil, err
 	}
 	phones := []map[string]any{}
-	for _, app := range apps {
-		if app.ID == s.profile.MachineID {
+	for _, phone := range machines {
+		if phone.ID == s.profile.MachineID {
 			continue
 		}
-		row := map[string]any{"id": app.ID, "name": app.Label, "online": app.Online}
-		if app.LastSeenAt != nil {
-			row["lastSeenAt"] = app.LastSeenAt.UTC().Format(time.RFC3339)
+		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online}
+		if phone.LastSeenAt != nil {
+			row["lastSeenAt"] = phone.LastSeenAt.UTC().Format(time.RFC3339)
 		}
 		phones = append(phones, row)
 	}
@@ -69,7 +69,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	if err != nil {
 		return err
 	}
-	phone, err := withStepTimeout(ctx, func(ctx context.Context) (api.App, error) { return client.GetApp(ctx, t.appID) })
+	phone, err := withStepTimeout(ctx, func(ctx context.Context) (api.UserMachine, error) { return client.GetUserMachine(ctx, t.appID) })
 	if err != nil {
 		return apiFailure("Paperboat could not find this phone", err)
 	}
@@ -83,7 +83,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 		i = slices.IndexFunc(machines, canHold)
 	}
 	if i < 0 {
-		return failure("offline", "Files for "+phone.Label+" wait on one of your machines, and none is online. Bring one online, then tap Retry.", nil)
+		return failure("offline", "Files for "+phone.Alias+" wait on one of your machines, and none is online. Bring one online, then tap Retry.", nil)
 	}
 	holder := machines[i]
 	if t.holder != holder.ID {
@@ -106,7 +106,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 		}
 		return client.AppSendDescriptor(ctx, t.appID, holder.ID, t.batchID, len(t.sources), api.TransferDeclaration{Mode: mode, Bytes: t.size})
 	}
-	to := sendTarget{machine: holder, name: phone.Label, source: source, destination: t.appID, mode: mode}
+	to := sendTarget{machine: holder, name: phone.Alias, source: source, destination: t.appID, mode: mode}
 	var grant api.AppDeliveryGrant
 	err = c.whileOffline(ctx, t, holder.Alias, func() (err error) {
 		grant, err = withStepTimeout(ctx, describe)
@@ -137,7 +137,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	}
 	if !phone.Online {
 		t.mu.Lock()
-		t.note = "Waiting on " + holder.Alias + ". Open Paperboat on " + phone.Label + " to receive; " + holder.Alias + " must be online then."
+		t.note = "Waiting on " + holder.Alias + ". Open Paperboat on " + phone.Alias + " to receive; " + holder.Alias + " must be online then."
 		t.mu.Unlock()
 	}
 	return nil

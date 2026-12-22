@@ -40,7 +40,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
 
-	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
+	apps, _, _, err := f.service.ListInventory(ctx, f.account, InventoryOptions{Limit: 50, Platform: "android"})
 	if err != nil || len(apps) != 2 || apps[0].ID != phoneID(app) || apps[0].Platform != "android" || !apps[0].Online || apps[1].ID != phoneID(stale) || apps[1].Online {
 		t.Fatalf("apps = %+v, %v; want the online app first and the stale one offline", apps, err)
 	}
@@ -97,16 +97,16 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("send to a closed app: %v", err)
 	}
-	if err := f.service.SetAppDevice(ctx, f.account, stale, phoneID(stale), AppDevice{Model: " Google Pixel 6a ", OSVersion: "16"}); err != nil {
+	if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: " Google Pixel 6a ", OSVersion: "16"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.service.GetApp(ctx, f.account, phoneID(stale)); err != nil || got.WaitingFiles != 3 || got.WaitingBytes != 10 || len(got.WaitingOn) != 1 || got.Model != "Google Pixel 6a" || got.OSVersion != "16" || got.AppVersion != "" || got.SignedInAt.IsZero() {
+	if got, err := f.service.Phone(ctx, f.account, phoneID(stale)); err != nil || got.Phone.WaitingFiles != 3 || got.Phone.WaitingBytes != 10 || len(got.Phone.WaitingOn) != 1 || got.Phone.Model != "Google Pixel 6a" || got.Phone.OSVersion != "16" || got.Phone.AppVersion != "" || got.Phone.SignedInAt.IsZero() {
 		t.Fatalf("the closed app = %+v, %v", got, err)
 	}
-	if err := f.service.SetAppDevice(ctx, f.account, desktop, phoneID(stale), AppDevice{Model: "x"}); !errors.Is(err, ErrNotFound) {
+	if err := f.service.SetPhoneDevice(ctx, f.account, desktop, phoneID(stale), PhoneDevice{Model: "x"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a desktop session reported a device: %v", err)
 	}
-	if err := f.service.SetAppDevice(ctx, f.account, stale, phoneID(stale), AppDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidAppDevice) {
+	if err := f.service.SetPhoneDevice(ctx, f.account, stale, phoneID(stale), PhoneDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidPhoneDevice) {
 		t.Fatalf("a line break in a model: %v", err)
 	}
 	// Until the machine has every file a delivery lasts minutes; then as long as the machine keeps them.
@@ -420,9 +420,10 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_state='exited' WHERE id=$1`, sessions["exited"])
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'nofiles',$1,'/workspace')`, sessions["nofiles"], source, f.account)
 
-	apps, _, _, err := f.service.Apps(ctx, f.account, AppListOptions{Limit: 50})
-	if err != nil || len(apps) != 2 || !slices.Equal(apps[0].Capabilities, []string{"file_receive"}) {
-		t.Fatalf("apps = %+v, %v; want each device listed with its file_receive capability", apps, err)
+	apps, _, _, err := f.service.ListInventory(ctx, f.account, InventoryOptions{Limit: 50, Platform: "android"})
+	only := MachineCapabilities{FileReceive: CapabilityAvailability{Configured: true, Observed: true}}
+	if err != nil || len(apps) != 2 || apps[0].Capabilities != only {
+		t.Fatalf("apps = %+v, %v; want each phone listed as able to receive files and nothing else", apps, err)
 	}
 	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}
 	held, err := f.service.HoldBrowserAppDelivery(ctx, f.account, phoneID(app), sessions["own"], 2, intent)
@@ -506,13 +507,13 @@ func TestAppDeliveriesEndWithAccessToTheirMachinePostgres(t *testing.T) {
 	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_leaver", 2, 10, now); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 2 || len(got.WaitingOn) != 1 {
+	if got, err := f.service.Phone(f.ctx, mate, app); err != nil || got.Phone.WaitingFiles != 2 || len(got.Phone.WaitingOn) != 1 {
 		t.Fatalf("a member's app = %+v, %v", got, err)
 	}
 	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.teamOne, mate); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 0 || got.WaitingBytes != 0 || len(got.WaitingOn) != 0 {
+	if got, err := f.service.Phone(f.ctx, mate, app); err != nil || got.Phone.WaitingFiles != 0 || got.Phone.WaitingBytes != 0 || len(got.Phone.WaitingOn) != 0 {
 		t.Errorf("after the access ended the app still shows %+v, %v", got, err)
 	}
 	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {

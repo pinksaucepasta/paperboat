@@ -3,19 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
-
-// App is one of the account's signed-in apps (the Paperboat app), as a send destination. ID is its machine id.
-type App struct {
-	ID         string     `json:"id"`
-	Label      string     `json:"label"`
-	Online     bool       `json:"online"`
-	LastSeenAt *time.Time `json:"last_seen_at"`
-}
 
 // AppDelivery is a send held on one of the account's machines until the calling app collects it.
 type AppDelivery struct {
@@ -36,49 +31,65 @@ type AppDeliveryGrant struct {
 	Descriptor        FileTransfer `json:"descriptor"`
 }
 
-// GetApp is GET /v1/apps/{id}: one app of the account, the calling phone when id is its own.
-func (c *Client) GetApp(ctx context.Context, id string) (App, error) {
-	var out App
-	err := c.do(ctx, http.MethodGet, "/v1/apps/"+url.PathEscape(id), nil, &out)
-	return out, err
-}
-
-// RenameApp is PATCH /v1/apps/{id}: the name the account's devices list shows for the app.
-func (c *Client) RenameApp(ctx context.Context, id, label string) (App, error) {
-	var out App
-	err := c.do(ctx, http.MethodPatch, "/v1/apps/"+url.PathEscape(id), map[string]string{"label": label}, &out)
-	return out, err
-}
-
-// maxAppPages bounds ListApps: 200 apps a page, so 10,000 apps.
-const maxAppPages = 50
-
-// ListApps is GET /v1/apps, every page.
-func (c *Client) ListApps(ctx context.Context) ([]App, error) {
-	var apps []App
-	cursor := ""
-	for range maxAppPages {
-		query := url.Values{"limit": {"200"}}
-		if cursor != "" {
-			query.Set("cursor", cursor)
-		}
-		var out struct {
-			Items      []App  `json:"items"`
-			NextCursor string `json:"next_cursor"`
-		}
-		if err := c.do(ctx, http.MethodGet, "/v1/apps?"+query.Encode(), nil, &out); err != nil {
-			return nil, err
-		}
-		apps = append(apps, out.Items...)
-		if out.NextCursor == "" {
-			return apps, nil
-		}
-		if out.NextCursor == cursor {
-			return nil, errors.New("the server repeated an app page cursor; update pb or retry")
-		}
-		cursor = out.NextCursor
+// FindPhone is the account's signed-in phone a person named, by its machine id or by its name, nil when there is none.
+// A phone belongs to the account, so it is looked up in the personal workspace whichever one is selected.
+func (c *Client) FindPhone(ctx context.Context, requested string) (*UserMachine, error) {
+	requested = strings.TrimSpace(requested)
+	phones, err := c.ListPhones(ctx, requested)
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.New("too many apps to list; remove the ones you no longer use")
+	var named []UserMachine
+	for _, phone := range phones {
+		if phone.ID == requested {
+			return &phone, nil
+		}
+		if strings.EqualFold(phone.Alias, requested) {
+			named = append(named, phone)
+		}
+	}
+	if len(named) == 0 {
+		return nil, nil
+	}
+	if len(named) > 1 {
+		ids := make([]string, len(named))
+		for i, phone := range named {
+			ids[i] = phone.ID
+		}
+		return nil, &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: fmt.Sprintf("%q names more than one phone (%s); use the machine ID.", requested, strings.Join(ids, ", "))}
+	}
+	return &named[0], nil
+}
+
+// ListPhones is the account's signed-in phones whose name or id holds q (all with "").
+func (c *Client) ListPhones(ctx context.Context, q string) ([]UserMachine, error) {
+	personal, err := c.ForWorkspace("personal")
+	if err != nil {
+		return nil, err
+	}
+	machines, err := personal.ListMachines(ctx, url.Values{"q": {q}})
+	return slices.DeleteFunc(machines, func(m UserMachine) bool { return m.Phone == nil }), err
+}
+
+// PhoneRefused is the server's code for asking of a phone what only a computer has.
+const PhoneRefused = "machine_is_a_phone"
+
+// IsPhoneRefusal reports that err is the answer of the server or of PhoneRefusal that a machine is a phone.
+func IsPhoneRefusal(err error) bool {
+	var refused *APIError
+	return errors.As(err, &refused) && refused.Code == PhoneRefused
+}
+
+// PhoneRefusal says that a named machine is a phone, for a command that needs a computer.
+func PhoneRefusal(phone UserMachine) error {
+	return &APIError{Status: http.StatusConflict, Code: PhoneRefused, Message: phone.Alias + " is a phone: it has no terminal, commands or ports. Send it files with `pb send <file> --to " + strconv.Quote(phone.Alias) + "`."}
+}
+
+// RenamePhone names a phone as typed: unlike a computer's, its name is no hostname.
+func (c *Client) RenamePhone(ctx context.Context, machineID, name string) (UserMachine, error) {
+	var out UserMachine
+	err := c.do(ctx, http.MethodPatch, "/v1/machines/"+url.PathEscape(machineID), map[string]string{"alias": name}, &out)
+	return out, err
 }
 
 // AppSendDescriptor is POST /v1/apps/{id}/file-transfer-descriptor: the upload of one batch from this machine

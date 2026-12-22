@@ -149,7 +149,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb machine rename](pb_machine_rename.md) | Rename a machine |
 | [pb machine revoke](pb_machine_revoke.md) | Disconnect and revoke a machine |
 | [pb machine tag](pb_machine_tag.md) | Show or change a machine's tags |
-| [pb new](pb_new.md) | Open a fresh terminal on this device in the current directory |
+| [pb new](pb_new.md) | Open a fresh terminal on this machine in the current directory |
 | [pb pair](pb_pair.md) | Pair this machine from a recipe token or a one-shot enrollment token |
 | [pb ping](pb_ping.md) | Measure authenticated connectivity to a machine |
 | [pb policy](pb_policy.md) | Read, test and change the workspace access policy |

@@ -5,7 +5,6 @@ import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import {
-  MACHINE_PRESENCE_POLL_MS,
   useApiQuery,
   machineOwner,
   machineSummaryQuery,
@@ -20,7 +19,7 @@ import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
-import { appListQuery } from "@/lib/app-list"
+import { isPhone } from "@/lib/phones"
 import { shownTabs } from "@/lib/machine-tab"
 import { tagsLive, tagsQuery } from "@/lib/policy"
 import { useLastCount } from "@/lib/last-count"
@@ -28,12 +27,12 @@ import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
-import { AppRow } from "@/components/app-rows"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { useMachineQuery, useMachineUrl, type MachineTab } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar } from "@/components/list-toolbar"
+import { PhoneRow } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
@@ -70,13 +69,8 @@ export function MachineTable() {
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
-  // Phones and TVs signed in with the app are devices too: rows of the Devices list, after the machines. They belong
-  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
-  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
-  const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
-  const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
-  const titles = { direct: "Devices", recipes: "Recipe machines" }
-  const totals = { direct: direct.data && direct.data.total + (apps?.total ?? 0), recipes: recipe.data?.total }
+  const titles = { direct: "Machines", recipes: "Recipe machines" }
+  const totals = { direct: direct.data?.total, recipes: recipe.data?.total }
   const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
     id,
     title: titles[id],
@@ -91,21 +85,19 @@ export function MachineTable() {
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
     `machines:${workspaceId}:${tab}:${query}:${pages.page}`,
-    shown && shown.length + appRows.length,
+    shown?.length,
   )
   const total = list.data?.total ?? 0
-  // Phones match a search too, so the count is of everything listed.
-  const shownTotal = totals[tab] ?? total
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
       {showTabs && (
         <div className="mb-3">
-          <PageTabs id="machines" label="Devices" tabs={tabs} value={tab} onChange={setTab} />
+          <PageTabs id="machines" label="Machines" tabs={tabs} value={tab} onChange={setTab} />
         </div>
       )}
       <ListToolbar
-        search={{ value: query, onChange: setQuery, placeholder: "Search devices" }}
+        search={{ value: query, onChange: setQuery, placeholder: "Search machines" }}
         filters={keys.map((key) => ({
           key,
           label: filterKeys[key].label,
@@ -113,7 +105,7 @@ export function MachineTable() {
           options: key === "tag" ? tags : filterKeys[key].options,
           onChange: (value) => setQuery(withFilter(query, key, value)),
         }))}
-        summary={list.data && `${shownTotal} ${shownTotal === 1 ? "device" : "devices"}`}
+        summary={list.data && `${total} ${total === 1 ? "machine" : "machines"}`}
       >
         <AddMachineDialog />
       </ListToolbar>
@@ -131,7 +123,7 @@ export function MachineTable() {
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>{recipeTab ? "Machine" : "Device"}</th>
+              <th>Machine</th>
               {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
               <th className="hidden md:table-cell">
                 <span className="inline-flex items-center gap-1">
@@ -160,31 +152,32 @@ export function MachineTable() {
                 ]}
               />
             )}
-            {shown?.map((machine) => (
-              <MachineRow
-                key={machine.id}
-                machine={machine}
-                me={me}
-                showRecipe={recipeTab}
-                running={
-                  runningFailed
-                    ? null
-                    : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))
-                }
-              />
-            ))}
-            {appRows.map((app) => (
-              <AppRow key={app.id} app={app} />
-            ))}
+            {shown?.map((machine) =>
+              isPhone(machine) ? (
+                <PhoneRow key={machine.id} phone={machine} />
+              ) : (
+                <MachineRow
+                  key={machine.id}
+                  machine={machine}
+                  me={me}
+                  showRecipe={recipeTab}
+                  running={
+                    runningFailed
+                      ? null
+                      : running && (running.counts.get(machine.id) ?? (running.truncated ? null : idle))
+                  }
+                />
+              ),
+            )}
           </tbody>
         </table>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {list.data && total === 0 && !filtered && !apps?.total && (
+        {list.data && total === 0 && !filtered && (
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
-        {list.data && total === 0 && filtered && !appRows.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">No devices match</p>
+        {list.data && total === 0 && filtered && (
+          <p className="py-12 text-center text-sm text-muted-foreground">No machines match</p>
         )}
       </div>
     </section>
@@ -205,17 +198,6 @@ function useMachineList(
     // The other tab only shows its count.
     ...(!open && { refetchInterval: 30_000 }),
   })
-}
-
-function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
-  const { data } = useApiQuery({
-    ...appListQuery(workspace ?? "", text),
-    enabled: enabled && Boolean(workspace),
-    // Most accounts have no phone: nothing to keep live, only a first sign-in to notice.
-    refetchInterval: (query) => (query.state.data?.total === 0 ? 30_000 : MACHINE_PRESENCE_POLL_MS),
-  })
-  // A query that is off still returns what it loaded before: phones would stay under a filter they do not match.
-  return enabled ? data : undefined
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
@@ -370,7 +352,7 @@ function usePages(query: string, tab: MachineTab) {
   return { page, go }
 }
 
-/** The selected tab, in the URL (?tab=recipes; the Devices tab has no parameter); switching starts at page 1. */
+/** The selected tab, in the URL (?tab=recipes; the Machines tab has no parameter); switching starts at page 1. */
 function useTab(): [MachineTab, (tab: MachineTab) => void] {
   const url = useMachineUrl()
   const [chosen, setChosen] = useState<{ tab: MachineTab; url: typeof url } | null>(null)

@@ -4,12 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -40,63 +36,9 @@ const (
 	maxAppBatchIDBytes  = 128
 )
 
-// App is one of the account's signed-in phones: a machine that can receive files, by its machine id. Capabilities names what it
-// supports, as a machine's do, so a client shows only the actions the device has.
-type App struct {
-	ID           string     `json:"id"`
-	Label        string     `json:"label"`
-	Platform     string     `json:"platform"` // the app's operating system as it signed in ("android"), "" when unknown
-	Online       bool       `json:"online"`
-	LastSeenAt   *time.Time `json:"last_seen_at"`
-	SignedInAt   time.Time  `json:"signed_in_at"`
-	Capabilities []string   `json:"capabilities"`
-	// Files and bytes held on the account's machines until this app collects them.
-	WaitingFiles int      `json:"waiting_files"`
-	WaitingBytes int64    `json:"waiting_bytes"`
-	WaitingOn    []string `json:"waiting_on"` // those machines' names
-	AppDevice
-}
-
-// AppDevice is what an app says it runs on. A field the app has not reported is left out.
-type AppDevice struct {
-	Model      string `json:"model,omitempty"`      // "Google Pixel 6a"
-	OSVersion  string `json:"os_version,omitempty"` // "16", of App.Platform
-	AppVersion string `json:"app_version,omitempty"`
-}
-
-// appColumns is an app as scanApp reads it, from phones p and its sign-in s.
-const appColumns = `p.id,p.name,p.os,s.last_used_at,s.approved_at,coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),
- coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'')`
-
 // appDeliveryAllowed: the person may still use files on the machine that holds delivery d. Whoever lost that access is
 // told neither the machine's name nor that something waits there.
 const appDeliveryAllowed = `machine_capability_allowed(d.user_id,d.source_machine_id,'files')`
-
-// appWaiting joins what waits for each phone p.
-const appWaiting = ` LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,
- string_agg(DISTINCT m.alias,',') AS machines FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.phone_id=p.id AND d.expires_at>now() AND ` + appDeliveryAllowed + `) w ON true`
-
-func (s *Service) scanApp(scan func(...any) error, more ...any) (App, error) {
-	app := App{Capabilities: []string{appCapabilityFileReceive}, WaitingOn: []string{}}
-	var seen sql.NullTime
-	var machines string // comma-separated: a machine's name has none
-	if err := scan(append([]any{&app.ID, &app.Label, &app.Platform, &seen, &app.SignedInAt, &app.Model, &app.OSVersion, &app.AppVersion, &app.WaitingFiles, &app.WaitingBytes, &machines}, more...)...); err != nil {
-		return App{}, err
-	}
-	if machines != "" {
-		app.WaitingOn = strings.Split(machines, ",")
-	}
-	app.SignedInAt = app.SignedInAt.UTC()
-	if seen.Valid {
-		at := seen.Time.UTC()
-		app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
-	}
-	return app, nil
-}
-
-// appCapabilityFileReceive is the one capability of an app: it hosts nothing and receives files into its Inbox.
-const appCapabilityFileReceive = "file_receive"
 
 // AppDelivery is a send held on one of the account's machines until this app collects it.
 type AppDelivery struct {
@@ -115,128 +57,6 @@ type AppDeliveryGrant struct {
 	EnvironmentID     string                 `json:"environment_id"`
 	MachineGeneration int64                  `json:"machine_generation"`
 	Descriptor        FileTransferDescriptor `json:"descriptor"`
-}
-
-// AppListOptions pages and searches the app list: Limit is 1–200, Q matches the label (case-insensitive), After is
-// the previous page's next position.
-type AppListOptions struct {
-	Limit int
-	Q     string
-	After *InventoryPosition
-}
-
-// appPosition is an app's keyset position in the list order (last seen newest first, never seen last, then id):
-// the sort key is the last use as a fixed-width UTC digit string, empty when never used (to_char in Apps).
-func appPosition(app App) InventoryPosition {
-	if app.LastSeenAt == nil {
-		return InventoryPosition{ID: app.ID}
-	}
-	at := app.LastSeenAt.UTC()
-	return InventoryPosition{Key: fmt.Sprintf("%s%06d", at.Format("20060102150405"), at.Nanosecond()/1000), ID: app.ID}
-}
-
-// Apps lists one page of the account's signed-in apps (newest last seen first) with the total of the whole
-// search, and the position the next page starts after (nil on the last page).
-func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) (apps []App, total int, next *InventoryPosition, err error) {
-	if opts.Limit < 1 || opts.Limit > 200 {
-		return nil, 0, nil, ErrInvalidMachineName
-	}
-	var afterKey, afterID any
-	if opts.After != nil {
-		afterKey, afterID = opts.After.Key, opts.After.ID
-	}
-	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
-	const filter = ` FROM` + signedInPhone + `WHERE p.user_id=$1 AND ($2='' OR strpos(lower(p.name),lower($2))>0)`
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT `+appColumns+`,k.total FROM (
- SELECT p.id,coalesce(to_char(s.last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) k
- JOIN phones p ON p.id=k.id JOIN cli_client_sessions s ON s.id=p.session_id`+appWaiting+`
- WHERE $3::text IS NULL OR k.k COLLATE "C" < $3::text COLLATE "C" OR (k.k=$3::text AND p.id>$4::text)
- ORDER BY k.k COLLATE "C" DESC,p.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
-	if err != nil {
-		return nil, 0, nil, err
-	}
-	defer rows.Close()
-	total = -1
-	for rows.Next() {
-		app, err := s.scanApp(rows.Scan, &total)
-		if err != nil {
-			return nil, 0, nil, err
-		}
-		apps = append(apps, app)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, nil, err
-	}
-	if total < 0 {
-		// A page past the end has no rows to carry the window's count.
-		total = 0
-		if opts.After != nil {
-			err = s.db.SQL().QueryRowContext(ctx, `SELECT count(*)`+filter, userID, opts.Q).Scan(&total)
-		}
-	}
-	if len(apps) > opts.Limit {
-		apps = apps[:opts.Limit]
-		last := appPosition(apps[opts.Limit-1])
-		next = &last
-	}
-	if apps == nil {
-		apps = []App{}
-	}
-	return apps, total, next, err
-}
-
-var ErrInvalidAppLabel = errors.New("invalid app name")
-
-// GetApp is one of the account's signed-in apps, ErrNotFound when appID is not one (or was signed out).
-func (s *Service) GetApp(ctx context.Context, userID, appID string) (App, error) {
-	app, err := s.scanApp(s.db.SQL().QueryRowContext(ctx, `SELECT `+appColumns+` FROM`+signedInPhone+appWaiting+` WHERE p.id=$1 AND p.user_id=$2`, appID, userID).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return App{}, ErrNotFound
-	}
-	return app, err
-}
-
-// maxAppDeviceField bounds one reported field: a phone's model or version is a few words.
-const maxAppDeviceField = 120
-
-var ErrInvalidAppDevice = errors.New("invalid app device details")
-
-// SetAppDevice stores what a phone says it runs on; session must be the phone's own sign-in. The console only shows
-// it; nothing is decided by it.
-func (s *Service) SetAppDevice(ctx context.Context, userID, session, appID string, device AppDevice) error {
-	for _, field := range []*string{&device.Model, &device.OSVersion, &device.AppVersion} {
-		*field = strings.TrimSpace(*field)
-		if len(*field) > maxAppDeviceField || !utf8.ValidString(*field) || strings.IndexFunc(*field, unicode.IsControl) >= 0 {
-			return ErrInvalidAppDevice
-		}
-	}
-	result, err := s.db.SQL().ExecContext(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,'')
- WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, appID, userID, device.Model, device.OSVersion, device.AppVersion, session)
-	if err != nil {
-		return err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-// RenameApp names one of the account's apps. The name is shown, not addressed (a phone has no hostname), so it keeps
-// its spaces and capitals; it is trimmed, not blank, free of control characters and at most maxBytes long, as the
-// label an app sends when it signs in (auth.DeviceService.Authorize).
-func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, maxBytes int) (App, error) {
-	label = strings.TrimSpace(label)
-	if label == "" || len(label) > maxBytes || !utf8.ValidString(label) || strings.IndexFunc(label, unicode.IsControl) >= 0 {
-		return App{}, ErrInvalidAppLabel
-	}
-	result, err := s.db.SQL().ExecContext(ctx, `UPDATE phones SET name=$3 WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2)`, appID, userID, label)
-	if err != nil {
-		return App{}, err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return App{}, ErrNotFound
-	}
-	return s.GetApp(ctx, userID, appID)
 }
 
 // SendToApp mints the sender's upload of one batch into a machine's spool, held for the app, which must be the same
@@ -311,11 +131,7 @@ func (s *Service) requireOwnMachine(ctx context.Context, userID, machineID strin
 // requireApp is ErrNotFound unless appID is one of the user's active apps. It may be closed: what is sent waits on the
 // machine until Paperboat is opened.
 func (s *Service) requireApp(ctx context.Context, userID, appID string) error {
-	var id string
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2`, appID, userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
+	_, err := s.PhoneName(ctx, userID, appID)
 	return err
 }
 

@@ -19,6 +19,8 @@ import (
 const (
 	teamHost    = `{"id":"mch_team","alias":"team-host","platform":"linux","state":"online","online":true,"shared":true,"owner_team_id":"team_1","capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 	offlineHost = `{"id":"mch_off","alias":"laptop","platform":"darwin","state":"offline","online":false,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+	ownPhone    = `{"id":"machine_1","alias":"Zed","platform":"android","device_type":"phone","state":"online","online":true,"can_manage":true,"phone":{"model":"Pixel 9","os_version":"16","app_version":"1.2","waiting_on":[]}}`
+	otherPhone  = `{"id":"machine_2","alias":"Pixel","platform":"android","device_type":"phone","state":"offline","online":false,"last_seen_at":"2026-12-01T10:00:00Z","phone":{"waiting_on":[]}}`
 	ownHost     = `{"id":"mch_1","environment_id":"env_1","alias":"nas","platform":"linux","state":"online","online":true,"installation_generation":1,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 )
 
@@ -37,10 +39,8 @@ func (p *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer p.mu.Unlock()
 	p.asked = append(p.asked, r.Method+" "+r.URL.Path)
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/apps":
-		fmt.Fprint(w, `{"data":{"items":[{"id":"machine_1","label":"This one","online":true},{"id":"machine_2","label":"Pixel","online":false,"last_seen_at":"2026-12-01T10:00:00Z"}],"total":2}}`)
-	case "GET /v1/apps/machine_2":
-		fmt.Fprintf(w, `{"data":{"id":"machine_2","label":"Pixel","online":%t}}`, p.online)
+	case "GET /v1/machines/machine_2":
+		fmt.Fprintf(w, `{"data":{"id":"machine_2","alias":"Pixel","online":%t,"phone":{"waiting_on":[]}}}`, p.online)
 	case "GET /v1/machines":
 		fmt.Fprintf(w, `{"data":{"items":[%s],"pagination":{"limit":200,"offset":0,"total":%d,"next_offset":null}}}`, p.machines, strings.Count(p.machines, `"alias"`))
 	case "GET /v1/me/preferences":
@@ -132,12 +132,51 @@ func TestSendToAPhoneFailures(t *testing.T) {
 }
 
 func TestPhonesListLeavesThisPhoneOut(t *testing.T) {
-	c, _ := apiCore(t, (&phoneServer{}).ServeHTTP)
+	c, _ := apiCore(t, (&phoneServer{machines: ownPhone + "," + ownHost + "," + otherPhone}).ServeHTTP)
 	phones, _ := call(t, c, "phones.list", "{}")["phones"].([]any)
 	if len(phones) != 1 {
 		t.Fatalf("phones = %v", phones)
 	}
 	if row := phones[0].(map[string]any); row["id"] != "machine_2" || row["name"] != "Pixel" || row["online"] != false || row["lastSeenAt"] != "2026-12-01T10:00:00Z" {
 		t.Fatalf("phone = %v", row)
+	}
+}
+
+// The machine list is the server's, in its order: phones are in it as phones, the own one marked, and give the VPN no
+// name to answer.
+func TestMachinesListHasThePhones(t *testing.T) {
+	c, _ := apiCore(t, (&phoneServer{machines: ownHost + "," + ownPhone + "," + otherPhone}).ServeHTTP)
+	rows, _ := call(t, c, "machines.list", "{}")["machines"].([]any)
+	if len(rows) != 3 || rows[0].(map[string]any)["phone"] != nil {
+		t.Fatalf("machines = %v", rows)
+	}
+	for i, want := range []struct {
+		id  string
+		own bool
+	}{{"machine_1", true}, {"machine_2", false}} {
+		row := rows[i+1].(map[string]any)
+		phone, _ := row["phone"].(map[string]any)
+		if row["id"] != want.id || phone["own"] != want.own || row["canTerminal"] != nil || row["dnsName"] != nil {
+			t.Fatalf("row %d = %v", i+1, row)
+		}
+	}
+	if _, found := c.inventory.machineNamed("pixel"); found {
+		t.Fatal("the VPN answers for a phone's name")
+	}
+}
+
+func TestRenameAPhoneKeepsTheTypedName(t *testing.T) {
+	var body map[string]any
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch && r.URL.Path == "/v1/machines/machine_2" {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			fmt.Fprint(w, `{"data":{"id":"machine_2","alias":"Ada's Pixel","phone":{"waiting_on":[]}}}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":{}}`)
+	})
+	saved := call(t, c, "machine.rename", `{"machineId":"machine_2","name":"Ada's Pixel","phone":true}`)
+	if saved["name"] != "Ada's Pixel" || body["alias"] != "Ada's Pixel" {
+		t.Fatalf("saved %v, sent %v", saved, body)
 	}
 }

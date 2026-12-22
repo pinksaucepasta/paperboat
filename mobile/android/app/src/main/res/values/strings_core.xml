@@ -22,11 +22,11 @@
     <string name="files_channel">Files</string>
     <string name="files_channel_about">A file arrived, was sent, or could not be moved while Paperboat was in the background.</string>
     <string name="account_channel">Account</string>
-    <string name="account_channel_about">This device was signed out and the VPN cannot be on until you sign in.</string>
+    <string name="account_channel_about">This phone was signed out and the VPN cannot be on until you sign in.</string>
     <string name="health_channel">VPN problems</string>
     <string name="health_channel_about">The VPN could not start or stopped on its own.</string>
     <string name="notice_signed_out_title">Paperboat is signed out</string>
-    <string name="notice_signed_out_text">This device was signed out. Sign in again to turn the VPN back on.</string>
+    <string name="notice_signed_out_text">This phone was signed out. Sign in again to turn the VPN back on.</string>
     <string name="notice_signed_in_title">Signed in to Paperboat</string>
     <string name="notice_signed_in_text">Tap to go back to Paperboat.</string>
     <string name="notice_vpn_failed_title">Paperboat VPN is off</string>

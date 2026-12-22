@@ -42,7 +42,7 @@ func (c *Core) inboxPath(arguments) (any, error) {
 func (c *Core) inboxList(arguments) (any, error) {
 	entries, err := os.ReadDir(c.inboxDir())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, failure("inbox", "Paperboat could not read this device's Inbox. Restart the app.", err)
+		return nil, failure("inbox", "Paperboat could not read this phone's Inbox. Restart the app.", err)
 	}
 	files := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
@@ -167,7 +167,7 @@ func (c *Core) sendFiles(t *transfer, filesJSON string) (string, error) {
 	}
 	if t.machineID == "" && t.appID == "" || len(picked) > maxSendFiles {
 		closeFDs(picked)
-		return "", encodeError(failure("invalid_request", fmt.Sprintf("Choose a device and at most %d files.", maxSendFiles), nil))
+		return "", encodeError(failure("invalid_request", fmt.Sprintf("Choose a machine and at most %d files.", maxSendFiles), nil))
 	}
 	t.id, t.sent = "x_"+uuid.NewString(), map[string]int64{}
 	t.newRequest()
@@ -207,7 +207,7 @@ func (c *Core) sendFiles(t *transfer, filesJSON string) (string, error) {
 		if !other.incoming && other.machineID == t.machineID && other.appID == t.appID && other.running() {
 			c.mu.Unlock()
 			t.closeFiles()
-			return "", encodeError(failure("busy", "A send to this device is still running. Wait for it to finish.", nil))
+			return "", encodeError(failure("busy", "A send to this machine is still running. Wait for it to finish.", nil))
 		}
 	}
 	ctx, cancel, err := c.addTransfer(s, t)
@@ -267,7 +267,7 @@ func (c *Core) startTransfer(t *transfer) bool {
 // c.mu, then starts runClaimed.
 func (c *Core) addTransfer(s *session, t *transfer) (context.Context, context.CancelFunc, error) {
 	if c.session != s || c.signingOut {
-		return nil, nil, failure("signed_out", "This device signed out. Sign in again.", nil)
+		return nil, nil, failure("signed_out", "This phone signed out. Sign in again.", nil)
 	}
 	c.transfers[t.id] = t
 	ctx, cancel, _ := c.claim(t)
@@ -423,7 +423,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	}
 	request := prepared.Request
 	if request.Stored {
-		return failure("refused", "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer.", nil)
+		return failure("refused", "This team keeps sent files in its storage, which this phone cannot send to yet. Send from a computer.", nil)
 	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
@@ -678,7 +678,7 @@ func sendFailure(alias string, err error) error {
 		case "transfer_too_large":
 			return failure("too_large", "These files are larger than Automatic sends allow. Send fewer at a time, or turn on Unlimited in the console.", err)
 		case "send_mode_changed":
-			return failure("refused", "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer.", err)
+			return failure("refused", "This team keeps sent files in its storage, which this phone cannot send to yet. Send from a computer.", err)
 		case "team_inbox_declined":
 			return failure("declined", "The owner of "+alias+" declined these files.", err)
 		}

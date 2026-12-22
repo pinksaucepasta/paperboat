@@ -72,8 +72,8 @@ class NoticesTest {
     fun aRevokedSignInWhileTheVpnIsOnPostsTheAccountNoticeAndTheVpnComingOnClearsIt() {
         Notices.appVisible = true
         VpnStatus.phase = "on"
-        Notices.onEvent(context, JSONObject("""{"type":"session","signedIn":false,"message":"An admin signed this device out."}"""))
-        assertEquals("An admin signed this device out.", text(shadowOf(manager).getNotification(Notices.ID_ACCOUNT)))
+        Notices.onEvent(context, JSONObject("""{"type":"session","signedIn":false,"message":"An admin signed this phone out."}"""))
+        assertEquals("An admin signed this phone out.", text(shadowOf(manager).getNotification(Notices.ID_ACCOUNT)))
         Notices.onEvent(context, JSONObject("""{"type":"vpn","state":"on"}"""))
         assertNull(shadowOf(manager).getNotification(Notices.ID_ACCOUNT))
     }

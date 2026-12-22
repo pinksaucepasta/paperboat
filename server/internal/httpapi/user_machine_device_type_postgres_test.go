@@ -48,7 +48,7 @@ func TestUserMachinePatchDeviceTypePostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, machine, owner)
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,device_type_detected) VALUES($1,$2,$1,'box','linux','amd64','/workspace','online','occupied','server')`, machine, owner)
-	handler := userMachineRename(usermachines.New(store, audit.NewWriter(store), usermachines.Policy{}, nil))
+	handler := userMachineRename(usermachines.New(store, audit.NewWriter(store), usermachines.Policy{}, nil), nil)
 	type machineBody struct {
 		Data struct {
 			Alias              string  `json:"alias"`

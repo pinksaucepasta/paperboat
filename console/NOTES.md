@@ -379,8 +379,8 @@ credential per call, bound to the machine, the operation and the file):
   413 `file_too_large`, 503 `machine_unreachable`.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
-files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine and every phone
-signed in with the app; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
+files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
+included; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
 through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone

@@ -153,7 +153,7 @@ class _SignInScreenState extends State<SignInScreen> {
         _CancelAction(onCancel: _cancel),
       ),
       _Step.waiting => (
-        'Approve this device',
+        'Approve this phone',
         // Anyone who sees the code can approve it for their own account.
         ProtectedScreen(
           level: ScreenProtection.secure,
@@ -278,7 +278,7 @@ class _Idle extends StatelessWidget {
           const SizedBox(height: Space.x4),
         ],
         Text(
-          'Approve this device in your browser.',
+          'Approve this phone in your browser.',
           textAlign: TextAlign.center,
           style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
         ),
@@ -320,8 +320,9 @@ class _IdleActions extends StatelessWidget {
           textInputAction: TextInputAction.done,
           decoration: const InputDecoration(
             border: OutlineInputBorder(),
-            labelText: 'Device name',
-            helperText: 'Shown in your devices list. You can change it later.',
+            labelText: 'Machine name',
+            helperText:
+                'Shown in your list of machines. You can change it later.',
             helperMaxLines: 2,
             counterText: '',
           ),
@@ -398,7 +399,7 @@ class _ServerDialogState extends State<_ServerDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'For a self-hosted Paperboat server. Signing out returns this device to Paperboat’s server.',
+            'For a self-hosted Paperboat server. Signing out returns this phone to Paperboat’s server.',
           ),
           const SizedBox(height: Space.x3),
           TextField(

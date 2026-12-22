@@ -51,7 +51,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	if !strings.HasPrefix(first.MachineID, "machine_") {
 		t.Fatalf("machine id = %q", first.MachineID)
 	}
-	if _, err := machines.RenameApp(ctx, account, first.MachineID, "Pocket", 120); err != nil {
+	if _, err := machines.RenamePhone(ctx, account, first.MachineID, "Pocket", 120); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().Exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online) VALUES('um_phone_id',$1,'env_phone_id','linux','amd64','/w','online','occupied',true)`, account); err != nil {
@@ -63,7 +63,7 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 
 	request(http.MethodPost, "/v1/auth/token/revoke", first.AccessToken, nil)
 	for user, session := range map[string]string{account: first.CLIClientSessionID, other: first.CLIClientSessionID} {
-		if _, err := machines.GetApp(ctx, user, first.MachineID); !errors.Is(err, usermachines.ErrNotFound) {
+		if _, err := machines.Phone(ctx, user, first.MachineID); !errors.Is(err, usermachines.ErrNotFound) {
 			t.Fatalf("a signed-out phone is still found: %v", err)
 		}
 		if _, err := machines.PhoneOf(ctx, user, session); !errors.Is(err, usermachines.ErrNotFound) {
@@ -75,10 +75,10 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	if again.MachineID != first.MachineID || again.CLIClientSessionID == first.CLIClientSessionID {
 		t.Fatalf("signing in again: %+v, was %+v; want the same machine and a new session", again, first)
 	}
-	if app, err := machines.GetApp(ctx, account, first.MachineID); err != nil || app.Label != "Pocket" {
-		t.Fatalf("after signing in again: %+v, %v; want the chosen name", app, err)
+	if found, err := machines.Phone(ctx, account, first.MachineID); err != nil || found.Alias != "Pocket" {
+		t.Fatalf("after signing in again: %+v, %v; want the chosen name", found, err)
 	}
-	if _, err := machines.GetApp(ctx, other, first.MachineID); !errors.Is(err, usermachines.ErrNotFound) {
+	if _, err := machines.Phone(ctx, other, first.MachineID); !errors.Is(err, usermachines.ErrNotFound) {
 		t.Fatalf("another account finds the phone: %v", err)
 	}
 	if list, err := machines.AppDeliveries(ctx, account, again.CLIClientSessionID); err != nil || len(list) != 1 {
@@ -95,10 +95,10 @@ func TestPhoneKeepsItsMachineIDPostgres(t *testing.T) {
 	}
 	if named := signIn(mine, phone, "Travel phone"); named.MachineID != first.MachineID {
 		t.Fatal("a new name gave a new id")
-	} else if app, err := machines.GetApp(ctx, account, first.MachineID); err != nil || app.Label != "Travel phone" {
-		t.Fatalf("a name typed at sign-in: %+v, %v", app, err)
+	} else if found, err := machines.Phone(ctx, account, first.MachineID); err != nil || found.Alias != "Travel phone" {
+		t.Fatalf("a name typed at sign-in: %+v, %v", found, err)
 	} else {
-		request(http.MethodDelete, "/v1/auth/cli-client-sessions/"+named.CLIClientSessionID, "", mine)
+		request(http.MethodDelete, "/v1/machines/"+named.MachineID, "", mine)
 	}
 	back := signIn(mine, phone, "Travel phone")
 	if list, err := machines.AppDeliveries(ctx, account, back.CLIClientSessionID); err != nil || len(list) != 0 {

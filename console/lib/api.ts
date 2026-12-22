@@ -20,6 +20,7 @@ import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
+import { isPhone } from "@/lib/phones"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 
@@ -275,9 +276,6 @@ export type Me = Data<"/v1/me">
 export type Machine = Schemas["Machine"]
 export type MachineState = Machine["state"]
 
-/** A phone or TV signed in with the Paperboat app: one row of GET /v1/apps. */
-export type App = Data<"/v1/apps">["items"][number]
-
 export type MachineOverview = Data<"/v1/machines/overview">
 
 export type Usage = Schemas["ResourceBandwidthHistory"]
@@ -366,7 +364,11 @@ export const machinesQuery = (workspace: string) =>
     // Every machine of the workspace: read for names, so not at the rate presence is (useMachines(true) asks for that).
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
+    select: computers,
   })
+
+/** A list to pick a machine for a terminal, port or folder from: phones host none. */
+const computers = (page: MachinePage): MachinePage => ({ ...page, items: page.items.filter((machine) => !isPhone(machine)) })
 
 /** Machines in use (revoked and disconnected ones are left out), by state and platform. */
 export type MachineSummary = Data<"/v1/machines/summary">
@@ -384,6 +386,7 @@ export const machineSearchQuery = (workspace: string, q: string) =>
   queryOptions({
     queryKey: ["machines", workspace, "search", q],
     queryFn: ({ signal }) => fetchMachines({ limit: "20", workspace, q }, signal),
+    select: computers,
     staleTime: 30_000,
   })
 
@@ -549,7 +552,7 @@ export function useWorkspace(): Workspace | undefined {
 }
 
 /**
- * The workspace's machines in use, all of them: for a list to choose from. `live` while that list is on screen and says
+ * The workspace's computers in use, all of them: for a list to choose from. `live` while that list is on screen and says
  * which are online. A page about one machine uses `useMachine`.
  */
 export function useMachines(live = false) {
@@ -558,7 +561,17 @@ export function useMachines(live = false) {
     ...machinesQuery(workspace?.id ?? ""),
     ...(live && { refetchInterval: MACHINE_PRESENCE_POLL_MS }),
     enabled: Boolean(workspace),
-    select: (page: MachinePage) => page.items,
+    select: (page: MachinePage) => computers(page).items,
+  })
+}
+
+/** The phones of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
+export function usePhones(enabled: boolean) {
+  return useApiQuery({
+    ...machinesQuery("personal"),
+    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    enabled,
+    select: (page: MachinePage) => page.items.filter(isPhone),
   })
 }
 

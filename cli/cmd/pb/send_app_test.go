@@ -3,26 +3,54 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-func TestResolveAppByIDOrUniqueLabel(t *testing.T) {
-	apps := []api.App{{ID: "cli_1", Label: "Pixel 9"}, {ID: "cli_2", Label: "Work app"}, {ID: "cli_3", Label: "work app"}}
-	if app, err := resolveAppIn(apps, "pixel 9"); err != nil || app.ID != "cli_1" {
-		t.Fatalf("label = %+v, %v", app, err)
+// A phone is named like any machine, by name or id, in every workspace. A computer of the same name goes first, two phones
+// of one name ask for the id, and a command that needs a computer says what the phone is instead of "not found".
+func TestAPhoneIsFoundByNameAndRefusedInPlainWords(t *testing.T) {
+	phone := func(id, name string) map[string]any {
+		return map[string]any{"id": id, "alias": name, "platform": "android", "phone": map[string]any{}}
 	}
-	if app, err := resolveAppIn(apps, "cli_3"); err != nil || app.ID != "cli_3" {
-		t.Fatalf("id = %+v, %v", app, err)
+	server := workspaceMachinesServer(t, map[string][]map[string]any{"personal": {
+		{"id": "machine_nas", "alias": "nas"}, phone("machine_1", "My Pixel"), phone("machine_2", "Work phone"), phone("machine_3", "work phone"), phone("machine_4", "NAS"),
+	}})
+	for _, workspace := range []string{"personal", "test-f13-team"} {
+		client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+		if err := client.SetWorkspace(workspace); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"my pixel", "machine_1"} {
+			if found, err := resolveMachineOrPhone(t.Context(), client, name); err != nil || found.ID != "machine_1" || found.Phone == nil {
+				t.Fatalf("%s in %s = %+v, %v", name, workspace, found, err)
+			}
+			_, err := resolveUserMachine(t.Context(), client, name)
+			message := commandFailureMessage(err, classifyCommandFailure(err))
+			if !api.IsPhoneRefusal(err) || !strings.Contains(message, "My Pixel is a phone: it has no terminal, commands or ports.") || !strings.Contains(safeExecError(err), "My Pixel is a phone") {
+				t.Fatalf("a computer named %s = %v, message %q", name, err, message)
+			}
+		}
+		_, err := resolveMachineOrPhone(t.Context(), client, "Work Phone")
+		if message := commandFailureMessage(err, classifyCommandFailure(err)); err == nil || !strings.Contains(message, "machine_2, machine_3") {
+			t.Fatalf("two phones of one name must ask for an id, got %v, message %q", err, message)
+		}
+		if _, err := resolveMachineOrPhone(t.Context(), client, "homelab"); !errors.Is(err, resolver.ErrMachineNotFound) {
+			t.Fatalf("unknown name = %v", err)
+		}
 	}
-	if _, err := resolveAppIn(apps, "Work App"); err == nil || errors.Is(err, errAppNotFound) {
-		t.Fatalf("two apps with one label must ask for an id, got %v", err)
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	if found, err := resolveMachineOrPhone(t.Context(), client, "nas"); err != nil || found.ID != "machine_nas" {
+		t.Fatalf("a computer and a phone of one name = %+v, %v; want the computer", found, err)
 	}
-	if _, err := resolveAppIn(apps, "homelab"); !errors.Is(err, errAppNotFound) {
-		t.Fatalf("unknown name = %v, want errAppNotFound", err)
+	if computers, err := client.ListUserMachines(t.Context()); err != nil || len(computers) != 1 {
+		t.Fatalf("computers = %+v, %v; want no phone among them", computers, err)
 	}
 }
 

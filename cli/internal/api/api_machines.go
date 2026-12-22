@@ -28,18 +28,19 @@ type UserMachine struct {
 	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
 	Permissions  []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
-	Tags          []string `json:"tags,omitempty"`
-	CanManage     bool     `json:"can_manage"`
-	Shared        bool     `json:"shared"`
-	ID            string   `json:"id"`
-	EnvironmentID string   `json:"environment_id"`
-	Alias         string   `json:"alias"`
-	State         string   `json:"state"`
-	SeatState     string   `json:"seat_state"`
-	Online        bool     `json:"online"`
-	Platform      string   `json:"platform"`
-	Architecture  string   `json:"architecture"`
-	WorkspaceRoot string   `json:"workspace_root"`
+	Tags          []string   `json:"tags,omitempty"`
+	CanManage     bool       `json:"can_manage"`
+	Shared        bool       `json:"shared"`
+	ID            string     `json:"id"`
+	EnvironmentID string     `json:"environment_id"`
+	Alias         string     `json:"alias"`
+	State         string     `json:"state"`
+	SeatState     string     `json:"seat_state"`
+	Online        bool       `json:"online"`
+	LastSeenAt    *time.Time `json:"last_seen_at,omitempty"`
+	Platform      string     `json:"platform"`
+	Architecture  string     `json:"architecture"`
+	WorkspaceRoot string     `json:"workspace_root"`
 	// DeviceType is the effective type (shared/devicetype id, "" unknown); DeviceTypeDetected is what the
 	// machine reported; DeviceTypeOverride is the user's choice, nil for Automatic.
 	DeviceType         string  `json:"device_type"`
@@ -63,6 +64,17 @@ type UserMachine struct {
 	SSHUser       string       `json:"-"`
 	SSHPort       uint16       `json:"-"`
 	SSHHostKeys   []string     `json:"-"`
+	// Phone is set on a phone, and only there: a signed-in Paperboat app, which receives files and hosts nothing.
+	Phone *Phone `json:"phone,omitempty"`
+}
+
+// Phone is what a phone says it runs on and what waits for it on the account's machines.
+type Phone struct {
+	Model        string   `json:"model,omitempty"`
+	OSVersion    string   `json:"os_version,omitempty"`
+	AppVersion   string   `json:"app_version,omitempty"`
+	WaitingFiles int      `json:"waiting_files"`
+	WaitingOn    []string `json:"waiting_on"`
 }
 
 // MachineSSH is the managed SSH target an inventory item carries; HostKeyGeneration is 0 until
@@ -287,7 +299,7 @@ func (c *Client) ListUserMachines(ctx context.Context) ([]UserMachine, error) {
 	return c.ListUserMachinesFiltered(ctx, nil)
 }
 
-// ListUserMachinesPage reads at most maxItems machines by the server's keyset cursor, filtered on the server
+// ListUserMachinesPage reads at most maxItems machines, phones included, by the server's keyset cursor, filtered on the server
 // (q, state, owner, tag), and the server's total (PQ-04).
 func (c *Client) ListUserMachinesPage(ctx context.Context, filters url.Values, maxItems int) ([]UserMachine, int, error) {
 	query := url.Values{"sort": {"alias"}}
@@ -299,7 +311,14 @@ func (c *Client) ListUserMachinesPage(ctx context.Context, filters url.Values, m
 	return collectKeysetPage[UserMachine](ctx, c, "/v1/machines", query, maxItems)
 }
 
+// ListUserMachinesFiltered is ListMachines without the phones: what can host a terminal, a command or a port.
 func (c *Client) ListUserMachinesFiltered(ctx context.Context, filters url.Values) ([]UserMachine, error) {
+	machines, err := c.ListMachines(ctx, filters)
+	return slices.DeleteFunc(machines, func(m UserMachine) bool { return m.Phone != nil }), err
+}
+
+// ListMachines is every machine the server lists, computers and phones, in its order: online first, then by name.
+func (c *Client) ListMachines(ctx context.Context, filters url.Values) ([]UserMachine, error) {
 	query := url.Values{"sort": {"alias"}}
 	for _, key := range []string{"q", "state", "owner"} {
 		if value := filters.Get(key); value != "" {

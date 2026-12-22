@@ -4,14 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Sending files to an app: the sender lists the account's apps and mints its upload into its own machine's spool;
-// the app lists what waits for it, mints its collection from that machine and forgets the delivery when done.
+// Sending files to a phone: the sender finds it in the machine list and mints its upload into its own machine's spool;
+// the phone lists what waits for it, mints its collection from that machine and forgets the delivery when done.
 // Every route takes a CLI bearer; the app's routes act only for the phone the caller is signed in on.
 func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	read := func(h http.Handler) http.Handler {
@@ -20,11 +19,6 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	connect := func(h http.Handler) http.Handler {
 		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, h)))
 	}
-	// The console's Apps tab lists them too, with its cookie session.
-	mux.Handle("GET /v1/apps", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appList(opts.Machines)))))
-	mux.Handle("GET /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appGet(opts.Machines)))))
-	// The app renames itself with its bearer; the console renames it with its cookie session (CSRF).
-	mux.Handle("PATCH /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appRename(opts.Machines, opts.DeviceAuth))))))
 	// An app says what it runs on; only for itself.
 	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines)))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
@@ -44,68 +38,6 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	}
 }
 
-func appList(service *usermachines.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to list your apps.")
-			return
-		}
-		opts, ok := readAppListQuery(w, r)
-		if !ok {
-			return
-		}
-		apps, total, next, err := service.Apps(r.Context(), p.User.ID, opts)
-		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat apps could not be listed. Retry.", err)
-			return
-		}
-		data := map[string]any{"items": apps, "total": total}
-		if next != nil {
-			data["next_cursor"] = encodeKeyCursor(next.Key, next.ID)
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: data})
-	}
-}
-
-func appGet(service *usermachines.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to see your app.")
-			return
-		}
-		app, err := service.GetApp(r.Context(), p.User.ID, r.PathValue("app_id"))
-		if writeAppError(w, r, err) {
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: app})
-	}
-}
-
-func appRename(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
-	type request struct {
-		Label string `json:"label"`
-	}
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principalFromContext(r.Context())
-		if !ok {
-			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to rename your app.")
-			return
-		}
-		var body request
-		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-		if !decodeStrictJSON(w, r, &body) {
-			return
-		}
-		app, err := service.RenameApp(r.Context(), p.User.ID, r.PathValue("app_id"), body.Label, devices.MaxClientLabelLength())
-		if writeAppError(w, r, err) {
-			return
-		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: app})
-	}
-}
-
 func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -114,52 +46,21 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		limitEnvironmentJSON(w, r, 4096)
-		var body usermachines.AppDevice
+		var body usermachines.PhoneDevice
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
-		if writeAppError(w, r, service.SetAppDevice(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("app_id"), body)) {
-			return
+		switch err := service.SetPhoneDevice(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("app_id"), body); {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.Is(err, usermachines.ErrNotFound):
+			writeError(w, r, http.StatusNotFound, "app_not_found", "That phone is not signed in to this account.")
+		case errors.Is(err, usermachines.ErrInvalidPhoneDevice):
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks.")
+		default:
+			writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "What this phone runs on could not be saved. Retry.", err)
 		}
-		w.WriteHeader(http.StatusNoContent)
 	}
-}
-
-// writeAppError answers err for one app's routes, false when there is none.
-func writeAppError(w http.ResponseWriter, r *http.Request, err error) bool {
-	switch {
-	case err == nil:
-		return false
-	case errors.Is(err, usermachines.ErrNotFound):
-		writeError(w, r, http.StatusNotFound, "app_not_found", "That app is not signed in to this account.")
-	case errors.Is(err, usermachines.ErrInvalidAppLabel):
-		writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a short name without line breaks.")
-	case errors.Is(err, usermachines.ErrInvalidAppDevice):
-		writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks.")
-	default:
-		writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat app could not be read. Retry.", err)
-	}
-	return true
-}
-
-// readAppListQuery reads the app list's limit (default 50, 1–200), q and cursor; apps have no other filters or offset.
-func readAppListQuery(w http.ResponseWriter, r *http.Request) (usermachines.AppListOptions, bool) {
-	query, after, ok := readKeysetInventoryQuery(w, r, nil)
-	if !ok {
-		return usermachines.AppListOptions{}, false
-	}
-	values := r.URL.Query()
-	// The cursor's key is a last-use digit string or empty (never used); anything else is not one of ours.
-	keyOK := after == nil || len(after[0]) <= 20 && strings.Trim(after[0], "0123456789") == "" && !strings.ContainsRune(after[1], 0)
-	if values.Has("offset") || values.Has("sort") || query.Owner != "" || !keyOK {
-		writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "Use one valid limit (1–200), q and cursor.")
-		return usermachines.AppListOptions{}, false
-	}
-	opts := usermachines.AppListOptions{Limit: query.Limit, Q: query.Q}
-	if after != nil {
-		opts.After = &usermachines.InventoryPosition{Key: after[0], ID: after[1]}
-	}
-	return opts, true
 }
 
 func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {

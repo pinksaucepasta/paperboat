@@ -59,9 +59,9 @@ capabilities enabled by default.
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require
 `machines:read`; native connection descriptors and readiness require `machines:connect`.
-`GET /v1/apps` (the account's signed-in phones and TVs, paged by `limit`, `q` and `cursor`)
-also answers a console session, and a raw `pbat_` API token reads it as its creator, as a
-CLI session does.
+`GET /v1/machines` lists the account's signed-in phones with its computers in the personal
+workspace; a phone carries `phone`, and a route that needs a terminal, command, port or
+tunnel answers 409 `machine_is_a_phone` for one.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.

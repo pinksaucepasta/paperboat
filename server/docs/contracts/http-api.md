@@ -303,7 +303,6 @@ credential reports disconnected and requires reconnecting GitHub.
 ### Machines and native access
 
 - `GET /v1/machines`
-- `GET /v1/apps`
 - `POST /v1/machines/setup`
 - `POST /v1/machines/{machine_id}/connection-descriptor`
 - `GET /v1/machines/{machine_id}/connection-readiness`

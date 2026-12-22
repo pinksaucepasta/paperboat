@@ -6,7 +6,6 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
-  DeviceMobileIcon,
   EyeIcon,
   GearSixIcon,
   GlobeIcon,
@@ -96,7 +95,6 @@ const useShortcut = () =>
 /** What each type of result is called, in the order the groups are listed. */
 const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
-  phone: { title: "Phones", icon: DeviceMobileIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
@@ -271,7 +269,7 @@ function Palette({
     {
       id: "send",
       title: "Send files",
-      words: "upload transfer device",
+      words: "upload transfer phone",
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
@@ -320,7 +318,7 @@ function Palette({
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
   const team = workspace?.kind === "team"
-  const recents = readRecents(account, ws).filter((item) => !typed || has(`${item.name} ${item.detail ?? ""}`))
+  const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
   const shownPages = pages.filter((page) => !typed || has(page.title))
   const shownSettings = typed

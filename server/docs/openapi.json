@@ -15943,6 +15943,49 @@
           "exit_node_offered": {
             "type": "boolean",
             "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
+          },
+          "phone": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account.",
+            "required": [
+              "signed_in_at",
+              "waiting_files",
+              "waiting_bytes",
+              "waiting_on"
+            ],
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "os_version": {
+                "type": "string"
+              },
+              "app_version": {
+                "type": "string"
+              },
+              "signed_in_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "waiting_files": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Files held for it on the account's machines until Paperboat is opened on it."
+              },
+              "waiting_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "waiting_on": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Those machines' names."
+              }
+            }
           }
         }
       },
@@ -22610,87 +22653,6 @@
           "retention_days",
           "dropped"
         ]
-      },
-      "PaperboatApp": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "label",
-          "platform",
-          "online",
-          "last_seen_at",
-          "capabilities",
-          "signed_in_at",
-          "waiting_files",
-          "waiting_bytes",
-          "waiting_on"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Its machine id."
-          },
-          "label": {
-            "type": "string",
-            "description": "The name its person gave it."
-          },
-          "platform": {
-            "type": "string",
-            "description": "The app's operating system as it signed in (\"android\"); empty when unknown."
-          },
-          "online": {
-            "type": "boolean",
-            "description": "Seen in the last three minutes: Paperboat is open on it."
-          },
-          "last_seen_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "capabilities": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "file_receive"
-              ]
-            }
-          },
-          "signed_in_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "waiting_files": {
-            "type": "integer",
-            "description": "Files held on the account's machines until this app collects them."
-          },
-          "waiting_bytes": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "model": {
-            "type": "string",
-            "description": "The device's model as the app reported it (\"Google Pixel 6a\"); absent until it has."
-          },
-          "os_version": {
-            "type": "string",
-            "description": "The version of platform (\"16\"); absent until the app reported it."
-          },
-          "app_version": {
-            "type": "string",
-            "description": "The Paperboat app's version; absent until the app reported it."
-          },
-          "waiting_on": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Names of the machines that hold them; each must be online for the app to collect."
-          }
-        }
       },
       "Service": {
         "type": "object",
@@ -33921,7 +33883,7 @@
               "type": "string",
               "maxLength": 512
             },
-            "description": "Keyset position from next_cursor: the page after it in alias order. Not with offset."
+            "description": "Keyset position from next_cursor: the page after it, in the list's order. Not with offset."
           },
           {
             "name": "platform",
@@ -33932,7 +33894,8 @@
               "enum": [
                 "linux",
                 "macos",
-                "windows"
+                "windows",
+                "android"
               ]
             }
           },
@@ -33959,7 +33922,8 @@
             },
             "description": "recipe lists only machines paired from a recipe, direct only the others; omitted lists both."
           }
-        ]
+        ],
+        "description": "Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only."
       }
     },
     "/v1/machine-enrollments": {
@@ -34304,7 +34268,8 @@
                           "required": [
                             "linux",
                             "macos",
-                            "windows"
+                            "windows",
+                            "android"
                           ],
                           "properties": {
                             "linux": {
@@ -34316,6 +34281,10 @@
                               "minimum": 0
                             },
                             "windows": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "android": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -34669,7 +34638,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "A computer, or a phone of the account."
       },
       "patch": {
         "summary": "Rename machine or set its device type",
@@ -34695,8 +34665,8 @@
                   "alias": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 63,
-                    "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+                    "maxLength": 120,
+                    "description": "A computer's name is its hostname: lower-case letters, digits and hyphens, at most 63 (^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$)."
                   },
                   "device_type": {
                     "type": "string",
@@ -34756,7 +34726,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed."
       },
       "delete": {
         "summary": "Delete machine",
@@ -34788,7 +34759,8 @@
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
-        ]
+        ],
+        "description": "Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that."
       }
     },
     "/v1/machines/{machine_id}/update-status": {
@@ -35994,117 +35966,6 @@
         ]
       }
     },
-    "/v1/apps": {
-      "get": {
-        "operationId": "list_apps",
-        "summary": "List the account's signed-in Paperboat apps as devices",
-        "description": "Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 160
-            },
-            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case."
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            },
-            "description": "Keyset position from next_cursor: the page after it."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of Paperboat apps.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "items",
-                        "total"
-                      ],
-                      "properties": {
-                        "total": {
-                          "type": "integer",
-                          "description": "Every app matching q, not only this page."
-                        },
-                        "next_cursor": {
-                          "type": "string",
-                          "description": "Present when more apps follow this page."
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/PaperboatApp"
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/apps/{app_id}/file-transfer-descriptor": {
       "post": {
         "operationId": "create_app_send_descriptor",
@@ -36409,8 +36270,8 @@
     "/v1/apps/{app_id}/device": {
       "put": {
         "operationId": "set_app_device",
-        "summary": "Report what the calling app runs on",
-        "description": "The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.",
+        "summary": "Report what the calling phone runs on",
+        "description": "The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.",
         "security": [
           {
             "bearerAccess": []
@@ -59791,7 +59652,7 @@
       "get": {
         "operationId": "get_v1_search",
         "summary": "Search everything the reader can open in a workspace",
-        "description": "One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
+        "description": "One search across machines (phones too), running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.",
         "security": [
           {
             "cookieSession": []
@@ -59878,7 +59739,6 @@
                                 "type": "string",
                                 "enum": [
                                   "machine",
-                                  "phone",
                                   "terminal",
                                   "preview",
                                   "tunnel",
@@ -59941,7 +59801,6 @@
                             "type": "string",
                             "enum": [
                               "machine",
-                              "phone",
                               "terminal",
                               "preview",
                               "tunnel",
@@ -69604,156 +69463,6 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/apps/{app_id}": {
-      "get": {
-        "operationId": "get_app",
-        "summary": "Read one signed-in Paperboat app",
-        "description": "One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The app.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PaperboatApp"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "patch": {
-        "operationId": "rename_app",
-        "summary": "Rename a signed-in Paperboat app",
-        "description": "Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "label"
-                ],
-                "properties": {
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The renamed app.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PaperboatApp"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
             "$ref": "#/components/responses/Error"
           }
         }

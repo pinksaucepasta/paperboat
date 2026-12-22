@@ -346,7 +346,7 @@ func (c *Core) CACertificatePEM() (string, error) {
 	}
 	ca, err := c.localCA(c.inventory.localDomain())
 	if err != nil {
-		return "", c.encode("ca", failure("ca", "Paperboat could not create this device's certificate. Try again.", err))
+		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
 	}
 	c.succeeded("ca")
 	return string(ca.CertPEM()), nil
@@ -367,15 +367,15 @@ func (c *Core) caInfo(arguments) (any, error) {
 	}
 	ca, err := c.localCA(domain)
 	if err != nil {
-		return nil, failure("ca", "Paperboat could not read this device's certificate. Try again.", err)
+		return nil, failure("ca", "Paperboat could not read this phone's certificate. Try again.", err)
 	}
 	block, _ := pem.Decode(ca.CertPEM())
 	if block == nil {
-		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", nil)
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", nil)
 	}
 	root, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return nil, failure("ca", "This device's certificate is damaged. Sign out and in again.", err)
+		return nil, failure("ca", "This phone's certificate is damaged. Sign out and in again.", err)
 	}
 	sum := sha256.Sum256(root.Raw)
 	out["fingerprint"], out["created"] = formatFingerprint(hex.EncodeToString(sum[:])), true

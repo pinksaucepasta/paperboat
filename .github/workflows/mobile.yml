@@ -321,6 +321,14 @@ jobs:
           mkdir -p "$SHOTS"
           PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
             node scripts/check-device-type.mjs
+      - name: A phone's row, page and Send files against a stub control plane
+        if: ${{ !cancelled() }}
+        working-directory: console
+        env:
+          SHOTS: ${{ github.workspace }}/console-shots
+        run: |
+          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
+            node scripts/check-phone-edges.mjs
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

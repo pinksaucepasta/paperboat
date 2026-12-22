@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// deviceNameRead is the name this device has on the server (what the console's devices list shows), which the person
+// deviceNameRead is the name this phone has on the server (what every machine list shows), which the person
 // may have changed there; Settings shows it. The model name the app started with is only the first suggestion.
 func (c *Core) deviceNameRead(arguments) (any, error) {
 	client, id, err := c.ownApp()
@@ -18,17 +18,17 @@ func (c *Core) deviceNameRead(arguments) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	app, err := client.GetApp(ctx, id)
+	phone, err := client.GetUserMachine(ctx, id)
 	if err != nil {
-		return nil, apiFailure("Paperboat could not read this device's name", err)
+		return nil, apiFailure("Paperboat could not read this phone's name", err)
 	}
-	return map[string]any{"name": app.Label}, nil
+	return map[string]any{"name": phone.Alias}, nil
 }
 
-// deviceRename names this device on the server; the console shows the same name and can change it too.
+// deviceRename names this phone on the server; the console shows the same name and can change it too.
 func (c *Core) deviceRename(a arguments) (any, error) {
 	if a.str("deviceName") == "" {
-		return nil, failure("invalid_request", "Enter a name for this device.", nil)
+		return nil, failure("invalid_request", "Enter a name for this phone.", nil)
 	}
 	name, err := c.deviceNameFrom(a)
 	if err != nil {
@@ -40,11 +40,11 @@ func (c *Core) deviceRename(a arguments) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	app, err := client.RenameApp(ctx, id, name)
+	phone, err := client.RenamePhone(ctx, id, name)
 	if err != nil {
-		return nil, apiFailure("Paperboat could not rename this device", err)
+		return nil, apiFailure("Paperboat could not rename this phone", err)
 	}
-	return map[string]any{"name": app.Label}, nil
+	return map[string]any{"name": phone.Alias}, nil
 }
 
 // ownApp is the signed-in account's client and this phone's machine id.

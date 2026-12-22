@@ -39,6 +39,7 @@
     Number(span.lastElementChild?.textContent),
   ])
   const expected = { linux: 0, macos: 0, windows: 0, ...summary.by_platform }
+  if (!expected.android) delete expected.android // shown once there is a phone
   pass(
     "the card's platforms are the summary's",
     shown.length === Object.keys(expected).length && shown.reduce((sum, [, n]) => sum + n, 0) === Object.values(expected).reduce((a, b) => a + b, 0),

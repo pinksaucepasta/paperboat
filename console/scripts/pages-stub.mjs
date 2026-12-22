@@ -419,8 +419,6 @@ function answer(path, url, scenario, wrote) {
       return paged(own.filter((row) => !q || row.alias.includes(q)), url)
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
-    case "apps":
-      return { total: 0, items: [] }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))

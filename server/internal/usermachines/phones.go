@@ -1,0 +1,167 @@
+package usermachines
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+)
+
+// A phone is a machine of the account: it is in the machine list, has a machine id and is addressed by it. It hosts
+// nothing, so it has no user_machines row; what it can do is in its capabilities (it receives files).
+
+// Phone is what only a phone has: what it says it runs on, and what waits for it on the account's machines.
+type Phone struct {
+	PhoneDevice
+	SignedInAt   time.Time `json:"signed_in_at"`
+	WaitingFiles int       `json:"waiting_files"`
+	WaitingBytes int64     `json:"waiting_bytes"`
+	WaitingOn    []string  `json:"waiting_on"` // those machines' names
+}
+
+// PhoneDevice is what a phone says it runs on. A field it has not reported is left out.
+type PhoneDevice struct {
+	Model      string `json:"model,omitempty"`      // "Google Pixel 6a"
+	OSVersion  string `json:"os_version,omitempty"` // "16", of the machine's platform
+	AppVersion string `json:"app_version,omitempty"`
+}
+
+// signedInPhone joins a phone p to its current sign-in s. The phone's machine id names it; only s gives it access.
+const signedInPhone = ` phones p JOIN cli_client_sessions s ON s.id=p.session_id AND s.user_id=p.user_id AND s.device_type='app'
+ AND s.state='active' AND s.revoked_at IS NULL AND s.user_machine_id IS NULL AND s.recipe_id IS NULL AND s.api_token_id IS NULL `
+
+// PhoneOf is the machine id of the phone that session is the user's active sign-in on, ErrNotFound when it is none.
+func (s *Service) PhoneOf(ctx context.Context, userID, session string) (string, error) {
+	return s.phoneField(ctx, `SELECT p.id FROM`+signedInPhone+`WHERE s.id=$1 AND s.user_id=$2`, session, userID)
+}
+
+// PhoneName is the name of one of the user's signed-in phones, ErrNotFound when machineID is none of them.
+func (s *Service) PhoneName(ctx context.Context, userID, machineID string) (string, error) {
+	return s.phoneField(ctx, `SELECT p.name FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2`, machineID, userID)
+}
+
+// PhoneSession is the active sign-in on one of the user's phones: revoking it removes the phone.
+func (s *Service) PhoneSession(ctx context.Context, userID, machineID string) (string, error) {
+	return s.phoneField(ctx, `SELECT s.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2`, machineID, userID)
+}
+
+func (s *Service) phoneField(ctx context.Context, query string, args ...any) (string, error) {
+	var value string
+	err := s.db.SQL().QueryRowContext(ctx, query, args...).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return value, err
+}
+
+// phoneSeen is the last use after which a phone counts as online.
+func (s *Service) phoneSeen() time.Time { return s.now().UTC().Add(-appOnlineWindow) }
+
+// phones reads the user's signed-in phones among ids as machines; seen decides which are online (phoneSeen).
+func phones(ctx context.Context, tx *db.Tx, userID string, ids []string, seen time.Time) ([]UserMachine, error) {
+	rows, err := tx.Query(ctx, `SELECT p.id,p.name,p.os,coalesce(s.last_used_at>$3,false),s.last_used_at,s.approved_at,
+ coalesce(p.model,''),coalesce(p.os_version,''),coalesce(p.app_version,''),coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'') FROM`+signedInPhone+`
+ LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,string_agg(DISTINCT m.alias,',') AS machines
+  FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id WHERE d.phone_id=p.id AND d.expires_at>now() AND `+appDeliveryAllowed+`) w ON true
+ WHERE p.user_id=$1 AND p.id=ANY($2::text[])`, userID, ids, seen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UserMachine{}
+	for rows.Next() {
+		// The schema's fixed values of what a phone does not have: a host service, a worker, a seat.
+		m := UserMachine{Ownership: "personal", OwnerAccount: userID, CanManage: true, Permissions: []string{"files"}, Tags: []string{}, DeviceType: "phone", DeviceTypeDetected: "phone",
+			State: "offline", SeatState: "none", RuntimeVersions: json.RawMessage(`{}`), Capabilities: mapCapabilities([]string{"file_receive"}, []string{"file_receive"}),
+			Availability:       AvailabilityPolicy{Schema: AvailabilityPolicySchemaV1, DesiredMode: "allow_sleep", Status: "unsupported", UpdateHealth: "unknown"},
+			RuntimeDiagnostics: RuntimeDiagnostics{WorkerGeneration: 1, WorkerServiceScope: "unknown", ConnectorState: "unavailable"},
+			Phone:              &Phone{WaitingOn: []string{}}}
+		var lastUsed sql.NullTime
+		var machines string // comma-separated: a machine's name has none
+		if err := rows.Scan(&m.ID, &m.Alias, &m.Platform, &m.Online, &lastUsed, &m.Phone.SignedInAt, &m.Phone.Model, &m.Phone.OSVersion, &m.Phone.AppVersion,
+			&m.Phone.WaitingFiles, &m.Phone.WaitingBytes, &machines); err != nil {
+			return nil, err
+		}
+		m.Phone.SignedInAt = m.Phone.SignedInAt.UTC()
+		if machines != "" {
+			m.Phone.WaitingOn = strings.Split(machines, ",")
+		}
+		if lastUsed.Valid {
+			at := lastUsed.Time.UTC()
+			m.LastSeenAt = &at
+		}
+		if m.Online {
+			m.State = "online"
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// Phone is one of the user's signed-in phones, ErrNotFound when machineID is none of them.
+func (s *Service) Phone(ctx context.Context, userID, machineID string) (UserMachine, error) {
+	var found []UserMachine
+	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		found, err = phones(ctx, tx, userID, []string{machineID}, s.phoneSeen())
+		return err
+	})
+	if err != nil {
+		return UserMachine{}, err
+	}
+	if len(found) == 0 {
+		return UserMachine{}, ErrNotFound
+	}
+	return found[0], nil
+}
+
+// maxPhoneDeviceField bounds one reported field: a phone's model or version is a few words.
+const maxPhoneDeviceField = 120
+
+var (
+	ErrInvalidPhoneDevice = errors.New("invalid phone details")
+	ErrInvalidPhoneName   = errors.New("invalid phone name")
+)
+
+// SetPhoneDevice stores what a phone says it runs on; session must be the phone's own sign-in. The console only shows
+// it; nothing is decided by it.
+func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID string, device PhoneDevice) error {
+	for _, field := range []*string{&device.Model, &device.OSVersion, &device.AppVersion} {
+		*field = strings.TrimSpace(*field)
+		if len(*field) > maxPhoneDeviceField || !utf8.ValidString(*field) || strings.IndexFunc(*field, unicode.IsControl) >= 0 {
+			return ErrInvalidPhoneDevice
+		}
+	}
+	return s.updatePhone(ctx, `UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,'')
+ WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6)`, machineID, userID, device.Model, device.OSVersion, device.AppVersion, session)
+}
+
+// RenamePhone names one of the account's phones. The name is shown, not addressed (a phone has no hostname), so it keeps
+// its spaces and capitals; it is trimmed, not blank, free of control characters and at most maxBytes long, as the
+// label a phone sends when it signs in (auth.DeviceService.Authorize).
+func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name string, maxBytes int) (UserMachine, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > maxBytes || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return UserMachine{}, ErrInvalidPhoneName
+	}
+	if err := s.updatePhone(ctx, `UPDATE phones SET name=$3 WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2)`, machineID, userID, name); err != nil {
+		return UserMachine{}, err
+	}
+	return s.Phone(ctx, userID, machineID)
+}
+
+func (s *Service) updatePhone(ctx context.Context, query string, args ...any) error {
+	result, err := s.db.SQL().ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  AndroidLogoIcon,
   AppleLogoIcon,
   ArrowDownIcon,
   ArrowUpIcon,
@@ -130,7 +131,7 @@ export function UsageLimits() {
 const textControl =
   "rounded-sm outline-none underline-offset-4 decoration-foreground/30 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
 
-const platformIcons: Record<string, Icon> = { macos: AppleLogoIcon, linux: LinuxLogoIcon, windows: WindowsLogoIcon }
+const platformIcons: Record<string, Icon> = { macos: AppleLogoIcon, linux: LinuxLogoIcon, windows: WindowsLogoIcon, android: AndroidLogoIcon }
 
 /**
  * Online and offline side by side (how many of the workspace's machines can be reached right now),
@@ -147,8 +148,8 @@ function Machines({ summary }: { summary: MachineSummary }) {
   }
   const online = summary.by_state.online
   const offline = summary.total - online
-  // The server always reports the three supported platforms first, even at 0; others follow.
-  const platforms = summary.by_platform
+  // The three platforms a computer runs always show, even at 0; phones once there is one.
+  const platforms = Object.entries(summary.by_platform).filter(([platform, count]) => count > 0 || platform !== "android")
   return (
     <div className="flex flex-1 flex-col justify-between gap-4">
       <div className="grid grid-cols-2 gap-4">
@@ -169,7 +170,7 @@ function Machines({ summary }: { summary: MachineSummary }) {
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground" data-machine-platforms>
-        {Object.entries(platforms).map(([platform, count]) => {
+        {platforms.map(([platform, count]) => {
           const PlatformIcon = platformIcons[platform]
           const name = formatPlatform(platform === "macos" ? "darwin" : platform)
           const filterable = count > 0 && platform in filterKeys.os.options

@@ -26,20 +26,6 @@ func (s *Service) sourceMachineAllowed(ctx context.Context, userID, machineID st
 	return allowed, err
 }
 
-// signedInPhone joins a phone p to its current sign-in s. The phone's machine id names it; only s gives it access.
-const signedInPhone = ` phones p JOIN cli_client_sessions s ON s.id=p.session_id AND s.user_id=p.user_id AND s.device_type='app'
- AND s.state='active' AND s.revoked_at IS NULL AND s.user_machine_id IS NULL AND s.recipe_id IS NULL AND s.api_token_id IS NULL `
-
-// PhoneOf is the machine id of the phone that session is the user's active sign-in on, ErrNotFound when it is none.
-func (s *Service) PhoneOf(ctx context.Context, userID, session string) (string, error) {
-	var id string
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.id FROM`+signedInPhone+`WHERE s.id=$1 AND s.user_id=$2`, session, userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return id, err
-}
-
 // terminalSource is the source a terminal descriptor names: an enrolled source machine the user may act from, or, when
 // the caller names none, the phone session is signed in on. A desktop pb always runs on an enrolled machine and names it.
 func (s *Service) terminalSource(ctx context.Context, userID, source, session string) (string, error) {

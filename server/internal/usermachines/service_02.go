@@ -502,6 +502,10 @@ type UserMachine struct {
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
 	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// Phone is set on a phone, and only there.
+	Phone *Phone `json:"phone,omitempty"`
+	// sortKey is the machine list's sort key of this row (Position).
+	sortKey string
 }
 
 type ClientInstallation struct {

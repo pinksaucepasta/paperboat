@@ -1,17 +1,16 @@
 "use client"
 
-import { PencilSimpleIcon, SignOutIcon, UploadSimpleIcon } from "@phosphor-icons/react"
+import { PencilSimpleIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import type { App } from "@/lib/api"
-import { appQuery, appSystem, renameApp, waitingFiles } from "@/lib/apps"
-import { signOutCliSession } from "@/lib/cli-sessions"
+import { machineQuery, removeMachine, updateMachine } from "@/lib/api"
+import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
 import { cn } from "@/lib/utils"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { DeviceIcon, appIconType } from "@/components/device-icon"
+import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -25,63 +24,62 @@ import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /**
- * The actions of a device that is an app, from what it supports: a phone that receives files offers "Send files" where
- * a machine offers a terminal, then what a machine's menu has that applies to a phone.
+ * A phone's actions: "Send files" where a computer offers a terminal, then what a machine's menu has that applies to
+ * a phone.
  */
-function useAppMenu(app: App) {
-  const [dialog, setDialog] = useShellState<"send" | "rename" | "signOut" | null>(`app-rows.tsx:${app.id}`, null)
+function usePhoneMenu(phone: PhoneMachine) {
+  const [dialog, setDialog] = useShellState<"send" | "rename" | "remove" | null>(`phone-rows.tsx:${phone.id}`, null)
   const close = () => setDialog(null)
-  const send = app.capabilities.includes("file_receive")
-    ? { label: "Send files…", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }
-    : undefined
+  const send = { label: "Send files…", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }
   const entries: Entry[] = [
-    ...(send ? ([{ kind: "item", ...send }, { kind: "separator" }] satisfies Entry[]) : []),
+    { kind: "item", ...send },
+    { kind: "separator" },
     { kind: "item", label: "Rename…", icon: PencilSimpleIcon, onSelect: () => setDialog("rename") },
     { kind: "separator" },
-    { kind: "item", label: "Sign out", icon: SignOutIcon, destructive: true, onSelect: () => setDialog("signOut") },
+    { kind: "item", label: "Remove machine", icon: TrashIcon, destructive: true, onSelect: () => setDialog("remove") },
   ]
   // Mounted only while open, so each opening starts from the app's current state.
   const dialogs = (
     <>
-      {dialog === "send" && <SendFilesDialog app={app} onClose={close} />}
-      {dialog === "rename" && <RenameAppDialog app={app} onClose={close} />}
-      {dialog === "signOut" && <SignOutApp app={app} onClose={close} />}
+      {dialog === "send" && <SendFilesDialog phone={phone} onClose={close} />}
+      {dialog === "rename" && <RenamePhoneDialog phone={phone} onClose={close} />}
+      {dialog === "remove" && <RemovePhone phone={phone} onClose={close} />}
     </>
   )
   return { send, entries, dialogs }
 }
 
-/** A phone or TV signed in with the Paperboat app: one row of the Devices list, under the machines' columns. */
-export function AppRow({ app }: { app: App }) {
-  const { send, entries, dialogs } = useAppMenu(app)
+/** A phone's row of the machines table, under the same columns. */
+export function PhoneRow({ phone }: { phone: PhoneMachine }) {
+  const { send, entries, dialogs } = usePhoneMenu(phone)
   return (
     <RowMenus
-      label={`Actions for ${app.label}`}
-      action={send && { ...send, label: `Send files to ${app.label}` }}
+      label={`Actions for ${phone.alias}`}
+      action={{ ...send, label: `Send files to ${phone.alias}` }}
       entries={entries}
       dialogs={dialogs}
       row={(actions) => (
         <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
-              <DeviceIcon type={appIconType(app)} />
-              <Link href={`/apps/${encodeURIComponent(app.id)}`} className="min-w-0 font-medium after:absolute after:inset-0">
-                <span className="block truncate-x trim-cap">{app.label}</span>
+              <DeviceIcon type={phone.device_type} />
+              <Link href={`/machines/${phone.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
+                <span className="block truncate-x trim-cap">{phone.alias}</span>
               </Link>
-              <AppDot app={app} className="relative z-10" />
+              <PhoneDot phone={phone} className="relative z-10" />
             </div>
           </td>
           <td className="hidden text-muted-foreground md:table-cell">
-            {app.online ? "Connected" : app.last_seen_at && <>Last seen <Time iso={app.last_seen_at} relative /></>}
+            {phone.online ? "Connected" : phone.last_seen_at && <>Last seen <Time iso={phone.last_seen_at} relative /></>}
           </td>
           <td className="hidden text-muted-foreground lg:table-cell">
-            {app.waiting_files > 0 && `${waitingFiles(app)} waiting`}
+            {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
-            {app.app_version && (
-              <span className="block truncate font-mono text-code text-muted-foreground">{app.app_version}</span>
+            {phone.phone.app_version && (
+              <span className="block truncate font-mono text-code text-muted-foreground">{phone.phone.app_version}</span>
             )}
-            <span className="text-xs text-muted-foreground">{appSystem(app)}</span>
+            <span className="text-xs text-muted-foreground">{phoneSystem(phone)}</span>
           </td>
           <td className="text-right">{actions}</td>
         </tr>
@@ -90,43 +88,43 @@ export function AppRow({ app }: { app: App }) {
   )
 }
 
-/** The dot beside an app's name; hovering it says whether Paperboat is open on it. */
-export function AppDot({ app, className }: { app: App; className?: string }) {
+/** The dot beside a phone's name; hovering it says whether Paperboat is open on it. */
+export function PhoneDot({ phone, className }: { phone: PhoneMachine; className?: string }) {
   const time = useTimeFormat()
-  const label = app.online ? "Connected" : app.last_seen_at && time.now ? `Last seen ${time.relative(app.last_seen_at)}` : "Offline"
+  const label = phone.online ? "Connected" : phone.last_seen_at && time.now ? `Last seen ${time.relative(phone.last_seen_at)}` : "Offline"
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={cn("-m-1.5 inline-flex p-1.5", className)} />} aria-label={label}>
-        <StatusDot online={app.online} />
+        <StatusDot online={phone.online} />
       </TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>
   )
 }
 
-/** Names the app and refreshes its page and every list of devices. */
-export function useRenameApp(app: App, onDone: () => void) {
+/** Names the phone as typed (the server trims it) and refreshes its page and every list of machines. */
+export function useRenamePhone(phone: PhoneMachine, onDone: () => void) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (label: string) => renameApp(app.id, label),
+    mutationFn: (alias: string) => updateMachine(phone.id, { alias }),
     onSuccess: async (renamed) => {
-      queryClient.setQueryData(appQuery(app.id).queryKey, renamed)
+      queryClient.setQueryData(machineQuery(phone.id).queryKey, renamed)
       await queryClient.invalidateQueries({ queryKey: ["machines"] })
       onDone()
     },
   })
 }
 
-function RenameAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
-  const [name, setName] = useState(app.label)
+function RenamePhoneDialog({ phone, onClose }: { phone: PhoneMachine; onClose: () => void }) {
+  const [name, setName] = useState(phone.alias)
   const final = name.trim()
-  const save = useRenameApp(app, onClose)
-  const ready = final.length > 0 && final !== app.label && !save.isPending
+  const save = useRenamePhone(phone, onClose)
+  const ready = final.length > 0 && final !== phone.alias && !save.isPending
   return (
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate pr-8">Rename {app.label}</DialogTitle>
+          <DialogTitle className="truncate pr-8">Rename {phone.alias}</DialogTitle>
         </DialogHeader>
         <form
           className="flex min-w-0 flex-col gap-4"
@@ -136,9 +134,9 @@ function RenameAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
           }}
         >
           <Field className="gap-1.5">
-            <FieldLabel htmlFor="app-name">Name</FieldLabel>
+            <FieldLabel htmlFor="phone-name">Name</FieldLabel>
             <Input
-              id="app-name"
+              id="phone-name"
               autoFocus
               maxLength={120}
               value={name}
@@ -169,21 +167,21 @@ function RenameAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
   )
 }
 
-/** Signs the device out, after a confirmation. */
-export function SignOutApp({ app, onClose, onDone }: { app: App; onClose: () => void; onDone?: () => void }) {
+/** Removes the phone from the account, after a confirmation: that signs it out. */
+export function RemovePhone({ phone, onClose, onDone }: { phone: PhoneMachine; onClose: () => void; onDone?: () => void }) {
   const queryClient = useQueryClient()
   return (
     <ConfirmAction
       open
       onOpenChange={(open) => !open && onClose()}
-      title={`Sign out ${app.label}?`}
-      description="It loses access right away. Sign in again from the app to use it."
-      action="Sign out"
-      pending="Signing out…"
+      title={`Remove ${phone.alias}?`}
+      description="It is signed out right away, and files waiting for it are dropped. To use it again, sign in from the app."
+      action="Remove machine"
+      pending="Removing…"
       mutation={{
-        mutationFn: () => signOutCliSession(app.id),
+        mutationFn: () => removeMachine(phone.id),
         onSuccess: async () => {
-          toast.success(`${app.label} signed out`)
+          toast.success(`${phone.alias} removed`)
           onDone?.()
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: ["machines"] }),

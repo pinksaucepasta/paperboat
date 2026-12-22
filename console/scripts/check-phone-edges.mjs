@@ -1,5 +1,5 @@
 // Browser check of two console details against a stub control plane (no real server, nothing is changed):
-// 1. a signed-in phone app is a first-class row of the machines list: its own device icon, "Connected" or its last-seen time,
+// 1. a phone is a row of the machines list like any other: the phone icon, "Connected" or its last-seen time,
 //    its platform, and no "Paperboat app" placeholder;
 // 2. a machine's Network section shows only the two edges it uses, fastest first and neither called primary or backup (it stays connected to both);
 // 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
@@ -42,7 +42,8 @@ const machines = [
   make("Machine", { id: "mach_1", alias: "victus", permissions: ["terminal"], state: "online", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64", capabilities: hosting }),
   make("Machine", { id: "mach_2", alias: "old-laptop", state: "offline", online: false, last_seen_at: new Date(Date.now() - 5 * 86400_000).toISOString(), can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "linux", architecture: "amd64" }),
 ]
-const apps = [{ id: "app_1", label: "Pixel 6a", platform: "android", online: false, last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), signed_in_at: new Date(Date.now() - 9 * 86400_000).toISOString(), model: "Google Pixel 6a", os_version: "16", app_version: "1.4.0", waiting_files: 2, waiting_bytes: 3_400_000, waiting_on: ["apple"], capabilities: ["file_receive"] }]
+const phoneMachine = make("Machine", { id: "mach_9", alias: "Pixel 6a", platform: "android", device_type: "phone", device_type_detected: "phone", device_type_override: null, state: "offline", online: false, can_manage: true, owner_account: "usr_1", last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), phone: { model: "Google Pixel 6a", os_version: "16", app_version: "1.4.0", signed_in_at: new Date(Date.now() - 9 * 86400_000).toISOString(), waiting_files: 2, waiting_bytes: 3_400_000, waiting_on: ["apple"] } })
+machines.push(phoneMachine)
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
 const fromSpec = (path) => {
   const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
@@ -59,12 +60,9 @@ const renames = []
 const sends = []
 const inboxFile = { id: "0123456789abcdef", name: "build-log.txt", size: 4096, received_at: new Date(Date.now() - 3600_000).toISOString() }
 const answers = (path, method, body) => {
-  if (path === "apps/app_1") {
-    if (method === "PATCH") {
-      renames.push(JSON.parse(body).label)
-      apps[0].label = JSON.parse(body).label.trim()
-    }
-    return apps[0]
+  if (path === "machines/mach_9" && method === "PATCH") {
+    renames.push(JSON.parse(body).alias)
+    phoneMachine.alias = JSON.parse(body).alias.trim()
   }
   if (path === `machines/mach_0/inbox/${inboxFile.id}/send`) {
     sends.push(JSON.parse(body).app_id)
@@ -77,7 +75,6 @@ const answers = (path, method, body) => {
     announcements: { banner: null, notices: [], unread: 0 },
     "auth/csrf": { csrf_token: "stub" },
     machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
-    apps: { items: apps, total: apps.length },
     edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
     "machines/mach_0/network-latency": { items: latency },
     "previews/preview_1": make("PreviewLease", { id: "preview_1", owner_machine_id: "mach_0", endpoint: "https://a-long-preview-name-41.preview.example.test" }),
@@ -130,7 +127,7 @@ try {
         if (size === "desktop") await phone.getByText(/ago/).first().waitFor({ timeout: 30_000 }).catch(() => {})
         const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
         const text = (await phone.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the phone row has the Android icon`, icon === "android", icon)
+        check(`${tag}: the phone row has the phone icon`, icon === "phone", icon)
         check(`${tag}: the phone row has no "Paperboat app" placeholder and no address`, !text.includes("Paperboat app") && !/\d+\.\d+\.\d+\.\d+/.test(text), text)
         if (size === "desktop") check(`${tag}: the phone row says Android and when it was last seen`, text.includes("Android") && /hour/.test(text), text)
         if (shots) await page.screenshot({ path: `${shots}/machines-list-${tag}.png`, fullPage: true })
@@ -138,10 +135,10 @@ try {
         // Send files on the phone's row: the shared dialog with the phone chosen.
         await phone.getByRole("button", { name: "Send files to Pixel 6a" }).click()
         const send = page.getByRole("dialog")
-        await send.locator("[data-destination=app_1]").waitFor()
+        await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
         check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
-        await send.getByRole("button", { name: "Add device" }).click()
+        await send.getByRole("button", { name: "Add machine" }).click()
         const option = (name) => page.getByRole("option", { name: new RegExp(name) })
         await option("victus").waitFor()
         check(`${tag}: every machine is in the same list, an offline one with when it was seen and not choosable`, (await option("old-laptop").getAttribute("aria-disabled")) === "true" && /Last seen/.test(await option("old-laptop").innerText()) && (await option("victus").getAttribute("aria-disabled")) !== "true")
@@ -154,10 +151,11 @@ try {
         check(`${tag}: a machine's row has New terminal in the same place, off while it is offline`, (await page.getByRole("button", { name: "New terminal on apple" }).isEnabled()) && (await page.getByRole("button", { name: "New terminal on old-laptop" }).isDisabled()))
 
         await phone.getByRole("link", { name: "Pixel 6a" }).click()
-        await page.waitForURL(/\/apps\/app_1/)
-        await page.locator("main:visible").last().getByRole("heading", { name: "Pixel 6a" }).waitFor()
-        const deviceText = (await page.locator("main:visible").last().innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the phone page has its Details and sign out, and nothing a phone does not have`, /Model Google Pixel 6a/.test(deviceText) && /OS Android 16/.test(deviceText) && /App version 1\.4\.0/.test(deviceText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(deviceText) && /Sign out/.test(deviceText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(deviceText), deviceText)
+        await page.waitForURL(/\/machines\/mach_9/)
+        const phonePage = page.getByRole("heading", { name: "Pixel 6a" }).locator("xpath=ancestor::div[contains(@class,'max-w-6xl')]")
+        await phonePage.waitFor()
+        const phoneText = (await phonePage.innerText()).replace(/\s+/g, " ")
+        check(`${tag}: the phone page has its Details and Remove machine, and nothing a phone does not have`, /Model Google Pixel 6a/.test(phoneText) && /OS Android 16/.test(phoneText) && /App version 1\.4\.0/.test(phoneText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(phoneText) && /Machine ID mach_9/.test(phoneText) && /Remove machine/.test(phoneText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(phoneText), phoneText)
         if (shots) await page.screenshot({ path: `${shots}/phone-page-${tag}.png` })
         await page.getByRole("button", { name: "Rename" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
@@ -165,20 +163,20 @@ try {
         await page.getByLabel("Name").press("Enter")
         await page.getByRole("heading", { name: "Kitchen phone" }).waitFor()
         check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
-        apps[0].label = "Pixel 6a"
+        phoneMachine.alias = "Pixel 6a"
 
         // A file already on a machine: that machine holds it for the phone, nothing goes through the browser.
         await page.goto(origin + "/files?machine=mach_0", { timeout: 120_000 })
         await page.getByRole("button", { name: `Actions for ${inboxFile.name}` }).click()
         await page.getByRole("menuitem", { name: "Send to…" }).click()
         const sendTo = page.getByRole("dialog")
-        await sendTo.getByRole("button", { name: "Choose device" }).click()
+        await sendTo.getByRole("button", { name: "Choose machine" }).click()
         check(`${tag}: Send to… does not offer the machine the file is on`, (await page.getByRole("option", { name: /apple/ }).count()) === 0)
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
         if (shots) await page.screenshot({ path: `${shots}/send-inbox-file-${tag}.png` })
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
         await sendTo.getByText("1 file waiting on apple. Open Paperboat on Pixel 6a to receive it.").waitFor()
-        check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "app_1")
+        check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "mach_9")
         if (shots) await page.screenshot({ path: `${shots}/send-inbox-done-${tag}.png` })
         await sendTo.getByRole("button", { name: "Done" }).click()
 

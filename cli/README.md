@@ -26,7 +26,7 @@ install bundled manuals automatically. For source installs, use
 `make install` or `make install-man`; see the guide for custom manual paths.
 
 ```sh
-pb new                       # fresh terminal on this device in the current directory
+pb new                       # fresh terminal on this machine in the current directory
 pb <machine>             # fresh terminal on an enrolled machine
 pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval

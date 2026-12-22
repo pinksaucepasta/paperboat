@@ -109,13 +109,13 @@ func (c *Core) StartVPN(fd int) error {
 	c.StopVPN()
 	v, err := c.newVPNStack(fd, s)
 	if err != nil {
-		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this device. Turn it off and on again.", err))
+		return c.encode("vpn", failure("vpn", "Paperboat could not start the VPN on this phone. Turn it off and on again.", err))
 	}
 	c.mu.Lock()
 	if c.session != s { // signed out while the VPN was starting
 		c.mu.Unlock()
 		v.close()
-		return encodeError(failure("signed_out", "This device signed out while the VPN was starting.", nil))
+		return encodeError(failure("signed_out", "This phone signed out while the VPN was starting.", nil))
 	}
 	c.vpn = v
 	c.mu.Unlock()
