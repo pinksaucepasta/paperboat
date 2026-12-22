@@ -1,0 +1,132 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/spf13/cobra"
+)
+
+func listed(emails ...string) api.ViewerPolicy {
+	return api.ViewerPolicy{Configured: true, Generation: 4, Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: emails}
+}
+
+// Adding and removing people never opens a link further than it is.
+func TestChangingWhoCanOpenALink(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		mode        string
+		free        bool
+		saved       api.ViewerPolicy
+		add, remove []string
+		audience    string
+		people      []string
+		refusal     string
+	}{
+		{"add on Free", "public", true, api.ViewerPolicy{}, []string{"a@example.test"}, nil, "specific_emails", []string{"a@example.test"}, ""},
+		{"add keeps the others", "private", false, listed("a@example.test"), []string{"b@example.test", "a@example.test"}, nil, "specific_emails", []string{"a@example.test", "b@example.test"}, ""},
+		{"remove", "private", false, listed("a@example.test", "b@example.test"), nil, []string{"a@example.test"}, "specific_emails", []string{"b@example.test"}, ""},
+		{"remove the last", "private", false, listed("a@example.test"), nil, []string{"a@example.test"}, "owner", nil, ""},
+		{"remove the last on Free", "public", true, listed("a@example.test"), nil, []string{"a@example.test"}, "owner", nil, ""},
+		{"remove the last of a public link", "public", false, listed("a@example.test"), nil, []string{"a@example.test"}, "", nil, "last person"},
+		{"remove a stranger", "private", false, listed("a@example.test"), nil, []string{"x@example.test"}, "", nil, "not on the list"},
+		{"limit a public link", "public", false, api.ViewerPolicy{}, []string{"a@example.test"}, nil, "specific_emails", []string{"a@example.test"}, ""},
+		{"team", "team", false, api.ViewerPolicy{}, []string{"a@example.test"}, nil, "", nil, "private"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			access := linkAccess{Kind: "preview", ID: "preview_1", RouteID: "r", AccessMode: tc.mode, SignIn: tc.free}
+			access.setPolicy(tc.saved)
+			input, err := access.withPeople(tc.add, tc.remove)
+			if tc.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("err = %v, want %q", err, tc.refusal)
+				}
+				return
+			}
+			if err != nil || input.Audience != tc.audience || !reflect.DeepEqual(input.AllowedEmails, tc.people) || input.ExpectedGeneration != tc.saved.Generation {
+				t.Fatalf("input = %+v, err = %v", input, err)
+			}
+		})
+	}
+}
+
+func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
+	for want, access := range map[string]linkAccess{
+		"anyone with the link":       {AccessMode: "public"},
+		"only you":                   {AccessMode: "private"},
+		"teammates you grant access": {AccessMode: "team"},
+		"APIs and webhooks pass":     {AccessMode: "public", SignIn: true},
+		"browser: you, a@example.test, after signing in. The link is public: APIs and webhooks pass": {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, a@example.test, after":  {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, b@example.test, after ": {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
+	} {
+		if got := access.text(); !strings.Contains(got, want) {
+			t.Errorf("%+v: %q, want %q", access, got, want)
+		}
+	}
+	for want, line := range map[string]string{
+		"pb preview access preview_1 --allow": whoCanOpenLine("preview", "preview_1", "public", "signin_required_free"),
+		"anyone with the link":                whoCanOpenLine("preview", "preview_1", "public", "public"),
+		"only you":                            whoCanOpenLine("tunnel", "web", "private", "private"),
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("%q does not say %q", line, want)
+		}
+	}
+}
+
+// pb tunnel access --allow saves the person on top of the list the server holds, and a list saved meanwhile is read again.
+func TestAccessCommandAddsAPersonToTheSavedList(t *testing.T) {
+	tunnel := validCommandTunnel()
+	puts, gets := []api.ViewerPolicyInput{}, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := func(value any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": value}) }
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPut:
+			var in api.ViewerPolicyInput
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			puts = append(puts, in)
+			if len(puts) == 1 {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":{"code":"viewer_policy_conflict","message":"changed"}}`))
+				return
+			}
+			answer(api.ViewerPolicy{Configured: true, Generation: 6, Audience: in.Audience, AllowedEmails: in.AllowedEmails})
+		case strings.HasPrefix(r.URL.Path, "/v1/browser-access/policies/tunnel/tun_1/route_1"):
+			gets++
+			answer(api.ViewerPolicy{Configured: true, Generation: int64(3 + gets), Audience: "specific_emails", AllowedEmails: []string{"a@example.test", "b@example.test"}[:gets]})
+		case r.URL.Path == "/v1/tunnels/tun_1/routes":
+			answer(api.TunnelRoutePage{Items: []api.TunnelRoute{validCommandRoute("route_1", "web")}})
+		default:
+			w.Header().Set("ETag", tunnel.ETag)
+			answer(tunnel)
+		}
+	}))
+	defer server.Close()
+	command := linkAccessCommand("tunnel")
+	command.SetContext(withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
+		d.client = func(*cobra.Command) (*api.Client, error) {
+			return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
+		}
+	}))
+	var out strings.Builder
+	command.SetOut(&out)
+	command.SetArgs([]string{"tun_1", "--allow", "c@example.test"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a@example.test", "b@example.test", "c@example.test"}
+	if len(puts) != 2 || !reflect.DeepEqual(puts[1].AllowedEmails, want) || puts[1].ExpectedGeneration != 5 {
+		t.Fatalf("saves = %+v", puts)
+	}
+	if !strings.Contains(out.String(), strings.Join(want, ", ")) {
+		t.Fatalf("output = %q", out.String())
+	}
+}

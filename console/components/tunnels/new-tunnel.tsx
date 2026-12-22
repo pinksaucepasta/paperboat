@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
-import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, useBrowserGated, type Mode } from "@/components/tunnels/free-browser-gate"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** A tunnel name is kept to lowercase letters, digits and dashes, so it reads well in its address. */
@@ -44,11 +44,14 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const gated = useBrowserGated()
   const [name, setName] = useShellState("tunnels/new-tunnel.tsx:name", "")
   const port = usePort()
-  const [access, setAccess] = useShellState<Audience>("tunnels/new-tunnel.tsx:access", "public")
+  const [chosenAccess, setAccess] = useShellState<Mode | undefined>("tunnels/new-tunnel.tsx:access", undefined)
+  const defaultAccess = workspace?.default_access.tunnels ?? "private"
+  const access = chosenAccess ?? defaultAccess
   const nameValue = name.replace(/-+$/, "") || "my-app"
   const command = [
     `pb tunnel create ${nameValue} --port ${port.value || "3000"}`,
-    access === "private" && "--private",
+    // Left alone, the machine's pb takes the workspace's default itself.
+    chosenAccess && `--${chosenAccess}`,
     workspace?.kind === "team" && `--workspace ${workspace.id}`,
   ]
     .filter(Boolean)
@@ -96,7 +99,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             </Field>
           </div>
           <div className="text-sm">
-            <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} />
+            <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
           </div>
         </div>
       </DialogContent>

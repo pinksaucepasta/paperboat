@@ -410,7 +410,7 @@ function answer(path, url, scenario, wrote) {
     case "me/preferences":
       return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
     case "workspaces":
-      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner" }])] }
+      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }])] }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":

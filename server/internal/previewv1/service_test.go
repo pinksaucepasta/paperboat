@@ -1346,3 +1346,53 @@ func TestListCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
 		t.Fatalf("later page counts=%d err=%v", fake.countCalls, err)
 	}
 }
+
+type defaultAccessFake struct {
+	*previewLeaseFake
+	mode string
+	err  error
+}
+
+func (f defaultAccessFake) DefaultPreviewAccessV1(context.Context, string) (string, error) {
+	return f.mode, f.err
+}
+
+// A preview created without an access mode takes the workspace policy's default; a choice wins, TCP is always private,
+// and an unreadable policy refuses the create instead of publishing.
+func TestCreateTakesTheWorkspaceDefaultAccess(t *testing.T) {
+	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, workspace, chosen, scheme, want string
+		err                                   error
+	}{
+		{"default", "private", "", "http", "private", nil},
+		{"team default", "team", "", "http", "team", nil},
+		{"choice wins", "private", "public", "http", "public", nil},
+		{"tcp", "public", "", "tcp", "private", nil},
+		{"unreadable policy", "", "", "http", "", errors.New("policy unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newPreviewLeaseFake()
+			fake.owners["acct_1:machine_1"] = true
+			service := testPreviewLeaseService(t, fake, now)
+			service.repository = defaultAccessFake{fake, tc.workspace, tc.err}
+			input := createInput("machine_1")
+			input.AccessMode, input.Target.Scheme = tc.chosen, tc.scheme
+			result, err := service.Create(context.Background(), browserRequest(), input)
+			if tc.err != nil {
+				if !errors.Is(err, tc.err) || len(fake.createInput) != 0 {
+					t.Fatalf("err = %v, created %d", err, len(fake.createInput))
+				}
+				return
+			}
+			if err != nil || result.Preview.AccessMode != tc.want {
+				t.Fatalf("access = %q, err = %v, want %q", result.Preview.AccessMode, err, tc.want)
+			}
+		})
+	}
+}
+
+// The production store reads the workspace policy; without this method a private default would silently be public.
+var _ interface {
+	DefaultPreviewAccessV1(context.Context, string) (string, error)
+} = (*previewtunnelstore.Store)(nil)

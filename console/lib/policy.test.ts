@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test"
-import { savedBy, type Policy } from "@/lib/policy"
+import { describe, expect, test } from "bun:test"
+import { parsePolicy, savedBy, setDefaultAccess, type Policy } from "@/lib/policy"
 
 const base = { workspace: "w", version: 1, policy: "{}", digest: "", updated_at: "", message: "", can_edit: "all", names: {} }
 
@@ -12,4 +12,22 @@ test("a policy the server saved itself (no updated_by) has no author instead of 
   expect(savedBy({ ...base, updated_by: "user:a@b.c", updated_with_recipe: "ci" } as unknown as Policy)).toBe(
     " by a@b.c with recipe ci",
   )
+})
+
+describe("setDefaultAccess", () => {
+  test("adds the setting and keeps comments", () => {
+    const text = '// {"default_access": 1}\n{\n  // Who can use what.\n  "rules": [],\n}\n'
+    const out = setDefaultAccess(text, "previews", "private")!
+    expect(parsePolicy(out)).toEqual({ default_access: { previews: "private" }, rules: [] })
+    expect(out).toContain("// Who can use what.")
+  })
+  test("changes one kind and keeps the other", () => {
+    const text = '{"rules": [{"note": "default_access"}], "default_access": {"tunnels": "team"}, "tags": {}}'
+    const out = setDefaultAccess(text, "previews", "private")!
+    expect(parsePolicy(out)).toEqual({ rules: [{ note: "default_access" }], default_access: { tunnels: "team", previews: "private" }, tags: {} } as never)
+  })
+  test("works on an empty file and refuses a broken one", () => {
+    expect(JSON.parse(setDefaultAccess("{}", "tunnels", "public")!)).toEqual({ default_access: { tunnels: "public" } })
+    expect(setDefaultAccess('{"rules": [', "tunnels", "public")).toBeUndefined()
+  })
 })

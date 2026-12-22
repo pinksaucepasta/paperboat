@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -58,18 +60,18 @@ func assertRuns(t *testing.T, got [][]string, want ...string) {
 	}
 }
 
-// Sharing a port is one step: a private link that is copied, with everything else on its own screen.
-func TestSharingAPortIsPrivateAndCopied(t *testing.T) {
+// Sharing a port is one step: a link with the workspace's default access that is copied and says who can open it.
+func TestSharingAPortTakesTheDefaultAccessAndIsCopied(t *testing.T) {
 	script := &menuScript{t: t, output: shareOutput(t)}
 	if err := shareTarget(script.command(t.Context()), "3000"); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
 	}
-	assertRuns(t, script.runs, "preview 3000 --background --private --json")
+	assertRuns(t, script.runs, "preview 3000 --background --json")
 	if !slices.Equal(script.copied, []string{testShareURL}) || !slices.Equal(script.titles, []string{testShareURL}) {
 		t.Fatalf("copied %q, screens %q", script.copied, script.titles)
 	}
 	link := script.menus[0]
-	if link.Items[0].ID != "copy" || !strings.Contains(link.Subtitle, "Only you can open it") || !strings.Contains(link.Subtitle, "127.0.0.1:3000") {
+	if link.Items[0].ID != "copy" || !strings.Contains(link.Subtitle, "Anyone with the link can open it") || !strings.Contains(link.Subtitle, "127.0.0.1:3000") {
 		t.Fatalf("link screen = %+v", link)
 	}
 }
@@ -81,20 +83,40 @@ func TestShareOptionsAreOneScreen(t *testing.T) {
 		names map[string]string
 		want  string
 	}{
-		{"defaults", []menuStep{{pick: "submit"}}, nil, "preview 3000 --background --private --json"},
-		{"team for half an hour", []menuStep{{cycle: []string{"access", "lifetime"}, pick: "submit"}}, nil, "preview 3000 --background --ttl 30m --team --json"},
-		{"anyone", []menuStep{{cycle: []string{"access", "access"}, pick: "submit"}}, nil, "preview 3000 --background --json"},
-		{"own duration", []menuStep{{typed: "45m", pick: "for:45m"}, {pick: "submit"}}, nil, "preview 3000 --background --ttl 45m --private --json"},
-		{"live view", []menuStep{{cycle: []string{"lifetime", "lifetime", "lifetime", "lifetime", "lifetime"}, pick: "submit"}}, nil, "preview 3000 --private"},
-		{"permanent", []menuStep{{pick: "name"}, {pick: "submit"}}, map[string]string{"Name of the permanent address": "my-app"}, "tunnel create my-app --from http://127.0.0.1:3000 --private --json"},
+		{"defaults", []menuStep{{pick: "submit"}}, nil, "preview 3000 --background --json"},
+		{"team for half an hour", []menuStep{{cycle: []string{"access", "access", "lifetime"}, pick: "submit"}}, nil, "preview 3000 --background --ttl 30m --team --json"},
+		{"only me", []menuStep{{cycle: []string{"access"}, pick: "submit"}}, nil, "preview 3000 --background --private --json"},
+		{"anyone, chosen", []menuStep{{cycle: []string{"access", "access", "access"}, pick: "submit"}}, nil, "preview 3000 --background --public --json"},
+		{"own duration", []menuStep{{typed: "45m", pick: "for:45m"}, {pick: "submit"}}, nil, "preview 3000 --background --ttl 45m --json"},
+		{"live view", []menuStep{{cycle: []string{"lifetime", "lifetime", "lifetime", "lifetime", "lifetime"}, pick: "submit"}}, nil, "preview 3000"},
+		{"permanent", []menuStep{{pick: "name"}, {pick: "submit"}}, map[string]string{"Name of the permanent address": "my-app"}, "tunnel create my-app --from http://127.0.0.1:3000 --json"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			script := &menuScript{t: t, steps: test.steps, answers: test.names, output: shareOutput(t)}
-			if err := shareWithOptions(script.command(t.Context()), "3000"); err != nil && !errors.Is(err, selector.ErrCanceled) {
+			if err := shareWithOptions(script.command(t.Context()), "3000", policy.DefaultAccess{Previews: "public", Tunnels: "public"}); err != nil && !errors.Is(err, selector.ErrCanceled) {
 				t.Fatal(err)
 			}
 			assertRuns(t, script.runs, test.want)
 		})
+	}
+}
+
+// The form starts from the workspace's default for the kind of link it makes, and only a choice is sent.
+func TestShareFormShowsTheWorkspaceDefault(t *testing.T) {
+	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Previews: "private", Tunnels: "team"}}
+	if form.access() != "private" || slices.Contains(form.options.args(), "--private") {
+		t.Fatalf("temporary link: %q, %v", form.access(), form.options.args())
+	}
+	form.options.name = "my-app"
+	if form.access() != "team" {
+		t.Fatalf("permanent link: %q", form.access())
+	}
+	form.cycle("access", 1)
+	if form.access() != "public" || !slices.Contains(form.options.args(), "--public") {
+		t.Fatalf("after a choice: %q, %v", form.access(), form.options.args())
+	}
+	if who := (shareLink{access: "public", effective: tunnelv1.EffectiveAccessSignInFree}).who(); who != "You and people you add" {
+		t.Fatalf("a public link on Free: %q", who)
 	}
 }
 
@@ -196,7 +218,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 	if err := data.loadLinks(command.Context(), command, true); err == nil || err.Error() != "inventory pagination did not advance" {
 		t.Fatalf("a repeated cursor gave %v", err)
 	}
-	if len(requests) != 3 { // both kinds once, then only the kind with another page
+	if len(requests) != 5 { // the workspace's default until it is known, both kinds once, then only the kind with another page
 		t.Fatalf("requests = %q", requests)
 	}
 	data.links[0].here = true

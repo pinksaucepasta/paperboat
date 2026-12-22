@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"github.com/spf13/cobra"
 )
 
@@ -34,18 +33,7 @@ func viewerAllowList(command *cobra.Command) ([]string, error) {
 	if flag == nil || !flag.Changed {
 		return nil, nil
 	}
-	values, err := command.Flags().GetStringSlice(viewerAllowFlag)
-	if err != nil {
-		return nil, err
-	}
-	for i := range values {
-		values[i] = strings.TrimSpace(values[i])
-	}
-	list, err := viewerallow.Canonical(values)
-	if err != nil {
-		return nil, localArgumentError("--allow: " + strings.TrimPrefix(err.Error(), viewerallow.ErrInvalid.Error()+": "))
-	}
-	return list, nil
+	return accessListFlag(command, viewerAllowFlag)
 }
 
 // saveViewerAllowList makes the route's browser audience exactly this list. The resource is already private, so until

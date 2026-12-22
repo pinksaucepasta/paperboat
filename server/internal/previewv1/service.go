@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -313,6 +314,13 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 	if (input.OwnerSessionKind == "lazy_runtime") != (input.Lazy != nil) {
 		return CreateResult{}, ErrInvalidInput
 	}
+	if strings.TrimSpace(input.AccessMode) == "" {
+		mode, err := s.defaultAccessMode(ctx, request.Actor.AccountID, input.Target.Scheme)
+		if err != nil {
+			return CreateResult{}, err
+		}
+		input.AccessMode = mode
+	}
 	if err := validateCreateRequest(input); err != nil {
 		return CreateResult{}, err
 	}
@@ -407,6 +415,21 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 		}
 	}
 	return CreateResult{}, fmt.Errorf("%w: unable to allocate a unique preview endpoint", previewtunnelstore.ErrConflict)
+}
+
+// defaultAccessMode is who can open a preview whose creator did not choose: the workspace policy's default_access.
+// A TCP preview is only ever private.
+func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string) (string, error) {
+	if scheme == "tcp" {
+		return policy.AccessPrivate, nil
+	}
+	reader, ok := s.repository.(interface {
+		DefaultPreviewAccessV1(context.Context, string) (string, error)
+	})
+	if !ok { // unit fakes without a workspace policy
+		return policy.AccessPublic, nil
+	}
+	return reader.DefaultPreviewAccessV1(ctx, account)
 }
 
 // ConfigureDispatcher installs the post-commit host dispatcher. Keeping this

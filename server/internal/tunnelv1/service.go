@@ -137,6 +137,11 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 	if err != nil {
 		return MutationResult{}, err
 	}
+	if strings.TrimSpace(input.AccessMode) == "" {
+		if input.AccessMode, err = s.defaultAccessMode(ctx, request.Actor.AccountID, input.Origin.Scheme); err != nil {
+			return MutationResult{}, err
+		}
+	}
 	accessMode, err := normalizeAccessMode(input.AccessMode)
 	if err != nil {
 		return MutationResult{}, err
@@ -219,6 +224,22 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return view, nil
 	}
 	return MutationResult{}, ErrEndpointConflict
+}
+
+// defaultAccessMode is who can open a tunnel whose creator did not choose: the workspace policy's default_access.
+// TCP serves no team, so there a team default is private.
+func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string) (string, error) {
+	reader, ok := s.repository.(interface {
+		DefaultTunnelAccess(context.Context, string) (string, error)
+	})
+	if !ok { // unit fakes without a workspace policy
+		return AccessPublic, nil
+	}
+	mode, err := reader.DefaultTunnelAccess(ctx, account)
+	if err == nil && mode == AccessTeam && strings.EqualFold(strings.TrimSpace(scheme), "tcp") {
+		mode = AccessPrivate
+	}
+	return mode, err
 }
 
 func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.RequestContext, rawCursor string, limit int) (TunnelPage, error) {

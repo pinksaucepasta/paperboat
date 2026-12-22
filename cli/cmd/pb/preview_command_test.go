@@ -94,12 +94,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
 		}
 	}
-	for _, flagName := range []string{"private", "team", "ttl", "background", "domain", "json"} {
+	for _, flagName := range []string{"public", "private", "team", "allow", "ttl", "background", "domain", "json"} {
 		if previewCommand.Flags().Lookup(flagName) == nil {
 			t.Fatalf("preview missing --%s", flagName)
 		}
 	}
-	for _, removed := range []string{"public", "name", "machine", "indefinite", "detach", "listen-port"} {
+	for _, removed := range []string{"name", "machine", "indefinite", "detach", "listen-port"} {
 		if previewCommand.Flags().Lookup(removed) != nil {
 			t.Fatalf("preview exposes removed --%s", removed)
 		}
@@ -205,7 +205,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 			if !ok || target["scheme"] != "http" || target["address"] != "127.0.0.1:3000" {
 				t.Fatalf("create target = %#v", body["target"])
 			}
-			if body["access_mode"] != "public" {
+			if body["access_mode"] != nil { // the workspace's default applies
 				t.Fatalf("create access_mode = %#v", body["access_mode"])
 			}
 			ownerSessionID = body["owner_session_id"].(string)
@@ -1004,7 +1004,7 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 	command.SetContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
 	command.SetOut(io.Discard)
 	command.SetErr(&previewDomainFailWriter{err: progressErr})
-	err := runPreviewWithDomains(command, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, false, time.Minute, false, false, nil, nil)
+	err := runPreviewWithDomains(command, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
 	if !errors.Is(err, progressErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("progress failure = %v, want writer and carrier-close causes", err)
 	}

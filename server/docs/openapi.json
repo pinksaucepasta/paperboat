@@ -4419,9 +4419,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "expires_at": {
             "oneOf": [
@@ -4793,9 +4794,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "origin": {
             "$ref": "#/components/schemas/TunnelOriginRequest"
@@ -14229,7 +14231,8 @@
           "id",
           "name",
           "kind",
-          "role"
+          "role",
+          "default_access"
         ],
         "properties": {
           "id": {
@@ -14267,6 +14270,33 @@
           "sso_signed_in": {
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
+          },
+          "default_access": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none.",
+            "required": [
+              "previews",
+              "tunnels"
+            ],
+            "properties": {
+              "previews": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              },
+              "tunnels": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              }
+            }
           }
         }
       },

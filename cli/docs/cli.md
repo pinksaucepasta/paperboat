@@ -56,7 +56,7 @@ Every command in this reference also runs directly from the shell. Nested action
 Long results can be scrolled with Page Up and Page Down.
 
 `pb preview` without a target opens the Share a port screen: the ports in use here and your
-links, new links private unless you change it. `pb preview 3000` starts a
+links, new links open to whom your workspace's default says (anyone with the link unless its policy sets `default_access`). `pb preview 3000` starts a
 foreground preview console in a terminal. Its default keys are `o` to open the
 URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
 to stop. Background handoff requires a matching updated daemon and preserves the

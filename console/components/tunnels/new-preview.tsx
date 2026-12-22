@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import { AudienceChoice, useBrowserGated, whoCanOpen, type Mode } from "@/components/tunnels/free-browser-gate"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -64,7 +64,9 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
   const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
   const target = chosen ?? machines.data?.find(canPreview)
   const port = usePort()
-  const [access, setAccess] = useShellState<Audience>("tunnels/new-preview.tsx:access", "public")
+  const [chosenAccess, setAccess] = useShellState<Mode | undefined>("tunnels/new-preview.tsx:access", undefined)
+  const defaultAccess = workspace?.default_access.previews ?? "private"
+  const access = chosenAccess ?? defaultAccess
   const [hours, setHours] = useShellState("tunnels/new-preview.tsx:hours", 1)
   // "Generated" (a random address) or a name on one of your domains.
   const [ownAddress, setOwnAddress] = useShellState("tunnels/new-preview.tsx:ownAddress", false)
@@ -103,7 +105,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
       return queryClient.invalidateQueries({ queryKey: ["previews"] })
     },
   })
-  const ready = Boolean(target && canPreview(target) && port.value && (!ownAddress || (hostname && !hostnameProblem)))
+  const ready = Boolean(workspace && target && canPreview(target) && port.value && (!ownAddress || (hostname && !hostnameProblem)))
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -143,7 +145,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
             {/* The defaults, each changeable in place; the port is the only thing to check. */}
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} />
+                <AudienceChoice name="new-preview" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
                 <Choice
                   name="preview-lifetime"
                   label={lifetimes.find((entry) => entry.hours === hours)!.label}
@@ -233,6 +235,7 @@ export function Starting({
         <CopyRow value={data.endpoint} className="max-w-full font-mono text-code">
           {hostOf(data.endpoint)}
         </CopyRow>
+        <p className="text-sm text-muted-foreground">{whoCanOpen(data)}</p>
         {note && <p className="text-xs text-muted-foreground">{note}</p>}
         {port !== undefined && data.origin_state === "unavailable" && (
           <p className="text-xs text-muted-foreground">

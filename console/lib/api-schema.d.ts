@@ -11255,10 +11255,10 @@ export interface components {
                 address: string;
             };
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             expires_at?: string | null;
             domains: string[];
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -11338,10 +11338,10 @@ export interface components {
         TunnelCreateRequest: {
             name: string;
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             origin: components["schemas"]["TunnelOriginRequest"];
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -13850,6 +13850,13 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
+            default_access: {
+                /** @enum {string} */
+                previews: "public" | "private" | "team";
+                /** @enum {string} */
+                tunnels: "public" | "private" | "team";
+            };
         };
         ResourceBandwidthHistory: {
             /** Format: date-time */

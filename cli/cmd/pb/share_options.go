@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/spf13/cobra"
 )
 
@@ -23,7 +24,7 @@ const (
 // shareOptions are the answers of the one options screen.
 type shareOptions struct {
 	target   string
-	access   string // private, team or public
+	access   string // public, private or team; empty takes the workspace's default
 	lifetime string
 	name     string // set for a permanent address
 }
@@ -45,13 +46,13 @@ func (o shareOptions) args() []string {
 			args = append(args, "--ttl", o.lifetime)
 		}
 	}
-	if o.access != "public" {
+	if o.access != "" {
 		args = append(args, "--"+o.access)
 	}
 	return args
 }
 
-var shareAccessModes = []string{"private", "team", "public"}
+var shareAccessModes = []string{"public", "private", "team"}
 var shareLifetimes = []string{lifetimeStopped, "30m", "1h", "8h", "24h", lifetimeWindow}
 
 func lifetimeLabel(value string) string {
@@ -71,9 +72,21 @@ func nextValue(values []string, current string, delta int) string {
 
 // shareForm is the options screen: every choice is a row changed in place, and Enter on the first row does it.
 type shareForm struct {
-	options shareOptions
-	submit  selector.Item
-	tunnel  bool // editing a permanent link: it always has a name and no lifetime
+	options  shareOptions
+	submit   selector.Item
+	defaults policy.DefaultAccess // shown until the person chooses
+	tunnel   bool                 // editing a permanent link: it always has a name and no lifetime
+}
+
+// access is what the link gets: the person's choice, else the workspace's default for this kind of link.
+func (f *shareForm) access() string {
+	if f.options.access != "" {
+		return f.options.access
+	}
+	if f.options.name != "" {
+		return f.defaults.Tunnels
+	}
+	return f.defaults.Previews
 }
 
 func (f *shareForm) items() []selector.Item {
@@ -81,9 +94,9 @@ func (f *shareForm) items() []selector.Item {
 	if f.options.name != "" {
 		name, lifetime = f.options.name, selector.Item{ID: "always", Title: "How long", Description: "Always, also after a restart"}
 	}
-	access := accessLabel(f.options.access)
-	if f.options.access == "public" {
-		access += " (HTTPS ends at the Paperboat edge)"
+	access := firstNonEmpty(accessLabel(f.access()), "Your workspace's default")
+	if f.access() == "public" {
+		access += " (on Free: you and people you add; HTTPS ends at the Paperboat edge)"
 	}
 	items := []selector.Item{f.submit, {ID: "access", Title: "Who can open it", Description: access, Cycles: true}}
 	if f.tunnel {
@@ -95,7 +108,7 @@ func (f *shareForm) items() []selector.Item {
 func (f *shareForm) cycle(id string, delta int) []selector.Item {
 	switch id {
 	case "access":
-		f.options.access = nextValue(shareAccessModes, f.options.access, delta)
+		f.options.access = nextValue(shareAccessModes, f.access(), delta)
 	case "lifetime":
 		f.options.lifetime = nextValue(shareLifetimes, f.options.lifetime, delta)
 	}
@@ -158,12 +171,12 @@ func (f *shareForm) askName(command *cobra.Command) error {
 	return nil
 }
 
-func shareWithOptions(command *cobra.Command, target string) error {
+func shareWithOptions(command *cobra.Command, target string, defaults policy.DefaultAccess) error {
 	parsed, err := parsePreviewTarget(target)
 	if err != nil {
 		return err
 	}
-	form := &shareForm{options: shareOptions{target: target, access: "private"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	form := &shareForm{options: shareOptions{target: target}, defaults: defaults, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
 	if err := form.ask(command, "Share "+targetLabel(parsed)); err != nil {
 		return err
 	}
@@ -175,7 +188,7 @@ func linkMenu(command *cobra.Command, link shareLink) error {
 	for {
 		selection, err := homeDependenciesOf(command.Context()).menu(selector.Options{
 			Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: firstNonEmpty(link.url, link.name),
-			Subtitle: facts(accessLabel(link.access)+" can open it", link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
+			Subtitle: facts(link.who()+" can open it", link.name, link.target, link.lifetime(), link.stateLabel()), Items: linkItems(link),
 		})
 		if err != nil {
 			return err

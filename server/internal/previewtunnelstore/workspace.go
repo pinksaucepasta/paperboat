@@ -31,6 +31,13 @@ func RequireWorkspacePublisherEntitlementTx(ctx context.Context, tx *db.Tx, team
 	return nil
 }
 
+// DefaultPreviewAccessV1 is who can open a new preview that names no access mode: the selected workspace's policy.
+func (s *Store) DefaultPreviewAccessV1(ctx context.Context, account string) (string, error) {
+	ws, _ := workspace.FromContext(ctx)
+	access, err := teams.DefaultAccess(ctx, s.db, teams.Workspace{TeamID: ws.TeamID, Owner: account})
+	return access.Previews, err
+}
+
 func nullableText(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: value != ""}
 }

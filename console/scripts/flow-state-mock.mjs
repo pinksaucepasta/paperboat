@@ -84,7 +84,7 @@ function opFor(method, path) {
 
 const ME = { id: "acct-flow", email: "flow@example.test", display_name: "Flow", status: "active", role: "owner", workos_subject: "sub-flow" }
 const WS = [
-  { id: "personal", name: "Personal", kind: "personal", role: "owner" },
+  { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
   { id: "t-flow", name: "Flow Team", kind: "team", role: "owner" },
 ]
 const cap = { configured: true, observed: true }
