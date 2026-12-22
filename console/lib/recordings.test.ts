@@ -122,7 +122,7 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
-    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [{ account_id: "usr_1" }] } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
@@ -134,7 +134,7 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
 
 test("a team where nobody may replay says so, not that ENV is missing", async () => {
   const realFetch = globalThis.fetch
-  globalThis.fetch = (async () => Response.json({ data: { viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () => Response.json({ data: { key: null, viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
   try {
     await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
   } finally {
