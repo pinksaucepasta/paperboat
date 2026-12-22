@@ -70,7 +70,10 @@ func (e *e2eCore) assertUDP(phase string) {
 // udpEcho is one client: a socket of its own that wants each packet back unchanged. A lost packet is sent again twice,
 // as UDP programs do.
 func (e *e2eCore) udpEcho(sizes ...int) error {
-	conn, err := net.Dial("udp", net.JoinHostPort(e.gateway, strconv.Itoa(e.udpPort)))
+	// From loopback: the edge drops packets from its host's own network addresses, a forged one could make two tunnels
+	// answer each other forever.
+	dialer := net.Dialer{LocalAddr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}}
+	conn, err := dialer.Dial("udp", net.JoinHostPort(e.gateway, strconv.Itoa(e.udpPort)))
 	if err != nil {
 		return err
 	}
