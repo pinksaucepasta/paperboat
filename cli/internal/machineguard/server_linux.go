@@ -102,6 +102,7 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	}
 	script.WriteString(rules)
 	nftApplied.Store(nil)
+	nftVerified.Store(nil)
 	command := exec.CommandContext(ctx, "nft", "-f", "-")
 	command.Stdin = strings.NewReader(script.String())
 	if output, err := command.CombinedOutput(); err != nil {
@@ -115,22 +116,37 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	return nil
 }
 
-// nftApplied is the owned table as nft listed it after the last apply; nil when none succeeded.
-var nftApplied atomic.Pointer[[]byte]
+// nftApplied is the owned table as nft listed it after the last apply; nil when none succeeded. nftVerified is the kernel's
+// change counter read before the comparison that last found the table intact; nil when none did since the apply.
+var (
+	nftApplied  atomic.Pointer[[]byte]
+	nftVerified atomic.Pointer[uint32]
+)
 
 // protectionIntact reports whether the owned table is still the one the last apply installed: `nft flush ruleset`
 // (the first line of Debian's /etc/nftables.conf, so `systemctl restart nftables`) deletes it, and any change to it
-// lists differently. One read, no reload.
+// lists differently. One read, no reload. While the kernel's change counter stands where the last comparison found the
+// table intact, nothing can have changed it, so nft is not started: this runs every policyCheckInterval on an idle machine.
 func protectionIntact(ctx context.Context, _ Config, _ []*guardedLease) (bool, error) {
 	applied := nftApplied.Load()
 	if applied == nil {
 		return false, nil
 	}
+	// Read before the listing: a change made meanwhile has a later number and is compared at the next check.
+	generation, generationErr := nftGeneration()
+	if verified := nftVerified.Load(); generationErr == nil && verified != nil && *verified == generation {
+		return true, nil
+	}
+	nftVerified.Store(nil)
 	current, err := exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Output()
 	if err != nil {
 		return false, fmt.Errorf("read protected listener rules: %w", err)
 	}
-	return bytes.Equal(current, *applied), nil
+	intact := bytes.Equal(current, *applied)
+	if intact && generationErr == nil {
+		nftVerified.Store(&generation)
+	}
+	return intact, nil
 }
 
 // protectionRules is the owned nft table for the leases. A gateway port moved to a high port (a web server holds

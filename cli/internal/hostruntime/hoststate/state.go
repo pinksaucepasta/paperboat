@@ -7,9 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"regexp"
 
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -19,7 +19,7 @@ const (
 var (
 	ErrInvalidState       = errors.New("invalid host state")
 	ErrCredentialMaterial = errors.New("reusable credential material is forbidden in host state")
-	idPattern             = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	idPattern             = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 
 type ConfigSnapshot struct {

@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // maximumNetstatBytes bounds what is read from netstat, which prints every TCP socket; only LISTEN lines are kept,
@@ -280,8 +280,8 @@ func parseProcesses(data []byte) map[int]processInfo {
 // The columns after LISTEN (tcp) or the foreign address *.* (udp, which has no state): "rxbytes txbytes rhiwat shiwat process:pid ..." (the name may hold spaces), or on
 // earlier releases "rhiwat shiwat pid epid ...".
 var (
-	netstatNamedPID = regexp.MustCompile(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+\d+\s+\d+\s+\S.*?:(\d+)\s`)
-	netstatPID      = regexp.MustCompile(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+(\d+)\s+\d+\s`)
+	netstatNamedPID = lazyre.New(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+\d+\s+\d+\s+\S.*?:(\d+)\s`)
+	netstatPID      = lazyre.New(`(?:LISTEN|\s\*\.\*)\s+\d+\s+\d+\s+(\d+)\s+\d+\s`)
 )
 
 // parseNetstat lists the wildcard or loopback listeners in `netstat -anv -p tcp` and `-p udp` output (tcp46 listens on both

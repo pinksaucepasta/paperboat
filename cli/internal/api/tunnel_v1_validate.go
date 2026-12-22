@@ -11,10 +11,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
-var tunnelTLSPin = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var tunnelTLSPin = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
 func tunnelPath(parts ...string) (string, error) {
 	path := "/v1"
@@ -40,9 +41,9 @@ func containsTunnelControl(value string) bool {
 	return false
 }
 
-var tunnelNamePatternV1 = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
+var tunnelNamePatternV1 = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
-var tunnelRouteNamePatternV1 = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$`)
+var tunnelRouteNamePatternV1 = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$`)
 
 func validTunnelID(v string) bool {
 	return len(v) >= 3 && len(v) <= 128 && validTunnelToken(v)

@@ -6,9 +6,10 @@ package ownedpaths
 import (
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Tree maps the name patterns (path.Match, lower case) of a directory's owned entries to what they hold. A nil Tree is
@@ -123,11 +124,11 @@ func union(trees ...Tree) Tree {
 
 // The names every writer derives from its file: locks, quarantined copies and the temporary files of atomic writes
 // (renameio: "."+name+digits).
-var derived = regexp.MustCompile(`(\.lock\.d\.stale-[0-9]+-[0-9]+|\.lock\.d|\.lock|\.corrupt|\.tmp|\.new)$`)
-var temporary = regexp.MustCompile(`^\.(.+?)[0-9]+$`)
+var derived = lazyre.New(`(\.lock\.d\.stale-[0-9]+-[0-9]+|\.lock\.d|\.lock|\.corrupt|\.tmp|\.new)$`)
+var temporary = lazyre.New(`^\.(.+?)[0-9]+$`)
 
 // windowsTemporary is atomicfile's temporary file on Windows.
-var windowsTemporary = regexp.MustCompile(`^\.paperboat-[0-9a-f]{32}$`)
+var windowsTemporary = lazyre.New(`^\.paperboat-[0-9a-f]{32}$`)
 
 // Child reports whether name is owned in a directory holding tree, and what it holds in turn.
 func (tree Tree) Child(name string) (Tree, bool) {

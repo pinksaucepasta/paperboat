@@ -3,9 +3,9 @@ package api
 import (
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -65,7 +65,7 @@ func apiErrorMessage(code string, status int) string {
 
 // apiErrorMessageFor is apiErrorMessage plus the one server-provided detail a recovery message
 // may carry: the plan limit and the console Billing page for the plan-limit refusals.
-var updateFloorVersion = regexp.MustCompile(`^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,6}$`)
+var updateFloorVersion = lazyre.New(`^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,6}$`)
 
 func apiErrorMessageFor(code string, status int, details map[string]any) string {
 	if message, ok := recipeErrorMessage(code, details); ok {
