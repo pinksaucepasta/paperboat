@@ -1,12 +1,11 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import type { Machine } from "@/lib/api"
 import { useMachineHostnames } from "@/lib/machine-domains"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DeviceIcon } from "@/components/device-icon"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { DeviceTypePicker } from "@/components/device-type-picker"
 import { useMachineEdit } from "@/components/machine-edit"
 import { MachineDot } from "@/components/machine-status"
@@ -20,7 +19,7 @@ import { useShellState } from "@/lib/use-shell-state"
  * itself (same type, a faint underline), with Enter to save and Escape to cancel.
  */
 export function MachineTitle({ machine }: { machine: Machine }) {
-  const [editing, setEditing] = useShellState("machine-identity.tsx:editing", false)
+  const [editing, setEditing] = useShellState<boolean>("machine-identity.tsx:editing")
   if (editing) return <TitleEditor machine={machine} onDone={() => setEditing(false)} />
   return (
     <div className="group/title flex min-w-0 flex-col gap-1">
@@ -29,23 +28,12 @@ export function MachineTitle({ machine }: { machine: Machine }) {
         <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{machine.alias}</h1>
         <MachineDot machine={machine} className="ml-1.5" />
         {machine.can_manage && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Edit name"
-            onClick={() => setEditing(true)}
-            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          >
-            <PencilSimpleIcon className="size-4" />
-          </Button>
+          <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />
         )}
       </div>
     </div>
   )
 }
-
-const inPlace =
-  "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
 
 function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void }) {
   const edit = useMachineEdit(machine, onDone)
@@ -75,29 +63,11 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           onChange={(event) => edit.setName(event.target.value)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
-          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />
-        <Button
-          type="submit"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Save"
-          disabled={Boolean(edit.problem) || edit.save.isPending}
-        >
-          {edit.save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Cancel"
-          onClick={onDone}
-          disabled={edit.save.isPending}
-        >
-          <XIcon className="size-4" />
-        </Button>
+        <InPlaceButtons pending={edit.save.isPending} invalid={Boolean(edit.problem)} onCancel={onDone} />
       </div>
       {(edit.problem || edit.save.isError || nameChanged) && (
         <p className={edit.problem || edit.save.isError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>

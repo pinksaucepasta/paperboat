@@ -81,9 +81,6 @@ export function MachineOverview() {
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
           </Detail>
-          <Detail label="Identity key" mono copy={machine.public_identity_key}>
-            {machine.public_identity_key}
-          </Detail>
         </dl>
       </Section>
       <Network />
@@ -99,7 +96,7 @@ function OverviewSkeleton() {
       <Section title="Details">
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {detailLabels.map((label) => (
-            <Detail key={label} label={label}>
+            <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
               <Skeleton className="h-4 w-32 max-w-full" />
             </Detail>
           ))}
@@ -129,7 +126,6 @@ const detailLabels = [
   "Added",
   "Last seen",
   "Machine ID",
-  "Identity key",
 ]
 
 /**
