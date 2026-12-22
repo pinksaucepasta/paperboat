@@ -8,6 +8,7 @@ import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/terminal/terminal_prefs.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
 import 'fake_core.dart';
@@ -40,16 +41,16 @@ Future<List<String>> screensFlow(
     addTearDown(() => debugDisableShadows = true);
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTouch;
+    final store = MemorySettingsStore({
+      'themeMode': mode,
+      'dynamicColor': wallpaper ? 'on' : 'off',
+      'vpnExplained': 'yes',
+      ...stored,
+    });
     final models = AppModels(
       core: core,
-      settings: await Settings.load(
-        MemorySettingsStore({
-          'themeMode': mode,
-          'dynamicColor': wallpaper ? 'on' : 'off',
-          'vpnExplained': 'yes',
-          ...stored,
-        }),
-      ),
+      settings: await Settings.load(store),
+      terminalPrefs: await TerminalPrefs.load(store),
       serverUrl: 'https://server.example.test',
       terminalView: _blankTerminal,
     );
