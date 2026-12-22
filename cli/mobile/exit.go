@@ -4,6 +4,8 @@ package mobile
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -208,6 +211,17 @@ func (g *gateway) exitTakes(name string) (takes, carried bool) {
 	return g.routes().ExitRoutes(name), nativeprivate.HostName(name)
 }
 
+// exitFailed reads the machines again when the exit node itself did not carry a connection, at most once per
+// inventoryRefresh: with the app in the background nothing else tells that it went offline or came back.
+func (v *vpnStack) exitFailed(err error) {
+	if errors.Is(err, lanroute.ErrNotAnswering) || !v.dns.refreshDue() { // the site's fault, through a working exit node
+		return
+	}
+	ctx, cancel := context.WithTimeout(v.ctx, listingWait)
+	defer cancel()
+	_ = v.listing.refresh(ctx) // the next failed connection asks again
+}
+
 // acceptExit carries a connection to a public address through the exit node. As for a machine's port, it is opened
 // before the app's handshake completes, so a refusal reaches the app at once.
 func (v *vpnStack) acceptExit(r *tcp.ForwarderRequest, dst netip.Addr, port uint16) {
@@ -226,6 +240,7 @@ func (v *vpnStack) acceptExit(r *tcp.ForwarderRequest, dst netip.Addr, port uint
 	if err != nil {
 		release()
 		r.Complete(true)
+		v.exitFailed(err)
 		return
 	}
 	var wq waiter.Queue

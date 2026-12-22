@@ -78,6 +78,42 @@ class NoticesTest {
         assertNull(shadowOf(manager).getNotification(Notices.ID_ACCOUNT))
     }
 
+    /** As the menu bar app: once per loss, for a node seen working, and gone when it is back or left. */
+    @Test
+    fun theExitNodeInUseGoingAwayIsToldOncePerLoss() {
+        fun vpn(state: String?, id: String = "m1") {
+            val exit = if (state == null) "" else ""","exit":{"id":"$id","alias":"homelab","state":"$state"}"""
+            Notices.onEvent(context, JSONObject("""{"type":"vpn","state":"on"$exit}"""))
+        }
+        fun notice(): Notification? = shadowOf(manager).getNotification(Notices.ID_EXIT)
+        VpnStatus.lockdown = true // the VPN is on: nothing to say of it
+        vpn("offline")
+        assertNull("offline from the start", notice())
+        vpn("active")
+        vpn("offline")
+        val n = notice()!!
+        assertEquals(Notices.HEALTH, n.channelId)
+        assertEquals("Internet traffic is blocked", title(n))
+        assertEquals("Exit node homelab is offline.", text(n))
+        assertEquals("Stop using it", n.actions.single().title.toString())
+        manager.cancel(Notices.ID_EXIT) // swiped away
+        vpn("offline")
+        vpn("not_allowed")
+        assertNull("told again for the same loss", notice())
+        vpn("active")
+        vpn("offline")
+        assertNotNull("lost again", notice())
+        vpn("active")
+        assertNull("back", notice())
+        vpn("offline", id = "m2")
+        assertNull("another one chosen while offline", notice())
+        vpn("active")
+        vpn("not_allowed")
+        assertNotNull(notice())
+        vpn(null)
+        assertNull("no exit node any more", notice())
+    }
+
     @Test
     fun aRevokedSignInRemovesTheVpnOffNotificationWhoseConnectCannotWork() {
         manager.notify(VpnNotification.ID, VpnNotification.buildOff(context))

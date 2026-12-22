@@ -5,6 +5,10 @@
     <string name="vpn_starting_title">Paperboat VPN is turning on</string>
     <string name="vpn_workspace_status">%1$s · %2$s</string>
     <string name="vpn_disconnect">Disconnect</string>
+    <string name="vpn_blocked_title">Internet traffic is blocked</string>
+    <string name="vpn_exit_offline">Exit node %1$s is offline.</string>
+    <string name="vpn_exit_not_allowed">You can’t use exit node %1$s any more.</string>
+    <string name="vpn_exit_stop">Stop using it</string>
     <string name="vpn_off_title">Paperboat VPN is off</string>
     <string name="vpn_connect">Connect</string>
     <string name="signing_in_title">Signing in to Paperboat</string>
@@ -24,7 +28,7 @@
     <string name="account_channel">Account</string>
     <string name="account_channel_about">This phone was signed out and the VPN cannot be on until you sign in.</string>
     <string name="health_channel">VPN problems</string>
-    <string name="health_channel_about">The VPN could not start or stopped on its own.</string>
+    <string name="health_channel_about">The VPN could not start, stopped on its own, or its exit node went offline.</string>
     <string name="notice_signed_out_title">Paperboat is signed out</string>
     <string name="notice_signed_out_text">This phone was signed out. Sign in again to turn the VPN back on.</string>
     <string name="notice_signed_in_title">Signed in to Paperboat</string>

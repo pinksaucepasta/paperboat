@@ -109,6 +109,18 @@ class PaperboatVpnServiceTest {
         assertNull(manager.getNotification(VpnNotification.ID))
     }
 
+    /** "Stop using it" on a notice that outlived the VPN: nothing is turned on for it, and the service goes again. */
+    @Test
+    fun stoppingTheExitNodeWithTheVpnOffDoesNotStartIt() {
+        val controller = Robolectric.buildService(PaperboatVpnService::class.java, PaperboatVpnService.stopExitIntent(context)).create()
+        controller.startCommand(0, 1)
+        val deadline = System.currentTimeMillis() + 2_000
+        while (!shadowOf(controller.get()).isStoppedBySelf && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+        assertEquals("off", VpnStatus.phase)
+        assertNull(shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(VpnNotification.ID))
+    }
+
     /** Always-on VPN starts the service with Android's VpnService action, here before the app ever signed in. */
     @Test
     fun anAlwaysOnStartWhileSignedOutSaysWhyInsteadOfVanishing() {
