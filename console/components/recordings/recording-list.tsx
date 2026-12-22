@@ -213,13 +213,13 @@ function Row({
               {/* What the hidden columns would say, on a phone. */}
               {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
               <span className="lg:hidden">{person}</span>
+              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
               {detail.length > 0 && (
                 <>
                   <span className="lg:hidden"> · </span>
                   {detail.join(" · ")}
                 </>
               )}
-              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
             </span>
           </div>
           {live && (

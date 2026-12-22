@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
+import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
@@ -17,6 +17,7 @@ import { PageTabs } from "@/components/page-tabs"
 import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -72,14 +73,23 @@ export function MachineShell({ machineId, children }: { machineId: string; child
       <>
         {header}
         {gone || !isError ? (
-          <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
-            {gone && error.status === 410
-              ? "This machine was removed."
-              : "This machine doesn’t exist or isn’t shared with you."}
-            <Button variant="outline" size="sm" render={<Link href="/" />}>
-              All machines
-            </Button>
-          </div>
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <LaptopIcon />
+              </EmptyMedia>
+              <EmptyTitle>
+                {gone && error.status === 410
+                  ? "This machine was removed"
+                  : "This machine doesn’t exist or isn’t shared with you"}
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/" />}>
+                All machines
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : (
           <LoadError what="this machine" error={error} retry={() => refetch()} className="py-24" />
         )}

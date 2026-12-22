@@ -53,7 +53,10 @@ export function Navigation({ pathname }: { pathname: string | null }) {
   const { setOpenMobile } = useSidebar()
   const isActive = (href: string) =>
     pathname !== null &&
-    (href === "/" ? pathname === "/" || pathname.startsWith("/machines/") : pathname.startsWith(href))
+    (href === "/"
+      ? pathname === "/" || pathname.startsWith("/machines/")
+      : // Recordings are a view of Terminals.
+        pathname.startsWith(href) || (href === "/terminals" && pathname.startsWith("/recordings/")))
 
   const item = ({ href, title, icon: Icon }: Section) => (
     <SidebarMenuItem key={href}>

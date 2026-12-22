@@ -74,13 +74,13 @@ log(/recovery code|Forgot password/i.test(env) || /Choose an environment passwor
 
 // A list that could not load keeps its message while it is tried again: no placeholders, no headers above nothing.
 let hold = 0
-await page.route(/\/api\/v1\/terminal-sessions/, async (route) => {
+await page.route(/\/api\/v1\/.*recordings/, async (route) => {
   await new Promise((resolve) => setTimeout(resolve, hold))
   await route.fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } })
 })
 await open("/terminals")
-await page.getByRole("tab", { name: /^Closed/ }).or(page.getByRole("button", { name: /^Closed/ })).first().click()
-const failure = page.getByText("Couldn’t load terminals.")
+await recordings.first().click()
+const failure = page.getByText("Couldn’t load recordings.")
 await failure.waitFor({ timeout: 30000 }).catch(() => {})
 log((await failure.count()) === 1, "a list that fails to load says so")
 log((await page.locator("main table").count()) === 0, "and shows no table headers above it")

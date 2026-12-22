@@ -78,7 +78,8 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
         {selected ? (
           <>
             <span className="max-w-48 min-w-0 truncate-x text-foreground trim-cap">{selected.alias}</span>
-            <StatusDot online={selected.online} />
+            {/* On a phone the name needs the room, and the page says whether it is online. */}
+            <StatusDot online={selected.online} className="max-sm:hidden" />
           </>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.

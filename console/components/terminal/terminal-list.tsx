@@ -191,7 +191,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       {tabBar}
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
         <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search terminals" }}>
-          <NewTerminalButton machine={machine} />
+          {/* A machine's page has it in its header. */}
+          {!tabMachine && <NewTerminalButton machine={machine} />}
         </ListToolbar>
         <div>
           {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
