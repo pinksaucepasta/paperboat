@@ -219,7 +219,12 @@ against
 age
 age_s
 agent
+agent-skill
 agent_refused
+agent_skill
+agents
+agentskill
+ai
 ai_agent
 alert
 algorithm
@@ -7161,6 +7166,7 @@ sink
 site_url
 size
 size_bytes
+skill
 skip
 skipped
 skipped_currency
@@ -7443,6 +7449,7 @@ stream_unavailable
 stream_unsupported
 stream_url
 stream_write
+streamable_http
 streamauth
 streaming
 streams
