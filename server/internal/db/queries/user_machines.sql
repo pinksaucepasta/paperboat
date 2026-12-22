@@ -1182,8 +1182,8 @@ WHERE m.id=sqlc.arg(user_machine_id) AND m.deleted_at IS NULL
 FOR UPDATE;
 
 -- name: CreateUserMachineTerminalSession :execrows
-INSERT INTO user_machine_terminal_sessions (id,user_machine_id,owner_account,owner_team_id,name,idempotency_key,launch_cwd)
-VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(owner_account),sqlc.narg(owner_team_id),sqlc.arg(name),sqlc.arg(idempotency_key),sqlc.arg(launch_cwd))
+INSERT INTO user_machine_terminal_sessions (id,user_machine_id,owner_account,owner_team_id,name,idempotency_key)
+VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(owner_account),sqlc.narg(owner_team_id),sqlc.arg(name),sqlc.arg(idempotency_key))
 ON CONFLICT DO NOTHING;
 
 -- name: RenameUserMachineTerminalSession :execrows
@@ -1210,14 +1210,14 @@ WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
 
 -- name: DeleteUserMachineTerminalSession :execrows
 UPDATE user_machine_terminal_sessions
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=version+1,updated_at=now()
 WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
   AND deleted_at IS NULL AND NOT is_default;
 
 -- name: DeleteUserMachineTerminalSessionInWorkspace :execrows
 UPDATE user_machine_terminal_sessions
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=version+1,updated_at=now()
 WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
   AND owner_team_id IS NOT DISTINCT FROM sqlc.narg(workspace_team_id)::text
@@ -1236,7 +1236,7 @@ WITH expired AS (
   FOR UPDATE SKIP LOCKED
 ), updated AS (
 UPDATE user_machine_terminal_sessions AS session
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=session.version+1,updated_at=now()
 FROM expired
 WHERE session.id=expired.id AND session.deleted_at IS NULL
@@ -1249,6 +1249,12 @@ SELECT id,user_machine_id FROM updated;
 INSERT INTO user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation)
 VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(terminal_session_id),sqlc.arg(operation))
 ON CONFLICT (terminal_session_id,operation) WHERE state='pending' DO NOTHING;
+
+-- name: DelayUserMachineTerminalSessionCreate :exec
+-- The client that made the session starts its shell itself, in a folder only it and the machine know; the server's own
+-- start waits so that it cannot come first, and does it after all when the client never attached.
+UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',updated_at=now()
+WHERE terminal_session_id=sqlc.arg(terminal_session_id) AND operation='create' AND state='pending';
 
 -- name: UserMachineTerminalSessionOperationPending :one
 SELECT EXISTS (

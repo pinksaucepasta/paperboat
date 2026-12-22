@@ -25,7 +25,7 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	}
 
 	own := "tc_own_" + f.suffix
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,'own','/workspace','open','running')`, own, f.machine, f.account)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,'own','open','running')`, own, f.machine, f.account)
 	connect := func(want string) {
 		t.Helper()
 		descriptor, err := f.service.ConnectTerminalSession(ctx, f.account, source, f.machine, session, own)
@@ -46,7 +46,7 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 
 	// A teammate's terminal, shared with the whole team.
 	mate, shared := addTeammate(t, f), "tc_shared_"+f.suffix
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,$4,'shared','/workspace','open','running')`, shared, f.machine, mate, f.teamOne)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state) VALUES($1,$2,$3,$4,'shared','open','running')`, shared, f.machine, mate, f.teamOne)
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE resource_id=$1`, shared)
 	})

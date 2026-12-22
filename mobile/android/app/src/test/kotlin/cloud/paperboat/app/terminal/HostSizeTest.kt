@@ -103,4 +103,33 @@ class HostSizeTest {
     assertFalse(grid.hosted)
     assertEquals(47 to 30, grid.cols to grid.rows)
   }
+
+  @Test
+  fun theAnswersToThisViewsOwnEarlierSizesAreNotAnotherWindow() {
+    var now = 0L
+    val grid = TerminalGrid { now }
+    grid.view(47, 30)
+    assertTrue(grid.send())
+    grid.host(47, 30)
+    grid.view(47, 13)
+    assertTrue(grid.send())
+    assertFalse(grid.send()) // once per size
+    grid.view(47, 30) // the keyboard closes before the host answered 13 rows
+    grid.host(47, 13)
+    assertFalse(grid.hosted)
+    assertEquals(47 to 30, grid.cols to grid.rows)
+    assertTrue(grid.send())
+    grid.host(47, 30)
+    grid.host(47, 13) // ConPTY prints the size it had once more
+    assertFalse(grid.hosted)
+    assertEquals(47 to 30, grid.cols to grid.rows)
+    // Another window's size is still another window's, and so is an old one of this view after a while.
+    grid.host(162, 42)
+    assertTrue(grid.hosted)
+    grid.host(47, 30)
+    assertFalse(grid.hosted)
+    now = 60_000
+    grid.host(47, 13)
+    assertTrue(grid.hosted)
+  }
 }

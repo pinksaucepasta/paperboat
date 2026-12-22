@@ -311,10 +311,9 @@ credential reports disconnected and requires reconnecting GitHub.
 
 Machine terminal descriptors support authenticated CLI access to the same enrolled
 source and target machine. Create-and-connect accepts
-`create_session: {name, idempotency_key, cwd?}`; an explicit launch directory requires
-an owned source matching the target and a canonical absolute target-platform path
-of at most 1024 UTF-8 bytes. Omission uses the enrolled root. Idempotent replay never
-changes the original session or directory, and launch failure never falls back.
+`create_session: {name, idempotency_key, client_starts?}`; with `client_starts` the client starts
+the shell itself in a folder it tells only the machine. Otherwise the machine uses its workspace
+root. Launch failure never falls back.
 
 Every enrolled machine can initiate authorized access and serve its enabled capabilities.
 

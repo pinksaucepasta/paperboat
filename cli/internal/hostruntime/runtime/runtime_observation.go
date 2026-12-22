@@ -330,6 +330,7 @@ type runtimeObservationSender struct {
 	machineServicesScan                                 []machineservices.Service
 	machineServicesScanErr                              error
 	machineServicesScanAt                               time.Time
+	machineServicesAbsent                               portAbsences // guarded by machineServicesMu
 	machineServicesFaultMu                              sync.Mutex
 	machineServicesFaults                               [2]errorreport.Fault
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
@@ -659,35 +660,27 @@ type lazyRuntimeObservation struct {
 }
 
 type terminalStateObservation struct {
-	ID           string                `json:"id"`
-	State        session.State         `json:"state"`
-	Generation   uint64                `json:"generation"` // the server ends a share whose process restarted
-	Participants []session.Participant `json:"participants,omitempty"`
+	ID         string        `json:"id"`
+	State      session.State `json:"state"`
+	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
 }
 
 const (
-	// maxReportedParticipants and maxReportedParticipantsTotal are the server's bounds on one session's and one
-	// report's attachments (usermachines/terminal_state.go).
-	maxReportedParticipants      = 32
-	maxReportedParticipantsTotal = 1024
 	// maxTerminalSessionOrders bounds one answer: the server orders only sessions the report listed.
 	maxTerminalSessionOrders = 1024
 	// maxParallelTerminalOrders bounds the sessions closed at once (each may wait for its shell to end).
 	maxParallelTerminalOrders = 8
 )
 
-// terminalStates is each session's lifecycle state, process generation and live attachments; a change (create, exit,
-// close, restart, attach, detach) is sent at the next state poll.
+// terminalStates is each session's lifecycle state and process generation; a change (create, exit, close, restart) is
+// sent at the next state poll. Who is attached stays on the machine (shared/terminaldetails).
 func (s *runtimeObservationSender) terminalStates() []terminalStateObservation {
 	if s.terminals == nil {
 		return nil
 	}
-	out, total := []terminalStateObservation{}, 0
+	out := []terminalStateObservation{}
 	for _, snapshot := range s.terminals.List() {
-		// shortcut: attachments past the bounds go unreported; a host with that many viewers would need paging.
-		attached := snapshot.Participants[:min(len(snapshot.Participants), maxReportedParticipants, maxReportedParticipantsTotal-total)]
-		total += len(attached)
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, Participants: attached})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation})
 	}
 	return out
 }

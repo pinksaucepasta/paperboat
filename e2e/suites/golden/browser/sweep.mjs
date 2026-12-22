@@ -35,7 +35,9 @@ export const NOT_SWEPT = {
   "/network/regions/[region]": "needs a region of the account's own",
   "/previews/[id]": "needs a preview, which a first session does not have",
   "/previews/[id]/inspect": "needs a preview",
+  "/tunnels/[id]/inspect": "needs a tunnel",
   "/tunnels/[id]": "needs a tunnel",
+  "/tunnels/[id]/inspect": "needs a tunnel",
   "/recordings/[id]": "needs a recording",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
@@ -61,17 +63,17 @@ export const POLLS = [
   poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
   poll("team-invitations", 30, "lib/requests.ts", "all"),
   poll("teams/:id", 30, "lib/requests.ts", "all"),
-  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
   poll("machines", 30, "lib/api.ts", machineTabs), // names only: a machine's own page reads that machine
   poll("machines", 3, "lib/machine-list.ts", ["/"]),
   poll("machines", 30, "components/machine-table.tsx", ["/"]), // the count of the tab not shown
   poll("machines/summary", 15, "lib/api.ts", ["/"]),
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
-  poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
+  poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
   poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
   poll("tunnels", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
-  poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]"]),
+  poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]", "/tunnels/[id]/inspect"]),
   poll("tunnels/:id/status", 10, "lib/tunnels.ts", ["/tunnels/[id]"], 2),
   poll("tunnels/:id/domains", 15, "lib/tunnels.ts", ["/tunnels/[id]"]),
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the create dialog, until it is connected
@@ -98,7 +100,7 @@ export const POLLS = [
   poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
-  poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect"]),
+  poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect", "/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request
 export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts"]

@@ -118,6 +118,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final m = _m;
     final canTerminal = m.terminalReady;
+    final serviceCount = m.lanServices.length + m.udpAddresses.length;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -147,10 +148,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
           tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: 'Terminals${_n(canTerminal ? _terminals : null)}'),
-            Tab(
-              text:
-                  'Services${_n(m.lanServices.isEmpty ? null : m.lanServices.length)}',
-            ),
+            Tab(text: 'Services${_n(serviceCount == 0 ? null : serviceCount)}'),
             Tab(text: 'Previews${_n(_previews)}'),
             Tab(text: 'Tunnels${_n(_tunnels)}'),
             const Tab(text: 'Files'),

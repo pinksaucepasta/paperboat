@@ -9,9 +9,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"golang.org/x/sync/singleflight"
 )
 
 type HealthSource interface{ Snapshot() health.Snapshot }
@@ -57,6 +61,12 @@ type DispatcherConfig struct {
 	SSH                *managedssh.Host
 	Capabilities       CapabilityGate
 	Inspector          BrowserInspector
+	// InboxPath is the machine's Inbox folder, read by the console's machine channel; nil: no Inbox.
+	InboxPath func() (string, error)
+	// Grants verifies the signed grant inside a machine channel's terminal details request, as a native stream's credential is.
+	Grants AuthorizerFactory
+	// OpenFileLists opens sealed file lists with this machine's key, leaving out those it cannot; nil: no Inbox.
+	OpenFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
 }
 
 type Dispatcher struct {
@@ -64,6 +74,7 @@ type Dispatcher struct {
 	config                DispatcherConfig
 	browserTransferCreate chan struct{}
 	ssh                   sshStreamRegistry
+	snapshots             singleflight.Group // terminal details being read, by session
 	// browserScreens maps a live browser attachment to its stream's checkpoint requests ("screen").
 	browserScreens sync.Map
 }
@@ -80,7 +91,7 @@ func NewDispatcher(config DispatcherConfig) (*Dispatcher, error) {
 
 func (d *Dispatcher) Capabilities() []string {
 	capabilities := []string{"health.v1"}
-	capabilities = append(capabilities, "terminal.v1")
+	capabilities = append(capabilities, "terminal.v1", machinechannel.Capability, terminaldetails.Capability)
 	if d.config.FileTransfers != nil {
 		capabilities = append(capabilities, "file-transfer.v1")
 	}
@@ -149,7 +160,11 @@ func (d *Dispatcher) handle(ctx context.Context, authorization Authorization, ca
 	case "file-transfer.v1":
 		return d.browserFileTransfer(ctx, authorization, payload)
 	case "terminal.v1":
-		return d.terminal(ctx, authorization, payload)
+		outcome := d.terminal(ctx, authorization, payload)
+		if authorization.ControlPlane {
+			outcome = lifecycleOnly(outcome)
+		}
+		return outcome
 	case "health.v1":
 		return result(d.config.Health.Snapshot())
 	case "config.compare.v1":
@@ -164,6 +179,10 @@ func (d *Dispatcher) handle(ctx context.Context, authorization Authorization, ca
 		return d.browserInspector(ctx, authorization, payload)
 	case recording.Capability:
 		return d.recordingRead(authorization, payload)
+	case machinechannel.Capability:
+		return d.machineChannel(ctx, authorization, payload)
+	case terminaldetails.Capability:
+		return d.nativeTerminalDetails(ctx, authorization, payload)
 	default:
 		return failure("capability_required")
 	}
@@ -662,6 +681,9 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 	if participantBound && request.SessionID == "" {
 		request.SessionID = authorization.SessionID
 	}
+	if authorization.ControlPlane && !slices.Contains(controlPlaneActions, request.Action) {
+		return failure("not_found_or_forbidden")
+	}
 	switch request.Action {
 	case "list":
 		if authorization.SessionID != "" {
@@ -679,8 +701,6 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 	case "get", "snapshot":
 		value, err := d.config.Sessions.SnapshotAtGeneration(request.SessionID, authorization.TerminalGeneration)
 		return domainResult(value, err)
-	case "snapshots":
-		return d.terminalSnapshots(ctx, authorization, request.SessionIDs)
 	case "cursor":
 		value, err := d.config.Sessions.SnapshotAtGeneration(request.SessionID, authorization.TerminalGeneration)
 		if err != nil {

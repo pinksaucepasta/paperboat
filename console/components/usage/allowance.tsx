@@ -70,7 +70,7 @@ export function AllowanceLegend({ split }: { split: Split }) {
     )
   }
   return (
-    <div className="flex items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
       {kinds.map(({ key, label, dot }) => (
         <span key={key} className="flex items-center gap-1.5">
           <span className={cn("size-2 shrink-0 rounded-[2px]", dot)} />

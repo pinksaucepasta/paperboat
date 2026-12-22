@@ -43,6 +43,12 @@ region. A node that dies, is drained or retired leaves the set on the next tick;
 passed `verify-ingress`) joins it. The server never publishes an empty set: with no ready edge it logs
 `edge_wildcard_dns_empty` and leaves the old records. Nothing to remove by hand any more.
 
+The AAAA of an edge is the public IPv6 address it was claimed at (an edge without one has none). The leader checks that
+address alone every 15 s with the node's own credential on TCP 443: after three failures in a row it leaves both
+wildcards, with the error `managed_ingress_ipv6_withdrawn`; after five passes it returns
+(`managed_ingress_ipv6_published`). The A record stays, so visitors fall back to IPv4. An IPv4 path that breaks while
+the edge still reports is not withdrawn: the outside probes report it. UDP 443 over IPv6 is not checked.
+
 A node whose load (`load_percent` in the admin panel: the worst of its sustained CPU and its connections against its
 own limit) reaches `node_capacity.load_out_percent` (85) is left out of the names and comes back only
 below `node_capacity.load_in_percent` (70); a region always keeps its least loaded ready node, and a

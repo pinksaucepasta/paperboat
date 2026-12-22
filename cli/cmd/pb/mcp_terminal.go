@@ -186,12 +186,11 @@ func (t *mcpTerminals) leaveAll() {
 
 // mcpSession is an open terminal session as Paperboat lists it: the person's own, or one shared with them.
 type mcpSession struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	State   string `json:"state"`
-	Role    string `json:"role"`
-	Program string `json:"foreground_process"`
-	Target  struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Role   string `json:"role"`
+	Target struct {
 		Name      string `json:"name"`
 		MachineID string `json:"machine_id"`
 		Status    string `json:"status"`
@@ -419,8 +418,10 @@ func (s *mcpServer) reportTerminal(ctx context.Context, caller *mcpcatalog.Calle
 	case ended:
 		out["state"], out["exit_code"] = "closed", exit
 	default:
-		if sessions, err := mcpSessions(ctx, caller, url.Values{"q": {terminal.id}}); err == nil && len(sessions) == 1 && sessions[0].Program != "" {
-			out["running"] = sessions[0].Program
+		if caller.TerminalDetails != nil { // the machine knows; the server is not told
+			if shown := caller.TerminalDetails(ctx, []string{terminal.id})[terminal.id]; shown.ForegroundProcess != "" {
+				out["running"] = shown.ForegroundProcess
+			}
 		}
 	}
 	return out

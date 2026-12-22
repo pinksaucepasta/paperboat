@@ -135,7 +135,7 @@ func TestNativeTerminalDescriptorNeedsNoEdgePostgres(t *testing.T) {
 	}
 	// A session being deleted is part of the host's list; the rest of the report still counts.
 	other := "native_other_" + f.suffix
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'other','/workspace')`, other, f.machine, f.account)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'other')`, other, f.machine, f.account)
 	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: other, State: "deleted"}, {ID: created.ID, State: "exited"}}); err != nil {
 		t.Fatalf("a report listing a deleted session = %v", err)
 	}

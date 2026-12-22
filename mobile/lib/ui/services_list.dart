@@ -11,8 +11,8 @@ import '../widgets/states.dart';
 import '../widgets/tap_row.dart';
 import 'open_url.dart';
 
-/// What [machine] publishes from its network: hosts, and the hosts of published subnets, each with the address that
-/// works in every app while the VPN is on. A tap copies it.
+/// What [machine] publishes from its network (hosts, and the hosts of published subnets) and its own UDP ports, which no
+/// browser opens, each with the address that works in every app while the VPN is on. A tap copies it.
 class ServicesList extends StatelessWidget {
   const ServicesList({super.key, required this.machine});
 
@@ -21,7 +21,7 @@ class ServicesList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = machine.lanServices;
-    if (services.isEmpty) {
+    if (services.isEmpty && machine.udpAddresses.isEmpty) {
       return const EmptyState(
         icon: Icons.lan_outlined,
         title: 'Nothing published',
@@ -35,6 +35,14 @@ class ServicesList extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x2),
           child: Text('These addresses work in every app while the VPN is on.'),
         ),
+        if (machine.udpAddresses.isNotEmpty) const SectionHeader('UDP ports'),
+        for (final address in machine.udpAddresses)
+          TapRow(
+            onTap: () => copyText(context, address, 'address'),
+            child: Text(address, style: AppText.mono()),
+          ),
+        if (machine.udpAddresses.isNotEmpty && services.isNotEmpty)
+          const SectionHeader('On its network'),
         for (final s in services)
           if (s.subnet) ...[
             SectionHeader('${s.name} · ${s.target}'),

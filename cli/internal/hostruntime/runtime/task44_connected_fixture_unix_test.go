@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
 type task44RuntimeKeys struct {
@@ -297,6 +300,7 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 		}
 	}()
 	lastID := ""
+	lists := map[string]clienttransfer.ApprovedList{} // by request; an own-machine send has none
 	var viewer *attachment
 	for {
 		select {
@@ -336,6 +340,15 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 			if action.Action == "stop" {
 				write("result.json", map[string]any{"id": action.ID, "ok": true, "error_code": ""})
 				return
+			}
+			if action.Action == "seal" {
+				list, err := task44SealList(action.RequestID)
+				if err != nil {
+					t.Fatal("sealing the fixture file list failed")
+				}
+				lists[action.RequestID] = list
+				write("result.json", map[string]any{"id": action.ID, "ok": true, "error_code": "", "sealed_manifest": list.SealedManifest})
+				continue
 			}
 			if strings.HasPrefix(action.Action, "config_") {
 				code := ""
@@ -414,7 +427,7 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 				continue
 			}
 			if action.Action == "file" {
-				code := task44TransferFile(t, ctx, verifier, revocations, in.Issuer, in.EnvironmentID, in.MachineID, owner.AccountID, action.Token, action.BatchID, action.SourceMachineID, action.InitiatingUserID, action.RequestID, action.OwnMachine)
+				code := task44TransferFile(t, ctx, verifier, revocations, in.Issuer, in.EnvironmentID, in.MachineID, owner.AccountID, action.Token, action.BatchID, action.SourceMachineID, action.InitiatingUserID, action.RequestID, action.OwnMachine, lists[action.RequestID])
 				write("result.json", map[string]any{"id": action.ID, "ok": code == "", "error_code": code})
 				continue
 			}
@@ -479,10 +492,25 @@ func TestTask44ConnectedRuntime(t *testing.T) {
 	}
 }
 
+// task44SealList seals the list of the one fixture file as a sender does, under a key only this process keeps.
+func task44SealList(requestID string) (clienttransfer.ApprovedList, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return clienttransfer.ApprovedList{}, err
+	}
+	payload := []byte("task44-approved-file")
+	sealed, _, err := storedmanifest.SealManifest(requestID, []storedfiles.File{{Basename: "task44.txt", Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256(payload))}}, key)
+	if err != nil {
+		return clienttransfer.ApprovedList{}, err
+	}
+	manifestKey, err := storedmanifest.ManifestKey(key)
+	return clienttransfer.ApprovedList{SealedManifest: sealed, ManifestKey: manifestKey}, err
+}
+
 // The in-memory stream replaces only transport plumbing. Every HTTP operation
 // verifies the actual server-signed file credential and native publication checks
 // the approved manifest, chunk digest and completed file digest.
-func task44TransferFile(t *testing.T, parent context.Context, verifier auth.Verifier, revocations *auth.RevocationCache, issuer, environmentID, machineID, ownerAccount, token, batchID, sourceID, actorID, requestID string, ownMachine bool) string {
+func task44TransferFile(t *testing.T, parent context.Context, verifier auth.Verifier, revocations *auth.RevocationCache, issuer, environmentID, machineID, ownerAccount, token, batchID, sourceID, actorID, requestID string, ownMachine bool, list clienttransfer.ApprovedList) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	var workers sync.WaitGroup
@@ -538,7 +566,7 @@ func task44TransferFile(t *testing.T, parent context.Context, verifier auth.Veri
 		if ownMachine {
 			return a.UserID == ownerAccount && a.RequestID == "" && a.RequestHash == "" && a.IdempotencyKey == ""
 		}
-		return a.RequestID == requestID && a.IdempotencyKey == r.BatchID && a.RequestHash == server.FileTransferManifestDigest(r.Files)
+		return a.RequestID == requestID && a.IdempotencyKey == r.BatchID && approvedFiles(a, r)
 	}})
 	if err != nil {
 		return "file_handler_failed"
@@ -557,6 +585,7 @@ func task44TransferFile(t *testing.T, parent context.Context, verifier auth.Veri
 		return "file_client_failed"
 	}
 	defer client.Close()
+	client.Approved = list
 	payload := []byte("task44-approved-file")
 	digest := sha256.Sum256(payload)
 	result, err := client.SendBatch(ctx, batchID, "", []clienttransfer.Source{{Basename: "task44.txt", Size: int64(len(payload)), SHA256: digest, Reader: bytes.NewReader(payload)}})

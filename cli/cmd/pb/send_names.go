@@ -64,34 +64,11 @@ func plural(count int) string {
 	return "s"
 }
 
-// teamInboxFileCount counts a request's files; a stored request lists none, only the sealed list's count.
-func teamInboxFileCount(request api.TeamInboxRequest) int {
-	if len(request.Files) == 0 {
-		return request.FileCount
+// unnamedFilesSummary describes a request whose names this computer does not have: a stored one names its files in the
+// Inbox after delivery, a live one when the receiving machine answers.
+func unnamedFilesSummary(request api.TeamInboxRequest) string {
+	if request.Stored {
+		return fmt.Sprintf("%d encrypted file%s, %s (names appear in the Inbox after delivery)", request.FileCount, plural(request.FileCount), transferSize(request.TotalBytes))
 	}
-	return len(request.Files)
-}
-
-// sealedFilesSummary describes a stored request, whose names and hashes only the sender and the receiving machine see.
-func sealedFilesSummary(request api.TeamInboxRequest) (string, bool) {
-	if len(request.Files) > 0 || request.FileCount == 0 {
-		return "", false
-	}
-	return fmt.Sprintf("%d encrypted file%s, %s (names appear in the Inbox after delivery)", request.FileCount, plural(request.FileCount), transferSize(request.TotalBytes)), true
-}
-
-// approveNameRefusal names every file of a team request this computer cannot store under its name, with the reason: the sender
-// checked the addressed machine's OS. A stored request lists no names: the receiving machine checks them on delivery.
-func approveNameRefusal(platform string, files []api.TeamInboxFile) error {
-	var reasons []string
-	for _, file := range files {
-		if reason := transfername.Refusal(platform, file.Basename); reason != "" {
-			reasons = append(reasons, fmt.Sprintf("%q: %s", file.Basename, reason))
-		}
-	}
-	if len(reasons) == 0 {
-		return nil
-	}
-	message := fmt.Sprintf("Not approved: this computer cannot store %s. Approve it on a machine whose OS can store the name, or ask the sender to rename the file%s and send again.", strings.Join(reasons, "; "), plural(len(reasons)))
-	return usageError{err: errors.New(message), publicMessage: message, refusal: true}
+	return fmt.Sprintf("%d file%s, %s", request.FileCount, plural(request.FileCount), transferSize(request.TotalBytes))
 }

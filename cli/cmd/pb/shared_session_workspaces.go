@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
@@ -46,6 +47,7 @@ func sharedSessionsEverywhere(ctx context.Context, client *api.Client, filters u
 		return nil, 0, err
 	}
 	var all []api.SharedTerminalSession
+	ends := make([]int, 0, len(clients)) // where each workspace's sessions end in all
 	seen := map[string]bool{}
 	total := 0
 	for _, scoped := range clients {
@@ -62,7 +64,16 @@ func sharedSessionsEverywhere(ctx context.Context, client *api.Client, filters u
 			seen[s.ID] = true
 			all = append(all, s)
 		}
+		ends = append(ends, len(all))
 	}
+	var describing sync.WaitGroup
+	start := 0
+	for i, end := range ends {
+		mine := all[start:end]
+		start = end
+		describing.Go(func() { describeSharedSessions(ctx, clients[i], mine) })
+	}
+	describing.Wait()
 	if maxItems > 0 && len(all) > maxItems {
 		all = all[:maxItems]
 	}

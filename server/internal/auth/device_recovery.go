@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 // recoverDeviceTokens recovers only the original still-active credential pair.
@@ -70,7 +71,7 @@ func (s *DeviceService) Cancel(ctx context.Context, in DeviceTokenInput) error {
 	if in.DeviceCode == "" {
 		return &DeviceError{Code: "invalid_grant"}
 	}
-	if err := s.takeRate(ctx, "network:"+s.hash(in.Network), s.cfg.NetworkRequestsPerMinute); err != nil {
+	if err := s.takeRate(ctx, "network:"+s.hash(addrlimit.Key(in.Network)), s.cfg.NetworkRequestsPerMinute); err != nil {
 		return err
 	}
 	if err := s.takeRate(ctx, "grant:"+s.hash(in.DeviceCode), s.cfg.GrantPollsPerMinute); err != nil {

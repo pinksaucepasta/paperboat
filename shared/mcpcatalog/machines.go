@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const connectScope = "machines:connect"
@@ -229,7 +230,7 @@ type sessionInput struct {
 func sessionTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "session_list", Title: "List terminal sessions", Toolset: "sessions",
-			Description: "List the terminal sessions on machines, with what runs in them."},
+			Description: "List the terminal sessions on machines: name, state and last activity. pb mcp on the person's computer also gives what runs in each, its title, folder and how many are attached; a hosted server cannot, as only the machine knows."},
 			map[string][]string{"state": {"running", "closed", "unavailable"}}, nil,
 			func(ctx context.Context, c *Caller, in struct {
 				Workspace
@@ -244,15 +245,27 @@ func sessionTools() []Tool {
 					return nil, err
 				}
 				var page Page
+				var open []string
 				for _, machine := range machines {
 					sessions, err := c.sessions(ctx, text(machine, "id"), in.State)
 					if err != nil {
 						return nil, err
 					}
 					for _, s := range sessions {
-						item := pick(s, "id", "name", "title", "state", "is_default", "current_directory", "foreground_process", "attached_count", "last_active_at")
+						item := pick(s, "id", "name", "state", "is_default", "last_active_at")
 						item["machine"] = text(machine, "alias")
 						page.Items = append(page.Items, item)
+						if text(s, "state") == "running" {
+							open = append(open, text(s, "id"))
+						}
+					}
+				}
+				if c.TerminalDetails != nil && len(open) > 0 {
+					details := c.TerminalDetails(ctx, open)
+					for _, item := range page.Items {
+						if shown, ok := details[text(item, "id")]; ok {
+							describeSession(item, shown)
+						}
 					}
 				}
 				return page, nil
@@ -300,6 +313,17 @@ func openSession(sessions []row, wanted string) (row, error) {
 		return named[0], nil
 	}
 	return nil, fmt.Errorf("%d sessions are called %q; use the ID", len(named), wanted)
+}
+
+func describeSession(item row, shown terminaldetails.Session) {
+	for name, value := range map[string]string{"title": shown.Title, "current_directory": shown.CurrentDirectory, "foreground_process": shown.ForegroundProcess} {
+		if value != "" {
+			item[name] = value
+		}
+	}
+	if shown.Participants != nil {
+		item["attached_count"] = len(*shown.Participants)
+	}
 }
 
 func (c *Caller) sessions(ctx context.Context, machineID, state string) ([]row, error) {

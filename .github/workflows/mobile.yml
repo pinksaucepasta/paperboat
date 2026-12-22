@@ -106,6 +106,10 @@ jobs:
         with:
           server-url: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
           dsn: ${{ vars.SENTRY_DSN_MOBILE }}
+      - id: resize
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: mobile/tool/test-terminal-resize.sh
       # Upload the APK the moment it is built, so it can be downloaded before symbols and unit tests finish.
       - id: collect
         if: ${{ !cancelled() }}
@@ -155,7 +159,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for result in '${{ steps.build.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
+          for result in '${{ steps.build.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
             [ "$result" = failure ] && status=1
           done
           exit "$status"

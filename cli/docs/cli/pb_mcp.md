@@ -18,6 +18,10 @@ terminal's size, and People in the console shows it as an AI agent. A terminal i
 Terminal contents go from the machine to this computer end-to-end encrypted. Values that look like secrets are
 hidden from the agent.
 
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
+
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
 

@@ -27,6 +27,11 @@ Terminal contents go from the machine to this computer end-to-end encrypted. Val
 hidden from the agent.
 
 .PP
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
+
+.PP
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
 

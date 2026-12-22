@@ -33,30 +33,35 @@ func inboxFixture(t *testing.T, claimsFor func(id, class string) auth.Claims) (h
 
 func inboxFixtureWithFile(t *testing.T, file string, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
 	t.Helper()
-	return inboxFixtureHolding(t, file, nil, claimsFor)
+	return newInboxFixture(t, file, InboxHandlerConfig{Native: true}, claimsFor)
 }
 
+// inboxFixtureHolding is the control plane's route: it sizes and holds files, no more.
 func inboxFixtureHolding(t *testing.T, file string, transfers *filetransfer.Service, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
+	t.Helper()
+	return newInboxFixture(t, file, InboxHandlerConfig{Transfers: transfers}, claimsFor)
+}
+
+func newInboxFixture(t *testing.T, file string, config InboxHandlerConfig, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, file), []byte("hello inbox"), 0o600); err != nil || !storedAs(root, file) {
 		t.Skip("this OS cannot store", file) // NTFS refuses ':' and silently drops a trailing dot
 	}
-	handler, err := NewInboxHandler(InboxHandlerConfig{
-		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil }, Transfers: transfers,
-		Authorizer: func(token string) (Authorizer, error) {
-			if token != "single-use-proof" {
-				return nil, errors.New("unknown token")
+	config.MachineID, config.InboxPath = "machine_1", func() (string, error) { return root, nil }
+	config.Authorizer = func(token string) (Authorizer, error) {
+		if token != "single-use-proof" {
+			return nil, errors.New("unknown token")
+		}
+		return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
+			class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold", inboxSizeCapability: "inbox_size"}[frame.Capability]
+			if class == "" || frame.OperationID == "" {
+				t.Fatalf("frame = %+v", frame)
 			}
-			return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
-				class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold"}[frame.Capability]
-				if class == "" || frame.OperationID == "" {
-					t.Fatalf("frame = %+v", frame)
-				}
-				return Authorization{MachineID: "machine_1", Value: claimsFor(inbox.FileID(file), class)}, nil
-			}), nil
-		},
-	})
+			return Authorization{MachineID: "machine_1", Value: claimsFor(inbox.FileID(file), class)}, nil
+		}), nil
+	}
+	handler, err := NewInboxHandler(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +332,7 @@ func TestInboxHandlerRejectsMalformedRequests(t *testing.T) {
 func TestInboxHandlerHonoursTheCapabilityGate(t *testing.T) {
 	root := t.TempDir()
 	handler, err := NewInboxHandler(InboxHandlerConfig{
-		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil }, Capabilities: capabilitiesOff{},
+		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil }, Capabilities: capabilitiesOff{}, Native: true,
 		Authorizer: func(string) (Authorizer, error) {
 			return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
 				return Authorization{MachineID: "machine_1", Value: goodInboxClaims(inbox.FileID("a"), "inbox_read")}, nil
@@ -470,5 +475,32 @@ func TestNativeFilesHandlerServesTheInboxOnTheTransferStream(t *testing.T) {
 	}
 	if response, body := roundTrip(refusing, http.MethodGet, "", ""); response.StatusCode != http.StatusForbidden {
 		t.Fatalf("a file-transfer credential listed the Inbox: status=%d body=%s", response.StatusCode, body)
+	}
+}
+
+// Through the edge the control plane learns one file's size: no name in any header, no byte, no listing, no delete,
+// whatever credential it holds.
+func TestInboxHandlerGivesTheControlPlaneOnlyASize(t *testing.T) {
+	handler, root := inboxFixtureHolding(t, "report final.pdf", nil, goodInboxClaims)
+	id := inbox.FileID("report final.pdf")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, inboxRequest(http.MethodHead, id))
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Length") != "11" || recorder.Body.Len() != 0 {
+		t.Fatalf("size: status=%d headers=%v body=%q", recorder.Code, recorder.Header(), recorder.Body)
+	}
+	for name, values := range recorder.Header() {
+		if strings.Contains(strings.Join(values, " "), "report") {
+			t.Fatalf("header %s names the file: %v", name, values)
+		}
+	}
+	for name, request := range map[string]*http.Request{"list": inboxRequest(http.MethodGet, ""), "read": inboxRequest(http.MethodGet, id), "delete": inboxRequest(http.MethodDelete, id)} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusMethodNotAllowed || strings.Contains(recorder.Body.String(), "report") {
+			t.Errorf("%s: status=%d body=%s", name, recorder.Code, recorder.Body)
+		}
+	}
+	if !storedAs(root, "report final.pdf") {
+		t.Fatal("the file left the Inbox")
 	}
 }

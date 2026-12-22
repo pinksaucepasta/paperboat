@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -265,4 +267,56 @@ func TestMachineServicesObservationWithinReusesARecentScan(t *testing.T) {
 	if scans != 2 {
 		t.Fatalf("an on-demand observation did not scan again (%d scans)", scans)
 	}
+}
+
+// A program restarting in a loop (its port up 4 s, away 4 s) changes what the machine reports three times, not every 4 s;
+// a port that goes away once is withdrawn at once, and a looping one is withdrawn when it stays away for a minute.
+func TestAFlappingPortIsNotReportedOverAndOver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		web, other := machineservices.Service{Port: 8080, Loopback: "127.0.0.1"}, machineservices.Service{Port: 9000, Loopback: "127.0.0.1"}
+		listening := []machineservices.Service{web, other}
+		s := &runtimeObservationSender{installationGeneration: 7, lazyBootID: "boot_flap", lazyStartedAt: time.Now(),
+			machineServicesPolicy:   api.MachineServicesPolicy{Generation: 1, AutomaticDiscoveryEnabled: true},
+			machineServicesDiscover: func(context.Context) ([]machineservices.Service, error) { return listening, nil }}
+		ports := func() (out []int) {
+			for _, port := range s.machineServicesObservation(t.Context()).Services {
+				out = append(out, port.Port)
+			}
+			return out
+		}
+		changes := 0
+		watch := func(d time.Duration) {
+			for range int(d / (2 * time.Second)) {
+				time.Sleep(2 * time.Second)
+				if s.machineServicesChanged(t.Context()) {
+					changes++
+				}
+			}
+		}
+		if got := ports(); !slices.Equal(got, []int{8080, 9000}) {
+			t.Fatalf("ports = %v", got)
+		}
+		listening = []machineservices.Service{web}
+		if got := ports(); !slices.Equal(got, []int{8080}) {
+			t.Fatalf("a port that went away is still announced: %v", got)
+		}
+		for range 450 { // an hour
+			listening = nil
+			watch(4 * time.Second)
+			listening = []machineservices.Service{web}
+			watch(4 * time.Second)
+		}
+		if changes > 3 {
+			t.Fatalf("one looping program was reported %d times in an hour, want 3 (away, back, then held)", changes)
+		}
+		listening = nil
+		watch(flappingPortHold - 2*time.Second)
+		if got := ports(); !slices.Equal(got, []int{8080}) {
+			t.Fatalf("the looping port was withdrawn early: %v", got)
+		}
+		watch(4 * time.Second)
+		if got := ports(); len(got) != 0 {
+			t.Fatalf("a port away for a minute is still announced: %v", got)
+		}
+	})
 }

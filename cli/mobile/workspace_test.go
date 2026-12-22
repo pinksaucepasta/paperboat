@@ -71,6 +71,8 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
+	case r.URL.Path == "/v1/terminal-sessions/details":
+		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
@@ -556,6 +558,7 @@ func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
 	for _, tc := range []struct{ method, args, path string }{
 		{"machines.list", `{}`, "/v1/machines"},
 		{"terminals.list", `{}`, "/v1/terminal-sessions"},
+		{"terminals.details", `{"ids":["ts_1"]}`, "/v1/terminal-sessions/details"},
 		{"previews.list", `{}`, "/v1/previews"},
 		{"tunnels.list", `{}`, "/v1/tunnels"},
 		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},

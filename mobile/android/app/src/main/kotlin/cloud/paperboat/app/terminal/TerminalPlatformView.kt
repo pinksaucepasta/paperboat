@@ -16,7 +16,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
 
 /**
  * Flutter `AndroidView(viewType: "paperboat/terminal", creationParams: {handle, fontSize, minFontSize, maxFontSize, theme, ...})`.
- * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setTheme {foreground, background, cursor, selection, palette},
+ * View-local calls arrive on `paperboat/terminal/<viewId>`: setFontSize {size}, setCovered {px} (the keyboard is over this much of the view), setTheme {foreground, background, cursor, selection, palette},
  * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt, ctrlLock, altLock} (the row's sticky latch; a locked one stays on until turned off),
  * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown, insert, delete, f1..f12) and sendText {text},
  * setBell {sound, vibrate, notify, volume, label}, setVolumeKeys {on} (the volume keys resize the text),
@@ -53,6 +53,7 @@ internal class TerminalPlatformView(
     )
     (params["bell"] as? Map<*, *>)?.let(::applyBell)
     terminalView.setVolumeKeysResize(params["volumeKeys"] as? Boolean ?: false)
+    terminalView.setCovered((params["covered"] as? Number)?.toInt() ?: 0)
     channel.setMethodCallHandler(this)
   }
 
@@ -75,6 +76,7 @@ internal class TerminalPlatformView(
   override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
     when (call.method) {
       "setFontSize" -> withNumber(call, "size", result) { terminalView.setFontSize(it.toFloat()) }
+      "setCovered" -> withNumber(call, "px", result) { terminalView.setCovered(it.toInt()) }
       "setTheme" -> {
         val theme = TerminalTheme.fromMap(call.arguments as? Map<*, *>)
         if (theme == null) badArguments(call, result) else terminalView.setTheme(theme).also { result.success(null) }

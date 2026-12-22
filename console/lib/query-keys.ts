@@ -49,6 +49,9 @@ export const queryKeys = {
   /** Your own regions; `scope` is "account:" or "team:<id>" (lib/network.ts scopeOf). */
   regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
+  preview: (id: string) => ["preview", id] as const,
+  tunnel: (id: string) => ["tunnel", id] as const,
+  tunnelRoutes: (id: string) => ["tunnel", id, "routes"] as const,
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
   /** One page of a workspace's terminals: open or closed, search, page, machine. */
   terminalPage: (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>

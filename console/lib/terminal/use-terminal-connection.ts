@@ -6,7 +6,7 @@ import { WTerm } from "@wterm/dom"
 import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
-import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
+import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 import type { components } from "@/lib/api-schema"
@@ -37,6 +37,7 @@ import {
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
 import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
+import { detailsOf, type TerminalDetails } from "@/lib/terminal/details"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
@@ -47,7 +48,7 @@ import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
  * browser console with its protocol handling unchanged; the UI is left to the caller, so the
  * same terminal can fill a page or sit in a quick panel.
  *
- * The renderer depends on nothing of the session, so a caller can keep polling it (participants, title) without
+ * The renderer depends on nothing of the session, so a caller can keep refreshing it without
  * tearing down a live terminal, and can show a terminal whose shell is still being started: with an empty session id
  * it draws and takes keys at once, and connects when the id arrives. A caller that switches to another session mounts
  * this again (a `key`).
@@ -72,9 +73,7 @@ const reconnectReason = (message: string) => (typeof navigator !== "undefined" &
 
 /** Accepted close requests cannot be reopened before the runtime confirms them. */
 export function terminalCanAttach(session: Pick<TerminalSession, "state" | "desired_state">): boolean {
-  // `browser-session` (guests) reports the raw runtime state "running"; the other endpoints say
-  // attached or detached for the same thing.
-  return session.desired_state === "open" && ["attached", "detached", "running", "unavailable"].includes(session.state)
+  return session.desired_state === "open" && ["running", "unavailable"].includes(session.state)
 }
 
 function normalizeSequence(value: string): string {
@@ -190,11 +189,11 @@ export function useTerminalConnection({
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
   const [connectedEdge, setConnectedEdge] = useState("")
-  // The window title the shell sets (OSC 0/2), seen as it happens; the server's copy lags.
+  // The window title the shell sets (OSC 0/2), seen as it happens.
   const [title, setTitle] = useState("")
   const [limit, setLimit] = useState<ApiError | null>(null)
-  // Who is attached, pushed by the host (newer hosts only); null until the first such event.
-  const [participants, setParticipants] = useState<HostParticipant[] | null>(null)
+  // Who is attached and what the terminal shows, pushed by its machine; null until the first such event.
+  const [details, setDetails] = useState<TerminalDetails | null>(null)
   // The session's live recording (shared/recording State): from the attach, then every "recording" event.
   const [recording, setRecording] = useState<RecordingState | null>(null)
   const [filePasteProgress, setFilePasteProgress] = useState<FilePasteProgress | null>(null)
@@ -250,7 +249,7 @@ export function useTerminalConnection({
   useEffect(() => {
     targetPlatformRef.current = targetPlatform
   }, [targetPlatform])
-  // Polled session details (title, participants) must not restart the terminal.
+  // A refreshed session (name, sharing) must not restart the terminal.
   useEffect(() => {
     sessionRef.current = session
   }, [session])
@@ -621,11 +620,14 @@ export function useTerminalConnection({
       try {
         const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
         const newCore = () =>
-          cores({
-            scrollbackLimit: 65536,
-            foregroundColor: themeRef.current.foreground,
-            backgroundColor: themeRef.current.background,
-          })
+          resizeAsConpty(
+            cores({
+              scrollbackLimit: 65536,
+              foregroundColor: themeRef.current.foreground,
+              backgroundColor: themeRef.current.background,
+            }),
+            () => targetPlatformRef.current === "windows",
+          )
         newCoreRef.current = newCore
         core = newCore()
         if (disposed) {
@@ -791,9 +793,9 @@ export function useTerminalConnection({
       if (disposedRef.current || connectionIDRef.current !== connectionID) return
       const terminal = terminalRef.current
       if (event.type === "event" && event.capability === "terminal.v1") {
-        const payload = event.payload as { event?: string; session_id?: string; participants?: HostParticipant[] }
+        const payload = event.payload as { event?: string; session_id?: string; participants?: unknown }
         if (payload?.event === "participants" && payload.session_id === sessionRef.current.id && Array.isArray(payload.participants))
-          setParticipants(payload.participants)
+          setDetails(detailsOf(payload))
         if (payload?.event === "recording" && payload.session_id === sessionRef.current.id)
           setRecording(validRecording((payload as { recording?: unknown }).recording))
         return
@@ -1153,7 +1155,7 @@ export function useTerminalConnection({
     connectedEdge,
     title,
     limit,
-    participants,
+    details,
     recording,
     controlRecording,
     reconnect,
@@ -1175,7 +1177,7 @@ export function useTerminalConnection({
 
 export type TerminalConnection = ReturnType<typeof useTerminalConnection>
 
-/** One attachment as the host reports it: identities only; names come from /sharing. */
+/** One attachment as the host reports it: identities only; the owner gets names from /sharing. */
 export type HostParticipant = {
   attachment_id: string
   account_id: string

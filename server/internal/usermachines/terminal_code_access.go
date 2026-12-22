@@ -19,8 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
-	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const TerminalCodeAttemptsPerMinute = 120
@@ -59,7 +59,7 @@ type TerminalGuestSession struct {
 }
 
 // TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining, so Guests
-// then still lists the ones who stayed connected; Enabled says whether the code lets anyone new in.
+// then still lists everyone it let in; Enabled says whether the code lets anyone new in.
 func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID string) (TerminalCodeAccess, error) {
 	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer, Guests: []TerminalCodeGuest{}}
 	err := s.db.Pool().QueryRow(ctx, `SELECT coalesce(c.enabled,false),coalesce(c.generation,0),coalesce(c.role,'viewer'),c.expires_at
@@ -74,28 +74,21 @@ func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID s
 	if !out.Enabled {
 		return out, nil
 	}
-	// Until the expiry every admitted guest is listed: they can connect again. After it only a connection keeps them in.
-	var connected []string
-	if !out.ExpiresAt.After(s.now()) {
-		out.Enabled = false
-		if connected, err = s.connectedGuests(ctx, accountID, sessionID); err != nil {
-			return TerminalCodeAccess{}, err
-		}
-	}
-	out.Guests, err = s.codeGuests(ctx, sessionID, out.Enabled, connected)
+	out.Enabled = out.ExpiresAt.After(s.now())
+	out.Guests, err = s.codeGuests(ctx, sessionID, out.Enabled)
 	return out, err
 }
 
-// codeGuests are the guests of the current code: while it is open those who may connect, after its expiry the connected
-// ones (nil: not known).
-func (s *Service) codeGuests(ctx context.Context, sessionID string, open bool, connected []string) ([]TerminalCodeGuest, error) {
+// codeGuests are the guests of the current code: while it is open those who may connect, after its expiry everyone it let
+// in. Who of them is still connected only the terminal's machine knows; the owner's page asks it.
+func (s *Service) codeGuests(ctx context.Context, sessionID string, open bool) ([]TerminalCodeGuest, error) {
 	viewers, err := terminalViewerCap(ctx, s.db.Pool(), sessionID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.db.Pool().Query(ctx, `SELECT g.id,g.display_name,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
     WHERE g.terminal_session_id=$1 AND c.enabled AND c.generation=g.code_generation
-    AND CASE WHEN $3 THEN g.expires_at>now() ELSE $4::text[] IS NULL OR g.id=ANY($4) END ORDER BY g.created_at LIMIT $2`, sessionID, viewers, open, connected)
+    AND (NOT $3 OR g.expires_at>now()) ORDER BY g.created_at LIMIT $2`, sessionID, viewers, open)
 	if err != nil {
 		return nil, err
 	}
@@ -109,22 +102,6 @@ func (s *Service) codeGuests(ctx context.Context, sessionID string, open bool, c
 		guests = append(guests, guest)
 	}
 	return guests, rows.Err()
-}
-
-// connectedGuests are the terminal's participants without an account, from the live look at its host; nil when the host
-// does not say, and then nobody admitted is left out.
-func (s *Service) connectedGuests(ctx context.Context, accountID, sessionID string) ([]string, error) {
-	session, err := s.TerminalSessionSharing(ctx, accountID, sessionID)
-	if err != nil || !session.ParticipantsAvailable {
-		return nil, err
-	}
-	guests := []string{}
-	for _, participant := range session.Participants {
-		if participant.Kind == "guest" {
-			guests = append(guests, participant.AccountID)
-		}
-	}
-	return guests, nil
 }
 
 // stopTerminalCode turns the join code off and ends every guest it let in, also after it expired; it reports whether
@@ -350,22 +327,15 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	out.Target = SharedTerminalTarget{Kind: "machine", ID: decision.MachineID, MachineID: decision.MachineID, EnvironmentID: decision.EnvironmentID}
 	out.Sharing.RecentOutputWarning = terminalRecentOutputWarning
 	out.Sharing.Grants = []SharedTerminalGrant{}
-	out.Participants = []SessionParticipant{}
-	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias,t.launch_cwd FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name, &out.StartedIn)
+	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name)
 	if err != nil {
 		return SharedTerminalSession{}, err
 	}
 	out.RuntimeState = out.State
-	out.Machine = cleanTerminalMetadata(out.Target.Name, 128)
-	out.StartedIn = cleanTerminalMetadata(out.StartedIn, 1024)
+	out.Machine = terminaldetails.Text(out.Target.Name, 128)
 	current, err := s.resolveTerminalBrowserDecision(ctx, decision)
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if observed, observeErr := s.SnapshotTerminalForBrowser(ctx, current); observeErr == nil {
-		projectTerminalIdentification(&out, observed.Snapshot)
-	} else {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_terminal", "service_error", "terminal_host_unavailable", observeErr)
 	}
 	return out, nil
 }

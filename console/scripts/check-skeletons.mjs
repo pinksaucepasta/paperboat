@@ -1,7 +1,7 @@
 // Loading states must look like the page they stand in for. For each route it captures three states
 // at the same viewport and compares them with the loaded page:
-//   - shell: the HTML with JavaScript off, i.e. the static shell that paints before the streamed,
-//     server-filled page arrives (what a slow load shows first);
+//   - shell: the static shell that paints before the streamed, server-filled page arrives (what a slow
+//     load shows first): its HTML and inline scripts, without the bundles or the swap to that page;
 //   - loading: JavaScript on, every browser /api/v1 read held;
 //   - loaded: the reads released.
 // It fails a route when, in the shell or the loading state:
@@ -40,7 +40,6 @@ if (out) mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 const options = { viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce", storageState: process.env.STATE }
 const context = await browser.newContext(options)
-const shellContext = await browser.newContext({ ...options, javaScriptEnabled: false })
 await context.addInitScript(() => {
   window.__shifts = []
   new PerformanceObserver((list) => {
@@ -137,14 +136,6 @@ const name = (route) => (route === "/" ? "machines" : route.slice(1).replace(/[/
 const shot = (page, route, state) => out && page.screenshot({ path: `${out}/${name(route)}-${scheme}-${width}-${state}.png` })
 const rows = []
 for (const route of routes) {
-  const shellPage = await shellContext.newPage()
-  await shellPage.goto(origin + route, { waitUntil: "load" })
-  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
-  await shellPage.waitForTimeout(500)
-  const shell = await shellPage.evaluate(leaves)
-  await shot(shellPage, route, "shell")
-  await shellPage.close()
-
   if (process.env.WARM) {
     const warm = await context.newPage()
     await warm.goto(origin + route)
@@ -152,6 +143,17 @@ for (const route of routes) {
     await warm.waitForTimeout(1500)
     await warm.close()
   }
+  const shellPage = await context.newPage()
+  await shellPage.route("**/*", (r) => (r.request().resourceType() === "script" ? r.abort() : r.continue()))
+  // React's inline call that puts the streamed page in the shell's place: ignored, so the shell stays.
+  await shellPage.addInitScript(() => Object.defineProperty(window, "$RC", { value: () => {}, writable: false }))
+  await shellPage.goto(origin + route, { waitUntil: "load" })
+  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
+  await shellPage.waitForTimeout(500)
+  const shell = await shellPage.evaluate(leaves)
+  await shot(shellPage, route, "shell")
+  await shellPage.close()
+
   const page = await context.newPage()
   let release
   const released = new Promise((resolve) => (release = resolve))

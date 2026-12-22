@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // mcpFakeTerminal is a terminal on a machine: it says what react answers to each input.
@@ -72,14 +73,14 @@ func mcpTerminalServer(t *testing.T, sessions ...mcpFakeSession) (*mcpServer, *m
 		}
 		rows := []map[string]any{}
 		for _, session := range sessions {
-			if q := r.Query.Get("q"); q != "" && q != session.id {
-				continue
-			}
-			rows = append(rows, map[string]any{"id": session.id, "name": session.name, "role": session.role, "state": "running", "foreground_process": "make",
+			rows = append(rows, map[string]any{"id": session.id, "name": session.name, "role": session.role, "state": "running",
 				"target": map[string]any{"name": session.machine, "machine_id": "m-" + session.machine, "status": session.status}})
 		}
 		raw, err := json.Marshal(map[string]any{"sessions": rows})
 		return mcpcatalog.Answer{Data: raw}, err
+	}
+	s.caller.TerminalDetails = func(_ context.Context, ids []string) map[string]terminaldetails.Session {
+		return map[string]terminaldetails.Session{ids[0]: {ForegroundProcess: "make"}}
 	}
 	var dialed []mcpLinkRequest
 	s.dial = func(_ context.Context, request mcpLinkRequest) (mcpLink, error) {

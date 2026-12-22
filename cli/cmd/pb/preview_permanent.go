@@ -71,10 +71,11 @@ func permanentName(address string) string {
 func isSharedFile(target string) bool { return strings.HasPrefix(target, "file://") }
 
 // becameTunnel is the tunnel the preview was made permanent as, "" when it was not. The watch may not have seen it yet when
-// something else ended the preview, so a failure asks the server.
-func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string, ended error) string {
-	if c.permanentTunnel() == "" && ended != nil && ctx.Err() == nil {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+// something else ended the preview (Ctrl+C, too, so ctx may be canceled): the first call asks the server.
+func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string) string {
+	if c.permanentTunnel() == "" && !c.askedPermanent {
+		c.askedPermanent = true
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_, _ = c.Get(ctx, previewID)
 	}
@@ -82,14 +83,14 @@ func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID s
 }
 
 // endPermanentPreview is how `pb preview` ends once its preview became a tunnel: the watch of the lease, the owner
-// session or the domains may stop with an error first, so a failure asks the server once before it is reported.
+// session, the domains or Ctrl+C may end it first, so every end asks the server once.
 func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClient, previewID string, said, jsonOutput bool, ended error) error {
 	if said {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Second)
 	defer cancel()
-	tunnelID := leases.becameTunnel(command.Context(), previewID, ended)
+	tunnelID := leases.becameTunnel(command.Context(), previewID)
 	if tunnelID == "" {
 		return ended
 	}

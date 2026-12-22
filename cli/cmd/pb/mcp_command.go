@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const (
@@ -62,6 +63,10 @@ In a terminal the agent sees the screen as you do and types only where you could
 terminal's size, and People in the console shows it as an AI agent. A terminal it opens stays open for you.
 Terminal contents go from the machine to this computer end-to-end encrypted. Values that look like secrets are
 hidden from the agent.
+
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
 
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
@@ -150,6 +155,13 @@ func newMCPRunner(command *cobra.Command) (*mcpServer, error) {
 		return client, nil
 	}
 	s.caller = mcpcatalog.Caller{About: map[string]any{"pb_version": buildinfo.Version}, CreateTunnel: s.createTunnel}
+	s.caller.TerminalDetails = func(ctx context.Context, sessions []string) map[string]terminaldetails.Session {
+		client, err := signedIn()
+		if err != nil {
+			return nil
+		}
+		return hostDependenciesOf(ctx).terminalDetails(ctx, client, sessions)
+	}
 	s.caller.API = func(ctx context.Context, workspace string, request mcpcatalog.Request) (mcpcatalog.Answer, error) {
 		client, err := signedIn()
 		if err != nil {

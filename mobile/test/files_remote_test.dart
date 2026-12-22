@@ -87,6 +87,27 @@ void main() {
     );
   });
 
+  testWidgets('a machine names the files the server knows only the number of', (
+    tester,
+  ) async {
+    const unnamed = FileRequest(
+      id: 'r3',
+      sourceName: 'laptop',
+      destinationName: 'nas',
+      fileCount: 2,
+    );
+    expect(unnamed.title, '2 files');
+    final core = FakeCore()
+      ..requests = [unnamed]
+      ..fileNames = {
+        'r3': [(name: 'plan.pdf', size: 1), (name: 'b.txt', size: 1)],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(core.calls, contains('teamInbox.files r3'));
+    expect(find.text('plan.pdf and 1 more'), findsOneWidget);
+  });
+
   testWidgets('a sealed request can be declined here, not approved', (
     tester,
   ) async {
@@ -114,7 +135,7 @@ void main() {
       ..serverTransfers = [
         const ServerTransfer(
           id: 's1',
-          name: 'big.iso',
+          files: [(name: 'big.iso', size: 4096)],
           destinationName: 'nas',
           committedBytes: 1024,
           totalBytes: 4096,
@@ -123,7 +144,7 @@ void main() {
         ),
         const ServerTransfer(
           id: 's2',
-          name: 'old.zip',
+          files: [(name: 'old.zip', size: 1)],
           sourceName: 'laptop',
           destinationName: 'nas',
           state: ServerTransferState.failed,

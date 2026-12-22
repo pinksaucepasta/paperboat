@@ -19,7 +19,9 @@ func (s *Service) Grant(ctx context.Context, account, team string, r GrantReques
 			return ErrForbidden
 		}
 		var binding bool
-		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
+		// A preview made permanent takes no grants of its own: its tunnel does.
+		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3
+AND NOT (resource_kind='preview' AND EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$3))`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
 		if err == pgx.ErrNoRows || err == nil && !binding {
 			return ErrForbidden
 		}
