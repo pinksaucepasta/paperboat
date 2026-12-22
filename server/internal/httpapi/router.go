@@ -339,7 +339,8 @@ func NewRouter(opts Options) http.Handler {
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
 					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
 				}
-				mux.Handle("POST /v1/machines/{machine_id}/tunnels", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed))))
+				create := machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed)
+				mux.Handle("POST /v1/machines/{machine_id}/tunnels", mcpOrElse("tunnels:write", create, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, create))))
 			}
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
 			if opts.Domains != nil {

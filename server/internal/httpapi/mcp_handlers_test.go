@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -125,48 +126,109 @@ func TestMCPRefusesBatches(t *testing.T) {
 	}
 }
 
-// Every catalog tool that is not local-only is served here with exactly the catalog's input properties, and
-// nothing else is: the hosted and local servers offer the same tool shapes.
-func TestHostedMCPToolsMatchTheCatalog(t *testing.T) {
-	tools, err := mcpcatalog.Tools()
-	if err != nil {
-		t.Fatal(err)
+// What a person can allow is exactly what hosted tools need beyond reading, and each scope is one the API knows.
+func TestHostedToolsets(t *testing.T) {
+	if got, want := hostedToolsets(), []string{"access", "account", "machines", "network", "previews", "sessions", "team", "tunnels"}; !slices.Equal(got, want) {
+		t.Errorf("toolsets a person can allow = %v, want %v (the console names each: console/lib/mcp-agents.ts)", got, want)
 	}
-	hosted := map[string]bool{}
-	for _, tool := range tools {
-		if tool.LocalOnly {
-			continue
-		}
-		hosted[tool.Name] = true
-		impl, ok := hostedMCPTools[tool.Name]
-		if !ok {
-			t.Errorf("catalog tool %s is not local-only but has no hosted implementation", tool.Name)
-			continue
-		}
-		var schema struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-		}
-		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
-			t.Fatal(err)
-		}
-		var want []string
-		for name := range schema.Properties {
-			want = append(want, name)
-		}
-		got := slices.Clone(impl.properties)
-		slices.Sort(want)
-		slices.Sort(got)
-		if !slices.Equal(got, want) {
-			t.Errorf("%s reads %v, the catalog declares %v", tool.Name, got, want)
-		}
-		// A hosted tool above the read tier needs a grantable toolset whose scope the replayed routes demand.
-		if _, ok := mcpToolsetScopes[tool.Toolset]; tool.Tier() != mcpcatalog.TierRead && !ok {
-			t.Errorf("hosted write tool %s is in toolset %q, which has no scope in mcpToolsetScopes", tool.Name, tool.Toolset)
+	known := []string{"machines:connect", "tunnels:write", "previews:write", "account:read"}
+	for _, tool := range mcpcatalog.Shared() {
+		for _, scope := range strings.Fields(tool.Scope) {
+			if !slices.Contains(known, scope) {
+				t.Errorf("%s needs the scope %q", tool.Name, scope)
+			}
 		}
 	}
-	for name := range hostedMCPTools {
-		if !hosted[name] {
-			t.Errorf("hosted tool %s is missing from the catalog or marked local-only", name)
+}
+
+// A web page of another site gets no answer, even with a token; the endpoint's address can only leave tools out.
+func TestMCPOriginAndAddressOptions(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.HTTP.BrowserLoginOrigin = "https://console.example.test"
+	handler := mcpTestRouter(cfg, stubMCPAuth{}, stubMCPAuth{})
+	post := func(origin, query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, mcpPath+query, strings.NewReader(mcpListToolsBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		req.Header.Set("Authorization", "Bearer token")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	for origin, want := range map[string]int{"": 200, "https://console.example.test": 200, "https://evil.example.test": 403, "null": 403} {
+		if rec := post(origin, ""); rec.Code != want {
+			t.Errorf("origin %q = %d, want %d", origin, rec.Code, want)
+		}
+	}
+	for query, want := range map[string]string{"?readonly=1&toolsets=tunnels": "tunnel_list tunnel_get", "?tools=team_*": "team_get team_invite", "?tool_search=1": "overview run_change_tool run_read_tool tool_search"} {
+		var out struct {
+			Result struct {
+				Tools      []struct{ Name string }
+				CacheScope string `json:"cacheScope"`
+			}
+		}
+		rec := post("", query)
+		var names []string
+		if json.Unmarshal(rec.Body.Bytes(), &out) == nil {
+			for _, tool := range out.Result.Tools {
+				names = append(names, tool.Name)
+			}
+		}
+		wanted := strings.Fields(want)
+		slices.Sort(names)
+		slices.Sort(wanted)
+		if !slices.Equal(names, wanted) {
+			t.Errorf("%s lists %v, want %v: %s", query, names, wanted, rec.Body)
+		}
+	}
+	if rec := post("", "?toolsets=nope"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "nope") {
+		t.Errorf("an unknown toolset = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The agent's name comes from every request (2026-07-28) or from initialize, never from another call's arguments.
+func TestMCPSentClientName(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/clientInfo":{"name":"New\u202e Agent"}}}}`: "New Agent",
+		`{"method":"initialize","params":{"clientInfo":{"name":"Old Agent"}}}`:                                         "Old Agent",
+		`{"method":"tools/call","params":{"clientInfo":{"name":"x"}}}`:                                                 "",
+		`nonsense`: "",
+	} {
+		if got := mcpSentClientName([]byte(body)); got != want {
+			t.Errorf("%s = %q, want %q", body, got, want)
+		}
+	}
+}
+
+// A replay carries the caller's scopes, never reaches the person's own agent routes, and keeps a refusal's code.
+func TestMCPReplay(t *testing.T) {
+	var seen *http.Request
+	routes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r
+		if r.URL.Path == "/v1/refused" {
+			writeError(w, r, http.StatusConflict, "generation_conflict", "Someone else changed it.")
+			return
+		}
+		w.Header().Set("ETag", `"v2"`)
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]string{"a": "b"}})
+	})
+	call := mcpReplay(routes, principal{MCP: true})
+	answer, err := call(t.Context(), "acme", mcpcatalog.Request{Method: "PATCH", Path: "/v1/tunnels/a%2Fb", Body: map[string]string{"x": "y"}, IfMatch: `"v1"`, IdempotencyKey: "k"})
+	if err != nil || answer.ETag != `"v2"` || string(answer.Data) != `{"a":"b"}` || seen.URL.Query().Get("workspace") != "acme" || seen.Header.Get("If-Match") != `"v1"` || seen.Header.Get("Idempotency-Key") != "k" {
+		t.Fatalf("%+v %v %v", answer, err, seen.URL)
+	}
+	var refused *mcpcatalog.Error
+	if _, err := call(t.Context(), "personal", mcpcatalog.Request{Method: "GET", Path: "/v1/refused"}); !errors.As(err, &refused) || refused.Code != "generation_conflict" || refused.Status != 409 {
+		t.Errorf("a refusal = %v", err)
+	}
+	seen = nil
+	for _, path := range []string{"/v1/mcp", "/v1/mcp-clients", "/v1/mcp-clients/x", "/v1/mcp-approvals/x/approve", "/v1/mcp-tool-calls", "/v1/auth/session", "/v1/api-tokens", "/v1/workspaces/x/api-tokens", "/v1/a/../mcp", "/admin", "https://example.test/v1/machines", "/v1/machines?workspace=x", "/v1/machines#x"} {
+		if _, err := call(t.Context(), "personal", mcpcatalog.Request{Method: "POST", Path: path}); err == nil || seen != nil {
+			t.Errorf("%s was replayed", path)
 		}
 	}
 }

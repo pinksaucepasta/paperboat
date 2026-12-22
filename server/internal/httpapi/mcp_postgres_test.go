@@ -121,16 +121,13 @@ func TestHostedMCPEndToEndOnPostgres(t *testing.T) {
 	for _, tool := range listed.Tools {
 		got = append(got, tool.Name)
 	}
-	catalog, _ := mcpcatalog.Tools()
-	for _, tool := range catalog {
-		if !tool.LocalOnly {
-			want = append(want, tool.Name)
-		}
+	for _, tool := range mcpcatalog.Shared() {
+		want = append(want, tool.Name)
 	}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("hosted tools = %v, want the catalog's non-local tools %v", got, want)
+		t.Fatalf("hosted tools = %v, want the shared catalog %v", got, want)
 	}
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "machine_list", Arguments: map[string]any{}})
 	if err != nil {
@@ -138,10 +135,9 @@ func TestHostedMCPEndToEndOnPostgres(t *testing.T) {
 	}
 	text := result.Content[0].(*mcp.TextContent).Text
 	var machines struct {
-		Machines []map[string]any `json:"machines"`
-		Total    int              `json:"total"`
+		Items []map[string]any `json:"items"`
 	}
-	if result.IsError || json.Unmarshal([]byte(text), &machines) != nil || machines.Total != 1 || len(machines.Machines) != 1 || machines.Machines[0]["alias"] != "mcp-host" {
+	if result.IsError || json.Unmarshal([]byte(text), &machines) != nil || len(machines.Items) != 1 || machines.Items[0]["name"] != "mcp-host" {
 		t.Fatalf("machine_list = %v %s", result.IsError, text)
 	}
 	if result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "machine_list", Arguments: map[string]any{"bogus": true}}); err != nil || !result.IsError {

@@ -7030,7 +7030,7 @@ export interface paths {
         };
         /**
          * List Personal and currently available team workspaces
-         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.
+         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.
          */
         get: operations["get_v1_workspaces"];
         put?: never;
@@ -7050,7 +7050,7 @@ export interface paths {
         };
         /**
          * Read workspace resource bandwidth history
-         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
+         * @description Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
          */
         get: operations["get_v1_usage"];
         put?: never;
@@ -7981,7 +7981,7 @@ export interface paths {
         };
         /**
          * Read the workspace policy
-         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version.
+         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members.
          */
         get: operations["get_v1_workspace_policy"];
         /**
@@ -8007,7 +8007,7 @@ export interface paths {
         put?: never;
         /**
          * Validate a policy file (dry run)
-         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version.
+         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy.
          */
         post: operations["post_v1_workspace_policy_validate"];
         delete?: never;
@@ -8027,7 +8027,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -8668,7 +8668,7 @@ export interface paths {
         };
         /**
          * List machines shared into the team
-         * @description Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
+         * @description Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
          */
         get: operations["team_machines_list"];
         put?: never;
@@ -10258,6 +10258,8 @@ export interface components {
             client_id: string;
             /** @description The MCP tool name (shared catalog). */
             tool: string;
+            /** @description What the person decides, in words. Empty when the tool no longer exists. */
+            question: string;
             /** @description The exact tool arguments the approval is for. */
             arguments: {
                 [key: string]: unknown;
@@ -14489,6 +14491,13 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
+            /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
+            reach?: {
+                /** @description The ports the caller may reach, such as 22,8000-8100; empty for none. */
+                ports: string;
+                exit_node: boolean;
+                services: string[];
+            };
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14897,6 +14906,8 @@ export interface components {
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
+            /** @description Uses by tunnels and previews the caller cannot see */
+            used_by_others: number;
             /** Format: date-time */
             created_at: string;
         };

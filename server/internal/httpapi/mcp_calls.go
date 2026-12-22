@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,10 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
-// One hosted tool call, in order: the per-account in-flight cap; the tool's tier against what the person granted THIS
-// authorization (read on every request, so turning a toolset off applies to the next call); for a risky tool the
-// person's approval of exactly these arguments; the replay of the API routes with the one write scope of the tool's
-// toolset; and an audit event for the call however it ended (mcpauth.ToolCall: never the arguments or output).
+// One hosted tool call, in order: the per-account in-flight cap; what the person allowed THIS authorization (read on
+// every request, so turning a toolset off applies to the next call); for a call that lets more people in or loses
+// something for good, the person's approval of exactly these arguments; the replay of the API routes with only the
+// tool's own scopes; and an audit event for the call however it ended (mcpauth.ToolCall: never the arguments or output).
 
 // mcpCalls is the policy every hosted tool call passes through.
 type mcpCalls struct {
@@ -51,9 +53,10 @@ func (c *mcpCalls) release(user string) {
 }
 
 // refusal is a call stopped before it ran: a stable code for the log and the words the agent shows the person.
-type refusal struct{ code, message string }
+// link and id are the approval page of a call that waits for the person.
+type refusal struct{ code, message, link, id string }
 
-func (c *mcpCalls) handler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.Handler) mcp.ToolHandler {
+func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes http.Handler) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		p, ok := principalFromContext(ctx)
 		if !ok || !p.MCP || p.MCPGrant == nil {
@@ -67,89 +70,100 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, run hostedMCPTool, routes http.
 		defer func() {
 			if rec := recover(); rec != nil {
 				supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "tool", "mcp_tool_panic", fmt.Errorf("hosted MCP tool %s panic: %v", tool.Name, rec))
-				result, err, call.Outcome = mcpToolError("the tool failed with an internal error"), nil, "error"
+				result, err, call.Outcome = mcpcatalog.ErrorResult("the tool failed with an internal error"), nil, "error"
 			}
 			call.DurationMS = time.Since(start).Milliseconds()
 			c.record(ctx, grant.User.ID, call)
 		}()
+		refuse := func(why *refusal) (*mcp.CallToolResult, error) {
+			call.Outcome, call.Reason = "denied", why.code
+			if why.link != "" && mcpCanOpenLinks(req) && len(req.Params.InputResponses) == 0 {
+				// The client opens the approval page for the person and repeats the call when they are back.
+				return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{"approve": &mcp.ElicitParams{Mode: "url", URL: why.link, ElicitationID: why.id,
+					Message: "An AI agent needs your approval in the Paperboat console."}}}, nil
+			}
+			return mcpcatalog.ErrorResult(why.message), nil
+		}
 		if !c.acquire(grant.User.ID) {
-			call.Outcome, call.Reason = "denied", "too_many_calls"
-			return mcpToolError(fmt.Sprintf("Too many tool calls are running for this account at once (the limit is %d). Wait for one to finish and call again.", c.maxInFlight)), nil
+			return refuse(&refusal{code: "too_many_calls", message: fmt.Sprintf("Too many tool calls are running for this account at once (the limit is %d). Wait for one to finish and call again.", c.maxInFlight)})
 		}
 		defer c.release(grant.User.ID)
-		args, err := tool.Arguments(req.Params.Arguments)
+		arguments, err := tool.Arguments(req.Params.Arguments)
 		if err != nil {
-			return mcpToolError(err.Error()), nil
+			return mcpcatalog.ErrorResult(err.Error()), nil
 		}
-		scopes, refused := c.authorize(ctx, grant, tool, args)
+		scopes, refused := c.authorize(ctx, grant, tool, arguments)
 		if refused != nil {
-			call.Outcome, call.Reason = "denied", refused.code
-			return mcpToolError(refused.message), nil
+			return refuse(refused)
 		}
 		p.Client = &auth.ClientPrincipal{User: p.User, Scopes: scopes}
-		ctx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, tool.Timeout)
 		defer cancel()
-		out, err := run.run(ctx, mcpReplay(routes, p, argString(args, "workspace")), args)
+		text, err := tool.Run(ctx, &mcpcatalog.Caller{API: mcpReplay(routes, p), Workspace: "personal", About: map[string]any{"you_may_change": grant.WriteToolsets}}, arguments)
 		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				call.Outcome = "timeout"
 			}
-			return mcpToolError(err.Error()), nil
-		}
-		text, err := marshalMCPResult(out)
-		if err != nil {
-			return nil, err
+			return mcpcatalog.ErrorResult(err.Error()), nil
 		}
 		call.Outcome = "ok"
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+		return mcpcatalog.TextResult(text), nil
 	}
 }
 
-// authorize decides whether the call may run and with which scopes: the read scopes, plus the toolset's write scope
-// for a write tool the person granted this authorization. A risky tool also consumes the person's approval.
-func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, args map[string]any) ([]string, *refusal) {
-	tier := tool.Tier()
-	if tier == mcpcatalog.TierRead {
+// mcpCanOpenLinks: the client says with this request that it can show the person a link (URL elicitation).
+func mcpCanOpenLinks(req *mcp.CallToolRequest) bool {
+	capabilities := req.ClientCapabilities()
+	return capabilities != nil && capabilities.Elicitation != nil && capabilities.Elicitation.URL != nil
+}
+
+// authorize decides whether the call may run and with which scopes: the read scopes every agent has, plus the tool's own
+// when the person allowed this authorization its toolset. Some calls also use up an approval.
+func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, arguments json.RawMessage) ([]string, *refusal) {
+	if tool.Scope == "" && tool.ReadOnly() {
 		return mcpScopes, nil
+	}
+	if tool.Scope == "" || c.agents == nil {
+		return nil, &refusal{code: "toolset_not_hosted", message: tool.Name + " is not available on the hosted server."}
 	}
 	if !slices.Contains(grant.WriteToolsets, tool.Toolset) {
 		who := "this AI agent"
 		if grant.ClientName != "" {
 			who = grant.ClientName
 		}
-		return nil, &refusal{"toolset_not_granted", fmt.Sprintf("%s changes your Paperboat account, and %s may not change %s yet. "+
-			"Ask the person to allow it: open %s/settings/agents, choose %s and turn on %q. Then call again.", tool.Name, who, tool.Toolset, c.consoleOrigin, who, tool.Toolset)}
+		return nil, &refusal{code: "toolset_not_granted", message: fmt.Sprintf("%s needs %q, which the person has not allowed %s yet. "+
+			"Ask them to open %s/settings/agents, choose %s and turn it on. Then call again.", tool.Name, tool.Toolset, who, c.consoleOrigin, who)}
 	}
-	scope, ok := mcpToolsetScopes[tool.Toolset]
-	if !ok || c.agents == nil {
-		return nil, &refusal{"toolset_not_hosted", tool.Name + " is not available on the hosted server; run it from `pb mcp` on your own machine."}
-	}
-	if tier == mcpcatalog.TierRisky {
-		if refused := c.approve(ctx, grant, tool, args); refused != nil {
+	if why := tool.Ask(arguments); why != "" {
+		if len(why) > mcpcatalog.MaxQuestion {
+			return nil, &refusal{code: "approval_too_long", message: tool.Name + " needs the person's approval, but the question is too long to show them. Shorten the arguments."}
+		}
+		if refused := c.approve(ctx, grant, tool, arguments); refused != nil {
 			return nil, refused
 		}
 	}
-	return append(slices.Clone(mcpScopes), scope), nil
+	return append(slices.Clone(mcpScopes), strings.Fields(tool.Scope)...), nil
 }
 
 // approve asks for the person's approval of this exact call. The first call creates it and is refused with the
 // console link; once the person approved, the same call runs once.
-func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, args map[string]any) *refusal {
-	status, id, err := c.agents.Gate(ctx, grant, tool.Name, args)
+func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, arguments json.RawMessage) *refusal {
+	status, id, err := c.agents.Gate(ctx, grant, tool.Name, arguments)
 	switch {
 	case errors.Is(err, mcpauth.ErrTooManyApprovals):
-		return &refusal{"too_many_approvals", "Too many calls are already waiting for the person's approval. Ask them to approve or deny those at " + c.consoleOrigin + "/settings/agents, then call again."}
+		return &refusal{code: "too_many_approvals", message: "Too many calls are already waiting for the person's approval. Ask them to approve or deny those at " + c.consoleOrigin + "/settings/agents, then call again."}
 	case err != nil:
-		return &refusal{"approval_unavailable", "Could not check the approval for this call: " + err.Error()}
+		return &refusal{code: "approval_unavailable", message: "Could not check the approval for this call: " + err.Error()}
 	}
 	switch status {
 	case mcpauth.GateApproved:
 		return nil
 	case mcpauth.GateDenied:
-		return &refusal{"approval_denied", "The person denied this call. Do not repeat it; ask them what they want instead."}
+		return &refusal{code: "approval_denied", message: "The person denied this call. Do not repeat it; ask them what they want instead."}
 	}
-	return &refusal{"approval_required", fmt.Sprintf("%s needs the person's approval, which you cannot give. Ask them to open %s/settings/agents/approvals/%s, "+
-		"check the call and approve it. Then call %s again with exactly the same arguments; an approval works once.", tool.Name, c.consoleOrigin, id, tool.Name)}
+	link := c.consoleOrigin + "/settings/agents/approvals/" + id
+	return &refusal{code: "approval_required", link: link, id: id, message: fmt.Sprintf("%s needs the person's approval, which you cannot give. Ask them to open %s, "+
+		"check the call and approve it. Then call %s again with exactly the same arguments; an approval works once.", tool.Name, link, tool.Name)}
 }
 
 // record audits the call. It outlives the request (a client that hung up still ran its call), and a failure is

@@ -1,26 +1,26 @@
 ## pb mcp
 
-Serve Paperboat to AI agents as a local MCP server (stdio)
+Let AI agents use Paperboat on this computer
 
 ### Synopsis
 
-Run a Model Context Protocol server on this process's standard input and output, so an AI agent
-(Claude Code, Cursor, Claude Desktop, ...) can use Paperboat with this machine's pb login. Each tool is one pb
-command run with --json.
+Serve Paperboat to an AI agent (Claude Code, Codex, Cursor, VS Code and others) as a local MCP server.
+The agent uses this computer's pb sign-in, so it can do what you can do with pb and nothing more. Set it up with
+pb mcp install; you do not need to run pb mcp yourself.
 
-By default only tools that change nothing are served. --allow-write adds tools that change Paperboat
-records (rename, pause, availability). --allow-destructive adds tools that delete or overwrite, run a
-program, send local files, expose something publicly or invite a person; each of their calls asks you to
-approve it in your MCP client first, and the agent cannot approve it. A client that cannot ask you
-(no MCP elicitation) gets those calls refused. --read-only wins over both.
+The agent gets tools to run commands on your machines, read and write files, and look at or change machines,
+tunnels, previews, services, access and teams. Calls that let more people in, or lose something for good,
+ask you first in the agent's own window. A client that cannot ask you gets those calls refused. Running
+commands and writing files follow your agent's own approval settings.
 
---toolsets and --tools narrow the tools further: toolsets by area (machines, tunnels, ...), tools by name or
-glob (tunnel_*).
+--read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
+keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
 
-pb mcp serves more tools than the hosted Paperboat MCP server: exec, file send and anything that needs this
-machine's runtime or the peer network run only here. Nothing but MCP messages is written to standard output.
+--http serves the same tools on a local address instead of standard input and output, for agents that cannot
+start a program. It listens on this computer only and every request needs the token pb prints, or the one in
+PB_MCP_TOKEN (32 characters or more).
 
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+With --json, this command group lists its available commands.
 
 ```
 pb mcp [flags]
@@ -29,21 +29,21 @@ pb mcp [flags]
 ### Examples
 
 ```
-  pb mcp
-  pb mcp --allow-write --toolsets machines,tunnels
-  pb mcp --allow-destructive --tools 'exec,machine_*'
-  pb --config ~/.config/pb-work.json mcp
+  pb mcp install claude-code
+  pb mcp --read-only
+  pb mcp --toolsets machines,exec,files
+  pb mcp --http 127.0.0.1:7340
 ```
 
 ### Options
 
 ```
-      --allow-destructive   also serve tools that delete, overwrite, run programs, send files or expose things publicly; each call asks you first (implies --allow-write)
-      --allow-write         also serve tools that change Paperboat records without deleting or exposing anything
-  -h, --help                help for mcp
-      --read-only           serve only the tools that change nothing (wins over --allow-write and --allow-destructive)
-      --tools strings       serve only these tools: names or globs (comma-separated, e.g. exec,tunnel_*)
-      --toolsets strings    serve only these toolsets (comma-separated, e.g. machines,tunnels)
+  -h, --help               help for mcp
+      --http string        serve on this local address (such as 127.0.0.1:7340) instead of standard input and output
+      --read-only          serve only tools that change nothing
+      --tool-search        list only a search tool; the agent looks the others up
+      --tools strings      serve only these tools: names or patterns (comma-separated, e.g. exec,tunnel_*)
+      --toolsets strings   serve only these areas (comma-separated, e.g. machines,exec,files,tunnels)
 ```
 
 ### Options inherited from parent commands
@@ -58,5 +58,7 @@ pb mcp [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
+* [pb mcp install](pb_mcp_install.md)	 - Connect AI agents to Paperboat
+* [pb mcp uninstall](pb_mcp_uninstall.md)	 - Take Paperboat out of AI agents
 

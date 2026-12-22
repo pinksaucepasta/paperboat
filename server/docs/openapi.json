@@ -149,6 +149,7 @@
           "mcp_client_id",
           "client_id",
           "tool",
+          "question",
           "arguments",
           "created_at",
           "expires_at",
@@ -167,6 +168,10 @@
           "tool": {
             "type": "string",
             "description": "The MCP tool name (shared catalog)."
+          },
+          "question": {
+            "type": "string",
+            "description": "What the person decides, in words. Empty when the tool no longer exists."
           },
           "arguments": {
             "type": "object",

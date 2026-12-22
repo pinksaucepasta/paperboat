@@ -246,7 +246,7 @@ func parseJWKS(body []byte) (map[string]*rsa.PublicKey, error) {
 	}
 	keys := map[string]*rsa.PublicKey{}
 	for _, k := range doc.Keys {
-		if k.Kty != "RSA" || k.Use != "" && k.Use != "sig" || k.Alg != "" && k.Alg != "RS256" {
+		if k.Kid == "" || k.Kty != "RSA" || k.Use != "" && k.Use != "sig" || k.Alg != "" && k.Alg != "RS256" {
 			continue
 		}
 		n, errN := base64.RawURLEncoding.DecodeString(k.N)

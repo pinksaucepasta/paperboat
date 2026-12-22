@@ -45,20 +45,6 @@ type Approval struct {
 	DecidedAt                     *time.Time
 }
 
-// ArgumentsHash is the binding of an approval to a call's arguments, with their canonical JSON (encoding/json sorts
-// object keys, so equal arguments give equal bytes).
-func ArgumentsHash(args map[string]any) (hash string, canonical []byte, err error) {
-	if args == nil {
-		args = map[string]any{}
-	}
-	canonical, err = json.Marshal(args)
-	if err != nil {
-		return "", nil, fmt.Errorf("encode the tool arguments: %w", err)
-	}
-	sum := sha256.Sum256(canonical)
-	return hex.EncodeToString(sum[:]), canonical, nil
-}
-
 // GateStatus is what a risky call may do now.
 type GateStatus int
 
@@ -71,13 +57,12 @@ const (
 	GateDenied
 )
 
-// Gate decides one risky call of the authorization g with the given arguments.
-func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, args map[string]any) (GateStatus, string, error) {
-	hash, canonical, err := ArgumentsHash(args)
-	if err != nil {
-		return 0, "", err
-	}
-	if len(canonical) > maxApprovalArguments {
+// Gate decides one risky call of the authorization g. The arguments are in the canonical form mcpcatalog.Tool.Arguments
+// gives, so equal arguments have equal bytes.
+func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, arguments json.RawMessage) (GateStatus, string, error) {
+	sum := sha256.Sum256(arguments)
+	hash := hex.EncodeToString(sum[:])
+	if len(arguments) > maxApprovalArguments {
 		return 0, "", errors.New("the arguments are too large for the person to review; send fewer")
 	}
 	if a.ApprovalTTL <= 0 || a.MaxPendingApprovals <= 0 {
@@ -85,7 +70,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, args map[st
 	}
 	var status GateStatus
 	var id string
-	err = a.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := a.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		now := a.now()
 		if err := a.expireStale(ctx, tx, g.User.ID, now); err != nil {
 			return err
@@ -126,7 +111,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, args map[st
 		}
 		id = "mcpappr_" + uuid.NewString()
 		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_approvals (id, consent_id, user_id, tool, arguments, arguments_hash, created_at, expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, g.ConsentID, g.User.ID, tool, canonical, hash, now, now.Add(a.ApprovalTTL)); err != nil {
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, g.ConsentID, g.User.ID, tool, []byte(arguments), hash, now, now.Add(a.ApprovalTTL)); err != nil {
 			return fmt.Errorf("create the MCP approval: %w", err)
 		}
 		status = GatePending

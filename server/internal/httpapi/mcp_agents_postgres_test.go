@@ -86,12 +86,13 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.authorizer = &mcpauth.Authorizer{DB: store, Audit: writer, Revoker: f.revoker, MaxAge: f.cfg.MCP.MaxAuthorizationAge,
 		ApprovalTTL: f.cfg.MCP.ApprovalTTL, MaxPendingApprovals: f.cfg.MCP.MaxPendingApprovals}
 	const sessionKey = "test-mcp-session-key"
-	f.handler = authTestOriginHandler{next: NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Auth:       auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
 		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
-		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})}
-	f.server = httptest.NewServer(f.handler)
+		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})
+	f.handler = authTestOriginHandler{next: router} // the console
+	f.server = httptest.NewServer(router)           // an agent, which sends no Origin
 	t.Cleanup(f.server.Close)
 
 	// The console session creates the account (its WorkOS subject is the AuthKit token's subject).
@@ -181,7 +182,7 @@ func (f *mcpFixture) toolsets(names ...string) {
 // activity lists the account's "agents" activity, newest first.
 func (f *mcpFixture) activity() []activity.Event {
 	f.t.Helper()
-	page, err := activity.New(f.store, f.cfg.Business).List(f.t.Context(), f.user, workspace.Scope{}, activity.Query{Area: "agents", Limit: 200})
+	page, err := activity.New(f.store, f.cfg.Business).List(f.t.Context(), f.user, workspace.Scope{ID: "personal"}, activity.Query{Area: "agents", Limit: 200})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -209,13 +210,18 @@ func (f *mcpFixture) approvalID(text string) string {
 	return m[1]
 }
 
-func (f *mcpFixture) machineAlias() string {
+// availability is the mode the machine was last asked for, "" when never.
+func (f *mcpFixture) availability() string {
 	f.t.Helper()
-	var alias string
-	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT alias FROM user_machines WHERE id=$1`, f.machine).Scan(&alias); err != nil {
-		f.t.Fatal(err)
+	status, out := f.api(http.MethodGet, "/v1/machines/"+f.machine, "", true, "")
+	if status != http.StatusOK {
+		f.t.Fatalf("machine = %d %v", status, out)
 	}
-	return alias
+	policy, _ := out["data"].(map[string]any)["availability"].(map[string]any)
+	if version, _ := policy["desired_version"].(float64); version == 0 {
+		return ""
+	}
+	return fmt.Sprint(policy["desired_mode"])
 }
 
 func (f *mcpFixture) machineState() string {
@@ -233,10 +239,11 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	f := newMCPFixture(t, nil)
 	session := f.connect(f.mcpToken, "Test Agent")
 	sid := f.claims["sid"].(string)
+	awake := func(on bool) map[string]any { return map[string]any{"machine": "mcp-host", "keep_awake": on} }
 
-	isError, text := f.call(session, "machine_rename", map[string]any{"machine": "mcp-host", "name": "renamed-by-agent"})
-	if !isError || !strings.Contains(text, `"machines"`) || !strings.Contains(text, "https://console.example.test/settings/agents") || f.machineAlias() != "mcp-host" {
-		t.Fatalf("write with its toolset off = %v %q (alias %q)", isError, text, f.machineAlias())
+	isError, text := f.call(session, "machine_update", awake(true))
+	if !isError || !strings.Contains(text, `"machines"`) || !strings.Contains(text, "https://console.example.test/settings/agents") || f.availability() != "" {
+		t.Fatalf("write with its toolset off = %v %q (%q)", isError, text, f.availability())
 	}
 
 	// An agent cannot grant itself writes: not with the MCP token, the CLI login, and not without sign-in.
@@ -260,19 +267,24 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	}
 
 	f.toolsets("machines")
-	if isError, text = f.call(session, "machine_rename", map[string]any{"machine": "mcp-host", "name": "renamed-by-agent"}); isError || f.machineAlias() != "renamed-by-agent" {
-		t.Fatalf("write with its toolset on = %v %q (alias %q)", isError, text, f.machineAlias())
+	if isError, text = f.call(session, "machine_update", awake(true)); isError || f.availability() != "keep_awake" {
+		t.Fatalf("write with its toolset on = %v %q (%q)", isError, text, f.availability())
 	}
 	// Another toolset is still off.
-	if isError, text = f.call(session, "domain_remove", map[string]any{"domain": "x.example.test"}); !isError || !strings.Contains(text, `"domains"`) {
+	if isError, text = f.call(session, "tunnel_update", map[string]any{"tunnel": "x", "state": "paused"}); !isError || !strings.Contains(text, `"tunnels"`) {
 		t.Fatalf("a tool of another toolset = %v %q", isError, text)
+	}
+	// Activity says where people sign in from, so reading it is off until the person allows it too.
+	if isError, text = f.call(session, "activity", map[string]any{}); !isError || !strings.Contains(text, `"account"`) {
+		t.Fatalf("activity without its toolset = %v %q", isError, text)
 	}
 	// Turning it off applies to the next call.
 	f.toolsets()
-	if isError, text = f.call(session, "machine_rename", map[string]any{"machine": "renamed-by-agent", "name": "again"}); !isError || f.machineAlias() != "renamed-by-agent" {
-		t.Fatalf("write after the grant was removed = %v %q (alias %q)", isError, text, f.machineAlias())
+	if isError, text = f.call(session, "machine_update", awake(false)); !isError || f.availability() != "keep_awake" {
+		t.Fatalf("write after the grant was removed = %v %q (%q)", isError, text, f.availability())
 	}
 
+	f.connect(f.mcpToken, "Paperboat") // the same authorization under another name: the first one stays
 	// The list shows the agent with the name it gave; a CLI login and the console read it, an MCP token does not.
 	for name, tc := range map[string]struct {
 		cookies bool
@@ -302,11 +314,11 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 		if e.Details["client_name"] != "Test Agent" || e.Details["source"] != "hosted" || e.Details["authorization_id"] != sid || e.Area != "agents" {
 			t.Errorf("tool call event = %+v", e)
 		}
-		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "renamed-by-agent") {
+		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "mcp-host") {
 			t.Errorf("a tool call event carries arguments: %s", raw)
 		}
 	}
-	want := []string{"machine_rename:denied:denied:toolset_not_granted", "machine_rename:ok:success:", "domain_remove:denied:denied:toolset_not_granted", "machine_rename:denied:denied:toolset_not_granted"}
+	want := []string{"machine_update:denied:denied:toolset_not_granted", "machine_update:ok:success:", "tunnel_update:denied:denied:toolset_not_granted", "activity:denied:denied:toolset_not_granted", "machine_update:denied:denied:toolset_not_granted"}
 	if len(outcomes) != len(want) {
 		t.Fatalf("tool call events = %v, want %v", outcomes, want)
 	}
@@ -344,7 +356,7 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 	// The person sees what they approve; the agent's credentials cannot approve, deny or read it.
 	status, out := f.api(http.MethodGet, "/v1/mcp-approvals/"+id, "", true, "")
 	approval, _ := out["data"].(map[string]any)["approval"].(map[string]any)
-	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] ||
+	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), "Remove the machine mcp-host") ||
 		approval["arguments"].(map[string]any)["machine"] != "mcp-host" {
 		t.Fatalf("approval = %d %v", status, out)
 	}
@@ -534,7 +546,7 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"machine_list","outcome":"ok","duration_ms":0}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
-	for name, body := range map[string]string{"unknown tool": `{"tool":"rm_rf","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"fine","duration_ms":1}`,
+	for name, body := range map[string]string{"not a tool name": `{"tool":"rm -rf /","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"fine","duration_ms":1}`,
 		"negative duration": `{"tool":"exec","outcome":"ok","duration_ms":-1}`, "no duration": `{"tool":"exec","outcome":"ok"}`,
 		"extra field": `{"tool":"exec","outcome":"ok","duration_ms":1,"arguments":{"command":"secret"}}`, "long name": `{"tool":"exec","outcome":"ok","duration_ms":1,"client_name":"` + strings.Repeat("a", 129) + `"}`} {
 		if status := post(body, f.cliToken); status != http.StatusBadRequest {

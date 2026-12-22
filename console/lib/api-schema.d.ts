@@ -10258,6 +10258,8 @@ export interface components {
             client_id: string;
             /** @description The MCP tool name (shared catalog). */
             tool: string;
+            /** @description What the person decides, in words. Empty when the tool no longer exists. */
+            question: string;
             /** @description The exact tool arguments the approval is for. */
             arguments: {
                 [key: string]: unknown;

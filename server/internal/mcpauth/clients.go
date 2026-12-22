@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
 // ErrNotFound means the authorization or approval does not exist for this account, or has ended.
@@ -94,7 +95,7 @@ func clientDetails(c Client, extra map[string]any) map[string]any {
 // checked the names against the catalog and that the request came from the person's browser session; this stores
 // them, audits the change, and applies to the agent's next call.
 func (a *Authorizer) SetWriteToolsets(ctx context.Context, userID, id string, toolsets []string) (Client, error) {
-	toolsets = slices.Compact(slices.Sorted(slices.Values(toolsets)))
+	toolsets = append([]string{}, slices.Compact(slices.Sorted(slices.Values(toolsets)))...) // none is an empty list, never NULL
 	var out Client
 	err := a.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		c, _, err := a.activeClientTx(ctx, tx, userID, id)
@@ -192,27 +193,28 @@ func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client,
 	return out, nil
 }
 
-// RecordClientName stores the name the client gave in its MCP initialize request, shown to the person in the console
-// and the activity log. The client chooses it, so it is cleaned: printable, one line, at most 128 characters.
+// RecordClientName stores the first name the client gives, shown to the person in the console and the activity log. It
+// stays for the whole authorization: a client cannot take another agent's name after the person allowed it something. The client chooses it, so it is cleaned: printable, one line, at most 128 characters.
 func (a *Authorizer) RecordClientName(ctx context.Context, consentID, name string) error {
-	name = cleanClientName(name)
+	name = CleanClientName(name)
 	if name == "" {
 		return nil
 	}
-	_, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET client_name=$2 WHERE consent_id=$1 AND revoked_at IS NULL AND client_name IS DISTINCT FROM $2`, consentID, name)
+	_, err := a.DB.SQL().ExecContext(ctx, `UPDATE paperboat.mcp_authorizations SET client_name=$2 WHERE consent_id=$1 AND revoked_at IS NULL AND client_name IS NULL`, consentID, name)
 	if err != nil {
 		return fmt.Errorf("store the MCP client name: %w", err)
 	}
 	return nil
 }
 
-func cleanClientName(name string) string {
+// CleanClientName is the name a client chose, printable, on one line and bounded.
+func CleanClientName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsGraphic(r) {
 			return r
 		}
 		return -1
-	}, name)
+	}, mcpcatalog.Clean(name))
 	name = strings.TrimSpace(name)
 	if runes := []rune(name); len(runes) > 128 {
 		name = strings.TrimSpace(string(runes[:128]))
@@ -239,7 +241,7 @@ type ToolCall struct {
 // RecordToolCall audits one tool call under the person's own activity (area "agents").
 func (a *Authorizer) RecordToolCall(ctx context.Context, userID string, c ToolCall) error {
 	details := map[string]any{"tool": c.Tool, "outcome": c.Outcome, "duration_ms": c.DurationMS, "source": c.Source}
-	if name := cleanClientName(c.ClientName); name != "" {
+	if name := CleanClientName(c.ClientName); name != "" {
 		details["client_name"] = name
 	}
 	if c.ConsentID != "" {

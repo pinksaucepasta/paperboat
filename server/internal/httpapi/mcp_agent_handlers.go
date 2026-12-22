@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"time"
 
@@ -27,7 +29,7 @@ type MCPAgents interface {
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	Approval(ctx context.Context, userID, id string) (mcpauth.Approval, error)
 	Decide(ctx context.Context, userID, id string, approve bool) (mcpauth.Approval, error)
-	Gate(ctx context.Context, g mcpauth.Grant, tool string, args map[string]any) (mcpauth.GateStatus, string, error)
+	Gate(ctx context.Context, g mcpauth.Grant, tool string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
 	RecordClientName(ctx context.Context, consentID, name string) error
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
 }
@@ -38,7 +40,7 @@ func registerMCPAgentRoutes(mux *http.ServeMux, opts Options, agents MCPAgents) 
 	}
 	browser := func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, mcpBrowserOnly(next)) }
 	browserWrite := func(next http.Handler) http.Handler { return browser(requireCSRF(opts.Auth, next)) }
-	toolsets := hostedWriteToolsets()
+	toolsets := hostedToolsets()
 	mux.Handle("GET /v1/mcp-clients", anyAuth("account:read", mcpClientsList(agents)))
 	mux.Handle("DELETE /v1/mcp-clients/{id}", anyAuth("account:read", requireCSRF(opts.Auth, mcpNotAgent(mcpClientDisconnect(agents)))))
 	mux.Handle("PATCH /v1/mcp-clients/{id}", browserWrite(mcpClientPatch(agents, toolsets)))
@@ -74,16 +76,11 @@ func mcpBrowserOnly(next http.Handler) http.Handler {
 	})
 }
 
-// hostedWriteToolsets are the toolsets a person can grant: those with a tool the hosted endpoint serves that changes
-// something (the catalog's Toolset of every hosted tool above the read tier).
-func hostedWriteToolsets() []string {
-	tools, err := mcpcatalog.Tools()
-	if err != nil {
-		return nil
-	}
+// hostedToolsets are the toolsets a person can allow: those with a hosted tool that needs a scope of its own.
+func hostedToolsets() []string {
 	var out []string
-	for _, tool := range tools {
-		if !tool.LocalOnly && tool.Tier() != mcpcatalog.TierRead && !slices.Contains(out, tool.Toolset) {
+	for _, tool := range mcpcatalog.Shared() {
+		if tool.Scope != "" && !slices.Contains(out, tool.Toolset) {
 			out = append(out, tool.Toolset)
 		}
 	}
@@ -97,7 +94,13 @@ func mcpClientView(c mcpauth.Client) map[string]any {
 }
 
 func mcpApprovalView(a mcpauth.Approval) map[string]any {
-	return map[string]any{"id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
+	question := ""
+	for _, tool := range mcpcatalog.Shared() {
+		if tool.Name == a.Tool {
+			question = tool.Ask(a.Arguments)
+		}
+	}
+	return map[string]any{"question": question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
 		"created_at": a.CreatedAt, "expires_at": a.ExpiresAt, "decided_at": a.DecidedAt, "state": a.State}
 }
 
@@ -230,6 +233,9 @@ func mcpApprovalDecide(agents MCPAgents, approve bool) http.HandlerFunc {
 	}
 }
 
+// mcpToolName is the form of every tool name: pb has tools of its own that this server does not know.
+var mcpToolName = regexp.MustCompile(`^[a-z]+(_[a-z]+){0,5}$`)
+
 // mcpToolCallReport records one tool call `pb mcp` ran on the person's machine, so local and hosted calls share one
 // trail. It takes no arguments or output, only what the activity log keeps (mcpauth.ToolCall).
 func mcpToolCallReport(agents MCPAgents, limiter *ratelimit.Limiter) http.HandlerFunc {
@@ -252,9 +258,9 @@ func mcpToolCallReport(agents MCPAgents, limiter *ratelimit.Limiter) http.Handle
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		if _, known := mcpcatalog.Lookup(in.Tool); !known || len(in.ClientName) > 128 || !slices.Contains([]string{"ok", "error", "denied", "timeout"}, in.Outcome) ||
+		if !mcpToolName.MatchString(in.Tool) || len(in.ClientName) > 128 || !slices.Contains([]string{"ok", "error", "denied", "timeout"}, in.Outcome) ||
 			in.DurationMS == nil || *in.DurationMS < 0 || *in.DurationMS > int64(24*time.Hour/time.Millisecond) {
-			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a catalog tool, an outcome of ok, error, denied or timeout, and a duration up to 24 hours.")
+			writeError(w, r, http.StatusBadRequest, "validation_failed", "Report a tool name, an outcome of ok, error, denied or timeout, and a duration up to 24 hours.")
 			return
 		}
 		call := mcpauth.ToolCall{ClientName: in.ClientName, Tool: in.Tool, Source: "local", Outcome: in.Outcome, DurationMS: *in.DurationMS}
