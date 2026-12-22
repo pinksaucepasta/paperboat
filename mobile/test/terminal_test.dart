@@ -454,7 +454,7 @@ void main() {
   ) async {
     final core = FakeCore()
       ..onSessions = (_) async => const [
-        TerminalSession(id: 'work', name: 'work', attached: 1),
+        TerminalSession(id: 'work', name: 'work'),
       ];
     await pumpApp(tester, core);
     await tester.tap(find.text('nas'));

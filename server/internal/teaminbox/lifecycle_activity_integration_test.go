@@ -2,6 +2,7 @@ package teaminbox
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,8 +74,7 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := []File{{Basename: "must-not-appear.txt", Size: 3, SHA256: strings.Repeat("b", 64)}}
-	request, err := service.Create(ctx, RequestInput{RequestID: "tila_request_" + suffix, OperationID: "tila_operation_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_batch_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	request, err := service.Create(ctx, RequestInput{RequestID: "tila_request_" + suffix, OperationID: "tila_operation_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 		if len(metadata) != 3 || metadata["request_id"] != request.RequestID || metadata["status"] == nil || metadata["target_account"] == nil {
 			t.Fatalf("unsafe lifecycle metadata for %s: %s", eventType, raw)
 		}
-		if strings.Contains(string(raw), files[0].Basename) || strings.Contains(string(raw), files[0].SHA256) || strings.Contains(string(raw), request.ManifestDigest) {
+		if strings.Contains(string(raw), base64.StdEncoding.EncodeToString(sealedList())) || strings.Contains(string(raw), request.ManifestDigest) {
 			t.Fatalf("payload metadata leaked for %s: %s", eventType, raw)
 		}
 		got = append(got, eventType)
@@ -139,7 +139,7 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 		t.Fatalf("lifecycle events = %v, want %v", got, want)
 	}
 
-	stale, err := service.Create(ctx, RequestInput{RequestID: "tila_stale_" + suffix, OperationID: "tila_stale_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_stale_batch_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	stale, err := service.Create(ctx, RequestInput{RequestID: "tila_stale_" + suffix, OperationID: "tila_stale_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_stale_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 	// departed account must not remain the Inbox recipient or be replaced by the
 	// new team owner. Existing consumed authorization is revoked on retry.
 	grant(true, "restore_")
-	consumed, err := service.Create(ctx, RequestInput{RequestID: "tila_departed_" + suffix, OperationID: "tila_departed_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_departed_batch_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	consumed, err := service.Create(ctx, RequestInput{RequestID: "tila_departed_" + suffix, OperationID: "tila_departed_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_departed_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,14 +182,14 @@ func TestPostgresInboxLifecycleActivityAndCurrentAuthority(t *testing.T) {
 	if _, err = authority.Authorize(ctx, sender, team, "machine", destination, "files"); err != nil {
 		t.Fatalf("unrelated current team machine access was lost: %v", err)
 	}
-	denied, err := service.Create(ctx, RequestInput{RequestID: "tila_after_leave_" + suffix, OperationID: "tila_after_leave_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_after_leave_batch_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	denied, err := service.Create(ctx, RequestInput{RequestID: "tila_after_leave_" + suffix, OperationID: "tila_after_leave_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "tila_after_leave_batch_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if !errors.Is(err, ErrForbidden) || denied.RequestID != "" {
 		t.Fatalf("departed enroller received new request: request=%+v err=%v", denied, err)
 	}
 	if _, err = service.Consume(ctx, sender, consumed.RequestID, consumed.ManifestDigest); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("departed enroller retained consumed authorization: %v", err)
 	}
-	personal, err := service.Create(ctx, RequestInput{RequestID: "tila_personal_" + suffix, OperationID: "tila_personal_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: ownDestination, BatchID: "tila_personal_batch_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	personal, err := service.Create(ctx, RequestInput{RequestID: "tila_personal_" + suffix, OperationID: "tila_personal_op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: ownDestination, BatchID: "tila_personal_batch_" + suffix, FileCount: 1, TotalBytes: 3, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil || personal.Status != "not_required" || personal.RecipientAccount != sender {
 		t.Fatalf("personal same-account flow changed: request=%+v err=%v", personal, err)
 	}

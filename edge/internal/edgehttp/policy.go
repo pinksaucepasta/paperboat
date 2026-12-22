@@ -1043,8 +1043,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancelCause := context.WithCancelCause(r.Context())
 		cancel := func() { cancelCause(errHelperAccessRevoked) }
 		defer cancel()
-		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=path-class-presence-only
-		slog.InfoContext(ctx, "runtime_helper_access", "path", r.URL.Path, "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
+		// The path would name one file, terminal or transfer; the class says what kind of access it is.
+		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=credential-class-presence-only
+		slog.InfoContext(ctx, "runtime_helper_access", "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
 		// The edge accounts no helper stream: what a CLI or host carries (exec, ssh, terminal,
 		// file transfer, inbox, private access) is reported natively by the host runtime, which
 		// also meters it when it rides this edge. Only console browser terminals, which have no
@@ -1138,17 +1139,15 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 
 func helperAccessPath(path string) bool {
 	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
-		path == "/v1/inbox-files" || strings.HasPrefix(path, "/v1/inbox-files/")
+		strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
-// credentialAllowsHelperPath keeps each credential class on its own capability path; the Inbox paths
-// also depend on the method (list and read are GETs, delete is a DELETE, holding a file for an app is a POST).
+// credentialAllowsHelperPath keeps each credential class on its own capability path. Of a machine's Inbox the control
+// plane may only have a file held for an app (POST) and ask for one file's size (HEAD): no name and no content passes.
 func credentialAllowsHelperPath(class, method, path string) bool {
 	switch {
-	case path == "/v1/inbox-files":
-		return class == "inbox_list" && method == http.MethodGet
 	case strings.HasPrefix(path, "/v1/inbox-files/"):
-		return class == "inbox_read" && method == http.MethodGet || class == "inbox_delete" && method == http.MethodDelete || class == "inbox_hold" && method == http.MethodPost
+		return class == "inbox_size" && method == http.MethodHead || class == "inbox_hold" && method == http.MethodPost
 	case path == "/v1/runtime":
 		return class == "terminal_operation"
 	case path == "/v1/browser-terminal":

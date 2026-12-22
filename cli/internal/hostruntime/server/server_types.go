@@ -65,22 +65,26 @@ type Authorization struct {
 	ActorAccountID string
 	// JournalBinding is a stable, non-secret identity and resource binding. It is
 	// included in idempotency hashing so operation IDs cannot cross principals.
-	JournalBinding      string
-	EnvironmentID       string
-	MachineID           string
-	SourceMachineID     string
-	DeliveryClientID    string // file_transfer spooled for an app: the app that collects it (server-signed)
-	TransferDirection   string // file_transfer: "receive" only downloads (an app's collection)
-	UserID              string
-	AccountID           string
-	Offline             bool // admitted from the host's own signed rules while Paperboat was unreachable (F21-11)
-	ClientID            string
-	SessionID           string
-	TerminalRole        TerminalRole
-	TerminalGeneration  uint64
-	BrowserTerminal     bool
-	BrowserInspector    bool
-	BrowserRecording    bool // a browser E2E connection replaying one recording (ResourceID)
+	JournalBinding     string
+	EnvironmentID      string
+	MachineID          string
+	SourceMachineID    string
+	DeliveryClientID   string // file_transfer spooled for an app: the app that collects it (server-signed)
+	TransferDirection  string // file_transfer: "receive" only downloads (an app's collection)
+	UserID             string
+	AccountID          string
+	Offline            bool // admitted from the host's own signed rules while Paperboat was unreachable (F21-11)
+	ClientID           string
+	SessionID          string
+	TerminalRole       TerminalRole
+	TerminalGeneration uint64
+	BrowserTerminal    bool
+	BrowserInspector   bool
+	BrowserRecording   bool // a browser E2E connection replaying one recording (ResourceID)
+	BrowserMachine     bool // the console's machine channel; BrowserInbox: it may manage the Inbox
+	BrowserInbox       bool
+	// ControlPlane is a connection on the plain route the server reaches through an edge: it is told nothing private.
+	ControlPlane        bool
 	BrowserAttachmentID string
 	// BrowserCarrier is the runtime carrier a browser connection arrived on: its shared output goes out there.
 	BrowserCarrier   string

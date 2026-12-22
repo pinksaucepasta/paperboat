@@ -4,6 +4,8 @@ package mobile
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +27,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/sendlist"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -138,6 +142,7 @@ type transfer struct {
 	files    []*os.File
 	sources  []filetransfer.Source
 	size     int64
+	list     *sealedSend // requestID as the servers hear of it, made on the first attempt
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc // set while running
@@ -232,7 +237,7 @@ func closeFDs(files []sendFile) {
 
 // newRequest gives the send fresh inbox request ids (the first try, or a retry after the request expired).
 func (t *transfer) newRequest() {
-	t.requestID, t.operationID = "request_"+uuid.NewString(), uuid.NewString()
+	t.requestID, t.operationID, t.list = "request_"+uuid.NewString(), uuid.NewString(), nil
 }
 
 func (t *transfer) running() bool {
@@ -414,7 +419,14 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 			return err
 		}
 		prepared, err = withStepTimeout(ctx, func(ctx context.Context) (api.SendPrepareResponse, error) {
-			return client.PrepareSend(ctx, api.SendPrepareRequest{DestinationMachineID: machine.ID, SourceMachineID: source, RequestID: t.requestID, OperationID: t.operationID, BatchID: t.batchID, Files: files, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), DeclaredBytes: t.size})
+			if t.list == nil { // sealed once: a retry after a lost answer sends the same bytes
+				if t.list, err = sealSend(ctx, client, api.SendPrepareRequest{DestinationMachineID: machine.ID, SourceMachineID: source, RequestID: t.requestID, OperationID: t.operationID, BatchID: t.batchID, DeclaredBytes: t.size}, files); err != nil {
+					return api.SendPrepareResponse{}, err
+				}
+			}
+			request := t.list.request
+			request.ExpiresAt = serverclock.Now().UTC().Add(10 * time.Minute)
+			return client.PrepareSend(ctx, request)
 		})
 		return err
 	})
@@ -423,7 +435,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	}
 	request := prepared.Request
 	if request.Stored {
-		return failure("refused", "This team keeps sent files in its storage, which this phone cannot send to yet. Send from a computer.", nil)
+		return failure("refused", storedSendRefusal, nil)
 	}
 	if request.Status == "consumed" {
 		request.Status = "approved" // a retry after a lost answer: the first call consumed the approval
@@ -461,7 +473,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 		mode = "automatic"
 	}
 	declared := api.TransferDeclaration{Mode: mode, Bytes: t.size}
-	to := sendTarget{machine: machine, name: machine.Alias, source: source, destination: machine.ID, mode: mode, first: prepared.Descriptor}
+	to := sendTarget{machine: machine, name: machine.Alias, source: source, destination: machine.ID, mode: mode, first: prepared.Descriptor, approved: t.list.approved}
 	to.describe = func(ctx context.Context) (api.FileTransfer, error) {
 		client, err := c.client(s)
 		if err != nil {
@@ -480,6 +492,41 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	return nil
 }
 
+const storedSendRefusal = "This team keeps sent files in its storage, which this device cannot send to yet. Send from a computer."
+
+// sealedSend is a send as Paperboat's servers hear of it, and what shows the receiving machine that it is the approved one.
+type sealedSend struct {
+	request  api.SendPrepareRequest
+	approved filetransfer.ApprovedList
+}
+
+// sealSend prepares request for files: an own machine gets their number and size, a teammate's also the list, sealed. An
+// app has no machine identity, so it signs the seal with a key it makes for this send.
+func sealSend(ctx context.Context, client *api.Client, request api.SendPrepareRequest, files []api.TeamInboxFile) (*sealedSend, error) {
+	mode, err := client.TeamInboxSendMode(ctx, request.SourceMachineID, request.DestinationMachineID)
+	if err != nil {
+		return nil, err
+	}
+	if mode.Stored {
+		return nil, failure("refused", storedSendRefusal, nil)
+	}
+	if mode.Own {
+		sendlist.Count(&request, files)
+		return &sealedSend{request: request}, nil
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	key, _, err := sendlist.Seal(ctx, &request, files, mode.HostKeys, sendlist.Signer{Public: public, Sign: func(message []byte) []byte { return ed25519.Sign(private, message) }})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	manifestKey, err := storedmanifest.ManifestKey(key)
+	return &sealedSend{request, filetransfer.ApprovedList{SealedManifest: request.SealedManifest, ManifestKey: manifestKey}}, err
+}
+
 // sendTarget is where an upload goes: the machine it dials, who gets the files, and how it is authorized.
 type sendTarget struct {
 	machine             api.UserMachine
@@ -487,7 +534,8 @@ type sendTarget struct {
 	source, destination string // the bindings every descriptor must repeat
 	sessionID           string // the delivery the machine holds for a phone; "" is the machine's own Inbox
 	mode                string
-	first               *api.FileTransfer // a descriptor already at hand
+	first               *api.FileTransfer         // a descriptor already at hand
+	approved            filetransfer.ApprovedList // the list a teammate approved; empty for an own machine
 	describe            func(context.Context) (api.FileTransfer, error)
 }
 
@@ -576,7 +624,7 @@ func (c *Core) upload(ctx context.Context, s *session, t *transfer, to sendTarge
 		return failure("internal", "Paperboat could not start this send. Try again.", err)
 	}
 	defer native.Close()
-	native.DestinationName = machine.Alias
+	native.DestinationName, native.Approved = machine.Alias, to.approved
 	native.Held = to.sessionID != "" // the machine keeps them for the phone: no receipt to wait for
 	// Bytes must start flowing within sendStart; waiting for a path or a busy receiver has no end of its own. The first
 	// committed offset (one MiB handed over) ends this bound, and the client's own stall timer takes over.

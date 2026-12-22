@@ -246,7 +246,6 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if s.controlSigner == nil {
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
-	var cwd string
 	if decision.TargetKind != "machine" {
 		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
@@ -260,7 +259,6 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if session.DesiredState != "open" || terminalSessionRuntimeClosed(session.RuntimeState) {
 		return ConnectionDescriptor{}, ErrTerminalSessionNotFound
 	}
-	cwd = session.LaunchCwd
 	accessID, jti := newID("session"), newID("token")
 	scope := "terminal:view"
 	if decision.Role == "interactive" {
@@ -270,8 +268,9 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	if err != nil {
 		return ConnectionDescriptor{}, err
 	}
-	params := dbsqlc.CreateUserMachineAccessSessionParams{ID: accessID, UserMachineID: row.ID, UserID: userID, EnvironmentID: row.EnvironmentID, CLIClientSessionID: cliClientSessionID, HelperTerminalSessionID: jti, ExpiresAt: expires, TeamID: sql.NullString{String: decision.TeamID, Valid: true}, Capabilities: []string{}, OperationID: sessionID, TerminalSessionID: sessionID, TerminalRole: decision.Role, TerminalGrantGeneration: sql.NullInt64{Int64: int64(decision.GrantGeneration), Valid: true}, TerminalBindingGeneration: sql.NullInt64{Int64: int64(decision.BindingGeneration), Valid: true}, TerminalMembershipGeneration: sql.NullInt64{Int64: int64(decision.MembershipGeneration), Valid: true}, TerminalTeamGeneration: sql.NullInt64{Int64: int64(decision.TeamGeneration), Valid: true}}
-	if err = s.createSharedTerminalAccessSession(ctx, params, sourceMachineID, decision); err != nil {
+	params := sharedTerminalAccessParams(decision, userID, cliClientSessionID, row.ID, row.EnvironmentID)
+	params.ID, params.HelperTerminalSessionID, params.ExpiresAt = accessID, jti, expires
+	if err = s.createSharedTerminalAccessSession(ctx, params, sourceMachineID, decision, true); err != nil {
 		return ConnectionDescriptor{}, err
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
@@ -279,12 +278,14 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	// A session grant is the complete authority: it never advertises file or preview access,
 	// and the CLI refuses a shared descriptor that claims more than the terminal.
 	response.Capabilities = []string{terminalprotocol.CapabilityTerminal}
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID, CWD: cwd,
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID,
 		Auth: terminalprotocol.Auth{Method: "bearer", Token: token, ExpiresAt: expires, Scopes: []string{scope}, AccessSessionID: accessID}}
 	return response, nil
 }
 
-func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsqlc.CreateUserMachineAccessSessionParams, sourceMachineID string, want teams.TerminalSessionDecision) error {
+// createSharedTerminalAccessSession lets the client reach the machine of a session shared with its account. A client is pb
+// on sourceMachineID, or an app without one. audited is off for a list that only shows the session.
+func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsqlc.CreateUserMachineAccessSessionParams, sourceMachineID string, want teams.TerminalSessionDecision, audited bool) error {
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
@@ -296,7 +297,9 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 			return err
 		}
 		var ready bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines source JOIN cli_client_sessions cli ON cli.id=$3 AND cli.user_id=$1 AND cli.state='active' AND cli.revoked_at IS NULL JOIN user_machines target ON target.id=$4 WHERE source.id=$2 AND source.user_id=$1 AND source.deleted_at IS NULL AND source.revoked_at IS NULL AND target.state='online' AND target.online AND target.deleted_at IS NULL AND target.revoked_at IS NULL AND target.configured_capabilities @> ARRAY['terminal_host'] AND target.observed_capabilities @> ARRAY['terminal_host'])`, in.UserID, sourceMachineID, in.CLIClientSessionID, in.UserMachineID).Scan(&ready); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions cli JOIN user_machines target ON target.id=$4 WHERE cli.id=$3 AND cli.user_id=$1 AND cli.state='active' AND cli.revoked_at IS NULL
+ AND CASE WHEN $2='' THEN cli.device_type='app' ELSE EXISTS(SELECT 1 FROM user_machines source WHERE source.id=$2 AND source.user_id=$1 AND source.deleted_at IS NULL AND source.revoked_at IS NULL) END
+ AND target.state='online' AND target.online AND target.deleted_at IS NULL AND target.revoked_at IS NULL AND target.configured_capabilities @> ARRAY['terminal_host'] AND target.observed_capabilities @> ARRAY['terminal_host'])`, in.UserID, sourceMachineID, in.CLIClientSessionID, in.UserMachineID).Scan(&ready); err != nil {
 			return err
 		}
 		if !ready {
@@ -317,6 +320,9 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 		in.CredentialKind = machineCredentialSigned
 		if err := tx.Queries().CreateUserMachineAccessSession(ctx, in); err != nil {
 			return err
+		}
+		if !audited {
+			return nil
 		}
 		return teams.AuditTx(ctx, tx, in.UserID, want.TeamID, "terminal_session_access_authorized", in.ID, map[string]any{"terminal_session_id": want.SessionID, "role": want.Role, "access_session_id": in.ID})
 	})
@@ -425,7 +431,7 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
-	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, CWD: terminalSession.LaunchCwd, Auth: *credentials.TerminalAuth}
+	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: terminalSession.ID, Auth: *credentials.TerminalAuth}
 	if credentials.FileTransferAuth != nil {
 		// Like a native send, the endpoint only names the destination machine (Taildrop model, FileTransferDescriptor).
 		response.FileTransfer = &terminalprotocol.FileTransfer{Endpoint: nativeFileTransferEndpoint("https://" + row.ID), SourceMachineID: sourceMachineID, DestinationMachineID: row.ID, InitiatingUserID: userID, Policy: s.fileTransferPolicy, Auth: *credentials.FileTransferAuth}

@@ -237,7 +237,7 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 		f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, ids["machine"], f.user)
 		f.exec(t, `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities)
  VALUES($1,$2,nullif($3,''),$1,$4,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host}')`, ids["machine"], f.user, scope.TeamID, "computer")
-		f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,nullif($4,''),'shell','/w','open','running')`, ids["terminal"], ids["machine"], f.user, scope.TeamID)
+		f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state) VALUES($1,$2,$3,nullif($4,''),'shell','open','running')`, ids["terminal"], ids["machine"], f.user, scope.TeamID)
 		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_team_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
  VALUES($1,$2,$3,$3,nullif($4,''),$5,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, ids["preview"], "https://"+strings.ReplaceAll(uuid.NewString(), "-", "")+".example.test", f.user, scope.TeamID, ids["machine"])
 		endpoint := testutil.EndpointID(ids["tunnel"])

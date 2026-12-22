@@ -551,6 +551,7 @@ type BrowserTerminalTicket struct {
 	InspectorCredentialID  sql.NullString
 	EdgeAttachmentID       sql.NullString
 	RecordingID            sql.NullString
+	MachineID              sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -2599,6 +2600,8 @@ type Recipe struct {
 	RevokedAt          sql.NullTime
 	RevokedBy          sql.NullString
 	PublicKey          []byte
+	Sealed             []byte
+	ConfigRepository   string
 }
 
 type RecipeMachine struct {
@@ -3098,7 +3101,6 @@ type TeamInboxRequest struct {
 	DestinationMachineID   string
 	BatchID                string
 	ManifestDigest         string
-	Manifest               []byte
 	Status                 string
 	DecisionKind           string
 	PolicyGeneration       int64
@@ -3125,6 +3127,8 @@ type TeamInboxRequest struct {
 	SealedManifest         []byte
 	FileCount              sql.NullInt32
 	TotalBytes             sql.NullInt64
+	SealedKeys             []byte
+	WriterPublic           []byte
 }
 
 type TeamInboxSenderPolicy struct {
@@ -3583,6 +3587,7 @@ type TunnelRoute struct {
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
 	ProxyProtocol           string
+	SealedRules             []byte
 }
 
 type TunnelRouteOriginHealth struct {
@@ -3890,7 +3895,6 @@ type UserMachineTerminalSession struct {
 	Name                         string
 	IdempotencyKey               sql.NullString
 	IsDefault                    bool
-	LaunchCwd                    string
 	DesiredState                 string
 	RuntimeState                 string
 	LastActivityAt               sql.NullTime
@@ -3902,12 +3906,10 @@ type UserMachineTerminalSession struct {
 	UpdatedAt                    time.Time
 	TransferDestinationMachineID sql.NullString
 	OwnerAccount                 string
-	Title                        sql.NullString
 	ClosedAt                     sql.NullTime
 	OwnerTeamID                  sql.NullString
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
-	RuntimeParticipants          []byte
 }
 
 type UserMachineTerminalSessionOperation struct {

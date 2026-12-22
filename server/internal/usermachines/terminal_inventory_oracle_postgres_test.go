@@ -28,10 +28,10 @@ const oldTerminalInventoryQuery = `WITH browser_candidates AS (
     WHERE team.team_id=p.team_id AND team.deleted_at IS NULL AND NOT team.suspended)))
 
 ), sessions AS (
- SELECT s.id,s.name,s.launch_cwd,s.desired_state,s.runtime_state,s.last_activity_at,s.closed_at,s.closed_reason,s.is_default,s.created_at,s.updated_at,s.owner_account,s.owner_team_id,'machine'::text kind,m.id target_id,m.alias target_name,m.id machine_id,m.environment_id,m.installation_generation,m.state,m.online,m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host'] terminal_ready FROM user_machine_terminal_sessions s JOIN user_machines m ON m.id=s.user_machine_id WHERE s.deleted_at IS NULL AND m.deleted_at IS NULL
+ SELECT s.id,s.name,s.desired_state,s.runtime_state,s.last_activity_at,s.closed_at,s.closed_reason,s.is_default,s.created_at,s.updated_at,s.owner_account,s.owner_team_id,'machine'::text kind,m.id target_id,m.alias target_name,m.id machine_id,m.environment_id,m.installation_generation,m.state,m.online,m.configured_capabilities @> ARRAY['terminal_host'] AND m.observed_capabilities @> ARRAY['terminal_host'] terminal_ready FROM user_machine_terminal_sessions s JOIN user_machines m ON m.id=s.user_machine_id WHERE s.deleted_at IS NULL AND m.deleted_at IS NULL
  AND (s.owner_account=$1 OR s.id IN (SELECT id FROM browser_candidates) OR s.id IN (SELECT b.resource_id FROM team_resource_bindings b
   JOIN team_members tm ON tm.team_id=b.team_id AND tm.account_id=$1 AND tm.active WHERE b.resource_kind='terminal_session' AND b.active)))
-	 SELECT x.id,x.name,x.launch_cwd,x.desired_state,x.runtime_state,x.last_activity_at,x.closed_at,x.closed_reason,x.is_default,x.owner_account,x.kind,x.target_id,x.target_name,x.machine_id,x.environment_id,x.installation_generation,x.state,x.online,x.terminal_ready,coalesce(b.team_id,''),coalesce(t.generation,0),coalesce(terminal_session_role($1,x.id),''),x.owner_account=$1,EXISTS(SELECT 1 FROM team_terminal_session_grants ag WHERE ag.team_id=b.team_id AND ag.terminal_session_id=x.id AND ag.audience='all_members' AND ag.active),bc.id IS NOT NULL,x.created_at,x.updated_at,coalesce(x.owner_team_id,'')
+	 SELECT x.id,x.name,x.desired_state,x.runtime_state,x.last_activity_at,x.closed_at,x.closed_reason,x.is_default,x.owner_account,x.kind,x.target_id,x.target_name,x.machine_id,x.environment_id,x.installation_generation,x.state,x.online,x.terminal_ready,coalesce(b.team_id,''),coalesce(t.generation,0),coalesce(terminal_session_role($1,x.id),''),x.owner_account=$1,EXISTS(SELECT 1 FROM team_terminal_session_grants ag WHERE ag.team_id=b.team_id AND ag.terminal_session_id=x.id AND ag.audience='all_members' AND ag.active),bc.id IS NOT NULL,x.created_at,x.updated_at,coalesce(x.owner_team_id,'')
 	 FROM sessions x LEFT JOIN team_resource_bindings b ON b.resource_kind='terminal_session' AND b.resource_id=x.id AND b.active LEFT JOIN teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
 	 LEFT JOIN browser_candidates bc ON bc.id=x.id
 	WHERE ($2::text[] IS NULL OR x.id=ANY($2))
@@ -115,7 +115,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 	session := func(name, machine, owner, ownerTeam string) string {
 		t.Helper()
 		sid := id("s" + name)
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd,runtime_state,owner_team_id) VALUES($1,$2,$3,$4,$1,'/workspace',$5,nullif($6,''))`, sid, id(machine), owner, name, runtimeStates[n%3], ownerTeam)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state,owner_team_id) VALUES($1,$2,$3,$4,$1,$5,nullif($6,''))`, sid, id(machine), owner, name, runtimeStates[n%3], ownerTeam)
 		n++
 		return sid
 	}
@@ -232,18 +232,18 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
-							row = append(row[:19:19], row[22:]...) // host_confirmed, runtime_generation and runtime_participants (19-21) are newer than the oracle
+							row = append(row[:18:18], row[20:]...) // host_confirmed and runtime_generation (18-19) are newer than the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)
 							}
 							if page[0] == 512 {
-								seen[strings.TrimSuffix(viewer, s)+":"+row[21].(string)]++
+								seen[strings.TrimSuffix(viewer, s)+":"+row[20].(string)]++
 							}
 						}
 						if only == nil && scope == "" && page[0] == 3 {
 							opts := filter
-							opts.Limit, opts.Offset, opts.WithoutLiveMetadata = page[0], page[1], true
+							opts.Limit, opts.Offset = page[0], page[1]
 							if _, got, err := f.service.TerminalSessionInventory(t.Context(), viewer, opts); err != nil || got != total {
 								t.Fatalf("%v: service total %d, old %d, err %v", pageArgs, got, total, err)
 							}
@@ -273,7 +273,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 	}
 	// Past the end there is no row to carry the count; the service still reports it.
 	ctx := workspace.WithContext(t.Context(), workspace.Scope{ID: "personal"})
-	if _, total, err := f.service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 1, Offset: 400, WithoutLiveMetadata: true}); err != nil || total == 0 {
+	if _, total, err := f.service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 1, Offset: 400}); err != nil || total == 0 {
 		t.Errorf("past the end of the personal list: total %d err %v", total, err)
 	}
 }

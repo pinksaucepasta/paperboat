@@ -420,7 +420,7 @@ func TestRuntimeCarrierDeliversTheOperationHeaderToTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: matcher, RuntimeCarrierTransport: transport, HelperAccess: helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
-		return admission.Claims{JTI: "test", EnvironmentID: "machine", MachineID: identity.HostID, CredentialClass: "inbox_list", ExpiresAt: time.Now().Add(time.Minute)}, nil
+		return admission.Claims{JTI: "test", EnvironmentID: "machine", MachineID: identity.HostID, CredentialClass: "inbox_size", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}), Revocations: revocationFunc(func(context.Context, admission.Claims) (bool, error) { return false, nil }), RevocationCheckInterval: time.Second}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +437,7 @@ func TestRuntimeCarrierDeliversTheOperationHeaderToTheHost(t *testing.T) {
 			_, _ = io.WriteString(w, "ok")
 		}), 4096, time.Second)
 	}()
-	req := httptest.NewRequest("GET", "https://"+hostname+"/v1/inbox-files", nil)
+	req := httptest.NewRequest("HEAD", "https://"+hostname+"/v1/inbox-files/0123456789abcdef", nil)
 	req.Header.Set("Authorization", "Bearer inbox-token")
 	req.Header.Set("X-Paperboat-Operation-Id", "inbox-0123456789abcdef")
 	rec := httptest.NewRecorder()

@@ -165,6 +165,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/recording
 github.com/pinksaucepasta/paperboat/cli/internal/resolver
 github.com/pinksaucepasta/paperboat/cli/internal/selector
 github.com/pinksaucepasta/paperboat/cli/internal/selfupdate
+github.com/pinksaucepasta/paperboat/cli/internal/sendlist
 github.com/pinksaucepasta/paperboat/cli/internal/serve
 github.com/pinksaucepasta/paperboat/cli/internal/session
 github.com/pinksaucepasta/paperboat/cli/internal/shorttemp
@@ -389,6 +390,7 @@ github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre
 github.com/pinksaucepasta/paperboat/shared/logging
+github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
@@ -433,6 +435,7 @@ github.com/pinksaucepasta/paperboat/shared/supportref
 github.com/pinksaucepasta/paperboat/shared/teambucket
 github.com/pinksaucepasta/paperboat/shared/telemetry
 github.com/pinksaucepasta/paperboat/shared/telemetry/safe
+github.com/pinksaucepasta/paperboat/shared/terminaldetails
 github.com/pinksaucepasta/paperboat/shared/terminalend
 github.com/pinksaucepasta/paperboat/shared/terminalprotocol
 github.com/pinksaucepasta/paperboat/shared/tlscertwire

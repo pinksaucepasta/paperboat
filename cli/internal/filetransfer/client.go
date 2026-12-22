@@ -152,6 +152,9 @@ func responseFailure(cause error) error {
 	return &Error{Code: "http_error", cause: cause}
 }
 
+// ApprovedList is the sealed file list a teammate was asked about and the key that opens it (cli/internal/storedmanifest).
+type ApprovedList struct{ SealedManifest, ManifestKey []byte }
+
 type Client struct {
 	Endpoint        string
 	HTTPClient      *http.Client
@@ -165,6 +168,8 @@ type Client struct {
 	// any one for a machine the server calls offline (DestinationName names it in the message).
 	Waiting         func(message string)
 	DestinationName string
+	// Approved shows the receiving machine that a batch is the one its owner, a teammate, approved.
+	Approved ApprovedList
 	// Committed is told each file's progress: the offset as bytes go to the transport (at most one MiB apart, so it may
 	// run ahead of the receiver's durable offset), the receiver's confirmed offset when it answers, never backwards.
 	Committed func(transferID string, offset int64)
@@ -266,7 +271,11 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 			files[i]["directory"] = true
 		}
 	}
-	payload, _ := json.Marshal(map[string]any{"batch_id": batchID, "source_machine_id": c.binding.SourceMachineID, "destination_machine_id": c.binding.DestinationMachineID, "initiating_user_id": c.binding.InitiatingUserID, "session_id": sessionID, "files": files})
+	create := map[string]any{"batch_id": batchID, "source_machine_id": c.binding.SourceMachineID, "destination_machine_id": c.binding.DestinationMachineID, "initiating_user_id": c.binding.InitiatingUserID, "session_id": sessionID, "files": files}
+	if c.Approved.SealedManifest != nil {
+		create["sealed_manifest"], create["manifest_key"] = c.Approved.SealedManifest, c.Approved.ManifestKey
+	}
+	payload, _ := json.Marshal(create)
 	var batch Batch
 	// The create response already carries the receiver's durable offset per
 	// transfer: a fresh (non-replayed) create starts from it with no HEAD.

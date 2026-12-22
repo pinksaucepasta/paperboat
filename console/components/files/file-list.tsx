@@ -9,8 +9,6 @@ import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine 
 import {
   decideRequest,
   deleteInboxFile,
-  displayRequestFiles,
-  downloadUrl,
   fileKeys,
   inboxQuery,
   requestsQuery,
@@ -21,6 +19,7 @@ import { cursorPageSize } from "@/lib/cursor-pages"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
+import { downloadInboxFile } from "@/components/files/download"
 import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
@@ -106,7 +105,6 @@ function MachineInbox({ machineId }: { machineId: string }) {
 
   const offline =
     (machine && !machine.online) || (inbox.error instanceof ApiError && inbox.error.code === "machine_offline")
-  const outdated = inbox.error instanceof ApiError && inbox.error.code === "machine_update_required"
   const loading = !machine || (machine.online && inbox.isPending && !offline)
   const owner = { id: machineId, alias: machine?.alias ?? "" }
   const lastRows = useLastCount(`files:${machineId}`, inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined)
@@ -258,11 +256,8 @@ function MachineInbox({ machineId }: { machineId: string }) {
           {!loading && rows.length === 0 && q && (
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>
           )}
-          {inbox.isError && !outdated && (
+          {inbox.isError && (
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
-          )}
-          {outdated && (
-            <p className="text-sm text-muted-foreground">Update Paperboat on {owner.alias} to browse its Inbox here.</p>
           )}
           {truncated && (
             <p className="text-sm text-muted-foreground">Showing the newest 200 files of {owner.alias}’s Inbox.</p>
@@ -279,7 +274,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
         pending="Deleting…"
         mutation={{
           mutationFn: async () => {
-            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, row.file.id)))
+            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)))
           },
           onSuccess: async () => {
             setSelected(new Set())
@@ -293,12 +288,12 @@ function MachineInbox({ machineId }: { machineId: string }) {
 
 function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (on: boolean) => void }) {
   const queryClient = useQueryClient()
+  const workspace = useWorkspace()
   const { file, machine } = row
   const [dialog, setDialog] = useShellState<"share" | "send" | "delete" | null>(
     `files/file-list.tsx:${machine.id}:${file.id}`,
     null,
   )
-  const href = downloadUrl(machine.id, file.id)
 
   const entries: Entry[] = [
     { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
@@ -311,21 +306,21 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       data-selected={selected || undefined}
       className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface data-selected:bg-surface [&>td]:h-14 [&>td]:px-3"
     >
-      {/* Above the row's download link, so ticking a box never starts a download. */}
+      {/* Above the row's download button, so ticking a box never starts a download. */}
       <td className="relative z-10">
         <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
       </td>
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {/* Clicking a file downloads it, streamed from the machine. */}
-          <a
-            href={href}
-            download={file.name}
-            className="truncate-x font-medium trim-cap after:absolute after:inset-0"
+          {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
+          <button
+            type="button"
+            onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
+            className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
             title={`Download ${file.name}`}
           >
             {file.name}
-          </a>
+          </button>
           <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
         </div>
         {/* What the hidden columns say, on a phone. */}
@@ -363,7 +358,7 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
             action="Delete"
             pending="Deleting…"
             mutation={{
-              mutationFn: () => deleteInboxFile(machine.id, file.id),
+              mutationFn: () => deleteInboxFile(machine.id, workspace?.id ?? "personal", file.id),
               onSuccess: async () => {
                 await queryClient.invalidateQueries({ queryKey: fileKeys.inboxes })
                 toast.success(`${file.name} deleted`)
@@ -415,13 +410,12 @@ function RequestRow({ request }: { request: InboxRequest }) {
     },
     onError: (error) => errorToast("Couldn’t answer the request", error),
   })
-  const { totalBytes } = displayRequestFiles(request)
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(totalBytes)} to {destination} · expires{" "}
+          A teammate wants to send {formatBytes(request.total_bytes)} to {destination} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

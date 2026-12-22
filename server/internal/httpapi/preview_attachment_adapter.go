@@ -53,7 +53,7 @@ func (v *PreviewAttachmentMachineProofVerifier) VerifyMachineRequest(ctx context
 		if machineProofRejected(err) {
 			if reason := controlplane.ProofRejectionReason(err); reason != "" {
 				// A fixed reason code (no credential or request content) names the check that refused it.
-				serverdiagnostics.LoggerWithRequest(ctx, slog.Default()).WarnContext(ctx, "machine proof rejected", "reason", reason, "path", r.URL.Path)
+				serverdiagnostics.LoggerWithRequest(ctx, slog.Default()).WarnContext(ctx, "machine proof rejected", "reason", reason, "route", r.Pattern)
 			}
 			return previewattachment.MachineProof{}, previewattachment.ErrUnauthorized
 		}

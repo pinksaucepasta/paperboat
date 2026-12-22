@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // This signed runtime fixture isolates the real database authorization and
@@ -30,46 +30,10 @@ type terminalIdentificationRuntime struct {
 	unavailable                                   bool
 	unknown                                       bool
 	absent                                        map[string]bool
-	older                                         bool // the host has no batched snapshots
 	slow                                          bool
 	multiple                                      bool
 	generation                                    uint64 // the host's process generation, when not the fixture's 1
 	dial                                          func(context.Context, string, string) (net.Conn, error)
-}
-
-// snapshotsOf answers a batch with one answer per session, after checking what its credential may read.
-func snapshotsOf(signer *mint.Provider, credential string, sessions []string, one func(string) (helperruntime.Snapshot, error)) (map[string]helperruntime.SnapshotResult, error) {
-	claims, err := signer.VerifyCredential(credential, "https://api.paperboat.test", "terminal_operation", time.Now().UTC())
-	if err != nil || claims.SessionID != sessions[0] || claims.RequestHash != terminalprotocol.SnapshotsHash(sessions) {
-		return nil, errors.New("snapshots fixture received incorrect resource binding")
-	}
-	out := map[string]helperruntime.SnapshotResult{}
-	for _, session := range sessions {
-		snapshot, err := one(session)
-		out[session] = helperruntime.SnapshotResult{Snapshot: snapshot, Err: err}
-	}
-	return out, nil
-}
-
-func (r *terminalIdentificationRuntime) TerminalSnapshots(ctx context.Context, route, credential string, sessions []string, _ string) (map[string]helperruntime.SnapshotResult, error) {
-	r.calls.Add(1)
-	if r.slow {
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	if r.unavailable || r.older || route != r.route {
-		return nil, errors.New("fixture host unavailable")
-	}
-	return snapshotsOf(r.signer, credential, sessions, func(session string) (helperruntime.Snapshot, error) {
-		if r.unknown || r.absent[session] {
-			return helperruntime.Snapshot{}, hostUnknownSession{}
-		}
-		return identificationSnapshot(session), nil
-	})
-}
-
-func identificationSnapshot(session string) helperruntime.Snapshot {
-	return helperruntime.Snapshot{ID: session, Name: "runtime-launch-name", CWD: "/launch", State: "running", Generation: 1, Title: "  vim\x1b\u202e main.go ", CurrentDirectory: "/live\x00/\u2066api", ForegroundProcess: "vi\t\u200fm"}
 }
 
 func (r *terminalIdentificationRuntime) Terminal(ctx context.Context, route, credential, operation, session, operationID string) (helperruntime.Snapshot, error) {
@@ -95,7 +59,7 @@ func (r *terminalIdentificationRuntime) Terminal(ctx context.Context, route, cre
 	if r.unknown || r.absent[session] {
 		return helperruntime.Snapshot{}, hostUnknownSession{}
 	}
-	snapshot := identificationSnapshot(session)
+	snapshot := helperruntime.Snapshot{ID: session, Name: "runtime-launch-name", State: "running", Generation: 1}
 	if r.generation > 0 {
 		snapshot.Generation = r.generation
 	}
@@ -130,7 +94,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	host := "identification-" + suffix + ".example.test"
 	insert(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, route, environment, host, edge)
 	insert(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, route, machine, owner, "ti_process_"+suffix, edge, epoch, identity, "session_"+uuid.NewString(), "session_"+uuid.NewString())
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,title,runtime_state) VALUES($1,$2,$3,'my-work','/launch','stale manual title','running')`, session, machine, owner)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,'my-work','running')`, session, machine, owner)
 	var carrierReady bool
 	if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, route).Scan(&carrierReady); err != nil || !carrierReady {
 		t.Fatalf("fixture carrier readiness=%t error=%v", carrierReady, err)
@@ -167,13 +131,13 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 		t.Fatal("unauthorized metadata request probed runtime")
 	}
 	item, err := service.TerminalSessionSharing(ctx, owner, session)
-	if err != nil || runtime.calls.Load() != 1 || item.Name != "my-work" || item.Title != "vim main.go" || item.CurrentDirectory != "/live/api" || item.ForegroundProcess != "vim" || item.StartedIn != "/launch" || item.State != "detached" {
-		t.Fatalf("live authorized projection=%+v calls=%d error=%v", item, runtime.calls.Load(), err)
+	if err != nil || runtime.calls.Load() != 1 || item.Name != "my-work" || item.State != "running" || item.RuntimeGeneration != 1 {
+		t.Fatalf("authorized session=%+v calls=%d error=%v", item, runtime.calls.Load(), err)
 	}
 	// round 21: for a few seconds after create /sharing said closed while the host had not
 	// created the session yet ("unknown"). A session the host never confirmed is not closed by that.
 	fresh := "terminal_" + uuid.NewString()
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,runtime_state) VALUES($1,$2,$3,'just-created','/launch','creating')`, fresh, machine, owner)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,'just-created','creating')`, fresh, machine, owner)
 	runtime.unknown, runtime.multiple = true, true
 	starting, err := service.TerminalSessionSharing(ctx, owner, fresh)
 	if err != nil || starting.State == "closed" || starting.RuntimeState == "closed" {
@@ -251,10 +215,10 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_generation=NULL WHERE id=$1`, session)
 	insert(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, stranger)
 	insert(`UPDATE paperboat.terminal_browser_access_policies SET audience='specific_emails',allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, session, stranger+"@invalid.test")
-	if item, err = service.TerminalSessionSharing(ctx, stranger, session); err != nil || !item.BrowserOnly || item.Title != "vim main.go" {
+	if item, err = service.TerminalSessionSharing(ctx, stranger, session); err != nil || !item.BrowserOnly {
 		t.Fatalf("sharing: %+v %v", item, err)
 	}
-	if item, err = service.TerminalBrowserSession(ctx, "", "guest_"+suffix, session); err != nil || item.Title != "vim main.go" {
+	if item, err = service.TerminalBrowserSession(ctx, "", "guest_"+suffix, session); err != nil || item.Name != "my-work" || item.Role != "viewer" {
 		t.Fatalf("code access: %+v %v", item, err)
 	}
 	runtime.dial = nil
@@ -262,8 +226,8 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`DELETE FROM paperboat.terminal_code_access WHERE terminal_session_id=$1`, session)
 	insert(`UPDATE paperboat.runtime_carrier_attachments SET edge_node_id=$2 WHERE route_id=$1`, route, edge)
 	items, err := service.ListTerminalSessions(ctx, owner, machine)
-	if err != nil || len(items) != 1 || items[0].Title != "vim main.go" || items[0].CurrentDirectory != "/live/api" || items[0].ForegroundProcess != "vim" || items[0].Name != "my-work" || items[0].StartedIn != "/launch" {
-		t.Fatalf("machine live projection=%+v error=%v", items, err)
+	if err != nil || len(items) != 1 || items[0].State != "running" || items[0].Name != "my-work" {
+		t.Fatalf("machine list=%+v error=%v", items, err)
 	}
 
 	// Sharing changes Team access, not the Personal terminal's launch workspace.
@@ -464,69 +428,122 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`UPDATE user_machine_terminal_sessions SET desired_state='open',runtime_state='running' WHERE id=$1`, session)
 	runtime.unavailable = true
 	item, err = service.TerminalSessionSharing(ctx, owner, session)
-	if err != nil || item.Title != "" || item.CurrentDirectory != "" || item.ForegroundProcess != "" || item.StartedIn != "/launch" || item.State != "unavailable" {
-		t.Fatalf("unavailable metadata guessed or stale=%+v error=%v", item, err)
+	if err != nil || item.State != "unavailable" {
+		t.Fatalf("a host that did not answer: %+v error=%v", item, err)
 	}
-	// A slow real signed runtime cannot hold either authorized discovery page.
-	runtime.unavailable = false
-	runtime.multiple = true
-	runtime.slow = true
+	// No list asks a machine: a slow host costs nothing, and its sessions run by its own fresh report only.
+	runtime.unavailable, runtime.multiple, runtime.slow = false, true, true
+	insert(`UPDATE user_machine_terminal_sessions SET last_runtime_sync_at=now() WHERE id=$1`, session)
 	for i := 0; i < 8; i++ {
-		insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,runtime_state) VALUES($1,$2,$3,$4,'/launch','running')`, fmt.Sprintf("slow_%s_%d", suffix, i), machine, owner, fmt.Sprintf("slow%d", i))
+		insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state) VALUES($1,$2,$3,$4,'running')`, fmt.Sprintf("slow_%s_%d", suffix, i), machine, owner, fmt.Sprintf("slow%d", i))
 	}
-	for _, global := range []bool{false, true} {
-		// The caller gives up once the page's one host request is blocked in the slow runtime (not after a wall-clock
-		// delay that a loaded host can spend on the database reads before any probe starts).
-		pageCtx, stop := context.WithCancel(ctx)
-		beforeCalls := runtime.calls.Load()
-		gaveUp := make(chan struct{})
-		go func() {
-			defer close(gaveUp)
-			for deadline := time.Now().Add(10 * time.Second); runtime.calls.Load()-beforeCalls < 1 && time.Now().Before(deadline); {
-				time.Sleep(time.Millisecond)
-			}
-			stop()
-		}()
-		if global {
-			page, total, e := service.TerminalSessionInventory(pageCtx, owner, InventoryOptions{Limit: 20})
-			if e != nil || total != 9 || len(page) != 9 {
-				t.Fatalf("slow global page: %+v total%d err%v", page, total, e)
-			}
-			for _, item := range page {
-				if item.State != "unavailable" || item.Title != "" || item.ParticipantsAvailable {
-					t.Fatalf("slow snapshot fabricated live state: %+v", item)
-				}
-			}
-		} else {
-			page, total, e := service.ListTerminalSessionInventory(pageCtx, owner, machine, InventoryOptions{Limit: 20})
-			if e != nil || total != 9 || len(page) != 9 {
-				t.Fatalf("slow machine page: %+v total%d err%v", page, total, e)
-			}
-			for _, item := range page {
-				if item.State != "unavailable" || item.Title != "" || item.AttachedCount != nil {
-					t.Fatalf("slow machine fabricated live state: %+v", item)
-				}
-			}
-		}
-		stop()
-		<-gaveUp
-		if probes := runtime.calls.Load() - beforeCalls; probes != 1 {
-			t.Fatalf("slow runtime probes=%d, wanted one for the machine", probes)
-		}
-	}
-	// Shell completion asks for the stored rows only (live=false): the same sessions, no host probe,
-	// so a slow host costs nothing and the page returns at once.
 	beforeCalls = runtime.calls.Load()
-	stored, total, err := service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine", WithoutLiveMetadata: true})
-	if err != nil || total != 9 || len(stored) != 9 {
-		t.Fatalf("stored page without live metadata: %+v total%d err%v", stored, total, err)
+	page, total, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"})
+	listed, listedTotal, listErr := service.ListTerminalSessionInventory(ctx, owner, machine, InventoryOptions{Limit: 20})
+	if err != nil || listErr != nil || total != 9 || len(page) != 9 || listedTotal != 9 || len(listed) != 9 {
+		t.Fatalf("pages: %d of %d (%v), %d of %d (%v)", len(page), total, err, len(listed), listedTotal, listErr)
+	}
+	state := func(id string) string {
+		if id == session {
+			return "running"
+		}
+		return "unavailable"
+	}
+	for _, item := range page {
+		if item.State != state(item.ID) || item.Target.MachineID != machine || item.CreatedAt.IsZero() || item.UpdatedAt.Before(item.CreatedAt) || item.IsDefault {
+			t.Fatalf("catalog row: %+v", item)
+		}
+	}
+	for _, item := range listed {
+		if item.State != state(item.ID) {
+			t.Fatalf("machine row: %+v", item)
+		}
 	}
 	if probes := runtime.calls.Load() - beforeCalls; probes != 0 {
-		t.Fatalf("a page without live metadata probed the runtime %d times", probes)
+		t.Fatalf("the lists asked the machine %d times", probes)
 	}
-	for _, item := range stored {
-		if item.Target.MachineID != machine || item.ID == "" || item.CreatedAt.IsZero() || item.UpdatedAt.Before(item.CreatedAt) || item.IsDefault {
-			t.Fatalf("stored page lost the session identity or its menu fields: %+v", item)
+}
+
+// Who may ask a machine what a terminal shows: exactly who lists it, with the people attached only for those who see
+// them. The grant names one person, one machine and exactly those terminals, and the server asks the machine nothing.
+func TestPostgresTerminalDetailGrants(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	f.service.issuer = "https://api.paperboat.test"
+	runtime := &terminalIdentificationRuntime{signer: signer}
+	f.service.controlRuntime = runtime
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatalf("%v: %s", err, query)
 		}
+	}
+	viewer, stranger, app := "td_viewer_"+f.suffix, "td_stranger_"+f.suffix, "td_app_"+f.suffix
+	ids := make([]string, terminaldetails.MaxSessions+1)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("td_%s_%02d", f.suffix, i)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,runtime_state,runtime_generation,last_runtime_sync_at) VALUES($1,$2,$3,$4,'running',1,now())`, ids[i], f.machine, f.account, fmt.Sprintf("td%02d", i))
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,email_verified,status) SELECT x,x,x||'@example.test',true,'active' FROM unnest($1::text[]) x`, []string{viewer, stranger})
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=ANY($1::text[])`, []string{viewer, stranger})
+	})
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat-app','Phone','app','android',ARRAY['terminal'],'active',now(),now())`, app, f.account)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.cli_client_sessions WHERE id=$1`, app)
+	})
+	ask := func(who TerminalViewer, sessions ...string) []terminaldetails.Grant {
+		t.Helper()
+		grants, err := f.service.TerminalDetailGrants(f.ctx, who, sessions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, grant := range grants {
+			claims, err := signer.VerifyCredential(grant.Credential, f.service.issuer, terminaldetails.CredentialClass, time.Now().UTC())
+			if err != nil || claims.UserID != who.AccountID || claims.MachineID != grant.MachineID || claims.AssignmentID != grant.AccessSessionID || !terminaldetails.Names(claims.RequestHash, grant.SessionIDs) {
+				t.Fatalf("grant %+v carries %+v (%v)", grant, claims, err)
+			}
+		}
+		return grants
+	}
+	people := func(grant terminaldetails.Grant) bool {
+		claims, err := signer.VerifyCredential(grant.Credential, f.service.issuer, terminaldetails.CredentialClass, time.Now().UTC())
+		return err == nil && len(claims.Scopes) == 2
+	}
+	browser, pb := TerminalViewer{AccountID: f.account}, TerminalViewer{AccountID: f.account, CLIClientSessionID: "cli_" + f.suffix, SourceMachineID: source}
+	for name, who := range map[string]TerminalViewer{"browser": browser, "pb": pb, "app": {AccountID: f.account, CLIClientSessionID: app}} {
+		grants := ask(who, ids...)
+		if len(grants) != 2 || len(grants[0].SessionIDs)+len(grants[1].SessionIDs) != len(ids) || !people(grants[0]) || grants[0].MachineID != f.machine {
+			t.Fatalf("%s: the owner's %d sessions in %+v", name, len(ids), grants)
+		}
+	}
+	if grants := ask(TerminalViewer{AccountID: stranger}, ids[0]); len(grants) != 0 {
+		t.Fatalf("a stranger was granted %+v", grants)
+	}
+	exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_verified_at=now() WHERE id=$1`, "ws_edge_"+f.suffix) // a browser link needs a verified edge
+	// Someone who holds only a browser link: a browser sees what the terminal shows, not who is there; pb has no way in.
+	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='specific_emails',allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, ids[0], viewer+"@example.test")
+	if grants := ask(TerminalViewer{AccountID: viewer}, ids[0], ids[1]); len(grants) != 1 || len(grants[0].SessionIDs) != 1 || grants[0].SessionIDs[0] != ids[0] || people(grants[0]) {
+		t.Fatalf("a browser link was granted %+v", grants)
+	}
+	if grants := ask(TerminalViewer{AccountID: viewer, CLIClientSessionID: "td_none"}, ids[0]); len(grants) != 0 {
+		t.Fatalf("pb was granted a browser link: %+v", grants)
+	}
+	if channel, err := f.service.ResolveMachineChannel(f.ctx, viewer, f.machine); err != nil || channel.Inbox {
+		t.Fatalf("the link's machine channel: %+v %v, want one without the Inbox", channel, err)
+	}
+	if _, err := f.service.ResolveMachineChannel(f.ctx, stranger, f.machine); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a stranger's machine channel: %v", err)
+	}
+	// Closed terminals and offline machines have nothing to say.
+	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, ids[0])
+	if grants := ask(browser, ids[0], ids[1]); len(grants) != 1 || len(grants[0].SessionIDs) != 1 || grants[0].SessionIDs[0] != ids[1] {
+		t.Fatalf("a closed terminal was granted: %+v", grants)
+	}
+	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, f.machine)
+	if grants := ask(browser, ids...); len(grants) != 0 {
+		t.Fatalf("an offline machine was granted: %+v", grants)
+	}
+	if calls := runtime.calls.Load(); calls != 0 {
+		t.Fatalf("the server asked the machine %d times", calls)
 	}
 }

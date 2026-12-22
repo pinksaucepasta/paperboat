@@ -26,7 +26,7 @@ func TestProcessCredentialRetainsTerminalCreationWorkspace(t *testing.T) {
 	insert(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	insert(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	insert(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'process-context','linux','amd64','/fixture','online','occupied',true)`, machine, owner)
-	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,runtime_state) VALUES($1,$2,$3,$4,'process-context','/fixture','running')`, session, machine, owner, team)
+	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,runtime_state) VALUES($1,$2,$3,$4,'process-context','running')`, session, machine, owner, team)
 	signer, err := mint.NewEphemeral(time.Minute)
 	if err != nil {
 		t.Fatal(err)

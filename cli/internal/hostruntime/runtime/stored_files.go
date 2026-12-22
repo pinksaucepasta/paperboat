@@ -19,9 +19,11 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type storedFileControl struct {
@@ -148,4 +150,27 @@ func (c *storedFileControl) pull(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// openFileLists opens the file lists of live sends to or from this machine with its host key. One that does not open
+// (sealed to an earlier key) is left out: its viewer sees the number of files and their size.
+func (c *storedFileControl) openFileLists(ctx context.Context, lists []terminaldetails.SealedList) ([]terminaldetails.FileList, error) {
+	material, err := c.keys.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer material.Destroy()
+	opened := []terminaldetails.FileList{}
+	for _, list := range lists {
+		key, err := environmente2ee.OpenStoredFileKey(ctx, list.SealedKey, list.WriterPublic, material.Private[:], list.RequestID, list.ManifestDigest, c.machine)
+		if err != nil {
+			continue
+		}
+		files, err := storedmanifest.OpenManifest(list.RequestID, list.ManifestDigest, list.SealedManifest, key)
+		clear(key)
+		if err == nil {
+			opened = append(opened, terminaldetails.FileList{RequestID: list.RequestID, Files: files})
+		}
+	}
+	return opened, ctx.Err()
 }

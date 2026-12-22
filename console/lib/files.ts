@@ -2,39 +2,104 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
-import { api, apiAction, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
+import { inboxDownload } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
+import { clean } from "@/lib/terminal/details"
+import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
 
 /*
  * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
  * sent from the console, dropped into a terminal, sent with `pb send` or approved from a teammate
- * land. Paperboat keeps no file names, sizes or contents: the machine answers every call live
- * through the server, so an offline machine's Inbox is unavailable until it is back.
+ * land. Paperboat neither keeps nor sees file names or contents: the machine answers every call live
+ * over the page's end-to-end encrypted channel (lib/terminal/machine-channel.ts), so an offline machine's Inbox is
+ * unavailable until it is back.
  */
 
-/** `GET /v1/machines/{id}/inbox`: the machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
-export type InboxListing = Data<"/v1/machines/{machine_id}/inbox">
-export type InboxFile = InboxListing["items"][number]
+export type InboxFile = { id: string; name: string; size: number; received_at: string }
+/** A machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
+export type InboxListing = { total: number; items: InboxFile[] }
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
 export type InboxRequest = Schemas["TeamInboxRequest"]
 
 /** What a request row says about its files. */
-export type RequestFiles = { title: string; more: number; totalBytes: number; encrypted: boolean }
+export type RequestFiles = { title: string; more: number; encrypted: boolean }
+
+/** A request's files, as the machine or vault that holds the key to their sealed list names them. */
+export type NamedFile = { basename: string; size: number; sha256: string }
+
+/** The single place a request's files become words. Paperboat has only their number and size; `opened` is the list. */
+export function displayRequestFiles(request: InboxRequest, opened: NamedFile[] = []): RequestFiles {
+  const [first, ...rest] = opened
+  const count = request.file_count
+  if (first) return { title: first.basename, more: rest.length, encrypted: false }
+  const title = request.stored ? (count > 1 ? `${count} encrypted files` : "Encrypted file") : `${count} ${count === 1 ? "file" : "files"}`
+  return { title, more: 0, encrypted: request.stored }
+}
+
+/** Whether an opened list is the one the server was told of. */
+const matches = (request: InboxRequest, files: NamedFile[]) =>
+  files.length === request.file_count && files.reduce((sum, file) => sum + file.size, 0) === request.total_bytes
+
+type FileListGrant = Data<"/v1/team-inbox/files", "post">["grants"][number]
 
 /**
- * The single place a request's files become words. Stored requests carry no plaintext names, so they read
- * "Encrypted file(s)"; the unlock phase returns the decrypted names here instead.
+ * The file names of live requests: this account's machine that receives (or sent) them opens each list and answers over
+ * the page's encrypted channel. A request whose machine does not answer is left out.
  */
-export function displayRequestFiles(request: InboxRequest, opened?: InboxRequest["files"]): RequestFiles {
-  const files = request.files?.length ? request.files : (opened ?? [])
-  const [first, ...rest] = files
-  if (first) return { title: first.basename, more: rest.length, totalBytes: files.reduce((sum, f) => sum + f.size, 0), encrypted: false }
-  const count = request.file_count ?? 1
-  const title = count > 1 ? `${count} encrypted files` : "Encrypted file"
-  return { title, more: 0, totalBytes: request.total_bytes ?? 0, encrypted: true }
+export async function liveNames(
+  requests: InboxRequest[],
+  workspace: string,
+  steps: { grants: (ids: string[]) => Promise<FileListGrant[]>; request: MachineChannels["request"] } = {
+    grants: async (request_ids) =>
+      (
+        await api<{ grants: FileListGrant[] }>("team-inbox/files", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ request_ids }),
+        })
+      ).grants,
+    request: machines.request,
+  },
+): Promise<Record<string, NamedFile[]>> {
+  const grants = await steps.grants(requests.map((request) => request.request_id))
+  const answers = await Promise.all(
+    grants.map((grant) =>
+      steps
+        .request<{ lists?: { request_id: string; files: NamedFile[] }[] }>(grant.machine_id, workspace, {
+          action: "terminal-details",
+          lists: grant.lists,
+          grant: grant.credential,
+        })
+        // A machine names only the sends it was asked about.
+        .then((answer) => answer.lists?.filter((one) => grant.lists?.some((list) => list.request_id === one.request_id)))
+        .catch(() => undefined),
+    ),
+  )
+  const named: Record<string, NamedFile[]> = {}
+  for (const { request_id, files } of answers.flatMap((lists) => lists ?? [])) {
+    const request = requests.find((one) => one.request_id === request_id)
+    if (request && matches(request, files)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
+  }
+  return named
+}
+
+let asked: InboxRequest[] = []
+let answer: Promise<Record<string, NamedFile[]>> | undefined
+
+/** One request's names (`null`: its machine did not answer). The rows of a list ask one by one and share one question. */
+export function liveNamesOf(request: InboxRequest, workspace: string): Promise<NamedFile[] | null> {
+  asked.push(request)
+  answer ??= new Promise((resolve) => setTimeout(resolve)).then(() => {
+    const requests = asked
+    asked = []
+    answer = undefined
+    return liveNames(requests, workspace)
+  })
+  return answer.then((names) => names[request.request_id] ?? null)
 }
 
 /** `GET /v1/team-inbox/manifest-grants`: this account's grant per stored request (Km sealed to its ENV vault), with the
@@ -46,7 +111,7 @@ const storedNameSteps = {
   grants: async (ids: string[]) =>
     (await api<{ grants: ManifestGrant[] }>(`team-inbox/manifest-grants?${ids.map((id) => `request_id=${encodeURIComponent(id)}`).join("&")}`)).grants,
   open: async (manifests: StoredManifest[]) =>
-    (await vaultCrypto<{ names: Record<string, InboxRequest["files"]> }>({ action: "stored-names", stored_manifests: manifests })).names,
+    (await vaultCrypto<{ names: Record<string, NamedFile[]> }>({ action: "stored-names", stored_manifests: manifests })).names,
 }
 
 /**
@@ -54,8 +119,8 @@ const storedNameSteps = {
  * manifest key, never the content key), checks the source machine's signature and the digest, and decrypts the list.
  * A request without a grant, or whose list does not match the server's count and size, is left out and stays encrypted.
  */
-export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, InboxRequest["files"]>> {
-  const sealed = new Map(requests.filter((r) => r.sealed_manifest && !r.files?.length).map((r) => [r.request_id, r]))
+export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, NamedFile[]>> {
+  const sealed = new Map(requests.filter((r) => r.stored && r.sealed_manifest).map((r) => [r.request_id, r]))
   if (sealed.size === 0) return {}
   const manifests = (await steps.grants([...sealed.keys()])).flatMap((grant) => {
     const request = sealed.get(grant.request_id)
@@ -68,13 +133,12 @@ export async function storedNames(requests: InboxRequest[], steps = storedNameSt
   return Object.fromEntries(
     Object.entries(names).filter(([id, files]) => {
       const request = sealed.get(id)
-      return request && files.length === request.file_count && files.reduce((sum, f) => sum + f.size, 0) === request.total_bytes
+      return request && matches(request, files)
     }),
   )
 }
 
-const inboxPath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/inbox`
-const filePath = (machineId: string, fileId: string) => `${inboxPath(machineId)}/${encodeURIComponent(fileId)}`
+const filePath = (machineId: string, fileId: string) => `machines/${encodeURIComponent(machineId)}/inbox/${encodeURIComponent(fileId)}`
 
 export const fileKeys = {
   /** Every machine's Inbox listing; refreshed after a send or delete. */
@@ -82,14 +146,14 @@ export const fileKeys = {
   requests: queryKeys.inboxRequests,
 }
 
-const listInbox = (machineId: string, workspace: string, signal?: AbortSignal) =>
-  api<InboxListing>(`${inboxPath(machineId)}?${new URLSearchParams({ workspace })}`, { signal })
+const listInbox = (machineId: string, workspace: string) =>
+  machines.request<InboxListing>(machineId, workspace, { action: "inbox-list" })
 
-/** `GET /v1/machines/{id}/inbox`: one machine's Inbox, read live from the machine, newest first. */
+/** One machine's Inbox, read live from the machine, newest first. */
 export const inboxQuery = (machineId: string, workspace: string) =>
   queryOptions({
     queryKey: [...fileKeys.inboxes, machineId],
-    queryFn: ({ signal }) => listInbox(machineId, workspace, signal),
+    queryFn: () => listInbox(machineId, workspace),
     // The machine answers live, so poll gently and let a 409 machine_offline stand.
     refetchInterval: 30_000,
     retry: false,
@@ -107,9 +171,6 @@ export const requestsQuery = (workspace: string) =>
     refetchInterval: 30_000,
   })
 
-/** Where the browser downloads a file from; the machine streams it as it's read. */
-export const downloadUrl = (machineId: string, fileId: string) => `/api/v1/${filePath(machineId, fileId)}/content`
-
 const post = <T>(path: string, body?: unknown) =>
   api<T>(path, {
     method: "POST",
@@ -117,9 +178,8 @@ const post = <T>(path: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   })
 
-/** The server answers 204 with no body, which `api` reads as a failure: the file was deleted but the list never refreshed. */
-export const deleteInboxFile = (machineId: string, fileId: string) =>
-  apiAction(filePath(machineId, fileId), { method: "DELETE" })
+export const deleteInboxFile = (machineId: string, workspace: string, fileId: string) =>
+  machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
 /** Sends an Inbox file to one of the account's phones: the machine keeps a copy until the phone collects it. */
 export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: string, workspace: string) =>
@@ -128,15 +188,21 @@ export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: s
     { app_id: appId },
   )
 
-/** An Inbox file read into this browser, to send on to another machine. */
-export async function readInboxFile(machine: { id: string; alias: string }, file: InboxFile, signal: AbortSignal): Promise<File> {
-  const failed = `${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`
-  const response = await fetch(downloadUrl(machine.id, file.id), { signal }).catch(() => {
-    throw new Error(signal.aborted ? "Canceled." : failed)
-  })
-  const blob = response.ok ? await response.blob().catch(() => undefined) : undefined
-  if (!blob || blob.size !== file.size) throw new Error(signal.aborted ? "Canceled." : failed)
-  return new File([blob], file.name)
+/** An Inbox file read into this browser, to send on to another machine; `discard` it once it is sent. */
+export function readInboxFile(machine: { id: string; alias: string }, workspace: string, file: InboxFile) {
+  const download = inboxDownload({ machineId: machine.id, workspace, file }, () => undefined)
+  return {
+    file: download.run().then(
+      ({ blob }) => new File([blob], file.name),
+      (error: Error) => {
+        throw error.name === "AbortError"
+          ? new Error("Canceled.")
+          : new Error(`${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`)
+      },
+    ),
+    cancel: download.cancel,
+    discard: download.discard,
+  }
 }
 
 /** Serves an Inbox file at a preview link, as Share a file does, without uploading it again. */

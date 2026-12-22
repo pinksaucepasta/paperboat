@@ -100,15 +100,7 @@ func (c *Core) terminalSessions(a arguments) (any, error) {
 		if session.State == "ended" || session.State == "closed" {
 			continue
 		}
-		attached := 0
-		if session.AttachedCount != nil {
-			attached = *session.AttachedCount
-		}
-		row := map[string]any{"id": session.ID, "name": session.Name, "attached": attached, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)}
-		if session.Title != "" {
-			row["title"] = session.Title
-		}
-		out = append(out, row)
+		out = append(out, map[string]any{"id": session.ID, "name": session.Name, "createdAt": session.CreatedAt.UTC().Format(time.RFC3339)})
 	}
 	return map[string]any{"sessions": out}, nil
 }

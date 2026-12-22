@@ -68,7 +68,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, h.id, user)
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host,file_receive}','{terminal_host,file_receive}')`, h.id, user, name)
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,$4,'/w','open','running')`, h.terminal, h.id, user, name+"-shell")
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,$4,'open','running')`, h.terminal, h.id, user, name+"-shell")
 		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
  VALUES($1,$2,$3,$3,$4,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, h.preview, "https://"+strings.ReplaceAll(h.preview[4:], "-", "")+".example.test", user, h.id)
 		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$4,$5,$6,$2)`, h.tunnel, user, name+"-web", testutil.EndpointID(h.tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(h.tunnel))+".example.test", h.id)

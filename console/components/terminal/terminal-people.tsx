@@ -5,8 +5,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
-import { removeParticipant, terminalKeys, type Participant } from "@/lib/terminal/queries"
-import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
+import { removeParticipant, terminalKeys } from "@/lib/terminal/queries"
+import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { StatusDot } from "@/components/machine-status"
 import {
   AlertDialog,
@@ -24,26 +24,24 @@ import { ErrorMessage } from "@/components/error-reference"
 
 export const roleLabels = { owner: "Owner", interactive: "Can type", viewer: "Watching" } as const
 
-/**
- * What the server adds to a participant once it resolves identities: the account's name, its email
- * where the viewer may already know it, and whether they came in with an account ("member") or with
- * a join code ("guest"). The name falls back to the email, then to a short tag.
- */
-type Identity = { display_name?: string; email?: string; kind?: "member" | "guest" }
-
 /** One row per person: two tabs of the same account are one participant with two windows. */
-type Person = {
+export type Person = {
   accountId: string
-  role: Participant["role"]
+  role: HostParticipant["role"]
   windows: number
   since: string
   displayName?: string
   guest: boolean
 }
 
-export function peopleIn(session: TerminalSession): Person[] {
+/**
+ * Who is in a terminal: its machine says which accounts are attached, and the server tells the owner what to call them
+ * (`people`): the name, else the email, and whether they came in with an account or with a join code ("guest").
+ */
+export function peopleIn(attached: HostParticipant[], session: TerminalSession): Person[] {
   const byAccount = new Map<string, Person>()
-  for (const participant of session.participants as (Participant & Identity)[]) {
+  for (const participant of attached) {
+    const known = session.people?.find((person) => person.account_id === participant.account_id)
     const existing = byAccount.get(participant.account_id)
     if (existing) {
       existing.windows++
@@ -54,8 +52,8 @@ export function peopleIn(session: TerminalSession): Person[] {
         role: participant.role,
         windows: 1,
         since: participant.connected_at,
-        displayName: participant.display_name?.trim() || participant.email?.trim() || undefined,
-        guest: participant.kind === "guest",
+        displayName: known?.display_name.trim() || known?.email?.trim() || undefined,
+        guest: known?.kind === "guest",
       })
     }
   }
@@ -66,7 +64,7 @@ export function peopleIn(session: TerminalSession): Person[] {
 }
 
 /**
- * The name shown for someone: the server's `display_name` when it sends one, else "You" or "Owner"
+ * The name shown for someone: their name when the server sends one, else "You" or "Owner"
  * for the two people the console can tell apart, "Guest" for a code join without a name, and a short
  * stable tag as the last resort.
  */
@@ -106,16 +104,18 @@ export function PersonAvatar({ name, className }: { accountId?: string; name: st
 /** The side panel of a terminal: who's here and what they can do. Sharing lives in Share. */
 export function TerminalPeople({
   session,
+  people,
   meId,
   onClose,
 }: {
   session: TerminalSession
+  /** Undefined until the machine has said who is in it. */
+  people: Person[] | undefined
   /** Undefined for guests, who have no account. */
   meId: string | undefined
   onClose: () => void
 }) {
   const isOwner = session.role === "owner"
-  const people = peopleIn(session)
   const [removing, setRemoving] = useState<Person | null>(null)
 
   return (
@@ -125,7 +125,7 @@ export function TerminalPeople({
       aria-label="People">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-divider pr-2 pl-4">
         <h2 className="flex-1 font-medium">
-          People <span className="font-normal text-muted-foreground tabular-nums">{people.length || ""}</span>
+          People <span className="font-normal text-muted-foreground tabular-nums">{people?.length || ""}</span>
         </h2>
         <Button size="icon-sm" variant="ghost" aria-label="Close people" onClick={onClose}>
           <XIcon />
@@ -133,8 +133,8 @@ export function TerminalPeople({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!session.participants_available ? (
-          <p className="px-4 py-3 text-muted-foreground">Can’t see who’s here: {session.target.name} isn’t reachable right now.</p>
+        {!people ? (
+          <p className="px-4 py-3 text-muted-foreground">Can’t see who’s here until {session.target.name} is connected.</p>
         ) : (
           <ul className="divide-y divide-divider border-b border-divider">
             {people.map((person) => {
@@ -183,7 +183,7 @@ export function TerminalPeople({
             })}
           </ul>
         )}
-        {session.participants_available && people.length <= 1 && (
+        {people && people.length <= 1 && (
           <p className="px-4 py-3 text-muted-foreground">No one else is here yet.</p>
         )}
       </div>

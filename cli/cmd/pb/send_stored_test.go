@@ -94,9 +94,9 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			machine := api.UserMachine{ID: "machine_destination", Alias: "offline-recipient", Platform: "linux", State: "offline", Online: false, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: false}}}
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case r.URL.Path == "/v1/team-inbox/send-mode":
-			// The first answer is stale: the team gained a bucket before the prepare call.
+			// The first answer is stale: the machine changed hands before the prepare call.
 			modeCalls++
-			writeAPIData(t, w, map[string]bool{"stored": modeCalls > 1})
+			writeAPIData(t, w, api.TeamInboxSendMode{Own: modeCalls == 1, HostKeys: map[string][]byte{"machine_destination": firstKey.PublicKey().Bytes()}})
 		case r.URL.Path == "/v1/sends/prepare":
 			body, err := io.ReadAll(r.Body)
 			request = api.TeamInboxRequest{}
@@ -106,7 +106,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 				return
 			}
 			prepareBodies = append(prepareBodies, string(body))
-			if len(request.Files) > 0 {
+			if len(request.SealedManifest) == 0 {
 				w.WriteHeader(http.StatusConflict)
 				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "send_mode_changed"}})
 				return
@@ -189,12 +189,24 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	if !bytes.Equal(metadata.WriterPublic, state.Current().Public()) || len(metadata.SealedKeys) != 2 {
 		t.Fatal("file key was not signed by this machine and sealed to both recipient machines")
 	}
-	if modeCalls != 2 || len(prepareBodies) != 2 || !strings.Contains(prepareBodies[0], "offline.bin") {
+	if modeCalls != 2 || len(prepareBodies) != 2 || strings.Contains(prepareBodies[0], "offline.bin") || strings.Contains(prepareBodies[0], "sealed_") {
 		t.Fatalf("a changed send mode was not asked again and retried once: %d mode calls, %d prepares", modeCalls, len(prepareBodies))
 	}
 	if stored := prepareBodies[1]; strings.Contains(stored, `"files"`) || strings.Contains(stored, "offline.bin") || request.FileCount != 1 || request.TotalBytes != int64(len(plaintext)) {
 		t.Fatalf("stored prepare leaked the file list or lost the totals: %s", stored)
 	}
+	var sealed struct {
+		Keys   map[string][]byte `json:"sealed_keys"`
+		Writer []byte            `json:"writer_public"`
+	}
+	if err := json.Unmarshal([]byte(prepareBodies[1]), &sealed); err != nil || len(sealed.Keys) != 1 || !bytes.Equal(sealed.Writer, state.Current().Public()) {
+		t.Fatalf("the list's key was not sealed by this machine for the receiving one: %s (%v)", prepareBodies[1], err)
+	}
+	listKey, err := environmente2ee.OpenStoredFileKey(t.Context(), sealed.Keys["machine_destination"], sealed.Writer, firstKey.Bytes(), request.RequestID, request.ManifestDigest, "machine_destination")
+	if err != nil {
+		t.Fatalf("receiving machine cannot open the list's key: %v", err)
+	}
+	defer clear(listKey)
 	var firstOpened []byte
 	for machine, key := range map[string]*ecdh.PrivateKey{"machine_destination": firstKey, "machine_other": secondKey} {
 		opened, err := environmente2ee.OpenStoredFileKey(t.Context(), metadata.SealedKeys[machine], state.Current().Public(), key.Bytes(), request.RequestID, request.ManifestDigest, machine)
@@ -210,6 +222,9 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			}
 			clear(opened)
 		}
+	}
+	if !bytes.Equal(listKey, firstOpened) {
+		t.Fatal("the list and the stored parts use different keys")
 	}
 	files, err := storedmanifest.OpenManifest(request.RequestID, request.ManifestDigest, request.SealedManifest, firstOpened)
 	if err != nil || len(files) != 1 || files[0].Basename != "offline.bin" || files[0].Size != int64(len(plaintext)) {
@@ -276,5 +291,51 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
+	}
+}
+
+// A send to a teammate names no file to the server; one to an own machine says only how many and how large.
+func TestPrepareSendSendsNoFileNames(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	var raw []byte
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ = io.ReadAll(r.Body)
+		body = nil
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Error(err)
+		}
+		var in api.TeamInboxRequest
+		_ = json.Unmarshal(raw, &in)
+		if in.SealedManifest != nil {
+			sum := sha256.Sum256(in.SealedManifest)
+			in.ManifestDigest = hex.EncodeToString(sum[:])
+		}
+		writeAPIData(t, w, api.SendPrepareResponse{Request: in})
+	}))
+	defer backend.Close()
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	files := []api.TeamInboxFile{{Basename: "private-name.pdf", Size: 5, SHA256: strings.Repeat("ab", 32)}}
+	in := api.SendPrepareRequest{DestinationMachineID: "machine_destination", SourceMachineID: "machine_source", RequestID: "request_1", OperationID: "operation_1", BatchID: "batch_1", ExpiresAt: time.Now().Add(time.Minute)}
+	for _, own := range []bool{false, true} {
+		mode := make(chan sendModeAnswer, 1)
+		mode <- sendModeAnswer{TeamInboxSendMode: api.TeamInboxSendMode{Own: own, HostKeys: map[string][]byte{"machine_destination": host.PublicKey().Bytes()}}}
+		_, list, err := prepareSend(t.Context(), client, in, files, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "private-name") || strings.Contains(string(raw), files[0].SHA256) || body["files"] != nil || body["file_count"] != float64(1) || body["total_bytes"] != float64(5) {
+			t.Fatalf("own %v: prepare body %s", own, raw)
+		}
+		if sealed := body["sealed_manifest"] != nil && body["sealed_keys"] != nil; sealed == own || (list.sealed != nil) == own {
+			t.Fatalf("own %v: prepare body %s", own, raw)
+		}
+		if own && (body["sealed_manifest"] != nil || body["writer_public"] != nil) {
+			t.Fatalf("an own machine got a list: %s", raw)
+		}
 	}
 }

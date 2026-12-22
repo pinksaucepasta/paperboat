@@ -113,6 +113,8 @@ go run ./cmd/paperboat-server serve -config config/local.example.json
 Configuration can come from defaults, a JSON file, environment variables, and secret-file
 environment variables. Secret-file variables use the same name with `_FILE`, for example
 `PAPERBOAT_ENCRYPTION_KEY_FILE`.
+That key also encrypts what people may type secrets into: recipe files and tunnel header, path and redirect rules.
+`paperboat-server migrate` needs it, because it encrypts rows written before that.
 
 Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
 in `internal/config/config.go`, the one place they change; the environment carries only the
@@ -325,7 +327,8 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
 the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
-apps and ENV stay in `pb mcp` on the person's computer. The address takes options: `?readonly=1`, `toolsets=a,b`,
+apps and ENV stay in `pb mcp` on the person's computer, and so does what a terminal shows: hosted, `session_list` answers
+name, machine, state and last activity only, because the rest never reaches Paperboat's servers. The address takes options: `?readonly=1`, `toolsets=a,b`,
 `tools=a,b`, and `tool_search=1` (three tools that find and run the others, for a small context). In the WorkOS
 dashboard (production environment):
 

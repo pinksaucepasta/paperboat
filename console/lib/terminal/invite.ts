@@ -66,6 +66,15 @@ function subscribe(listener: () => void) {
   }
 }
 
+/**
+ * The code with the guests who count. The server lists everyone it let in; after its expiry only those still connected
+ * matter, and only the terminal's machine knows them (`attached`, undefined until it said).
+ */
+export const withGuestsStillIn = (access: CodeAccess, attached?: { account_id: string }[]): CodeAccess =>
+  access.enabled || !attached
+    ? access
+    : { ...access, guests: access.guests.filter((guest) => attached.some((one) => one.account_id === guest.id)) }
+
 /** The code lets people in, or someone it let in is still connected: its expiry only stops new people from joining. */
 export const codeInUse = (access: CodeAccess | undefined): access is CodeAccess =>
   !!access && (access.enabled || access.guests.length > 0)

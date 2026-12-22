@@ -34,7 +34,15 @@ func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunne
 	rows, err := r.db.Queries().ListTunnelRoutesV1(ctx, dbsqlc.ListTunnelRoutesV1Params{
 		AccountID: accountID, TunnelID: tunnelID, AfterCreatedAt: createdAt, AfterID: id, RowLimit: int32(limit),
 	})
-	return rows, translate(err)
+	if err != nil {
+		return nil, translate(err)
+	}
+	for i := range rows {
+		if err := openRules(r.db, &rows[i]); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 func (r *SQLRepository) GetResourceRoute(ctx context.Context, accountID, tunnelID, routeID string) (dbsqlc.TunnelRoute, error) {
@@ -47,7 +55,10 @@ func (r *SQLRepository) GetResourceRoute(ctx context.Context, accountID, tunnelI
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dbsqlc.TunnelRoute{}, ErrRouteNotFound
 	}
-	return row, translate(err)
+	if err != nil {
+		return dbsqlc.TunnelRoute{}, translate(err)
+	}
+	return row, openRules(r.db, &row)
 }
 
 func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteRecord) (ResourceMutationRecord, error) {
@@ -98,7 +109,10 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 				if errors.Is(err, pgx.ErrNoRows) {
 					return ErrRouteNotFound
 				}
-				return translate(err)
+				if err != nil {
+					return translate(err)
+				}
+				return openRules(tx, &result.Route)
 			}
 			return nil
 		}
@@ -124,7 +138,11 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 				return translate(err)
 			}
 		}
-		route, err := q.CreateTunnelRouteV1(ctx, createRouteParams(input))
+		params := createRouteParams(input)
+		if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
+			return err
+		}
+		route, err := q.CreateTunnelRouteV1(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) && (publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls") {
 			return ErrPublicListenerCapacity
 		}
@@ -134,6 +152,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		}
 		if err != nil {
 			return translate(err)
+		}
+		if err := openRules(tx, &route); err != nil {
+			return err
 		}
 		updatedTunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
 		if err != nil {
@@ -205,6 +226,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err != nil {
 			return translate(err)
 		}
+		if err := openRules(tx, &current); err != nil {
+			return err
+		}
 		if replayed {
 			result = ResourceMutationRecord{Route: current, Operation: op, Replayed: true, Changed: op.Outcome == "changed"}
 			return nil
@@ -246,12 +270,19 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		changed := routeRecordChanges(current, input)
 		now := input.Now
 		if changed {
-			updated, updateErr := q.UpdateTunnelRouteV1(ctx, updateRouteParams(input))
+			params := updateRouteParams(input)
+			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
+				return err
+			}
+			updated, updateErr := q.UpdateTunnelRouteV1(ctx, params)
 			if errors.Is(updateErr, pgx.ErrNoRows) {
 				return ErrGenerationConflict
 			}
 			if updateErr != nil {
 				return translate(updateErr)
+			}
+			if err := openRules(tx, &updated); err != nil {
+				return err
 			}
 			current = updated
 			tunnel, err = q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: now})
@@ -330,6 +361,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 		if err != nil {
 			return translate(err)
 		}
+		if err := openRules(tx, &current); err != nil {
+			return err
+		}
 		if replayed {
 			result = ResourceMutationRecord{Route: current, Operation: op, Replayed: true, Changed: op.Outcome == "changed"}
 			return nil
@@ -351,6 +385,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 		}
 		if err != nil {
 			return translate(err)
+		}
+		if err := openRules(tx, &current); err != nil {
+			return err
 		}
 		tunnel, err := q.BumpTunnelGenerationForResourceV1(ctx, dbsqlc.BumpTunnelGenerationForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID, Now: input.Now})
 		if err != nil {
@@ -393,7 +430,7 @@ func createRouteParams(input RouteRecord) dbsqlc.CreateTunnelRouteV1Params {
 		MtlsCredentialReference: nullableStringPtr(clientRef), TlsPin: routeTLSPin(input.Origin), ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS,
 		MaxConcurrentStreams: input.MaxConcurrentStreams, DesiredState: "active", CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: input.Now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
-		RewriteRules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off"),
+		ProxyProtocol: cmp.Or(input.ProxyProtocol, "off"),
 	}
 }
 
@@ -415,9 +452,20 @@ func updateRouteParams(input RouteRecord) dbsqlc.UpdateTunnelRouteV1Params {
 		ConnectTimeoutSet:  input.ConnectTimeoutSet, ConnectTimeoutMs: input.ConnectTimeoutMS,
 		IdleTimeoutSet: input.IdleTimeoutSet, IdleTimeoutMs: input.IdleTimeoutMS,
 		MaxStreamsSet: input.MaxStreamsSet, MaxConcurrentStreams: input.MaxConcurrentStreams,
-		RewriteRulesSet: input.RewriteRulesSet, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules),
-		ProxyProtocolSet: input.ProxyProtocolSet, ProxyProtocol: input.ProxyProtocol,
+		RewriteRulesSet: input.RewriteRulesSet, ProxyProtocolSet: input.ProxyProtocolSet, ProxyProtocol: input.ProxyProtocol,
 	}
+}
+
+// openRules puts a route's rules, stored encrypted, in RewriteRules.
+func openRules(store interface {
+	UnsealRules(sealed, plain []byte) ([]byte, error)
+}, route *dbsqlc.TunnelRoute) error {
+	rules, err := store.UnsealRules(route.SealedRules, route.RewriteRules)
+	if err != nil {
+		return fmt.Errorf("rules of route %s: %w", route.ID, err)
+	}
+	route.RewriteRules, route.SealedRules = rules, nil
+	return nil
 }
 
 // sameRewriteRules compares two rule documents by meaning: PostgreSQL prints jsonb with spaces, the API stores compact.

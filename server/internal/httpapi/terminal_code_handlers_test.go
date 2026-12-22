@@ -70,7 +70,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 		store.SQL().ExecContext(ctx, `DELETE FROM users WHERE primary_email IN ($1,$2)`, ownerEmail, otherEmail)
 	})
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'code-api-host','linux','amd64','/workspace','online','occupied')`, machine, ownerID, "env_code_http_"+suffix)
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account,desired_state,runtime_state) VALUES($1,$2,'test','/workspace',$3,'open','running'),($4,$2,'second','/workspace',$3,'open','running')`, terminal, machine, ownerID, second)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$2,'test',$3,'open','running'),($4,$2,'second',$3,'open','running')`, terminal, machine, ownerID, second)
 	call := func(method, path string, body any, cookies []*http.Cookie, origin, csrf string) *httptest.ResponseRecorder {
 		t.Helper()
 		encoded, _ := json.Marshal(body)

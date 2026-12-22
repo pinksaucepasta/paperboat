@@ -101,3 +101,30 @@ func inspectorBrowserTicket(gateway *browserterminal.Gateway, signer browserMach
 		}
 	}
 }
+
+// machineBrowserTicket admits the console's end-to-end encrypted channel to one machine, for its Inbox. The server
+// checks access and issues the ticket; what the machine answers never passes through here.
+func machineBrowserTicket(gateway *browserterminal.Gateway, signer browserMachineSignerReader) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Session.ID == "" || p.Client != nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "A browser sign-in is required.")
+			return
+		}
+		var input struct {
+			BrowserPublicKeySHA256 string `json:"browser_public_key_sha256"`
+		}
+		if !decodeStrictJSON(w, r, &input) {
+			return
+		}
+		ticket, streamURL, decision, err := gateway.IssueMachine(r.Context(), p.User.ID, p.Session.ID, r.PathValue("machine_id"), r.Header.Get("Origin"), input.BrowserPublicKeySHA256)
+		switch {
+		case expectedHTTPErrorOnly(err, browserterminal.ErrForbidden, browserterminal.ErrTicketInvalid):
+			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
+		case expectedHTTPErrorOnly(err, browserterminal.ErrHostUnavailable):
+			writeError(w, r, http.StatusConflict, "machine_offline", "The machine is offline. Its files can be read again when it is back.")
+		default:
+			writeTerminalBrowserTicket(w, r, signer, ticket, streamURL, decision, err)
+		}
+	}
+}
