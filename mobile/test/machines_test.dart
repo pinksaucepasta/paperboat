@@ -63,7 +63,9 @@ void main() {
               MachineList([for (final t in types) typed(t, t)]);
         await pumpApp(tester, core);
         for (final icon in icons) {
-          expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
+          // The phone in hand is in the list too.
+          final rows = icon == Icons.smartphone ? 2 : 1;
+          expect(find.byIcon(icon), findsNWidgets(rows), reason: '$icon');
         }
       });
     }
@@ -191,18 +193,20 @@ void main() {
       expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
     });
 
-    testWidgets('a machine the person cannot manage has no Change icon', (
-      tester,
-    ) async {
-      final core = FakeCore()
-        ..onMachines = () async =>
-            MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
-      await pumpApp(tester, core);
-      await tester.tap(find.byTooltip('Actions for shared-box'));
-      await settle(tester);
-      expect(find.text('Details'), findsOneWidget);
-      expect(find.text('Change icon'), findsNothing);
-    });
+    testWidgets(
+      'a machine the person cannot manage has no Rename or Change icon',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async =>
+              MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
+        await pumpApp(tester, core);
+        await tester.tap(find.byTooltip('Actions for shared-box'));
+        await settle(tester);
+        expect(find.text('Details'), findsOneWidget);
+        expect(find.text('Rename'), findsNothing);
+        expect(find.text('Change icon'), findsNothing);
+      },
+    );
   });
 
   testWidgets(
@@ -210,9 +214,10 @@ void main() {
     (tester) async {
       final handle = tester.ensureSemantics();
       await pumpApp(tester, FakeCore());
-      expect(find.bySemanticsLabel(RegExp('Connected')), findsOneWidget);
+      // nas and the phone in hand.
+      expect(find.bySemanticsLabel(RegExp('Connected')), findsNWidgets(2));
       expect(find.bySemanticsLabel(RegExp('Offline')), findsOneWidget);
-      expect(find.byTooltip('Connected'), findsOneWidget);
+      expect(find.byTooltip('Connected'), findsNWidgets(2));
       expect(find.byTooltip('Last seen 3 h ago'), findsOneWidget);
       handle.dispose();
     },
@@ -356,11 +361,12 @@ void main() {
           Machine(id: 'm$i', alias: 'host-$i', online: i < 3),
       ]);
     await pumpApp(tester, core);
-    expect(find.text('12 machines'), findsOneWidget);
+    // With the phone in hand.
+    expect(find.text('13 machines'), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Online'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Online'));
     await settle(tester);
-    expect(find.text('Showing 3 of 12 machines'), findsOneWidget);
+    expect(find.text('Showing 4 of 13 machines'), findsOneWidget);
     expect(find.text('host-0'), findsOneWidget);
     expect(find.text('host-5'), findsNothing);
   });
@@ -574,7 +580,6 @@ void main() {
       'Logs',
       'Team',
       'Access',
-      'API tokens',
       'Billing',
       'Settings',
     ]);
@@ -747,8 +752,16 @@ void main() {
     expect(find.text('This phone'), findsNothing);
     expect(find.text('Computer'), findsNothing);
     expect(find.text('Needs VPN'), findsNothing);
-    double phoneAlpha() =>
-        tester.widgetList<Icon>(find.byIcon(Icons.smartphone)).first.color!.a;
+    double phoneAlpha() => tester
+        .widgetList<Icon>(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byIcon(Icons.smartphone),
+          ),
+        )
+        .first
+        .color!
+        .a;
     // With the VPN off the phone icon is dimmed; the computer icons are not.
     final dimmed = phoneAlpha();
     expect(
@@ -777,6 +790,7 @@ void main() {
       'Open in browser',
       'Send files',
       'Details',
+      'Rename',
       'Copy name',
     ]) {
       expect(find.text(item), findsOneWidget);

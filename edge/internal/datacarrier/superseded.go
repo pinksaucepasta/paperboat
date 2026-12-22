@@ -14,8 +14,8 @@ import (
 // carrier once those end. A 30 s cap for endpoint admissions detached the old carrier's route under an
 // open preview websocket on every worker replacement (websocket close 1006, prod canary 12-05..12-11).
 // Its own short expiry does not end it: the successor is the server's live word that this machine
-// still holds the route. A route next drops, moves to another machine, or that an older generation
-// names, is not held: that is a withdrawal, and it ends at once.
+// still holds the route. A route next drops, moves to another machine, opens to other people (access mode), or
+// that an older generation names, is not held: that is a withdrawal, and it ends at once.
 func supersededBy(prior, held, next map[string]ExpectedAdmission, now time.Time) map[string]ExpectedAdmission {
 	successors := make(map[string]ExpectedAdmission, len(next))
 	for _, admission := range next {
@@ -26,7 +26,7 @@ func supersededBy(prior, held, next map[string]ExpectedAdmission, now time.Time)
 		successor, ok := successors[old.RouteID]
 		if !ok || !old.Admitted || !(old.EndpointRoute() && successor.EndpointRoute() || old.runtimeRoute() && successor.runtimeRoute()) ||
 			successor.Identity == old.Identity || successor.Identity.AccountID != old.Identity.AccountID ||
-			successor.Identity.HostID != old.Identity.HostID || successor.Hostname != old.Hostname ||
+			successor.Identity.HostID != old.Identity.HostID || successor.Hostname != old.Hostname || successor.AccessMode != old.AccessMode ||
 			successor.AttachmentGeneration <= old.AttachmentGeneration {
 			return
 		}

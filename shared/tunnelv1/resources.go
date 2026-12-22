@@ -125,6 +125,8 @@ type RouteOrigin struct {
 	PreserveHost bool      `json:"preserve_host"`
 	HostOverride *string   `json:"host_override,omitempty"`
 	TLS          *RouteTLS `json:"tls,omitempty"`
+	// AcknowledgeAbuseRisk is sent only: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
+	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 
 type Route struct {
@@ -146,6 +148,9 @@ type Route struct {
 	ETag                 string         `json:"etag"`
 	PublicTCPListenerID  string         `json:"public_tcp_listener_id,omitempty"`
 	PublicTCPPort        int32          `json:"public_tcp_port,omitempty"`
+	PublicUDPPort        int32          `json:"public_udp_port,omitempty"`
+	// ProxyProtocol says which packets of a udp route carry the client's address (PROXY v2) to the service: off, first or every.
+	ProxyProtocol string `json:"proxy_protocol,omitempty"`
 	// RewriteRules are the route's header, path and redirect rules, omitted when there are none.
 	RewriteRules *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
 }

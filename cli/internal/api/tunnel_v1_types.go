@@ -42,6 +42,8 @@ type TunnelOriginInput struct {
 	Address      string  `json:"address"`
 	PreserveHost *bool   `json:"preserve_host,omitempty"`
 	HostOverride *string `json:"host_override,omitempty"`
+	// AcknowledgeAbuseRisk: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
+	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }
 
 type TunnelCreateInput struct {
@@ -88,6 +90,7 @@ type TunnelRouteInput struct {
 	IdleTimeoutMS        int32                   `json:"idle_timeout_ms,omitempty"`
 	MaxConcurrentStreams int32                   `json:"max_concurrent_streams,omitempty"`
 	RewriteRules         *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
+	ProxyProtocol        string                  `json:"proxy_protocol,omitempty"` // udp: off, first or every
 }
 
 type TunnelRoutePatch struct {
@@ -102,6 +105,7 @@ type TunnelRoutePatch struct {
 	IdleTimeoutMS        *int32                `json:"idle_timeout_ms,omitempty"`
 	MaxConcurrentStreams *int32                `json:"max_concurrent_streams,omitempty"`
 	DesiredState         *string               `json:"desired_state,omitempty"`
+	ProxyProtocol        *string               `json:"proxy_protocol,omitempty"`
 	// RewriteRules replaces the route's rules when RewriteRulesSet; no rules (nil or empty) clears them.
 	RewriteRules    *tunnelrouterules.Rules `json:"-"`
 	RewriteRulesSet bool                    `json:"-"`

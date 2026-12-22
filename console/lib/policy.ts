@@ -43,6 +43,7 @@ const sentences: Record<string, string> = {
   [notOnServer]: "Access policy isn't available on this server yet.",
   policy_version_conflict: "Someone saved the policy after you opened it.",
   policy_edit_forbidden: "You can change access only for your own machines.",
+  policy_read_forbidden: "Only owners, admins and auditors can see the policy.",
   policy_explain_forbidden: "Only owners and admins can test someone else's access.",
   api_token_name_taken: "You already have a token with this name.",
   forbidden: "You don't have permission to do this.",
@@ -183,6 +184,34 @@ export function explainPolicy(
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
 }
 
+/** Whether the server refused the policy because this member may not see it (they see what they reach instead). */
+export const policyHidden = (error: unknown) => error instanceof PolicyError && error.code === "policy_read_forbidden"
+
+/** What the signed-in person can do in the workspace. */
+export const myAccessQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "mine"],
+    queryFn: async () => (await explainPolicy(workspace, {})).what_can ?? [],
+    enabled: Boolean(workspace),
+  })
+
+/** The names of the machines among them, as an API token's scope takes them. */
+export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
+  ...new Set(access.flatMap(({ target }) => (target.startsWith("machine:") ? [target.slice("machine:".length)] : []))),
+]
+
+/** One row per target, in the server's order: `machine:db` → db, a service or tunnel keeps its kind. */
+export function reachableTargets(access: Schemas["PolicyAccess"][]) {
+  const rows = new Map<string, { action: string; ports?: string }[]>()
+  for (const { target, action, ports } of access) {
+    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|preview|tunnel):/, (_, kind) => `${kind} `)
+    const actions = rows.get(name) ?? []
+    if (!actions.some((entry) => entry.action === action)) actions.push({ action, ports })
+    rows.set(name, actions)
+  }
+  return [...rows].map(([target, actions]) => ({ target, actions }))
+}
+
 /**
  * A workspace's API tokens in one `state` (live, or revoked and expired), newest first, one server page at
  * a time (load more until the server's total). Every page also carries both states' totals.
@@ -284,8 +313,12 @@ export type PolicyRule = {
   note?: string
 }
 
+export type DefaultAccess = Record<"previews" | "tunnels", "public" | "private" | "team">
+
 export type PolicyFile = {
   allow_private_access?: boolean
+  /** Who can open a new preview or tunnel when nobody chooses; what is unset is public. */
+  default_access?: Partial<DefaultAccess>
   groups?: Record<string, string[]>
   tags?: Record<string, string[]>
   rules?: PolicyRule[]
@@ -330,6 +363,50 @@ export function parsePolicy(text: string): PolicyFile | undefined {
   } catch {
     return undefined
   }
+}
+
+/** Where the file's top-level object and its `key` value start and end, skipping comments and strings. */
+function topLevel(text: string, key: string) {
+  let depth = 0
+  let object = -1
+  let value: [number, number] | undefined
+  let start = -1
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '"') {
+      const from = i
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++
+      if (depth === 1 && start < 0 && text.slice(from + 1, i) === key) start = from
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2)
+      i = end < 0 ? text.length : end + 1
+    } else if (c === "{" || c === "[") {
+      if (depth++ === 0) object = i
+    } else if (c === "}" || c === "]") {
+      if (--depth === 1 && start >= 0 && !value) value = [start, i + 1]
+    }
+  }
+  return { object, value }
+}
+
+/**
+ * The file with this default access for new links, leaving the rest of its text and comments alone. Undefined when the
+ * file does not parse, or would not say so afterwards.
+ */
+export function setDefaultAccess(text: string, kind: keyof DefaultAccess, mode: DefaultAccess[typeof kind]) {
+  const file = parsePolicy(text)
+  if (!file) return undefined
+  const next = { ...file.default_access, [kind]: mode }
+  const entry = `"default_access": { ${Object.entries(next)
+    .map(([name, value]) => `"${name}": "${value}"`)
+    .join(", ")} }`
+  const { object, value } = topLevel(text, "default_access")
+  const out = value
+    ? text.slice(0, value[0]) + entry + text.slice(value[1])
+    : `${text.slice(0, object + 1)}\n  ${entry}${Object.keys(file).length ? "," : "\n"}${text.slice(object + 1)}`
+  return JSON.stringify(parsePolicy(out)?.default_access) === JSON.stringify(next) ? out : undefined
 }
 
 /** A line diff (longest common subsequence), for comparing policy versions. Sizes are bounded by the file limit. */

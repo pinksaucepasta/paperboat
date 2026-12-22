@@ -27,8 +27,9 @@ export type MachineSource = "direct" | "recipe"
 export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
   queryOptions({
     queryKey: queryKeys.machineList(workspace, text, filters, page, source),
-    queryFn: ({ signal }) =>
-      cursorPage<Machine>(
+    queryFn: async ({ signal }) =>
+      // No machine is a phone; the server knows only its machines' systems.
+      filters.os === "phone" ? { items: [], total: 0, page: 1 } : cursorPage<Machine>(
         "machines",
         { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },
         page,

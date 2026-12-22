@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -217,7 +218,7 @@ func (s *Store) VerifyPreviewLeaseOwnerV1(ctx context.Context, accountID, ownerM
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, true)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, true)
 }
 
 // VerifyPreviewLeaseRenewOwnerV1 is the renewal check for a lease that already exists: the owner machine
@@ -227,7 +228,7 @@ func (s *Store) VerifyPreviewLeaseRenewOwnerV1(ctx context.Context, accountID, o
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, false)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, false)
 }
 
 // ResolvePreviewLeaseMachineAccountV1 proves the enrollment issuer and exact
@@ -300,7 +301,7 @@ func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeases
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	rows, err := s.db.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{
-		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	if err != nil {
 		return nil, translate(err)
@@ -324,7 +325,7 @@ func (s *Store) CountPreviewLeasesV1(ctx context.Context, accountID string) (int
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	total, err := s.db.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID,
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return int(total), translate(err)
 }

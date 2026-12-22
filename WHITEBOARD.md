@@ -337,18 +337,10 @@ Heavy admin work after launch. Backlog from the OSS operator-console comparison:
 
 ## Previews, tunnels and network
 
-### Generic UDP support — later
+### Private UDP over 127.100.x.y — next
 
-Recorded 2026-09-07 by Codex from the user's direction.
-
-Add generic public and private UDP forwarding in a future scoped task. Preserve datagram
-boundaries, bounded return-path mappings, expiry and cleanup. Public UDP needs assigned
-endpoint ports, owner-authorized publication and abuse/traffic limits; private UDP needs
-Paperboat-authorized encrypted native access. Application authentication remains protocol-specific.
-
-UDP is deferred, not part of the current HTTP/HTTPS/WebSocket and raw TCP delivery tasks.
-Internal QUIC support does not constitute generic UDP forwarding. Define actual client UX,
-limits and acceptance before implementation; this note is not implementation/deployment evidence.
+Public UDP tunnels are built (`pb tunnel create NAME --udp PORT`). Private UDP is the next lane: end-to-end
+encrypted native access that reuses `shared/udpflow` (packet framing, bounded flows).
 
 ### Tunnel redirect and rewrite rules like Cloudflare — after launch (user 2026-11-18)
 
@@ -766,3 +758,10 @@ Open items from `research/` and the repo-root planning files that were not yet o
 - Inventory-driven uninstall (install-time manifest), post-launch (user decision 12-01): today uninstall re-discovers what to remove at uninstall time (final_inventory gate cli purge_unix.go:414 leftovers(); purge stages purge_unix.go:573-835; Windows install_windows.go:2483, purge_sweep_windows.go:456; machine guard live enumeration; ownedpaths allowlist). Only install-metadata.json is persisted, so anything uninstall does not know to look for is missed (repeated leftover bugs 11-25..12-01). Proposal: install records every unit/service, process, dir, PATH hook, cert, firewall rule, scheduled task, registry entry and account it creates in one manifest; uninstall removes exactly that, stops every pb process of the install, and fails if anything remains. Risks: rollback journals for partial installs, the shared multi-account machine guard (recordsRemain purge_unix.go:386), process races. Size (from code, unchallenged): ~700-900 impl + 500-700 test lines, ~10 files, 24-40 h. Reference how Tailscale/NetBird uninstall before design.
 - Home relay from magicsock's netcheck (Tailscale model), post-launch (user decision 12-02). Today our self-probe (cli/internal/peertransport/tailnet/home_relay.go, daemoncmd/relay_latency.go newRelayWatcher) picks home and mesh sets it: engine.go:187 `lb.homeDERP = reg.RegionID`, regional.go:82-97 `homeDERP = regions[0]`, engine_backend.go:124 derpRegionIDLocked, ordered by relayRegionsSelectedFirst (regional_recovery.go:799,802, authorized_udp.go:295). Plan: (1) feed the fork's control-connected signal from renewal state (success → health GotStreamedMapResponse, failure → SetOutOfPollNetMap, health/health.go:740/757): without it magicsock maybeSetNearestDERP (wgengine/magicsock/derp.go:192) never moves home after the first pick; (2) home = NetInfo.PreferredDERP (engine SetNetInfoCallback), remove homeDERP/regions[0]; (3) delete home_relay.go + watcher; (4) pb status home from engine, pb relay list latency from GetLastNetcheckReport with ReSTUN on demand (idle engines stop periodic netcheck after 45 s). Netcheck works against our relays as-is (STUN on the WSS port, relay main.go:256; regionForNode STUNPort). Parked WIP: local branch wip-netcheck-home in the t3-477e08d4 worktree. Size ~2 h + suites. Measure home + failover in G-32 before shipping.
 - Per-pair relay removal + Tailscale region layout, post-launch (user 12-02). Tailscale has no per-pair relay choice: sends go to the peer's advertised home region. Remove the per-pair probe/choice/promotion (tailnet/regional_recovery.go ~840-1060), regional_selection.go, and mesh reply routes (mesh/regional.go setPeerRelayRegion/replyRoute); keep per-relay grants + refusal fence, updateServices, relayDown recheck. Also move to one DERP region per geographic region with several relay nodes (today regionalID is per node, relay.go:293), which needs grant and drain rework. Failover risk: becomes detection + netcheck (≤5 s) + endpoint report reaching peers; needs a prompt home-change push (urgent refresh + server machine-event fan-out). Note: /home/ubuntu/e2e-runs/notes/per-pair-relay-removal.md. Size 3-4 h + grants/drain rework.
+
+### After launch (user 2026-12-22)
+- MCP gateway: publish MCP servers through Paperboat with rules per tool and person. The site says "coming soon".
+- Mobile apps done properly: iOS, and Android on large screens, foldables and TV. Until then the Android APK is linked from the Apps page.
+- Desktop app.
+- Screen access to a machine (for example with Sunshine and Moonlight), as an optional module chosen when installing pb or added later with pb. Nothing decided yet.
+- "Lock my machines": an optional switch, off by default, so that even someone who takes over Paperboat's servers cannot get into a person's machines (user decision 2026-12-22; the model is Tailscale's Tailnet Lock, `tka` in its source). Today machines trust access our server signs and the peer keys it lists, as with Tailscale without its lock. With the switch on, a person has a signed list of their devices; only a device on the list adds another, every machine checks the list itself, and our server only stores it. Everyone else keeps today's behaviour: signing in is always enough to get back, also after losing every device, with no approval of new browsers and no notices about keys. Whoever turns it on gets recovery codes and is told that losing all devices and the codes means pairing again. It has to cover terminals (native, browser, shared), exec, SSH certificates, files, private access, ENV, recordings, recipes, API tokens, phones and teammates. First estimate: about 22,000 lines with tests, in 11 steps, the signed list first; reuse the per-device keys, no copied master key. It cannot protect against a changed web console page, which our server delivers; pb and the app can.

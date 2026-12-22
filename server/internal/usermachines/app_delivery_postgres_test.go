@@ -75,14 +75,12 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 		})
 	}
 
-	// An app never sends to an app, and a token or recipe session sends only from the machine it is bound to; these
-	// sessions are bound to none.
+	// A token or recipe session sends only from the machine it is bound to; these sessions are bound to none.
 	for name, test := range map[string]struct {
 		ctx  context.Context
 		cli  string
 		want error
 	}{
-		"another app of the account":               {ctx, stale, ErrNotFound},
 		"an API token session bound to no machine": {auth.WithAPIToken(ctx, "tok_rx_"+f.suffix), desktop, auth.ErrOutsideTokenScope},
 		"a recipe session bound to no machine":     {auth.WithRecipe(ctx, "rcp_rx_"+f.suffix, ""), desktop, auth.ErrOutsideReach},
 	} {
@@ -174,6 +172,94 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	var left int
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE id=$1`, expired.DeliveryID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("expired delivery kept: %d %v", left, err)
+	}
+}
+
+// One phone of the account sends to another: the upload goes to a machine the account owns, as the sending phone's own
+// endpoint, and only the named phone collects it. Another account, a teammate, a signed-out phone on either side, the
+// phone itself and any machine the account does not own are refused, on a renewal as on the first call.
+func TestAppSendsToAnotherAppOfTheSameAccountPostgres(t *testing.T) {
+	f, source, signer := newWorkspaceDescriptorFixture(t)
+	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
+	mate := addTeammate(t, f)
+	stranger := "ws_stranger_" + f.suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active')`, stranger)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, stranger)
+	})
+	from, to, mateApp, strangerApp := "app_p2p_from_"+f.suffix, "app_p2p_to_"+f.suffix, "app_p2p_mate_"+f.suffix, "app_p2p_other_"+f.suffix
+	addCLISession(t, f, from, f.account, "app")
+	addCLISession(t, f, to, f.account, "app")
+	addCLISession(t, f, mateApp, mate, "app")
+	addCLISession(t, f, strangerApp, stranger, "app")
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.app_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate, stranger})
+	})
+	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+
+	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}
+	send := func(account, machine, to, from string) (AppDeliveryGrant, error) {
+		return f.service.SendToApp(ctx, account, machine, to, from, "fb_p2p", 1, intent)
+	}
+	refused := func(name string, want error, account, machine, to, from string) {
+		t.Helper()
+		if g, err := send(account, machine, to, from); !errors.Is(err, want) || g.Descriptor.Auth.Token != "" {
+			t.Errorf("%s: got %v, want %v", name, err, want)
+		}
+	}
+	grant, err := send(f.account, f.machine, to, from)
+	if err != nil {
+		t.Fatalf("a phone to another phone of its account: %v", err)
+	}
+	claims, err := signer.VerifyCredential(grant.Descriptor.Auth.Token, "https://api.paperboat.test", "file_transfer", time.Now().UTC())
+	if err != nil || claims.MachineID != f.machine || claims.SourceMachineID != from || claims.CLIClientSessionID != from || claims.UserID != f.account ||
+		claims.SessionID != grant.DeliveryID || claims.DeliveryClientID != to || claims.MaxBytes != 10 || claims.TransferDirection == "receive" ||
+		grant.Descriptor.SourceMachineID != from || grant.Descriptor.DestinationMachineID != to {
+		t.Fatalf("upload credential lost its exact binding: %+v, %v", claims, err)
+	}
+	if list, err := f.service.AppDeliveries(ctx, f.account, to); err != nil || len(list) != 1 || list[0].ID != grant.DeliveryID || list[0].MachineID != f.machine {
+		t.Fatalf("the receiving phone sees %+v, %v", list, err)
+	}
+	if g, err := f.service.CollectAppDelivery(ctx, f.account, from, grant.DeliveryID); !errors.Is(err, ErrNotFound) || g.Descriptor.Auth.Token != "" {
+		t.Fatalf("the sending phone collected it: %v", err)
+	}
+	if g, err := f.service.CollectAppDelivery(ctx, f.account, to, grant.DeliveryID); err != nil || g.Descriptor.Auth.Token == "" {
+		t.Fatalf("collect: %v", err)
+	}
+
+	refused("itself", ErrInvalidTransferIntent, f.account, f.machine, from, from)
+	refused("another account's phone", ErrNotFound, f.account, f.machine, strangerApp, from)
+	refused("a teammate's phone", ErrNotFound, f.account, f.machine, mateApp, from)
+	refused("from a teammate's phone", ErrNotFound, mate, f.machine, to, mateApp)
+	refused("a teammate's phone naming this account", ErrNotFound, f.account, f.machine, to, mateApp)
+	refused("a teammate between own phones over a machine of this account", ErrNotFound, mate, f.machine, mateApp, from)
+
+	// A team's machine never holds it, even one the account may send files to.
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, source, f.teamOne)
+	refused("over a team's machine", ErrNotFound, f.account, source, to, from)
+
+	// Signed out on either side: the next credential, a renewal included, is refused.
+	revoke := func(id, state string, revoked bool) {
+		exec(`UPDATE paperboat.cli_client_sessions SET state=$2,revoked_at=CASE WHEN $3 THEN now() END WHERE id=$1`, id, state, revoked)
+	}
+	revoke(to, "revoked", true)
+	refused("a signed-out receiving phone", ErrNotFound, f.account, f.machine, to, from)
+	if g, err := f.service.CollectAppDelivery(ctx, f.account, to, grant.DeliveryID); !errors.Is(err, ErrNotFound) || g.Descriptor.Auth.Token != "" {
+		t.Fatalf("a signed-out phone collected: %v", err)
+	}
+	revoke(to, "active", false)
+	revoke(from, "revoked", true)
+	refused("a signed-out sending phone", ErrNotFound, f.account, f.machine, to, from)
+	revoke(from, "active", false)
+	if again, err := send(f.account, f.machine, to, from); err != nil || again.DeliveryID != grant.DeliveryID {
+		t.Fatalf("renewal moved the delivery: %v", err)
 	}
 }
 

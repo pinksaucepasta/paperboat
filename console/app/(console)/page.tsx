@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import { machineUrl, type MachineUrl } from "@/lib/machine-tab"
 import { prefetchMachinesPage } from "@/lib/server/prefetch"
-import { parseMachineTab } from "@/lib/machine-tab"
 import { ShellScope } from "@/lib/use-shell-state"
-import { MachineQueryProvider, type MachineUrl } from "@/components/machine-query"
+import { MachineQueryProvider } from "@/components/machine-query"
 import { MachineTable } from "@/components/machine-table"
 import { Crumb, PageHeader } from "@/components/page-header"
 import { ServerData } from "@/components/server-data"
@@ -29,10 +29,10 @@ function MachinesPage({ initial }: { initial?: MachineUrl }) {
 
 async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   const [{ state, workspace }, params] = await Promise.all([prefetchMachinesPage(), searchParams])
-  const q = typeof params.q === "string" ? params.q : ""
+  const search = new URLSearchParams(Object.entries(params).flatMap(([key, value]) => [value ?? []].flat().map((one) => [key, one])))
   return (
     <ServerData state={state} workspace={workspace}>
-      <MachinesPage initial={{ q, page: Number(params.page) || 1, tab: parseMachineTab(typeof params.tab === "string" ? params.tab : undefined) }} />
+      <MachinesPage initial={machineUrl(search.toString())} />
     </ServerData>
   )
 }

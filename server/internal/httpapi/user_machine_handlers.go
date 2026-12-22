@@ -344,15 +344,15 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 		// pagination (offset) is what released daemons read; next_cursor and total are the keyset form.
 		data := map[string]any{"items": items, "total": total, "pagination": inventoryPagination(opts.Limit, opts.Offset, total, len(items))}
 		if more && len(items) > 0 {
-			last := items[len(items)-1]
-			data["next_cursor"] = encodeKeyCursor(strings.ToLower(last.Alias), last.ID)
+			last := items[len(items)-1].Position()
+			data["next_cursor"] = encodeKeyCursor(last.Key, last.ID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
 }
 
 // readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows), tag (a
-// workspace policy tag, with or without "tag:"), and either offset or cursor (keyset by alias, then id).
+// workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
 func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
 	bad := func() (usermachines.InventoryOptions, bool) {

@@ -29,7 +29,7 @@ const sources = {
 export const cloudflare: Product = {
   slug: "cloudflare-tunnel",
   label: "Cloudflare Tunnel",
-  tagline: "Put a service online on your own domain, with no DNS to move.",
+  tagline: "Your own domain with two CNAME records. Your DNS stays where it is.",
   description: "Paperboat vs Cloudflare Tunnel: tunnels on any DNS provider, plus terminals, SSH, files and secrets.",
   verdict:
     "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets, previews and tunnels on their own machines; the two run side by side.",
@@ -37,7 +37,7 @@ export const cloudflare: Product = {
     "You want Cloudflare's CDN, WAF and DDoS protection in front of a public site.",
     "Your domain already uses Cloudflare DNS.",
     "You need a company-wide Zero Trust setup: identity policies, device checks and web filtering.",
-    "You need clients for iOS and Android.",
+    "You need a client for iOS as well as Android.",
   ],
   pickUs: [
     "Your DNS is at another provider and you want a tunnel on your own domain with two CNAME records.",
@@ -67,7 +67,7 @@ export const cloudflare: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, HTTPS, TCP, SSH, RDP and SMB", source: sources.routing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP.",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP.",
     },
     {
       label: "From a browser",
@@ -135,7 +135,7 @@ export const cloudflare: Product = {
     },
     {
       title: "Clients for phones",
-      body: "The Cloudflare One Client runs on iOS, Android and ChromeOS as well as Linux, macOS and Windows. Paperboat has no mobile apps.",
+      body: "The Cloudflare One Client runs on iOS, Android and ChromeOS as well as Linux, macOS and Windows. Paperboat has an early Android app and no iOS app yet.",
       source: sources.infraApps,
     },
     {

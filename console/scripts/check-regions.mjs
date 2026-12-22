@@ -49,7 +49,7 @@ const api = createServer(async (request, response) => {
   const get = method === "GET"
   if (path === "auth/csrf") return ok(response, { csrf_token: "stub" })
   if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
-  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] })
+  if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
   if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test" })
   if (get && path === "relays") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })
@@ -159,7 +159,7 @@ try {
   check("no 'Your servers' section or Add server button any more", (await page.getByText("Your servers").count()) === 0 && (await page.getByRole("button", { name: "Add server" }).count()) === 0)
 
   const tabs = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-  check("tabs: Services, Domains, Regions (a route each)", JSON.stringify(tabs) === JSON.stringify([["Services", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), JSON.stringify(tabs))
+  check("tabs: Domains, Regions (a route each)", JSON.stringify(tabs) === JSON.stringify([["Domains", "/network/domains"], ["Regions", "/network/regions"]]), JSON.stringify(tabs))
   check("tabs: the Regions tab has no domains or services on it", (await page.getByText("Default domains").count()) === 0 && (await page.locator("section#services").count()) === 0)
 
   // 2. New region "Home lab".

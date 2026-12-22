@@ -67,10 +67,10 @@ export function EmptySkeleton() {
 /**
  * A column of a loading table: its header cell's classes, and the shape of its loaded cell — a bar
  * of width `bar` on the 20 px line (`dot` adds a status dot after it), an optional smaller second
- * line of width `second`, or nothing (`empty`, for the "…" column). `false`: not shown.
+ * line of width `second`, a meter's empty track (`track`), or nothing (`empty`, for the "…" column). `false`: not shown.
  */
 export type SkeletonColumn =
-  false | { className?: string; bar?: string; second?: string; dot?: boolean; empty?: boolean }
+  false | { className?: string; bar?: string; second?: string; dot?: boolean; track?: boolean; empty?: boolean }
 
 /**
  * Table rows while they load: one cell per column carrying its header cell's classes (so columns
@@ -85,11 +85,12 @@ export function TableRowsSkeleton({ rows = 12, columns }: { rows?: number; colum
         const end = column.className?.includes("text-right")
         return (
           <td key={index} className={column.className}>
-            {!column.empty && (
+            {column.track && <div className="h-1.5 rounded-full bg-muted" />}
+            {!column.empty && !column.track && (
               <>
                 <div className={cn("flex h-5 items-center gap-2", end && "justify-end")}>
                   <Skeleton className={cn("h-3 max-w-full", column.bar ?? "w-24")} />
-                  {column.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
+                  {column.dot && <Skeleton className="dot-small-letters size-2 shrink-0 rounded-full" />}
                 </div>
                 {column.second && (
                   <Skeleton className={cn("my-[3px] h-2.5 max-w-full", column.second, end && "ml-auto")} />

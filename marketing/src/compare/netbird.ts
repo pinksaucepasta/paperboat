@@ -31,7 +31,7 @@ const sources = {
 export const netbird: Product = {
   slug: "netbird",
   label: "NetBird",
-  tagline: "Terminals, files, secrets and previews for machines you already reach privately.",
+  tagline: "Files, encrypted secrets and terminals that survive a dropped connection.",
   description: "Paperboat vs NetBird: a WireGuard network you can self-host, or the terminals, files and previews on top.",
   verdict:
     "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets, previews and tunnels on top of private access. The two run side by side on the same machines.",
@@ -78,7 +78,7 @@ export const netbird: Product = {
     {
       label: "Platforms",
       them: { text: "Linux, macOS, Windows, iOS, Android and more", source: sources.install },
-      us: "Linux, macOS and Windows",
+      us: "Linux, macOS and Windows; an early Android app",
     },
     {
       label: "Pricing",
@@ -101,7 +101,7 @@ export const netbird: Product = {
     },
     {
       title: "Tunnels and your own domains",
-      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP.",
+      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP.",
     },
     {
       title: "New machines in one command",
@@ -111,7 +111,7 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP only and has no mobile apps.",
+      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
       source: sources.repo,
     },
     {
@@ -202,7 +202,7 @@ export const netbird: Product = {
     },
     {
       q: "Can I reach my machines from a phone?",
-      a: "Paperboat has no mobile apps. Its web console opens terminals in any browser; NetBird has iOS and Android clients.",
+      a: "Yes. Paperboat has an early Android app, and its web console opens terminals in a browser on an iPhone or iPad. NetBird has iOS and Android clients.",
     },
     {
       q: "Does NetBird keep a terminal alive when I disconnect?",

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { QueryClient, QueryObserver } from "@tanstack/react-query"
-import { searchQuery } from "@/lib/search"
+import { searchHref, searchQuery } from "@/lib/search"
 
 const realFetch = globalThis.fetch
 afterEach(() => void (globalThis.fetch = realFetch))
@@ -48,4 +48,8 @@ test("too many searches: waits as told and asks again without an error", async (
   expect(errors).not.toContain(true)
   stop()
   client.clear()
+})
+
+test("a service opens on the Machines page's Services tab, narrowed to it", () => {
+  expect(searchHref("port_name", { id: "svc1", name: "nas box" })).toBe("/?tab=services&q=nas%20box&service=svc1")
 })

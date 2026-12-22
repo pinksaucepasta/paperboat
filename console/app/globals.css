@@ -90,10 +90,10 @@
   --destructive: oklch(0.577 0.215 27);
   --success: oklch(0.66 0.16 155);
   --warning: oklch(0.72 0.15 65);
-  /* Traffic paths on the bandwidth chart: direct (peer-to-peer), relayed, via an edge. */
-  --path-direct: var(--success);
-  --path-relay: var(--brand);
-  --path-edge: oklch(0.72 0.15 65);
+  /* Traffic paths, shades of the brand blue: direct (peer-to-peer), relayed, via an edge. Each at least 2:1 on the surface. */
+  --path-direct: oklch(0.46 0.236 264);
+  --path-relay: oklch(0.61 0.19 263);
+  --path-edge: oklch(0.75 0.13 262);
   --border: oklch(0.928 0 0);
   --divider: oklch(0.95 0 0);
   --surface: oklch(0.977 0 0);
@@ -143,9 +143,9 @@
   --destructive: oklch(0.68 0.19 24);
   --success: oklch(0.72 0.17 155);
   --warning: oklch(0.8 0.14 70);
-  --path-direct: var(--success);
-  --path-relay: oklch(0.65 0.19 264);
-  --path-edge: oklch(0.8 0.14 70);
+  --path-direct: oklch(0.55 0.21 264);
+  --path-relay: oklch(0.68 0.15 262);
+  --path-edge: oklch(0.81 0.09 261);
   --border: oklch(1 0 0 / 8%);
   --divider: oklch(0.235 0 0);
   --surface: oklch(0.215 0 0);
@@ -180,6 +180,18 @@
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A dot centred in a row sits on the middle of the capitals, right beside "Online". Beside a name in lowercase that reads
+   as too high: dot-small-letters puts it on the middle of those letters. dot-mixed-letters is in between, for a list whose
+   names are some of each. Both in the text's own font size. */
+@utility dot-small-letters {
+  position: relative;
+  top: calc((1cap - 1ex) / 2);
+}
+@utility dot-mixed-letters {
+  /* Not `top`: boxes snap to whole pixels, and this is less than one. */
+  translate: 0 calc((1cap - 1ex) / 6);
 }
 
 /* Scrolls without showing a scrollbar (tab rows, the sidebar). */

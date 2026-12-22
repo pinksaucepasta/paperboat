@@ -54,9 +54,15 @@ export const settingsIndex: SettingEntry[] = [
 
   {
     title: "Services",
-    page: "Network",
-    href: "/network",
+    page: "Machines",
+    href: "/?tab=services",
     words: "port names publish subnet lan nas hosts local addresses 127.100 wake on lan wol",
+  },
+  {
+    title: "Browse through a machine",
+    page: "Machines",
+    href: "/?tab=services#exit-nodes",
+    words: "exit nodes internet proxy socks socks5 vpn",
   },
   { title: "Default domains", page: "Network", href: "/network/domains#default-domains", words: "addresses subdomain" },
   {

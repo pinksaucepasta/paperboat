@@ -180,6 +180,26 @@ func (c *Client) RenewPreviewLease(ctx context.Context, lease PreviewLease, owne
 	return renewed, nil
 }
 
+// SetPreviewAccess changes who can open a running preview; its address stays.
+func (c *Client) SetPreviewAccess(ctx context.Context, id, accessMode string) (PreviewLease, error) {
+	if strings.TrimSpace(id) == "" {
+		return PreviewLease{}, fmt.Errorf("%w: preview ID is required", ErrPreviewLeaseInvalid)
+	}
+	var changed PreviewLease
+	var headers http.Header
+	if err := c.doRequestMeta(ctx, http.MethodPatch, "/v1/previews/"+url.PathEscape(id), map[string]string{"access_mode": accessMode}, &changed, http.Header{"Accept-Encoding": []string{"identity"}}, true, &headers); err != nil {
+		return PreviewLease{}, err
+	}
+	changed.ETag = strings.TrimSpace(headers.Get("ETag"))
+	if err := validatePreviewLease(changed); err != nil {
+		return PreviewLease{}, err
+	}
+	if changed.ID != id || changed.AccessMode != accessMode {
+		return PreviewLease{}, fmt.Errorf("%w: the answer is not the change that was asked for", ErrPreviewLeaseInvalid)
+	}
+	return changed, nil
+}
+
 // StopPreviewLease revokes the lease. Stop is intentionally idempotent at the
 // server; callers must reuse one idempotency key across retries.
 func (c *Client) StopPreviewLease(ctx context.Context, lease PreviewLease, idempotencyKey string) (PreviewLease, error) {

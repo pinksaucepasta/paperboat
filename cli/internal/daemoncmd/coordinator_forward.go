@@ -96,7 +96,7 @@ func (c *Coordinator) retireFailedRoute(route *guardedRoute, cause error) {
 				urls := make(map[string]map[int32]string, len(status.Peers))
 				for _, peer := range status.Peers {
 					ports := slices.Clone(peer.ForwardedPorts)
-					if peer.PeerId == route.machineID {
+					if peer.PeerId == route.machineID && route.packets == nil {
 						ports = slices.DeleteFunc(ports, func(port int32) bool { return int(port) == route.port })
 					}
 					updates = append(updates, &daemonrpc.PeerUpdate{PeerId: peer.PeerId, Alias: peer.Alias, AssignedIp: peer.AssignedIp, Approved: peer.Approved, Online: peer.Online, ExportedPorts: ports})

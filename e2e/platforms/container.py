@@ -517,7 +517,7 @@ class ContainerDevice(PosixDevice):
                             'stat -c "%n %U:%G %a %s bytes mtime %y ctime %z" "$f" 2>&1; '
                             'grep -o \'"\\(key_id\\|public_key_id\\|created_at\\|machine_id\\)": *"[^"]*"\' "$f" 2>/dev/null; done; true',
                 'doctor': f'{self.pb_path} doctor --json 2>&1; true',
-                'status': f'{self.pb_path} status 2>&1; {self.pb_path} service status --json 2>&1; true',
+                'status': f'{self.pb_path} status 2>&1; {self.pb_path} daemon status --json 2>&1; true',
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
                          'ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
                          'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\\0" " " < "$p/cmdline"; echo; done 2>/dev/null; '

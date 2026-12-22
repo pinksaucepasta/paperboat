@@ -9,6 +9,7 @@ bun install
 bun run dev              # dev server; PAPERBOAT_SITE_URL optional here
 bun run build            # needs PAPERBOAT_SITE_URL
 bun run check            # astro check (types)
+bun run check:status     # the footer's status line is never green without fresh data
 bun run check:site       # after a build: titles, links, anchors, commands, claims against the API's configuration, share images, structured data
 ```
 

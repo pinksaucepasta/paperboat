@@ -41,7 +41,6 @@ export const sections = {
   logs: { href: "/logs", title: "Logs", icon: ClockCounterClockwiseIcon, machineScoped: true },
   access: { href: "/access", title: "Access", icon: ShieldCheckIcon, machineScoped: false },
   recipes: { href: "/recipes", title: "Recipes", icon: ScrollIcon, machineScoped: false },
-  apiTokens: { href: "/settings/api-tokens", title: "API tokens", icon: LockKeyIcon, machineScoped: false },
   team: { href: "/team", title: "Team", icon: UsersThreeIcon, machineScoped: false },
   billing: { href: "/billing", title: "Billing", icon: CreditCardIcon, machineScoped: false },
 } satisfies Record<string, Section>
@@ -55,12 +54,14 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.files] },
   { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
   { label: "Monitor", items: [sections.usage, sections.logs] },
-  { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
+  { label: "Workspace", items: [sections.team, sections.access, sections.billing] },
 ]
 
-/** Network tabs: each is a route under /network (Services is /network itself). */
+/** API tokens are a tab of Access; ⌘K opens it by name like a page. */
+export const apiTokensPage = { href: "/access?tab=tokens", title: "API tokens", icon: LockKeyIcon } as const
+
+/** Network tabs: each is a route under /network, which shows the first. */
 export const networkTabs = [
-  { slug: "", title: "Services" },
   { slug: "domains", title: "Domains" },
   { slug: "regions", title: "Regions" },
 ] as const

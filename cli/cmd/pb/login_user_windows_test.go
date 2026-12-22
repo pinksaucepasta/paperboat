@@ -25,7 +25,7 @@ func TestElevatedOtherAccountIsRefused(t *testing.T) {
 			t.Errorf("another administrator ran pb %v: %v", args, err)
 		}
 	}
-	for _, args := range [][]string{{"install"}, {"uninstall"}, {"doctor"}, {"version"}, {"service", "start"}, {"set", "--user", "bob"}} {
+	for _, args := range [][]string{{"install"}, {"uninstall"}, {"doctor"}, {"version"}, {"daemon", "start"}, {"set", "--user", "bob"}} {
 		if err := becomeLoginUserUnlessAdmin(args); err != nil {
 			t.Errorf("another administrator was refused pb %v: %v", args, err)
 		}

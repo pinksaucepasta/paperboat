@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"net/http"
@@ -49,6 +50,11 @@ func terminalSessionSharing(service *usermachines.Service) http.HandlerFunc {
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Terminal sharing could not be loaded.", err)
 			return
+		}
+		if auth.ScopedToken(r.Context()).Valid { // who else is there, not who they are
+			for i := range item.Participants {
+				item.Participants[i].DisplayName, item.Participants[i].Email = "", ""
+			}
 		}
 		writeJSON(w, 200, SuccessResponse{Data: item})
 	}

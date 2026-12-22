@@ -86,7 +86,7 @@ func validateTunnelOrigin(scheme, address string) error {
 		return errors.New("origin address is not canonical")
 	}
 	switch scheme {
-	case "http", "https", "h2c", "tcp":
+	case "http", "https", "h2c", "tcp", "udp":
 		host, portText, err := net.SplitHostPort(address)
 		if err != nil || host == "" || portText == "" || !validTunnelOriginHost(host) {
 			return errors.New("origin address must contain a host and numeric port")
@@ -100,7 +100,7 @@ func validateTunnelOrigin(scheme, address string) error {
 			return errors.New("Unix origin must be a clean absolute path")
 		}
 	default:
-		return errors.New("origin scheme must be http, https, h2c, unix, or tcp")
+		return errors.New("origin scheme must be http, https, h2c, unix, tcp, or udp")
 	}
 	return nil
 }
@@ -129,10 +129,7 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if err := validateTunnelName(in.Name); err != nil {
 		return err
 	}
-	if in.AccessMode == "" {
-		in.AccessMode = "public"
-	}
-	if in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
+	if in.AccessMode != "" && in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
 		return errors.New("access mode must be public, private, or team")
 	}
 	if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {
@@ -222,11 +219,24 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 	if !tunnelRouteNamePatternV1.MatchString(in.Name) {
 		return errors.New("route name is invalid")
 	}
-	if in.Protocol != "http" && in.Protocol != "tcp" && in.Protocol != "tls" && in.Protocol != "tcp_private" {
-		return errors.New("route protocol must be http, tcp, tls, or tcp_private")
+	if in.Protocol != "http" && in.Protocol != "tcp" && in.Protocol != "udp" && in.Protocol != "tls" && in.Protocol != "tcp_private" {
+		return errors.New("route protocol must be http, tcp, udp, tls, or tcp_private")
 	}
-	// A request for a public TCP route names no host: the server owns the tunnel's managed hostname.
-	serverNamed := allowDefaults && (in.Protocol == "tcp" || in.Protocol == "tls") && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
+	if (in.Protocol == "udp") != (in.Origin.Scheme == "udp") {
+		return errors.New("udp routes, and only they, take a udp origin")
+	}
+	switch in.ProxyProtocol {
+	case "", "off":
+	case "first", "every":
+		if in.Protocol != "udp" {
+			return errors.New("proxy protocol applies to udp routes only")
+		}
+	default:
+		return errors.New("proxy protocol must be off, first or every")
+	}
+	publicPort := in.Protocol == "tcp" || in.Protocol == "udp" || in.Protocol == "tls"
+	// A request for a public TCP or UDP route names no host: the server owns the tunnel's managed hostname.
+	serverNamed := allowDefaults && publicPort && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
 	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed {
 		return err
 	}
@@ -236,8 +246,8 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 	if in.Protocol == "tcp_private" && (in.HostMatch.Type != "catch_all" || in.PathPrefix != nil || in.Origin.Scheme != "tcp") {
 		return errors.New("private TCP routes require catch-all matching and a tcp origin")
 	}
-	if (in.Protocol == "tcp" || in.Protocol == "tls") && (in.HostMatch.Type != "managed_exact" || in.HostMatch.Hostname == "" && !serverNamed || in.PathPrefix != nil || in.Origin.Scheme != "tcp" || in.Origin.PreserveHost) {
-		return errors.New("public TCP routes require managed hostname matching and a tcp origin")
+	if publicPort && (in.HostMatch.Type != "managed_exact" || in.HostMatch.Hostname == "" && !serverNamed || in.PathPrefix != nil || in.Origin.Scheme != "tcp" && in.Origin.Scheme != "udp" || in.Origin.PreserveHost) {
+		return errors.New("public TCP and UDP routes require managed hostname matching and a tcp or udp origin")
 	}
 	if err := validateRouteOrigin(in.Origin); err != nil {
 		return err
@@ -383,10 +393,17 @@ func validateTunnel(v Tunnel) error {
 }
 
 func validateRoute(v TunnelRoute) error {
-	if v.Schema != TunnelV1Schema || v.Kind != "route" || !validTunnelID(v.ID) || !validTunnelID(v.TunnelID) || v.Generation < 1 || !validTunnelETag(v.ETag) || validateTunnelRouteInput(TunnelRouteInput{Name: v.Name, Protocol: v.Protocol, HostMatch: v.HostMatch, PathPrefix: v.PathPrefix, Origin: v.Origin, Priority: v.Priority, ConnectTimeoutMS: v.ConnectTimeoutMS, IdleTimeoutMS: v.IdleTimeoutMS, MaxConcurrentStreams: v.MaxConcurrentStreams}, false) != nil || (v.DesiredState != "active" && v.DesiredState != "disabled" && v.DesiredState != "deleted") {
+	if v.Schema != TunnelV1Schema || v.Kind != "route" || !validTunnelID(v.ID) || !validTunnelID(v.TunnelID) || v.Generation < 1 || !validTunnelETag(v.ETag) || validateTunnelRouteInput(TunnelRouteInput{Name: v.Name, Protocol: v.Protocol, HostMatch: v.HostMatch, PathPrefix: v.PathPrefix, Origin: v.Origin, Priority: v.Priority, ConnectTimeoutMS: v.ConnectTimeoutMS, IdleTimeoutMS: v.IdleTimeoutMS, MaxConcurrentStreams: v.MaxConcurrentStreams, ProxyProtocol: v.ProxyProtocol}, false) != nil || (v.DesiredState != "active" && v.DesiredState != "disabled" && v.DesiredState != "deleted") {
+		return ErrUnsafeTunnelResponse
+	}
+	if (v.Protocol == "udp") != (v.PublicUDPPort != 0) {
 		return ErrUnsafeTunnelResponse
 	}
 	switch v.Protocol {
+	case "udp":
+		if !validTunnelID(v.PublicTCPListenerID) || v.PublicUDPPort < 1024 || v.PublicUDPPort > 65535 || v.PublicTCPPort != 0 {
+			return ErrUnsafeTunnelResponse
+		}
 	case "tcp":
 		if !validTunnelID(v.PublicTCPListenerID) || v.PublicTCPPort < 1024 || v.PublicTCPPort > 65535 {
 			return ErrUnsafeTunnelResponse

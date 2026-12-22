@@ -2,7 +2,6 @@ package teams
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -13,6 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
+
+// ErrPolicyReadForbidden means a member without the right to manage access asked for the policy or tested a draft.
+var ErrPolicyReadForbidden = errors.New("members cannot read the access policy")
 
 // ErrPolicyExplainForbidden means a member asked about someone else's access.
 var ErrPolicyExplainForbidden = errors.New("members can explain only their own access")
@@ -113,8 +115,21 @@ type policyScope struct {
 	id      string // "personal" or the team slug
 	team    Team   // zero for personal
 	actor   Member
-	canEdit string // all, own_machines or none
+	canEdit string // all, own_machines (their access and tags, through the per-machine calls) or none
 	active  bool   // false while the team is suspended: reads only
+}
+
+// ReadsPolicy reports whether a role sees the rules and every name in them: owners, admins and auditors. Every other
+// member, also one who shared a machine, sees only what they reach (policy.Compiled.SeenBy) and, on the machines they
+// shared, who else reaches those.
+func ReadsPolicy(role string) bool { return Allowed(role, PermissionAuditRead) }
+
+func (sc policyScope) readsPolicy() bool { return ReadsPolicy(sc.actor.Role) }
+
+// ReadsPolicyTx is ReadsPolicy for account's current role in team.
+func ReadsPolicyTx(ctx context.Context, tx *db.Tx, account, team string) (bool, error) {
+	role, err := viewerRoleTx(ctx, tx, team, account)
+	return err == nil && ReadsPolicy(role), err
 }
 
 // scopeTx resolves ws for account under Lock.
@@ -146,12 +161,25 @@ func scopeTx(ctx context.Context, tx *db.Tx, account, ws string) (policyScope, e
 	return sc, nil
 }
 
+// SeesUsageTx reports whether account sees the whole team's usage, whose rows name every machine: whoever reads the
+// policy or manages billing.
+func SeesUsageTx(ctx context.Context, tx *db.Tx, account, team string) (bool, error) {
+	role, err := viewerRoleTx(ctx, tx, team, account)
+	if err != nil || Allowed(role, PermissionBillingManage) {
+		return err == nil, err
+	}
+	return ReadsPolicyTx(ctx, tx, account, team)
+}
+
 func (s *Service) Policy(ctx context.Context, account, ws string, version uint64) (PolicyView, error) {
 	var out PolicyView
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
+		}
+		if !sc.readsPolicy() {
+			return ErrPolicyReadForbidden
 		}
 		p, err := policyTx(ctx, tx, sc.w)
 		if err != nil {
@@ -220,6 +248,9 @@ func (s *Service) ValidatePolicy(ctx context.Context, account, ws string, source
 		if err != nil {
 			return err
 		}
+		if !sc.readsPolicy() {
+			return ErrPolicyReadForbidden
+		}
 		p, err := policyTx(ctx, tx, sc.w)
 		if err != nil {
 			return err
@@ -255,13 +286,13 @@ func (s *Service) ValidatePolicy(ctx context.Context, account, ws string, source
 }
 
 func (s *Service) SavePolicy(ctx context.Context, account, ws string, r PolicySaveRequest) (PolicyView, error) {
-	return s.writePolicy(ctx, account, ws, func(context.Context, *db.Tx, Workspace, storedPolicy) (policySave, error) {
+	return s.writePolicy(ctx, account, ws, "", func(context.Context, *db.Tx, Workspace, storedPolicy) (policySave, error) {
 		return policySave{actor: account, source: []byte(r.Policy), expected: r.ExpectedVersion, message: r.Message, confirm: r.Confirm, kind: "saved"}, nil
 	})
 }
 
 func (s *Service) RestorePolicy(ctx context.Context, account, ws string, r PolicyRestoreRequest) (PolicyView, error) {
-	return s.writePolicy(ctx, account, ws, func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
+	return s.writePolicy(ctx, account, ws, "", func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
 		var source string
 		err := tx.QueryRow(ctx, `SELECT source FROM workspace_policy_versions WHERE policy_id=$1 AND version=$2`, cur.id, r.Version).Scan(&source)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -282,14 +313,20 @@ func (s *Service) RestorePolicy(ctx context.Context, account, ws string, r Polic
 	})
 }
 
-func (s *Service) writePolicy(ctx context.Context, account, ws string, build func(context.Context, *db.Tx, Workspace, storedPolicy) (policySave, error)) (PolicyView, error) {
+// writePolicy saves what build returns. Only who manages the workspace's access may; machine, when set, is the one
+// machine the change is about, and whoever shared it may too.
+func (s *Service) writePolicy(ctx context.Context, account, ws, machine string, build func(context.Context, *db.Tx, Workspace, storedPolicy) (policySave, error)) (PolicyView, error) {
 	var out PolicyView
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
 		}
-		if !sc.active || sc.canEdit == "none" {
+		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		if err != nil {
+			return err
+		}
+		if !sc.active || sc.canEdit != "all" && !ownsMachine(inv, account, machine) {
 			return ErrPolicyForbidden
 		}
 		cur, err := policyTx(ctx, tx, sc.w)
@@ -300,21 +337,11 @@ func (s *Service) writePolicy(ctx context.Context, account, ws string, build fun
 		if err != nil {
 			return err
 		}
-		if sc.canEdit == "own_machines" {
-			inv, err := policyInventoryTx(ctx, tx, sc.w)
-			if err != nil {
-				return err
-			}
-			if !onlyOwnMachines(string(external(cur.source, inv)), string(in.source), ownMachineNames(sc, inv)) {
-				return ErrPolicyForbidden
-			}
-		}
 		p, _, err := savePolicyTx(ctx, tx, sc.w, s.policy, in)
 		if err != nil {
-			return err
+			return refusalFor(sc.actor.Role, err)
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
-		if err != nil {
+		if inv, err = policyInventoryTx(ctx, tx, sc.w); err != nil {
 			return err
 		}
 		out = viewOf(sc, p, inv)
@@ -323,79 +350,7 @@ func (s *Service) writePolicy(ctx context.Context, account, ws string, build fun
 	return out, err
 }
 
-func ownMachineNames(sc policyScope, inv policy.Inventory) map[string]bool {
-	own := map[string]bool{}
-	names := inv.MachineNames()
-	for _, m := range inv.Machines {
-		if m.PersonalOwner == sc.actor.AccountID {
-			own["machine:"+names[m.ID]] = true
-		}
-	}
-	return own
-}
-
-// onlyOwnMachines reports whether next differs from cur only in rules whose every dst is one
-// of own, and in tag entries for own machines: the right a member keeps over access to the
-// machines they shared.
-func onlyOwnMachines(cur, next string, own map[string]bool) bool {
-	a, errsA := policy.Parse([]byte(cur))
-	b, errsB := policy.Parse([]byte(next))
-	if len(errsA) > 0 || len(errsB) > 0 {
-		return false
-	}
-	if !onlyOwnTagEntries(a.Tags, b.Tags, own) {
-		return false
-	}
-	ra, rb := a.Rules, b.Rules
-	a.Rules, b.Rules, a.Tags, b.Tags = nil, nil, nil, nil
-	ja, _ := json.Marshal(a)
-	jb, _ := json.Marshal(b)
-	if string(ja) != string(jb) {
-		return false
-	}
-	count := map[string]int{}
-	rules := map[string]policy.Rule{}
-	for _, r := range ra {
-		k, _ := json.Marshal(r)
-		count[string(k)]++
-		rules[string(k)] = r
-	}
-	for _, r := range rb {
-		k, _ := json.Marshal(r)
-		count[string(k)]--
-		rules[string(k)] = r
-	}
-	for k, n := range count {
-		if n == 0 {
-			continue
-		}
-		for _, d := range rules[k].Dst {
-			if !own[d] {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// onlyOwnTagEntries reports whether every tag entry added or removed between a and b names one
-// of own (a tag defined or dropped with no entries changes nobody's machine).
-func onlyOwnTagEntries(a, b map[string][]string, own map[string]bool) bool {
-	diff := map[string]int{}
-	for tag, entries := range a {
-		for _, e := range entries {
-			diff[tag+"\x00"+e]++
-		}
-	}
-	for tag, entries := range b {
-		for _, e := range entries {
-			diff[tag+"\x00"+e]--
-		}
-	}
-	for k, n := range diff {
-		if _, entry, _ := strings.Cut(k, "\x00"); n != 0 && !own[entry] {
-			return false
-		}
-	}
-	return true
+// ownsMachine reports whether machine is one that account shared into the workspace.
+func ownsMachine(inv policy.Inventory, account, machine string) bool {
+	return slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == machine && m.PersonalOwner == account })
 }

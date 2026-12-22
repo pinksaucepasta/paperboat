@@ -3,7 +3,8 @@
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
-// pages), "failing" (every list answers 503), "slow" (reads never answer). Selecting the workspace works as in production
+// pages), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
+// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -42,14 +43,14 @@ function sample(schema, depth = 0) {
       return null
   }
 }
-const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
+export const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
 const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
   schema: (method) => ["200", "201"].map((code) => item[method]?.responses?.[code]?.content?.["application/json"]?.schema).find(Boolean),
 }))
-const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
+export const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
 /** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
-function complete(schema, value) {
+export function complete(schema, value) {
   schema = deref(schema)
   if (!schema || value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map((item) => complete(schema.items, item))
@@ -80,6 +81,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     state: online ? "online" : "offline",
     seat_state: "active",
     architecture: "arm64",
+    runtime_versions: { paperboatd: "0.9.0" },
     can_manage: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "preview", "config", "access"],
@@ -123,13 +125,20 @@ const preview = (id, label, over = {}) =>
   })
 const previews = [
   preview("p1", "brave-otter-41"),
-  preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null, owner_session_kind: "foreground" }),
+  preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null }),
   preview("p3", "misty-harbor-88", { owner_machine_id: "m3", state: "origin_unavailable", origin_state: "unavailable", target: { scheme: "http", address: "localhost:8080" }, user_deadline: ahead(7 * hour) }),
 ]
 const endedPreviews = Array.from({ length: 6 }, (_, i) =>
   preview(`e${i}`, `ended-reef-${i}`, { state: "stopped", endpoint_state: "ended", endpoint: "", user_deadline: ago((i + 1) * 9 * hour), lease_deadline: ago((i + 1) * 9 * hour), last_renewed_at: ago((i + 1) * 9 * hour) }),
 )
 
+/** Two edges and four relays, for "many"; the other scenarios have no regions. */
+const regions = [["mumbai", "Mumbai"], ["frankfurt", "Frankfurt"], ["virginia", "Virginia"], ["singapore", "Singapore"]]
+const latencies = [
+  ...regions.slice(0, 2).map(([region, name], i) => ({ region, name, role: "edge", self_hosted: false, placement: i ? "backup" : "primary", rtt_ms: 18 + i * 110 })),
+  ...regions.map(([region, name], i) => ({ region, name, role: "relay", self_hosted: false, rtt_ms: 21 + i * 60 })),
+]
+const phone = { id: "app_p1", label: "Pixel 9", platform: "android", online: true, capabilities: ["file_receive"], waiting_files: 0, app_version: "0.9.0", last_seen_at: new Date().toISOString() }
 const tunnel = (id, name, over = {}) =>
   named("Tunnel", {
     id: `tunnel_${id}`,
@@ -250,7 +259,6 @@ const emails = ["ana", "ben", "chloe", "dev", "eli"].map((name) => `${name}@exam
 const members = emails.map((email, i) =>
   named("TeamMember", { account_id: `acc_${i}`, email, display_name: ["Ana Kovač", "Ben Osei", "Chloe Martin", "", "Eli Tran"][i], role: ["owner", "admin", "member", "member", "billing"][i], active: true, membership_generation: 1, joined_at: ago((60 - i * 9) * day) }),
 )
-const teamMachines = machines.slice(0, 3).map((m, i) => named("TeamMachine", { machine_id: m.id, alias: m.alias, owner_account: me.id, owner_team_id: i === 0 ? "acme" : undefined, state: "online", online: true, configured_capabilities: [], generation: 1, active: true }))
 const team = named("TeamTeam", {
   env_status: "ready",
   team_id: "acme",
@@ -268,6 +276,16 @@ const team = named("TeamTeam", {
     { machine_id: "m1", audience: "selected_member", account_id: "acc_1", capabilities: ["managed_ssh"], generation: 1, active: true },
   ],
 })
+// Teams the "teams" scenario adds beside Acme.
+const otherTeams = [
+  { id: "platform", name: "Platform Reliability and Developer Infrastructure, Europe", kind: "team", role: "member", approve_new_machines: true },
+  { id: "design", name: "Design", kind: "team", role: "admin" },
+  { id: "full", name: "At its limit", kind: "team", role: "admin" },
+  { id: "bank", name: "Bank", kind: "team", role: "member", sso_required: true, sso_signed_in: false },
+  { id: "old", name: "Old project", kind: "team", role: "owner" },
+]
+const otherTeam = (id) => named("TeamTeam", { env_status: "ready", team_id: id, owner_account: me.id, display_name: id, generation: 1, suspended: id === "old", my_role: "admin", machine_requests: state.shares.filter((s) => s.team === id && s.pending).map((s) => ({ machine_id: s.machine, alias: alias(s.machine), requested_by: me.id, state: "pending", requested_at: ago(minute) })) })
+const sharedInto = (id) => state.shares.filter((s) => s.team === id && !s.pending).map((s) => named("TeamMachine", { machine_id: s.machine, alias: alias(s.machine), owner_account: me.id, state: "online", online: true, configured_capabilities: [], generation: 1, active: true }))
 const invitations = [
   named("TeamInvitationSummary", { invitation_id: "inv_1", team_id: "acme", role: "member", state: "pending", email: "farah@example.test", created_by: me.id, created_by_email: me.email, expires_at: ahead(12 * day), created_at: ago(2 * day), last_sent_at: ago(2 * day), delivery_state: "sent" }),
   named("TeamInvitationSummary", { invitation_id: "inv_2", team_id: "acme", role: "admin", state: "pending", email: "gus.with.a.long.address@engineering.example.test", created_by: "acc_1", created_by_email: "ben@example.test", expires_at: ahead(3 * day), created_at: ago(5 * day), last_sent_at: null, delivery_state: "failed" }),
@@ -296,14 +314,17 @@ const syncs = [
 const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-thinkpad", state: "disabled", mode: "disabled", automatic_updates: false, managed_path_count: 0, conflicts: [], review: [], skipped: [], recovery_actions: [] }
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
+const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10, public_udp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10, public_udp: 10 })
 const personalProducts = [
-  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
-  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
+  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
+  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const teamProducts = [
-  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
-  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year"),
+  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
+  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
   product("sso-month", "SSO", "team_addon", 10000, "month"),
   product("scim-month", "SCIM", "team_addon", 10000, "month"),
   product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
@@ -322,7 +343,7 @@ const billing = (over) =>
     relay_mbit: 100,
     throttle_mbit: 1,
     topups: [],
-    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 } },
+    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 }, public_udp: { used: 0, limit: 1 } },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
@@ -339,29 +360,49 @@ const teamBilling = billing({
   usage_bytes: 420 * GB,
   allowance_seats: 8,
   allowance_per_seat_bytes: 200 * GB,
-  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null } },
+  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null }, public_udp: { used: 0, limit: null } },
 })
 
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
-const series = Array.from({ length: 168 }, (_, i) => {
-  const wave = 0.5 + 0.5 * Math.sin(i / 9) ** 2
-  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2)), { ...pathBytes("unknown", 6e6 * wave), hosting: "unknown" }]
-  return { start: ago((168 - i) * hour), upload_bytes: by_path.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: by_path.reduce((s, p) => s + p.download_bytes, 0), by_path }
-})
-const sumOf = (mode) => series.flatMap((p) => p.by_path).filter((p) => p.mode === mode).reduce((s, p) => ({ ...p, upload_bytes: s.upload_bytes + p.upload_bytes, download_bytes: s.download_bytes + p.download_bytes }))
-const usage = {
-  start: ago(7 * day),
-  end: ago(0),
-  updated_at: ago(0),
-  coverage: { edge: true, native: true, note: "" },
-  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge", "unknown"].map((m) => sumOf(m)) },
-  series,
-  resources: machines.slice(0, 3).map((m, i) => {
-    const paths = [pathBytes("direct", (4 - i) * GB), pathBytes("relay", i * 0.8 * GB), pathBytes("edge", 0.6 * GB)]
-    return { resource_kind: "machine", resource_id: m.id, resource_name: m.alias, machine_id: m.id, machine_name: m.alias, paths, upload_bytes: paths.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: paths.reduce((s, p) => s + p.download_bytes, 0), path_pagination: { limit: 200, offset: 0, total: 3, next_offset: null } }
-  }),
-  pagination: { limit: 200, offset: 0, total: 3, next_offset: null },
+/** Usage for the window asked for: hour buckets up to 48 hours, whole days after, as the server's. `rest` makes the total more than its paths. */
+function usageOf(url, { empty, rest }) {
+  const end = Date.parse(url.searchParams.get("end") ?? "") || now
+  const start = Date.parse(url.searchParams.get("start") ?? "") || end - 7 * day
+  const size = end - start > 48 * hour ? day : hour
+  const first = Math.floor(start / size) * size
+  const series = Array.from({ length: Math.ceil((end - first) / size) }, (_, i) => {
+    const wave = (size / hour) * (0.15 + Math.abs(Math.sin(i * 1.7)) * (0.4 + 0.6 * Math.sin(i / 5) ** 2))
+    const by_path = empty
+      ? []
+      : [
+          { ...pathBytes("direct", 5e6 * wave), hosting: "none" },
+          pathBytes("relay", 2e6 * wave * (1 + Math.sin(i))),
+          { ...pathBytes("relay", 0.6e6 * wave), hosting: "self_hosted" },
+          pathBytes("edge", 3e6 * wave * (1 + Math.cos(i * 0.8))),
+        ]
+    const sum = (field) => by_path.reduce((total, path) => total + path[field], 0)
+    return { start: new Date(Math.max(first + i * size, start)).toISOString(), upload_bytes: sum("upload_bytes") + (rest ? Math.round(1.5e6 * wave) : 0), download_bytes: sum("download_bytes"), by_path }
+  })
+  const totals = { upload_bytes: 0, download_bytes: 0, by_path: [] }
+  for (const point of series) {
+    totals.upload_bytes += point.upload_bytes
+    totals.download_bytes += point.download_bytes
+    for (const { mode, hosting, upload_bytes, download_bytes } of point.by_path) {
+      let row = totals.by_path.find((each) => each.mode === mode && each.hosting === hosting)
+      if (!row) totals.by_path.push((row = { mode, hosting, upload_bytes: 0, download_bytes: 0 }))
+      row.upload_bytes += upload_bytes
+      row.download_bytes += download_bytes
+    }
+  }
+  // Three machines share it 60/30/10.
+  const share = (bytes, i) => Math.round(bytes * [0.6, 0.3, 0.1][i])
+  const resources = empty ? [] : machines.slice(0, 3).map((m, i) => {
+    const paths = totals.by_path.map((path) => ({ ...path, node_id: "n", node_name: "n", upload_bytes: share(path.upload_bytes, i), download_bytes: share(path.download_bytes, i) }))
+    return { resource_kind: "machine", resource_id: m.id, resource_name: m.alias, machine_id: m.id, machine_name: m.alias, paths, upload_bytes: share(totals.upload_bytes, i), download_bytes: share(totals.download_bytes, i), path_pagination: { limit: 200, offset: 0, total: paths.length, next_offset: null } }
+  })
+  return { start: new Date(start).toISOString(), end: new Date(end).toISOString(), updated_at: ago(0), coverage: { edge: true, native: true, note: "" }, totals, series, resources, pagination: { limit: 200, offset: 0, total: resources.length, next_offset: null } }
 }
+const hostedOf = (usage) => usage.totals.by_path.filter((p) => p.hosting === "managed").reduce((sum, p) => sum + p.upload_bytes + p.download_bytes, 0)
 
 const cliSessions = [
   { client_label: "macbook", device_type: "desktop", os: "darwin", machine_id: "m2", last: 3 * minute },
@@ -410,17 +451,30 @@ function answer(path, url, scenario, wrote) {
     case "me/preferences":
       return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
     case "workspaces":
-      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, ...(empty ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner" }])] }
+      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, ...(empty || scenario === "noteam" ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }]), ...(scenario === "teams" ? otherTeams.map((team) => ({ ...team, default_access: { previews: "public", tunnels: "public" } })) : [])] }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
       return { ...answerFor(path), installer_base_url: "https://get.example.test", local_access_base_domain: "boats.example.test", preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "run.example.test", purchase_consent: { version: "stub", text: "The plan renews until you cancel it. Payments are not refunded except where the law requires it. The service starts at once." } }
     case "machines":
-      return paged(own.filter((row) => !q || row.alias.includes(q)), url)
+      {
+      const [wanted, on] = [url.searchParams.get("state"), url.searchParams.get("platform")]
+      return paged(own.filter((row) => (!q || row.alias.includes(q)) && (!wanted || row.state === wanted) && (!on || row.platform === (on === "macos" ? "darwin" : on))), url)
+    }
+    case "edges":
+      return { items: many ? regions.slice(0, 2).map(([id, name]) => ({ id, name, status: "ready" })) : [], next_cursor: "", observed_at: ago(0) }
+    case "machines/running-counts":
+      return { items: own.slice(0, 200).map((row) => ({ machine_id: row.id, terminals: row.online ? 1 : 0, tunnels: 0, previews: 0 })) }
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
+    case "machines/summary": {
+      const online = many ? 1208 : own.filter((row) => row.online).length
+      const total = many ? 4096 : own.length
+      const on = (platform) => own.filter((row) => row.platform === platform).length
+      return { total, by_state: { online, offline: total - online, pending: 0 }, by_platform: many ? { linux: 3000, macos: 96, windows: 1000 } : { linux: on("linux"), macos: on("darwin"), windows: on("windows") } }
+    }
     case "apps":
-      return { total: 0, items: [] }
+      return scenario === "rows" ? { total: 1, items: [phone] } : { total: 0, items: [] }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))
@@ -450,11 +504,16 @@ function answer(path, url, scenario, wrote) {
     case "team-invitations":
       return { items: [] }
     case "usage":
-      return empty ? { ...usage, series: usage.series.map((p) => ({ ...p, upload_bytes: 0, download_bytes: 0, by_path: [] })), resources: [], totals: { upload_bytes: 0, download_bytes: 0, by_path: [] } } : usage
+      return usageOf(url, { empty, rest: many })
     case "domains":
       return { items: empty ? [] : [named("WorkspaceDomain", { id: "domain_1", hostname: "example.test", workspace: "personal", state: "verified", certificate: { state: "ready" }, records: [], observed_records: [], used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }], created_at: ago(9 * day) })] }
     case "billing/workspaces/personal":
-      return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : { ...freeBilling, usage_bytes: usage.totals.by_path.filter((p) => ["relay", "edge"].includes(p.mode)).reduce((sum, p) => sum + p.upload_bytes + p.download_bytes, 0) }
+      return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : {
+        ...freeBilling,
+        usage_bytes: scenario === "slowed" ? 8_300_000_000 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
+        ...(scenario === "slowed" && { throttled: true }),
+        ...(scenario === "own" && { limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true } } }),
+      }
     case "billing/workspaces/personal/products":
       return { items: personalProducts }
     case "billing/workspaces/teams/acme":
@@ -470,7 +529,7 @@ function answer(path, url, scenario, wrote) {
     case "teams/acme/members":
       return { items: members, next_cursor: "", total: members.length }
     case "teams/acme/machines":
-      return { items: teamMachines, next_cursor: "", total: teamMachines.length }
+      return { items: sharedInto("acme"), next_cursor: "", total: sharedInto("acme").length }
     case "teams/acme/grants":
       return { items: [named("TeamGrant", { account_id: "acc_1", resource_kind: "tunnel", resource_id: "tunnel_t1", permission: "use", active: true })], next_cursor: "", total: 1 }
     case "teams/acme/invitations":
@@ -488,7 +547,12 @@ function answer(path, url, scenario, wrote) {
     case "workspaces/personal/policy":
       return policyView(path.split("/")[1], state.policy[path.split("/")[1]])
   }
-  if ((m = path.match(/^machines\/([^/]+)$/))) return own.find((row) => row.id === m[1])
+  if ((m = path.match(/^teams\/(platform|design|full|old)(\/machines)?$/))) return m[2] ? { items: sharedInto(m[1]), next_cursor: "", total: sharedInto(m[1]).length } : otherTeam(m[1])
+  if (path.startsWith("teams/bank")) return { refused: 403, code: "team_sso_required", message: "This team requires signing in through your company's SSO." }
+  if ((m = path.match(/^machines\/([^/]+)$/))) {
+    const found = own.find((row) => row.id === m[1])
+    return found && { ...found, ...(many && { alias: longName(found.alias, 1) }), shared: state.shares.some((s) => s.machine === m[1] && !s.pending) }
+  }
   if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : many ? manyFiles : files, total: empty ? 0 : many ? 60 : files.length }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
@@ -498,8 +562,9 @@ function answer(path, url, scenario, wrote) {
   }
   if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
-  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
+  if (/^machines\/[^/]+\/network-latency$/.test(path)) return { items: many ? latencies : [] }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
@@ -516,7 +581,7 @@ function answer(path, url, scenario, wrote) {
   return wrote ? {} : answerFor(path)
 }
 
-const state = { previews: [...previews], rules: {}, manualStart: "anyone", policy: {} }
+const state = { previews: [...previews], rules: {}, manualStart: "anyone", policy: {}, shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })) }
 const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
@@ -526,6 +591,24 @@ function change(method, path, body) {
     const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
     state.previews = [created, ...state.previews]
     state.lastPreview = body
+    return created
+  }
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
+    const at = new Date().toISOString()
+    openTerminals.unshift(terminal(`new${openTerminals.length}`, `Terminal ${openTerminals.length + 1}`, { machine_id: m[1], state: "unavailable", created_at: at, updated_at: at, is_default: false }))
+    return openTerminals[0]
+  }
+  if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
+    return Object.assign(state.previews.find((row) => row.id === m[1]), body)
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
+    if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const udp = body.origin.scheme === "udp"
+    if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
+      return { refused: 409, code: "confirm_abused_service", message: "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to." }
+    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
+    tunnels.unshift(created)
+    routes.push(route(`r_${created.id}`, { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` }, { tunnel_id: created.id, protocol: udp ? "udp" : "http", origin: body.origin, ...(udp && { public_udp_port: 24567 }) }))
+    setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
   if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))
@@ -551,6 +634,12 @@ function change(method, path, body) {
   }
   if (method === "PUT" && path.endsWith("/recording-settings")) return { manual_start: (state.manualStart = body.manual_start) }
   if ((m = path.match(/^workspaces\/([^/]+)\/policy$/)) && method === "PUT") return policyView(m[1], (state.policy[m[1]] = body.policy))
+  if (method === "POST" && (m = path.match(/^teams\/([^/]+)\/machines$/)) && ["share", "unshare"].includes(body.action)) {
+    if (m[1] === "full") return { refused: 409, code: "team_limit", message: "Team limit reached: 100 of 100 machines. Remove one the team no longer uses before retrying." }
+    state.shares = state.shares.filter((s) => s.team !== m[1] || s.machine !== body.machine_id)
+    if (body.action === "share") state.shares.push({ team: m[1], machine: body.machine_id, pending: m[1] === "platform" })
+    return m[1] === "acme" ? team : otherTeam(m[1])
+  }
   if (method === "POST" && path === "teams/acme/actions") {
     const { action, name, approve_new_machines, allow_private_access } = body
     if (action === "rename") team.display_name = team.name = name

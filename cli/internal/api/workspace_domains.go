@@ -26,8 +26,10 @@ type WorkspaceDomain struct {
 		ExpiresAt string                  `json:"expires_at,omitempty"`
 		Failure   *WorkspaceDomainFailure `json:"failure,omitempty"`
 	} `json:"certificate"`
-	UsedBy    []WorkspaceDomainUse `json:"used_by"`
-	CreatedAt string               `json:"created_at"`
+	UsedBy []WorkspaceDomainUse `json:"used_by"`
+	// UsedByOthers counts the uses this account cannot see.
+	UsedByOthers int    `json:"used_by_others"`
+	CreatedAt    string `json:"created_at"`
 }
 
 type WorkspaceDomainRecord struct {

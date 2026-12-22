@@ -9,9 +9,8 @@ import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 /*
  * The server's tunnel API. Previews and tunnels are one tunnel resource with two lifecycles (plans: "Preview and tunnel
  * strategy"): a preview is a temporary lease on a generated address, a tunnel is durable
- * desired state with routes and domains. Both are created on the machine itself (the server
- * accepts creation only with the machine's signed proof), so the console lists, inspects,
- * changes and stops them, and hands out the `pb` command for creating one.
+ * desired state with routes and domains. Both run on a machine: the console asks the server, which has the machine
+ * start the preview or create the tunnel with its own signed proof.
  */
 
 export type Preview = Data<"/v1/previews">["items"][number]
@@ -144,6 +143,10 @@ function change<T = unknown>(path: string, method: string, options: { etag?: str
   })
 }
 
+/** Changes who can open a running preview; its address stays. */
+export const patchPreview = (id: string, access_mode: Preview["access_mode"]) =>
+  change<Preview>(previewPath(id), "PATCH", { body: { access_mode } })
+
 /**
  * Stops a preview. The lease carries no ETag in its body, so the current one comes from reading
  * it first; a preview that changed in between is still the one being stopped.
@@ -229,6 +232,33 @@ export async function createPreview(input: {
   return result.kind === "operation" ? result.resource_id! : result.id
 }
 
+/**
+ * Creates a tunnel from the console: the server asks the machine, which creates it with its own signed request, the
+ * only kind the control plane accepts.
+ */
+export const createTunnel = (input: {
+  machineId: string
+  workspace: string
+  name: string
+  port: number
+  access: Tunnel["access_mode"]
+  udp: boolean
+  /** The person said yes to sharing a service that is often abused (`confirm_abused_service`). */
+  acknowledge: boolean
+}) =>
+  change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
+    body: {
+      workspace: input.workspace,
+      name: input.name,
+      access_mode: input.access,
+      origin: {
+        scheme: input.udp ? "udp" : "http",
+        address: `localhost:${input.port}`,
+        ...(input.acknowledge && { acknowledge_abuse_risk: true }),
+      },
+    },
+  })
+
 /** Files that open in the browser from a shared-file preview; anything else downloads. */
 export function opensInBrowser(file: { name: string; type: string }) {
   return (
@@ -284,7 +314,7 @@ export type RouteInput = {
   name: string
   host_match: TunnelRoute["host_match"]
   path_prefix: string | null
-  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean }
+  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean; acknowledge_abuse_risk?: true }
 }
 
 /** Creates a route and returns its ID (from the route, or from the operation still applying it). */
@@ -293,7 +323,7 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
     `${tunnelPath(tunnelId)}/routes`,
     "POST",
     {
-      body: { ...input, protocol: input.origin.scheme === "tcp" ? "tcp" : "http" },
+      body: { ...input, protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http" },
     },
   )
   return result.kind === "operation" ? result.resource_id! : result.id

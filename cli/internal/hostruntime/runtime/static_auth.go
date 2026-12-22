@@ -127,6 +127,11 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.Scopes = []string{"preview:launch"}
 		base.OperationID = frame.OperationID
 		base.SingleUse = true
+	case server.TunnelCreateCapability:
+		base.CredentialClass = "tunnel_create"
+		base.Scopes = []string{"tunnel:create"}
+		base.OperationID = frame.OperationID
+		base.SingleUse = true
 	case "inbox.read.v1":
 		base.CredentialClass = "inbox_read"
 		base.Scopes = []string{"inbox:read"}

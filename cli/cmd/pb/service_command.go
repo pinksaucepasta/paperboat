@@ -23,26 +23,12 @@ import (
 // serviceScopes maps the --scope words to the server's scope values (port services only).
 var serviceScopes = map[string]string{"machine": wire.ScopeMachine, "all-machines": wire.ScopeAllMachines, "top-level": wire.ScopeTopLevel}
 
-// serviceCommands are the Services commands of pb service (publish a name on a machine: one of its ports, a
-// host on its LAN, or a LAN network); main.go adds them to the group that already holds the unit's start/stop.
-// A service never grants access: only the publisher reaches it until a policy rule allows others.
-func serviceCommands() []*cobra.Command {
-	return []*cobra.Command{servicePublishCommand(), serviceListCommand(), serviceHostsCommand(), serviceRenameCommand(), serviceUnpublishCommand(), servicePortsCommand()}
-}
-
-// isServicesCommand tells a Services command (publish, ls, rename, unpublish, ports add|remove) from the
-// unit's start/stop/restart/status under pb service.
-func isServicesCommand(command *cobra.Command) bool {
-	for ; command != nil && command.Parent() != nil; command = command.Parent() {
-		if command.Parent().Name() == "service" && command.Parent().Parent() != nil && command.Parent().Parent().Parent() == nil {
-			switch command.Name() {
-			case "publish", "ls", "list", "hosts", "rename", "unpublish", "ports":
-				return true
-			}
-			return false
-		}
-	}
-	return false
+// serviceCommand is `pb service`: publish a name on a machine (one of its ports, a host on its LAN, or a LAN
+// network). A service never grants access: only the publisher reaches it until a policy rule allows others.
+func serviceCommand() *cobra.Command {
+	command := &cobra.Command{Use: "service", Short: "Publish Services: names for ports and LAN hosts of a machine"}
+	command.AddCommand(servicePublishCommand(), serviceListCommand(), serviceHostsCommand(), serviceRenameCommand(), serviceUnpublishCommand(), servicePortsCommand())
+	return command
 }
 
 func servicePublishCommand() *cobra.Command {
@@ -62,7 +48,7 @@ a machine sees.`,
 		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.0/24",
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
-	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100; common ports found on the host are added")
+	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added")
 	command.Flags().String("scope", "machine", "port services only: machine, all-machines or top-level")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
@@ -468,8 +454,8 @@ pb service ports add; remove one with pb service ports remove. Access rules deci
 		if add {
 			verb, short = "add", "Make a published service open these ports"
 		}
-		command := &cobra.Command{Use: verb + " <service> <port>...", Short: short, Long: short + ". Ports are numbers from 1 to 65535; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.",
-			Example: "  pb service ports " + verb + " nas.homelab 5000 8080", Args: commandArgs(cobra.MinimumNArgs(2)), RunE: func(command *cobra.Command, args []string) error {
+		command := &cobra.Command{Use: verb + " <service> <port>...", Short: short, Long: short + ". Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.",
+			Example: "  pb service ports " + verb + " nas.homelab 5000 53/udp", Args: commandArgs(cobra.MinimumNArgs(2)), RunE: func(command *cobra.Command, args []string) error {
 				list, err := canonicalPorts(strings.Join(args[1:], ","))
 				if err != nil {
 					return err

@@ -39,10 +39,11 @@ func TestMeteredWriteContinuesWhileCheckpointFilesystemIsFrozen(t *testing.T) {
 	defer reader.Close()
 	received := make(chan error, 1)
 	go func() { _, err := io.CopyN(io.Discard, reader, 6); received <- err }()
-	metered := recorder.Wrap(writer, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, func(string) Path { return Path{Mode: "direct"} })
+	metered := recorder.Wrap(writer, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, directly)
 	if _, err := metered.Write([]byte("ab")); err != nil {
 		t.Fatal(err)
 	}
+	recorder.settle(true)
 	freezeRecorderFilesystem(t, mount)
 	tid := make(chan int, 1)
 	flushed := make(chan error, 1)
@@ -91,6 +92,7 @@ func TestMeteredWriteContinuesWhileCheckpointFilesystemIsFrozen(t *testing.T) {
 	if first != 2 {
 		t.Fatalf("reported bytes beyond durable snapshot: %d", first)
 	}
+	recorder.settle(true)
 	if err := recorder.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}

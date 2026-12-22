@@ -72,6 +72,7 @@ func TestCanonicalPorts(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", "22": "22", "80,22": "22,80", "8000-8100,8050-8200,22": "22,8000-8200",
 		"21,22,23": "21-23", "443,443": "443", "1-1024": "1-1024",
+		"53/udp,53,443/udp,80,8000-8002/udp,8003/udp,54/udp": "53,80,53-54/udp,443/udp,8000-8003/udp",
 	} {
 		if got, err := CanonicalPorts(in); err != nil || got != want {
 			t.Errorf("CanonicalPorts(%q) = %q %v, want %q", in, got, err, want)
@@ -81,7 +82,7 @@ func TestCanonicalPorts(t *testing.T) {
 	for i := range many {
 		many[i] = strconv.Itoa(i*2 + 1)
 	}
-	for _, in := range []string{"all", "ALL", "1-65535", "1-1025", "0", "65536", "022", "+22", "22 ", "22,", "30-20", "a", "-22", "1-2-3",
+	for _, in := range []string{"all", "ALL", "1-65535", "1-1025", "0", "65536", "022", "+22", "22 ", "22,", "30-20", "a", "-22", "1-2-3", "53/tcp", "/udp", "53/udp/udp", "udp/53", "53/UDP", "1-600,1-600/udp",
 		strings.Join(many, ","), strings.Repeat("1,", 600) + "1"} {
 		if got, err := CanonicalPorts(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("CanonicalPorts(%q) = %q %v, want ErrInvalid", in, got, err)
@@ -97,6 +98,9 @@ func TestAddAndRemovePorts(t *testing.T) {
 		{"22,8000-8100", "", "8000-8100,22", ""},
 		{"22,80", "", "443", "22,80"},
 		{"20-30", "", "10-25", "26-30"},
+		{"53", "53/udp", "", "53,53/udp"},
+		{"53,53/udp", "", "53", "53/udp"},
+		{"53,50-60/udp", "", "53/udp", "53,50-52/udp,54-60/udp"},
 	} {
 		got, err := AddPorts(c.set, c.add)
 		if err == nil {
@@ -111,6 +115,17 @@ func TestAddAndRemovePorts(t *testing.T) {
 	}
 	if _, err := RemovePorts("22", "x"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad remove: %v", err)
+	}
+}
+
+func TestSplitPorts(t *testing.T) {
+	for set, want := range map[string][2]string{"": {}, "22,80-81": {"22,80-81", ""}, "53/udp": {"", "53"}, "53,53/udp,100-110/udp": {"53", "53,100-110"}} {
+		if tcp, udp := SplitPorts(set); tcp != want[0] || udp != want[1] {
+			t.Errorf("SplitPorts(%q) = %q %q", set, tcp, udp)
+		}
+	}
+	if HasPort("22,53/udp", 53) || !HasPort("53,53/udp", 53) {
+		t.Error("HasPort must read TCP ports only")
 	}
 }
 
@@ -212,33 +227,34 @@ func TestValidateDiscoveryReport(t *testing.T) {
 		tooMany[i] = Neighbor{IP: "10.1." + strconv.Itoa(i/256) + "." + strconv.Itoa(i%256), Sources: []string{"arp"}, LastSeen: now}
 	}
 	for name, in := range map[string]DiscoveryReport{
-		"no request time":  {Items: []Neighbor{good}},
-		"too many":         {RequestedAt: now, Items: tooMany},
-		"duplicate ip":     {RequestedAt: now, Items: []Neighbor{good, {IP: "192.168.1.10", Sources: []string{"arp"}, LastSeen: now}}},
-		"error and items":  {RequestedAt: now, Error: "x", Items: []Neighbor{good}},
-		"control in error": {RequestedAt: now, Error: "a\x1bb"},
-		"bad ip":           mutate(func(n *Neighbor) { n.IP = "10.0.0" }),
-		"zone":             mutate(func(n *Neighbor) { n.IP = "fe80::1%eth0" }),
-		"bad mac":          mutate(func(n *Neighbor) { n.MAC = "zz:bb:cc:dd:ee:ff" }),
-		"eui64 mac":        mutate(func(n *Neighbor) { n.MAC = "aa:bb:cc:dd:ee:ff:00:11" }),
-		"long vendor":      mutate(func(n *Neighbor) { n.Vendor = strings.Repeat("v", 65) }),
-		"many names":       mutate(func(n *Neighbor) { n.Names = make([]string, 9); n.Names[0] = "x" }),
-		"empty name":       mutate(func(n *Neighbor) { n.Names = []string{""} }),
-		"long name":        mutate(func(n *Neighbor) { n.Names = []string{strings.Repeat("n", 254)} }),
-		"control name":     mutate(func(n *Neighbor) { n.Names = []string{"a\nb"} }),
-		"no source":        mutate(func(n *Neighbor) { n.Sources = nil }),
-		"bad source":       mutate(func(n *Neighbor) { n.Sources = []string{"scan"} }),
-		"dup source":       mutate(func(n *Neighbor) { n.Sources = []string{"arp", "arp"} }),
-		"bad mdns type":    mutate(func(n *Neighbor) { n.MDNSServices = []MDNSService{{Type: "ssh", Port: 22}} }),
-		"bad mdns port":    mutate(func(n *Neighbor) { n.MDNSServices = []MDNSService{{Type: "_ssh._tcp", Port: 0}} }),
-		"no last seen":     mutate(func(n *Neighbor) { n.LastSeen = time.Time{} }),
-		"probe and items":  {Items: []Neighbor{good}, Probe: probe(func(*ProbeReport) {}).Probe},
-		"probe no service": probe(func(p *ProbeReport) { p.ServiceID = "" }),
-		"probe no target":  probe(func(p *ProbeReport) { p.Target = "" }),
-		"probe no time":    probe(func(p *ProbeReport) { p.RequestedAt = time.Time{} }),
-		"probe bad port":   probe(func(p *ProbeReport) { p.OpenPorts = []int{0} }),
-		"probe many ports": probe(func(p *ProbeReport) { p.OpenPorts = make([]int, 65) }),
-		"probe error+open": probe(func(p *ProbeReport) { p.Error = "unreachable" }),
+		"no request time":    {Items: []Neighbor{good}},
+		"too many":           {RequestedAt: now, Items: tooMany},
+		"duplicate ip":       {RequestedAt: now, Items: []Neighbor{good, {IP: "192.168.1.10", Sources: []string{"arp"}, LastSeen: now}}},
+		"error and items":    {RequestedAt: now, Error: "x", Items: []Neighbor{good}},
+		"control in error":   {RequestedAt: now, Error: "a\x1bb"},
+		"bad ip":             mutate(func(n *Neighbor) { n.IP = "10.0.0" }),
+		"zone":               mutate(func(n *Neighbor) { n.IP = "fe80::1%eth0" }),
+		"bad mac":            mutate(func(n *Neighbor) { n.MAC = "zz:bb:cc:dd:ee:ff" }),
+		"eui64 mac":          mutate(func(n *Neighbor) { n.MAC = "aa:bb:cc:dd:ee:ff:00:11" }),
+		"long vendor":        mutate(func(n *Neighbor) { n.Vendor = strings.Repeat("v", 65) }),
+		"many names":         mutate(func(n *Neighbor) { n.Names = make([]string, 9); n.Names[0] = "x" }),
+		"empty name":         mutate(func(n *Neighbor) { n.Names = []string{""} }),
+		"long name":          mutate(func(n *Neighbor) { n.Names = []string{strings.Repeat("n", 254)} }),
+		"control name":       mutate(func(n *Neighbor) { n.Names = []string{"a\nb"} }),
+		"no source":          mutate(func(n *Neighbor) { n.Sources = nil }),
+		"bad source":         mutate(func(n *Neighbor) { n.Sources = []string{"scan"} }),
+		"dup source":         mutate(func(n *Neighbor) { n.Sources = []string{"arp", "arp"} }),
+		"bad mdns type":      mutate(func(n *Neighbor) { n.MDNSServices = []MDNSService{{Type: "ssh", Port: 22}} }),
+		"bad mdns port":      mutate(func(n *Neighbor) { n.MDNSServices = []MDNSService{{Type: "_ssh._tcp", Port: 0}} }),
+		"no last seen":       mutate(func(n *Neighbor) { n.LastSeen = time.Time{} }),
+		"probe and items":    {Items: []Neighbor{good}, Probe: probe(func(*ProbeReport) {}).Probe},
+		"probe no service":   probe(func(p *ProbeReport) { p.ServiceID = "" }),
+		"probe no target":    probe(func(p *ProbeReport) { p.Target = "" }),
+		"probe no time":      probe(func(p *ProbeReport) { p.RequestedAt = time.Time{} }),
+		"probe bad port":     probe(func(p *ProbeReport) { p.OpenPorts = []int{0} }),
+		"probe bad udp port": probe(func(p *ProbeReport) { p.OpenUDPPorts = []int{65536} }),
+		"probe many ports":   probe(func(p *ProbeReport) { p.OpenPorts = make([]int, 65) }),
+		"probe error+open":   probe(func(p *ProbeReport) { p.Error = "unreachable" }),
 	} {
 		if _, err := ValidateDiscoveryReport(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)

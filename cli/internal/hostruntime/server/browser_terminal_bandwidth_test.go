@@ -75,7 +75,7 @@ func TestBrowserTerminalTLSApplicationBandwidthIsolation(t *testing.T) {
 	}
 	for _, attachment := range []string{"attachment-one", "attachment-two"} {
 		// Each already-authorized attachment owns its binding, sharing one host recorder.
-		plain := recorder.Wrap(hostTLS, bandwidth.Binding{AccessSessionID: attachment, StreamID: attachment, Consumer: "terminal"}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
+		plain := recorder.Wrap(hostTLS, bandwidth.Binding{AccessSessionID: attachment, StreamID: attachment, Consumer: "terminal"}, bandwidth.Edge{})
 		application := newBrowserTerminalApplicationConnection(ctx, nil, plain)
 		record := append([]byte{2, 0, 0, 0, 3}, []byte("abc")...)
 		writes := make(chan error, 1)
@@ -104,7 +104,7 @@ func TestBrowserTerminalTLSApplicationBandwidthIsolation(t *testing.T) {
 		}
 		application.cancel()
 	}
-	if err := recorder.Flush(ctx); err != nil {
+	if err := recorder.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
 	sink.mu.Lock()

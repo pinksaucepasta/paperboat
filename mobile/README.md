@@ -39,5 +39,4 @@ build signed with a release key cannot update it in place.
 ## Not supported yet
 
 32-bit ARM devices (armeabi-v7a): the Go core does not build for 32-bit, like pb. iOS and iPadOS need a Mac and a
-paid Apple developer account. The VPN carries TCP only (UDP to machines is
-refused; DNS is answered locally).
+paid Apple developer account. The VPN carries TCP and UDP; ping does not work.

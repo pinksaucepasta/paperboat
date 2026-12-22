@@ -3,7 +3,7 @@
 // renders; React then replaces the shell's tree (it never reconciles a fallback with its content), so plain
 // `useState` would be lost (lib/use-shell-state.tsx keeps it). Only pages with a `WithSession` leaf show such
 // a shell (tunnels, terminals, config, activity, files, recipes list, [name], [name]/edit,
-// settings/api-tokens, and every page under /machines/[machineId]/ via the machine layout's own leaf); the
+// and every page under /machines/[machineId]/ via the machine layout's own leaf); the
 // Files shell has no machine picked (its Inbox filename filter needs one), so it has no case. For each case:
 // hold the server's render (every control-plane read waits on a promise: no sleeping), push the target on the
 // client, enter state on the SHELL (the live tree stays interactive throughout), release, and assert the server
@@ -41,7 +41,7 @@ const previewFixture = {"access_mode": "x", "account_id": "x", "actor_id": "x", 
 function route(url) {
   const p = url.pathname
   if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
-  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, { id: "team", name: "Team", kind: "team", role: "owner" }] }
+  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, { id: "team", name: "Team", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }
   // ---- a page that needs more fixture data: the Network search only shows past one page of servers --
   const installations = Array.from({ length: 51 }, (_, i) => ({
     installation_id: `i${i + 1}`,

@@ -276,7 +276,7 @@ assignment, approval, and runtime API bodies remain JSON.
   status and reported by stable code in the accepted response's `auxiliary_rejections` list; it
   never makes a live runtime appear offline.
 - `GET /v1/machines/{machine_id}/update-status` returns the latest durable update observation.
-- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
+- `GET /v1/machines/{machine_id}/network-latency` lists the fresh (under one hour) connect times the machine measured to the edges and relays it can use; `PUT` (machine manager, `machines:connect`) lets its signed-in daemon report relay times; one signed in with a scoped API token reports for the machine it signed in on and no other. Edge times travel on the runtime attachment (`edge_latency`) and count only for candidates the server issued. Display data only.
 - `GET /v1/machines/update-summary` returns a fleet page for the selected `workspace` (Personal by default) and complete filtered state counts. It accepts `limit` (1–200, default 50), `offset`, literal case-insensitive `q`, and update `state` (including `not_reporting`); `pagination` supplies `total` and nullable `next_offset`. Team selection uses current membership and the same machine management/capability visibility as machine inventory; Personal excludes team-owned and foreign machines. Machines that have
   not reported update state are explicitly counted as `not_reporting`; they are never folded into
   healthy or idle results.
@@ -335,8 +335,10 @@ send's existing offline grace; every other error code is the inbox or
 descriptor route's own code (`transfer_too_large`, `team_inbox_*`,
 `invalid_transfer_intent`, `outside_token_scope`, `outside_recipe_reach`).
 Authentication, scopes and workspace selection are the descriptor route's:
-device bearer, `machines:connect`, no new scope. Scoped API tokens and recipe
-sessions are refused, as for the inbox route; the workspace selector is
+device bearer, `machines:connect`, no new scope. Recipe sessions are refused, as
+for the inbox route. A scoped API token sends only from the machine it signed in
+on to its creator's own machines its scope gives `files` on, so it never creates
+an inbox request; anything else is `outside_token_scope`. The workspace selector is
 validated but does not scope the inbox request.
 Incoming terminal/exec, managed SSH, file receiving, preview/tunnel serving, keep-awake and
 ENV injection default on; a deny rule in the machine's home access policy turns a service off

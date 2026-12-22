@@ -50,7 +50,7 @@ class MachineFiles extends StatelessWidget {
                       for (final t in transfers)
                         TransferRow(
                           transfer: t,
-                          machineName: machine.alias,
+                          deviceName: machine.alias,
                           download: files.isDownload(t.id),
                         ),
                     ],

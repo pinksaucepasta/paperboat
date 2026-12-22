@@ -232,7 +232,7 @@ func (c *checker) service(path []string, t map[string]any) Service {
 	if kind != machineservices.KindPort {
 		x.Target = target
 		if x.Ports, err = machineservices.CanonicalPorts(x.Ports); err != nil {
-			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100\" (at most 32 ranges and 1024 ports); there is no \"all\".")
+			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100,53/udp\" (at most 32 ranges and 1024 ports); there is no \"all\".")
 		}
 	} else if x.Ports != "" {
 		c.at(append(path, "ports"), true, "ports apply to a LAN host or range; a port service has no ports.")

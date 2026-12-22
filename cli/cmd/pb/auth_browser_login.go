@@ -127,6 +127,13 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				return err
 			}
 		}
+		if state.Activated && state.Enrollment != nil && !serverclock.Now().Before(state.Enrollment.ExpiresAt) {
+			// Signed in, but adding the computer did not finish in time: this login starts over.
+			*state = config.BrowserLoginState{}
+			if err := save(); err != nil {
+				return err
+			}
+		}
 		old, e := store.Load(issuer)
 		if e != nil && !errors.Is(e, config.ErrNoCredentials) {
 			// Unreadable since the store was opened: sign in as if signed out (user decision 12-07).
@@ -297,7 +304,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		// A previous attempt may have activated this session before daemon refresh
 		// failed. Its durable credentials may already have rotated; never replay
 		// the original approval over the active session.
-		activated := e == nil && old.CLIClientSessionID == state.Profile.CLIClientSessionID && old.Account.ID == state.Profile.Account.ID
+		activated := e == nil && old.Account.ID == state.Profile.Account.ID && (state.Activated || old.CLIClientSessionID == state.Profile.CLIClientSessionID)
 		if activated {
 			if _, err = store.CredentialFor(issuer); err != nil {
 				return fmt.Errorf("sign-in saved; unlock the credential store and retry `pb login`: %w", err)
@@ -313,7 +320,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 		defer func() { endFinish(finished) }()
 		if !activated {
 			if !serverclock.Now().Before(state.Credential.ExpiresAt) {
-				return abortBrowserLogin(c.Context, issuer, state, save, errors.New("approved login session expired; run `pb login` again"))
+				return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "The approval expired before this computer finished signing in. Run pb login again.", cause: errors.New("approved login session expired")})
 			}
 			if switchedNotice != "" {
 				if _, err := fmt.Fprintln(c.ErrWriter, switchedNotice); err != nil {
@@ -331,6 +338,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			}
 			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true}); err != nil {
 				return fmt.Errorf("sign-in not activated; retry `pb login`: %w", err)
+			}
+			state.Activated = true
+			if err = save(); err != nil {
+				return fmt.Errorf("sign-in saved; retry `pb login` to finish: %w", err)
 			}
 		}
 		if err = cfg.Save(); err != nil {

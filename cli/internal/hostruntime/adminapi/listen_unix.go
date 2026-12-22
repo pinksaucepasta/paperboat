@@ -3,6 +3,7 @@
 package adminapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ospeer"
+	"golang.org/x/sys/unix"
 )
 
 // ErrUnsafeRunDir means the socket directory is not owned by root (or, in user mode, by this process) or others can
@@ -105,15 +107,39 @@ var installUID = func() (int, error) {
 
 var peerOf = ospeer.Get
 
+// writeWithFile sends the answer with its open socket beside it.
+func writeWithFile(conn net.Conn, response Response) error {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return errors.New("the admin connection cannot carry a socket")
+	}
+	data, err := json.Marshal(response)
+	if err != nil {
+		return err
+	}
+	raw, err := response.file.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var sent error
+	// Not Fd(): that would make the socket blocking for the worker too.
+	if err := raw.Control(func(fd uintptr) {
+		_, _, sent = unixConn.WriteMsgUnix(append(data, '\n'), unix.UnixRights(int(fd)), nil)
+	}); err != nil {
+		return err
+	}
+	return sent
+}
+
 func platformConnPeer(conn net.Conn) (peer, error) {
 	identity, err := peerOf(conn)
 	if err != nil {
 		return nil, err
 	}
-	return func() (Role, bool) {
+	return func() caller {
 		recorded, err := installUID()
 		loginUser := err == nil && recorded >= 0 && identity.UID == recorded || usermode.Enabled() && identity.UID == os.Geteuid()
-		return roleForUID(identity.UID), loginUser
+		return caller{role: roleForUID(identity.UID), loginUser: loginUser, pid: identity.PID}
 	}, nil
 }
 

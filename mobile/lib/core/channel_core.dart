@@ -8,6 +8,7 @@ import 'core.dart';
 import 'events.dart';
 import 'files_models.dart';
 import 'models.dart';
+import 'usage_models.dart';
 
 /// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
 class ChannelCore implements Core {
@@ -89,16 +90,18 @@ class ChannelCore implements Core {
   final _prefs = SharedPreferencesAsync();
   var _forgets = 0;
 
-  /// Calls [method] and keeps the answer under [key] unless it is not a first page of an unsearched list.
+  /// Calls [method] and keeps the answer under [key] unless it is not a first page of an unsearched list, or [whole]
+  /// says part of it is missing.
   Future<Json> _callKept(
     String key,
     String method, [
     Json args = const {},
     bool keep = true,
+    bool Function(Json)? whole,
   ]) async {
     final forgotten = _forgets;
     final j = await _call(method, args);
-    if (keep && forgotten == _forgets) {
+    if (keep && (whole?.call(j) ?? true) && forgotten == _forgets) {
       unawaited(
         _prefs
             .setString('$_cachePrefix$key', jsonEncode(j))
@@ -120,6 +123,21 @@ class ChannelCore implements Core {
   }
 
   @override
+  Future<UsageSummary> usage() async => UsageSummary.fromJson(
+    await _callKept(
+      'usage',
+      'usage.get',
+      const {},
+      true,
+      (j) => UsageSummary.fromJson(j).error == null,
+    ),
+  );
+
+  @override
+  Future<UsageSummary?> keptUsage() =>
+      _readKept('usage', UsageSummary.fromJson);
+
+  @override
   Future<void> setForeground(bool foreground) =>
       _call('app.foreground', {'foreground': foreground});
 
@@ -132,6 +150,16 @@ class ChannelCore implements Core {
     'machine.setDeviceType',
     {'machineId': machineId, 'deviceType': deviceType},
   );
+
+  @override
+  Future<String> renameMachine(String machineId, String name) async =>
+      asText(
+        (await _call('machine.rename', {
+          'machineId': machineId,
+          'name': name,
+        }))['name'],
+      ) ??
+      name;
 
   @override
   Future<void> wakeService(String serviceId) =>
@@ -321,6 +349,25 @@ class ChannelCore implements Core {
       asText(
         (await _call('files.send', {
           'machineId': machineId,
+          'files': [for (final f in files) f.toJson()],
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<List<Phone>> phones() async => [
+    for (final p in asJsonList((await _call('phones.list'))['phones']))
+      Phone.fromJson(p),
+  ];
+
+  @override
+  Future<String> filesSendToPhone(
+    String phoneId,
+    List<LocalFile> files,
+  ) async =>
+      asText(
+        (await _call('files.sendToPhone', {
+          'appId': phoneId,
           'files': [for (final f in files) f.toJson()],
         }))['transferId'],
       ) ??

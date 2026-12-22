@@ -11,7 +11,8 @@ export const filterKeys = {
   },
   os: {
     label: "OS",
-    options: { macos: "macOS", linux: "Linux", windows: "Windows" },
+    /** "phone": the signed-in apps, which are listed beside the machines. */
+    options: { macos: "macOS", linux: "Linux", windows: "Windows", phone: "Phone" },
   },
   /** Options come from the workspace's tags (GET .../tags); any valid tag name can be typed. */
   tag: {

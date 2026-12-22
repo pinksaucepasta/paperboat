@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/files_models.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -15,6 +16,7 @@ import 'machine_info.dart';
 import 'machine_picker.dart';
 import 'machine_row.dart';
 import 'open_url.dart';
+import 'rename_dialog.dart';
 import 'terminal/terminal_screen.dart';
 
 /// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
@@ -79,6 +81,22 @@ Future<bool> startSending(
   } catch (e) {
     showMessageOn(messenger, errorText(e));
     return false;
+  }
+}
+
+/// [startSending] to another phone of the account.
+Future<void> startSendingToPhone(
+  BuildContext context,
+  Phone phone,
+  List<LocalFile> files,
+) async {
+  final models = AppScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await models.files.sendToPhone(phone, files);
+    showMessageOn(messenger, 'Sending to ${phone.name}');
+  } catch (e) {
+    showMessageOn(messenger, errorText(e));
   }
 }
 
@@ -169,6 +187,8 @@ Future<void> runMachineAction(
       await sendFilesTo(context, machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
+    case MachineAction.rename:
+      await showRenameMachine(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
     case MachineAction.copyName:

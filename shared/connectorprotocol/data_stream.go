@@ -19,6 +19,9 @@ const (
 	// ordinary application traffic or opens an origin connection.
 	InspectorHTTP         = "inspector_http"
 	BrowserTerminalOutput = "browser_terminal_output"
+	// UDPPublic is one public UDP address: the stream lives as long as the edge serves it, and its packets are the
+	// connection's datagrams, or frames on the stream where the carrier has none (shared/udpflow).
+	UDPPublic = "udp_public"
 )
 
 // StreamOpen is the canonical connector-v1 data-stream admission preface.
@@ -63,7 +66,7 @@ func (s StreamOpen) Validate() error {
 
 func validStreamKind(kind string) bool {
 	switch kind {
-	case "connector_ready", "tcp_public", "http_browser", "http", "https", "h2c", "websocket", "sse", "grpc", "tcp_private", PrivateAccessHTTP, PrivateAccessTCP, InspectorHTTP, BrowserTerminalOutput, Goaway:
+	case "connector_ready", "tcp_public", UDPPublic, "http_browser", "http", "https", "h2c", "websocket", "sse", "grpc", "tcp_private", PrivateAccessHTTP, PrivateAccessTCP, InspectorHTTP, BrowserTerminalOutput, Goaway:
 		return true
 	default:
 		return false

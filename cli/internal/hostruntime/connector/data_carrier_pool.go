@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"io"
 	"math/rand/v2"
 	"slices"
@@ -46,6 +47,8 @@ type DataCarrierPool struct {
 	slotCarriers map[int]*DataCarrier
 	// healthClock drives the health monitor; nil is real time. Tests step it.
 	healthClock healthClock
+	// datagramRetry is the first wait of preferDatagrams; tests shorten it.
+	datagramRetry time.Duration
 }
 
 // healthClock is the health monitor's time source, injectable like networkrecovery.Clock so its miss
@@ -87,6 +90,7 @@ func NewDataCarrierPool(ctx context.Context, config DataCarrierPoolConfig, diale
 	}
 	poolCtx, cancel := context.WithCancel(ctx)
 	return &DataCarrierPool{
+		datagramRetry:   datagramRetryFirst,
 		ctx:             poolCtx,
 		cancel:          cancel,
 		dial:            dialer,
@@ -207,86 +211,18 @@ func (p *DataCarrierPool) Connect(ctx context.Context) error {
 			timeout = min(timeout, serverclock.Until(p.targetExpiry))
 		}
 		attemptCtx, stopAttempt := context.WithTimeout(ctx, timeout)
-		result, transport, attempt, err := p.dialSlot(attemptCtx, slot)
-		if err != nil {
-			stopAttempt()
-			errs = append(errs, err)
-			p.retrySlot(slot)
-			if len(p.targets) == 0 {
-				break
-			}
-			continue
-		}
-		var carrier *DataCarrier
-		if result.Session != nil {
-			carrier, err = NewDataCarrierClientWithSession(p.ctx, result.Session, p.config.Carrier, p.config.Session)
-		} else {
-			carrier, err = NewDataCarrierClient(p.ctx, result.Link, p.config.Carrier, p.config.Session)
-		}
-		if err != nil {
-			stopAttempt()
-			if result.Session != nil {
-				_ = result.Session.Close()
-			} else if result.Link != nil {
-				_ = result.Link.Close()
-			}
-			errs = append(errs, err)
-			p.retrySlot(slot)
-			if len(p.targets) == 0 {
-				break
-			}
-			continue
-		}
-		pingCtx, cancel := context.WithTimeout(attemptCtx, p.config.Carrier.ConnectionWriteLimit)
-		err = carrier.Ping(pingCtx)
-		cancel()
+		err := p.connectSlot(attemptCtx, slot, p.dialSlot)
 		stopAttempt()
-		if err != nil {
-			_ = carrier.closeFor(ClosePoolDialFailed)
-			errs = append(errs, err)
-			p.retrySlot(slot)
-			if len(p.targets) == 0 {
-				break
-			}
-			continue
-		}
-		p.mu.Lock()
-		if p.state == DataCarrierPoolClosed {
-			p.mu.Unlock()
-			_ = carrier.closeFor(ClosePoolShutdown)
+		if errors.Is(err, ErrDataCarrierClosed) && p.ctx.Err() != nil {
 			return ErrDataCarrierClosed
 		}
-		delete(p.retries, slot)
-		var dialed any = result.Link
-		if result.Session != nil {
-			dialed = result.Session
-		}
-		carrier.peer.Store(&carrierPeer{edgeNode: result.EdgeID, edgeIP: remoteIP(dialed), transport: transport})
-		opened := carrier.detail(CarrierEvent{Event: carrierEventOpen})
-		if previous := p.slotCarriers[slot]; previous != nil {
-			opened.Event, opened.replaced = carrierEventReplace, previous.ID()
-			// A predecessor that is still open is the one the edge is draining.
-			opened.Reason = carrierEventDrainByTheOld
-			if reason := previous.CloseReason(); reason != "" {
-				opened.Reason = string(reason)
+		if err != nil {
+			errs = append(errs, err)
+			p.retrySlot(slot)
+			if len(p.targets) == 0 {
+				break
 			}
 		}
-		if p.slotCarriers == nil {
-			p.slotCarriers = make(map[int]*DataCarrier)
-		}
-		p.slotCarriers[slot] = carrier
-		emitCarrierEvent(opened)
-		p.carriers = append(p.carriers, &pooledDataCarrier{target: p.target(slot), transport: transport, edgeID: result.EdgeID, failureDomain: result.FailureDomain, slot: slot, attempt: attempt, carrier: carrier})
-		if p.selected == "" {
-			p.selected = transport
-		}
-		p.workers.Add(1)
-		go p.acceptCarrier(carrier, p.target(slot))
-		if transport == HTTP3 || transport == HTTP2 {
-			p.workers.Add(1)
-			go p.monitorCarrier(carrier, 5*time.Second, 2*time.Second)
-		}
-		p.mu.Unlock()
 	}
 	p.mu.Lock()
 	if len(p.carriers) > 0 {
@@ -305,6 +241,76 @@ func (p *DataCarrierPool) Connect(ctx context.Context) error {
 		return ErrDataCarrierUnavailable
 	}
 	return errors.Join(errs...)
+}
+
+// connectSlot dials one carrier, checks that it answers and puts it in slot. Caller holds connectMu; ctx bounds the attempt.
+func (p *DataCarrierPool) connectSlot(ctx context.Context, slot int, dial func(context.Context, int) (DataCarrierDialResult, Transport, int, error)) error {
+	result, transport, attempt, err := dial(ctx, slot)
+	if err != nil {
+		return err
+	}
+	var carrier *DataCarrier
+	if result.Session != nil {
+		carrier, err = NewDataCarrierClientWithSession(p.ctx, result.Session, p.config.Carrier, p.config.Session)
+	} else {
+		carrier, err = NewDataCarrierClient(p.ctx, result.Link, p.config.Carrier, p.config.Session)
+	}
+	if err != nil {
+		if result.Session != nil {
+			_ = result.Session.Close()
+		} else if result.Link != nil {
+			_ = result.Link.Close()
+		}
+		return err
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, p.config.Carrier.ConnectionWriteLimit)
+	err = carrier.Ping(pingCtx)
+	cancel()
+	if err != nil {
+		_ = carrier.closeFor(ClosePoolDialFailed)
+		return err
+	}
+	p.mu.Lock()
+	if p.state == DataCarrierPoolClosed {
+		p.mu.Unlock()
+		_ = carrier.closeFor(ClosePoolShutdown)
+		return ErrDataCarrierClosed
+	}
+	defer p.mu.Unlock()
+	delete(p.retries, slot)
+	var dialed any = result.Link
+	if result.Session != nil {
+		dialed = result.Session
+	}
+	if link, ok := dialed.(interface{ Datagrams() *udpflow.Mux }); ok {
+		carrier.datagrams = link.Datagrams()
+	}
+	carrier.peer.Store(&carrierPeer{edgeNode: result.EdgeID, edgeIP: remoteIP(dialed), transport: transport})
+	opened := carrier.detail(CarrierEvent{Event: carrierEventOpen})
+	if previous := p.slotCarriers[slot]; previous != nil {
+		opened.Event, opened.replaced = carrierEventReplace, previous.ID()
+		// A predecessor that is still open is the one the edge is draining.
+		opened.Reason = carrierEventDrainByTheOld
+		if reason := previous.CloseReason(); reason != "" {
+			opened.Reason = string(reason)
+		}
+	}
+	if p.slotCarriers == nil {
+		p.slotCarriers = make(map[int]*DataCarrier)
+	}
+	p.slotCarriers[slot] = carrier
+	emitCarrierEvent(opened)
+	p.carriers = append(p.carriers, &pooledDataCarrier{target: p.target(slot), transport: transport, edgeID: result.EdgeID, failureDomain: result.FailureDomain, slot: slot, attempt: attempt, carrier: carrier})
+	if p.selected == "" {
+		p.selected = transport
+	}
+	p.workers.Add(1)
+	go p.acceptCarrier(carrier, p.target(slot))
+	if transport == HTTP3 || transport == HTTP2 {
+		p.workers.Add(1)
+		go p.monitorCarrier(carrier, 5*time.Second, 2*time.Second)
+	}
+	return nil
 }
 
 func (p *DataCarrierPool) target(slot int) DataCarrierTarget {
@@ -332,6 +338,8 @@ func (p *DataCarrierPool) acceptCarrier(carrier *DataCarrier, target DataCarrier
 		}
 		stream.edgeTarget = target
 		stream.edgeDraining = func() { p.edgeDraining(carrier) }
+		stream.datagrams = carrier.datagrams
+		stream.preferDatagrams = func() { p.preferDatagrams(carrier) }
 		select {
 		case p.accepted <- dataCarrierAcceptResult{stream: stream, open: open}:
 		case <-p.ctx.Done():
@@ -523,16 +531,17 @@ func (p *DataCarrierPool) repair() {
 // attempt; the first connection after it tries the preferred transport again.
 const preferFallbackFor = 5 * time.Minute
 
+func (p *DataCarrierPool) dialRequest(transport Transport, slot, attempt int) DataCarrierDialRequest {
+	target := p.target(slot)
+	return DataCarrierDialRequest{Transport: transport, Slot: slot, Attempt: attempt, EdgeID: target.EdgeID, ProcessEpoch: target.ProcessEpoch, FailureDomain: target.FailureDomain, Identity: p.config.Session}
+}
+
 func (p *DataCarrierPool) dialWithFallback(ctx context.Context, slot int) (DataCarrierDialResult, Transport, int, error) {
 	first, second := p.config.Preferred, p.config.Fallback
 	if time.Now().Before(p.fallbackUntil) {
 		first, second = second, first
 	}
-	request := func(transport Transport, attempt int) DataCarrierDialRequest {
-		target := p.target(slot)
-		return DataCarrierDialRequest{Transport: transport, Slot: slot, Attempt: attempt, EdgeID: target.EdgeID, ProcessEpoch: target.ProcessEpoch, FailureDomain: target.FailureDomain, Identity: p.config.Session}
-	}
-	firstRequest := request(first, 1)
+	firstRequest := p.dialRequest(first, slot, 1)
 	result, err := p.dial(ctx, firstRequest)
 	if err == nil {
 		if err := validateDataCarrierDialResult(firstRequest, result); err != nil {
@@ -543,7 +552,7 @@ func (p *DataCarrierPool) dialWithFallback(ctx context.Context, slot int) (DataC
 	if second == first || !transportFallbackAllowed(err) {
 		return DataCarrierDialResult{}, first, 1, &TransportDialError{Transport: first, Err: err, Fallback: false}
 	}
-	secondRequest := request(second, 2)
+	secondRequest := p.dialRequest(second, slot, 2)
 	secondResult, secondErr := p.dial(ctx, secondRequest)
 	if secondErr == nil {
 		if err := validateDataCarrierDialResult(secondRequest, secondResult); err != nil {

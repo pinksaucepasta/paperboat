@@ -15,9 +15,14 @@ import (
 const (
 	tcpTableOwnerPIDAll = 5
 	tcpStateListen      = 2
+	udpTableOwnerPID    = 1
 )
 
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
+var getExtendedUDPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedUdpTable")
+
+// ephemeralFrom is where Windows' dynamic port range starts.
+func ephemeralFrom() int { return 49152 }
 
 type windowsTokenDiscoveryFailure struct{ cause error }
 
@@ -42,6 +47,15 @@ type tcpRow6 struct {
 	PID           uint32
 }
 
+type udpRow4 struct{ LocalAddress, LocalPort, PID uint32 }
+
+type udpRow6 struct {
+	LocalAddress [16]byte
+	LocalScope   uint32
+	LocalPort    uint32
+	PID          uint32
+}
+
 func snapshot(ctx context.Context) ([]Service, error) {
 	currentUser, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
 	if err != nil {
@@ -51,12 +65,15 @@ func snapshot(ctx context.Context) ([]Service, error) {
 		return nil, ErrDiscoveryUnavailable
 	}
 	families := []uint32{windows.AF_INET, windows.AF_INET6}
-	tables := make([][]byte, len(families))
+	tables, udpTables := make([][]byte, len(families)), make([][]byte, len(families))
 	for index, family := range families {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if tables[index], err = readTCPTable(family); err != nil {
+		if tables[index], err = readTable(getExtendedTCPTable, family, tcpTableOwnerPIDAll); err != nil {
+			return nil, err
+		}
+		if udpTables[index], err = readTable(getExtendedUDPTable, family, udpTableOwnerPID); err != nil {
 			return nil, err
 		}
 	}
@@ -73,11 +90,15 @@ func snapshot(ctx context.Context) ([]Service, error) {
 			return nil, err
 		}
 		services = append(services, parsed...)
+		if parsed, err = parseUDPTable(udpTables[index], family, processes); err != nil {
+			return nil, err
+		}
+		services = append(services, parsed...)
 	}
 	return services, ctx.Err()
 }
 
-func readTCPTable(family uint32) ([]byte, error) {
+func readTable(table *windows.LazyProc, family, class uint32) ([]byte, error) {
 	var size uint32
 	var data []byte
 	for attempt := 0; attempt < 3; attempt++ {
@@ -85,7 +106,7 @@ func readTCPTable(family uint32) ([]byte, error) {
 		if len(data) != 0 {
 			address = uintptr(unsafe.Pointer(&data[0]))
 		}
-		result, _, _ := getExtendedTCPTable.Call(address, uintptr(unsafe.Pointer(&size)), 1, uintptr(family), tcpTableOwnerPIDAll, 0)
+		result, _, _ := table.Call(address, uintptr(unsafe.Pointer(&size)), 1, uintptr(family), uintptr(class), 0)
 		if result == 0 {
 			if size > uint32(len(data)) {
 				return nil, ErrDiscoveryUnavailable
@@ -137,6 +158,40 @@ func parseTCPTable(data []byte, family uint32, processes map[uint32]processInfo)
 		if address.IsUnspecified() || address == netip.IPv6Loopback() {
 			services = append(services, Service{Port: windowsPort(value.LocalPort), Loopback: "::1", OtherUser: !processes[value.PID].own})
 		}
+	}
+	return services, nil
+}
+
+// parseUDPTable is parseTCPTable for UDP, whose sockets have no state. Paperboat's own never count.
+func parseUDPTable(data []byte, family uint32, processes map[uint32]processInfo) ([]Service, error) {
+	if len(data) < 4 {
+		return nil, ErrDiscoveryUnavailable
+	}
+	count := *(*uint32)(unsafe.Pointer(&data[0]))
+	rowSize, loopback := int(unsafe.Sizeof(udpRow4{})), "127.0.0.1"
+	if family == windows.AF_INET6 {
+		rowSize, loopback = int(unsafe.Sizeof(udpRow6{})), "::1"
+	}
+	if uint64(count) > uint64((len(data)-4)/rowSize) {
+		return nil, ErrDiscoveryUnavailable
+	}
+	services := make([]Service, 0)
+	for index := uint32(0); index < count; index++ {
+		row := unsafe.Pointer(&data[4+int(index)*rowSize])
+		var address netip.Addr
+		var port uint16
+		var pid uint32
+		if family == windows.AF_INET {
+			value := (*udpRow4)(row)
+			address, port, pid = netip.AddrFrom4(*(*[4]byte)(unsafe.Pointer(&value.LocalAddress))), windowsPort(value.LocalPort), value.PID
+		} else {
+			value := (*udpRow6)(row)
+			address, port, pid = netip.AddrFrom16(value.LocalAddress), windowsPort(value.LocalPort), value.PID
+		}
+		if !udpService(port) || strings.EqualFold(processes[pid].name, "pb.exe") || !address.IsUnspecified() && address.String() != loopback {
+			continue
+		}
+		services = append(services, Service{Port: port, Loopback: loopback, OtherUser: !processes[pid].own, UDP: true})
 	}
 	return services, nil
 }

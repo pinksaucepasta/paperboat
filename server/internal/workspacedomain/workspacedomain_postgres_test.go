@@ -369,3 +369,37 @@ func (f *fakeIssuer) IssueDNS01Names(_ context.Context, domain tunnelcert.Domain
 	}
 	return tunnelcert.CertificateBundle{CertificatePEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), PrivateKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})}, nil
 }
+
+// A member sees which tunnels and previews use a team domain only for those they can see; the others are counted.
+func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
+	ctx, database := context.Background(), openTestDB(t)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, member, team, machine, tunnel := "udo_"+suffix, "udm_"+suffix, "udt-"+suffix[len(suffix)-8:], "mch_ud_"+suffix, "tun_ud_"+suffix
+	host := "dev-" + suffix + ".example.com"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM unnest($1::text[]) u`, []string{owner, member})
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,$1,'linux','amd64','/w','offline','released')`, machine, owner, team)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,'secret-tunnel',$4,$5,$6,$2)`, tunnel, owner, team, testutil.EndpointID(tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(tunnel))+".example.test", machine)
+	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'web','http','managed','m.example.test','http','127.0.0.1:3000',$3,$3)`, "rte_ud_"+suffix, tunnel, owner)
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
+	domain, err := service.Add(teamCtx, owner, owner, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,workspace_domain_id,certificate_state) VALUES($1,$2,$3,$4,$5,'exact','x','t',$6,'issuing')`,
+		"dom_ud_"+suffix, owner, tunnel, "rte_ud_"+suffix, "secret-host."+host, domain.ID)
+	for account, want := range map[string][2]int{owner: {1, 0}, member: {0, 1}} {
+		view, err := service.Get(teamCtx, account, domain.ID)
+		if err != nil || len(view.UsedBy) != want[0] || view.UsedByOthers != want[1] {
+			t.Errorf("%s sees %+v and %d others (%v), want %v", account, view.UsedBy, view.UsedByOthers, err, want)
+		}
+	}
+}

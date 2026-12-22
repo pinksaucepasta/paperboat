@@ -125,7 +125,7 @@ func TestUsageReportBacksOffAfterAnyFailure(t *testing.T) {
 				t.Fatalf("success kept the back-off: %d failures, retry at %v", r.usageFailures, u.retryAt())
 			}
 			sink.set(failure, nil)
-			r.add(Binding{}, Path{Mode: "direct"}, 5, true, time.Now(), nil)
+			r.add(Binding{}, Path{Mode: "direct"}, 5, true, time.Now())
 			r.mu.Lock()
 			r.reported = r.reported.Add(-batchInterval) // the batching window of the success has passed
 			r.mu.Unlock()
@@ -142,7 +142,7 @@ func TestFlowUploadBacksOffAfterAnyFailure(t *testing.T) {
 			sink := &scriptSink{flowsErr: failure}
 			r := openFlowRecorder(t, t.TempDir(), sink)
 			defer r.Close(context.Background())
-			r.Denied("acct", "ep_1", "exec", "", "scope")
+			r.Denied("acct", "ep_1", "exec", "", "scope", directly)
 			advance(2 * time.Minute)
 			u := flowsUpload(r)
 			retry := schedule(t, u, 1, 8)
@@ -155,7 +155,7 @@ func TestFlowUploadBacksOffAfterAnyFailure(t *testing.T) {
 				t.Fatalf("success kept the back-off: %d failures, retry at %v", r.flowsFailures, u.retryAt())
 			}
 			sink.set(nil, failure)
-			r.Denied("acct", "ep_2", "exec", "", "scope")
+			r.Denied("acct", "ep_2", "exec", "", "scope", directly)
 			advance(2 * time.Minute)
 			r.flowsSent = time.Time{} // the batching window of the success has passed
 			schedule(t, u, 1, 3)
@@ -173,7 +173,7 @@ func TestRetryAfterLongerThanBackoffWins(t *testing.T) {
 			sink := &scriptSink{usageErr: slow, flowsErr: slow}
 			r := openFlowRecorder(t, t.TempDir(), sink)
 			defer r.Close(context.Background())
-			r.Denied("acct", "ep_1", "exec", "", "scope")
+			r.Denied("acct", "ep_1", "exec", "", "scope", directly)
 			advance(2 * time.Minute)
 			u := newUpload(r)
 			retry := failOnce(t, u, time.Now(), 120*time.Second)
@@ -195,7 +195,7 @@ func TestUploadsBackOffIndependently(t *testing.T) {
 	for k := range 5 {
 		now = failOnce(t, usage, now, min(flushInterval<<k, batchInterval))
 		// Just before the report's retry time its gate is closed, and a fresh flow is still sent at once.
-		r.Denied("acct", fmt.Sprintf("ep_%d", k), "exec", "", "scope")
+		r.Denied("acct", fmt.Sprintf("ep_%d", k), "exec", "", "scope", directly)
 		advance(2 * time.Minute)
 		r.flowsSent = time.Time{}
 		early := now.Add(-time.Millisecond)

@@ -48,15 +48,11 @@ export const ended = (preview: Preview, now: number) =>
   Date.parse(preview.user_deadline ?? preview.lease_deadline) < now
 
 /**
- * When a preview ends. One started with a time limit ends at it; one tied to a running command
- * (`pb preview 3000` in the foreground) lasts while the command runs, so its short, constantly
- * renewed lease deadline would only look alarming.
+ * When a preview ends: at the time limit it was given, otherwise when it is stopped. Its lease deadline is only how long
+ * it outlives a machine that went silent, and is renewed all the time.
  */
-function endsLabel(preview: Preview, now: number) {
-  if (preview.user_deadline) return formatRelative(preview.user_deadline, now)
-  if (preview.owner_session_kind === "foreground") return "When stopped"
-  return formatRelative(preview.lease_deadline, now)
-}
+const endsLabel = (preview: Preview, now: number) =>
+  preview.user_deadline ? formatRelative(preview.user_deadline, now) : "When stopped"
 
 /** When an ended preview stopped: its last renewal, or its deadline when it ran out. */
 function endedAt(preview: Preview) {

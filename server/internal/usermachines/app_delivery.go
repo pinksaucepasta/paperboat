@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -19,9 +20,10 @@ import (
 )
 
 // Sending files to an app. An app hosts nothing and never listens, so a send to it is held on the sender's own
-// machine (that host's file-transfer spool, keyed by a delivery id) and the app collects it from there, dialing the
-// machine like any other client: no peer-network scope changes direction. app_deliveries tells the app where to
-// look. Prior art: Taildrop sends only to the sender's own user's devices (~/ref/tailscale/feature/taildrop/ext.go:348
+// machine or, when another of the account's apps sends it, on a machine the account owns (that host's file-transfer
+// spool, keyed by a delivery id), and the app collects it from there, dialing the machine like any other client: no
+// peer-network scope changes direction. app_deliveries tells the app where to look. Prior art: Taildrop sends only to
+// the sender's own user's devices (~/ref/tailscale/feature/taildrop/ext.go:348
 // FileTargets) and only while they are online; here the receiver pulls instead of serving.
 
 var (
@@ -150,11 +152,11 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	}
 	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
 	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
- AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
+ AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND $3::text IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT `+appColumns+`,s.total FROM (
  SELECT *,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) s`+appWaiting+`
- WHERE $3::text IS NULL OR s.k COLLATE "C" < $3::text COLLATE "C" OR (s.k=$3::text AND s.id>$4::text)
- ORDER BY s.k COLLATE "C" DESC,s.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
+ WHERE $4::text IS NULL OR s.k COLLATE "C" < $4::text COLLATE "C" OR (s.k=$4::text AND s.id>$5::text)
+ ORDER BY s.k COLLATE "C" DESC,s.id LIMIT $6`, userID, opts.Q, auth.ScopedToken(ctx), afterKey, afterID, opts.Limit+1)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -174,7 +176,7 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 		// A page past the end has no rows to carry the window's count.
 		total = 0
 		if opts.After != nil {
-			err = s.db.SQL().QueryRowContext(ctx, `SELECT count(*)`+filter, userID, opts.Q).Scan(&total)
+			err = s.db.SQL().QueryRowContext(ctx, `SELECT count(*)`+filter, userID, opts.Q, auth.ScopedToken(ctx)).Scan(&total)
 		}
 	}
 	if len(apps) > opts.Limit {
@@ -241,40 +243,69 @@ func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, ma
 	return s.GetApp(ctx, userID, appID)
 }
 
-// SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender
-// runs on sourceMachineID; the app must be the same account's; the machine must receive files.
-func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
-	if s.controlSigner == nil || sourceMachineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
+// SendToApp mints the sender's upload of one batch into a machine's spool, held for the app, which must be the same
+// account's. The sender runs on machineID, or is itself one of the account's apps: an app hosts nothing, so it uploads
+// to a machine the account owns, as its own endpoint. Everything is checked again on every renewal. The machine must
+// receive files.
+func (s *Service) SendToApp(ctx context.Context, userID, machineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
+	if s.controlSigner == nil || machineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
 		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
 		return AppDeliveryGrant{}, ErrInvalidTransferIntent
 	}
 	if err := s.checkTransferIntent(intent); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	// An app holds nothing, so it never sends to another app; every other caller passes the descriptor routes' own
-	// source gate (a token or recipe session only from the machine it is bound to).
-	if app, err := s.appSession(ctx, userID, cliClientSessionID); err != nil {
+	source := machineID
+	// By type alone, so a signed-out app is refused as one instead of passing as a computer.
+	var fromApp bool
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND device_type='app')`, cliClientSessionID).Scan(&fromApp); err != nil {
 		return AppDeliveryGrant{}, err
-	} else if app {
-		return AppDeliveryGrant{}, ErrNotFound
 	}
-	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, appID, "files"); err != nil {
+	if fromApp {
+		if err := s.requireApp(ctx, userID, cliClientSessionID); err != nil {
+			return AppDeliveryGrant{}, err
+		}
+		if err := s.requireOwnMachine(ctx, userID, machineID); err != nil {
+			return AppDeliveryGrant{}, err
+		}
+		source = cliClientSessionID
+	}
+	// The descriptor routes' own source gate: a token or recipe session sends only from the machine it is bound to.
+	if err := s.descriptorSourceAllowed(ctx, userID, source, cliClientSessionID, appID, "files"); err != nil {
 		return AppDeliveryGrant{}, err
 	}
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	machine, err := s.appDeliveryMachine(ctx, userID, sourceMachineID)
+	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
 	now := s.now().UTC()
-	deliveryID, err := s.holdAppDelivery(ctx, userID, appID, sourceMachineID, batchID, fileCount, intent.DeclaredBytes, now)
+	deliveryID, err := s.holdAppDelivery(ctx, userID, appID, machineID, batchID, fileCount, intent.DeclaredBytes, now)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	input := mint.CredentialInput{SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
-	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+	input := mint.CredentialInput{SourceMachineID: source, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
+	grant, err := s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	grant.Descriptor.SourceMachineID = source // what the credential names, and so what the machine accepts
+	return grant, nil
+}
+
+// requireOwnMachine is ErrNotFound unless the account itself owns the machine. What one app sends another never waits on
+// a team's machine or on one shared by somebody else.
+func (s *Service) requireOwnMachine(ctx context.Context, userID, machineID string) error {
+	var own bool
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL AND deleted_at IS NULL AND revoked_at IS NULL)`, machineID, userID).Scan(&own); err != nil {
+		return err
+	}
+	if !own {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // requireApp is ErrNotFound unless appID is one of the user's active apps. It may be closed: what is sent waits on the

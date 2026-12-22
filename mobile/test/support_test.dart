@@ -44,7 +44,7 @@ void main() {
       await openRow(tester, 'About Paperboat');
       expect(find.text('0.1.0 (1)'), findsOneWidget);
       expect(find.text('4f9c2a1b7d'), findsOneWidget);
-      expect(find.text('https://server.example.test'), findsOneWidget);
+      expect(copyRow('https://server.example.test'), findsOneWidget);
       await tester.tap(find.byTooltip('Copy version'));
       await settle(tester);
       expect(find.text('Copied version'), findsOneWidget);
@@ -173,7 +173,7 @@ void main() {
       expect(core.calls, contains('report.send'));
       expect(find.text('Report sent'), findsOneWidget);
       expect(
-        find.text('support_01234567-89ab-4def-8123-456789abcdef'),
+        copyRow('support_01234567-89ab-4def-8123-456789abcdef'),
         findsOneWidget,
       );
       await tester.tap(find.byTooltip('Copy support reference'));

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
@@ -13,6 +14,7 @@ var DemoNames = []string{
 	"connected", "connected-team", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
 	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "connecting", "disconnected",
 	"signed-out", "not-running", "other-account", "report-sending", "report-sent", "report-failed",
+	"exit-node", "exit-node-offline", "exit-node-withdrawn", "exit-node-other-proxy", "exit-node-unreadable",
 }
 
 // demoNow is the clock of every demo state, so "offline for 3 h" is the same in each run.
@@ -37,7 +39,11 @@ func DemoStates() map[string]State {
 		Machines: machines, MachinesKnown: true, ThisMachine: "apple", Controls: true, OpenAtLogin: true,
 		Update:  &Update{Version: "2026.12.17.0", Automatic: true, Supported: true},
 		Version: "2026.12.17.0", Now: demoNow,
-		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test", SSHEndings: []string{"ssh.example.test"}},
+		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test", SSHEndings: []string{"ssh.example.test"},
+			Account: &localapi.AccountStatus{ExitNodes: []localapi.ExitNode{{ID: "m_win", Name: "win-box"}, {ID: "m_studio", Name: "studio", Online: true}, {ID: "m_hermes", Name: "hermes", Online: true}}}},
+	}
+	exit := func(id, name, browser string) Exit {
+		return Exit{Selection: exitnode.Selection{MachineID: id, Alias: name}, Selected: true, Browser: browser}
 	}
 	with := func(change func(*State)) State {
 		s := connected
@@ -88,10 +94,15 @@ func DemoStates() map[string]State {
 			s.SignedIn, s.Account, s.Workspace, s.Machines, s.MachinesKnown = false, "", nil, nil, false
 			s.Snapshot.DaemonState = "awaiting_enrollment"
 		}),
-		"report-sending": with(func(s *State) { s.Report = Report{Sending: true} }),
-		"report-sent":    with(func(s *State) { s.Report = Report{Reference: "PB-7Q2-M9"} }),
-		"report-failed":  with(func(s *State) { s.Report = Report{Error: "the upload was refused"} }),
-		"not-running":    {Service: ServiceMissing, Version: "2026.12.17.0", OpenAtLogin: true, Controls: true, Now: demoNow},
-		"other-account":  {Service: ServiceReady, Controls: false, Owner: "ana", Version: "2026.12.17.0", OpenAtLogin: true, Now: demoNow},
+		"report-sending":        with(func(s *State) { s.Report = Report{Sending: true} }),
+		"report-sent":           with(func(s *State) { s.Report = Report{Reference: "PB-7Q2-M9"} }),
+		"report-failed":         with(func(s *State) { s.Report = Report{Error: "the upload was refused"} }),
+		"exit-node":             with(func(s *State) { s.Exit, s.Inbox = exit("m_hermes", "hermes", "paperboat"), 1 }),
+		"exit-node-offline":     with(func(s *State) { s.Exit = exit("m_win", "win-box", "paperboat") }),
+		"exit-node-withdrawn":   with(func(s *State) { s.Exit = exit("m_nas", "nas", "paperboat") }),
+		"exit-node-other-proxy": with(func(s *State) { s.Exit = exit("m_hermes", "hermes", "other_proxy") }),
+		"exit-node-unreadable":  with(func(s *State) { s.Exit = Exit{Selected: true} }),
+		"not-running":           {Service: ServiceMissing, Version: "2026.12.17.0", OpenAtLogin: true, Controls: true, Now: demoNow},
+		"other-account":         {Service: ServiceReady, Controls: false, Owner: "ana", Version: "2026.12.17.0", OpenAtLogin: true, Now: demoNow},
 	}
 }

@@ -74,7 +74,9 @@
     await until(() => range()?.startsWith("51–"), 5000)
     button("Next")?.click()
     await until(() => range()?.startsWith("101–"), 5000)
-    pass("Next twice reaches page 3", range() === "101–130 of 130" && rows() === 30 && page() === "3", `${range()}, ${rows()} rows, ?page=${page()}`)
+    // The last page also lists the account's signed-in phones, after the machines.
+    const phones = (await (await realFetch("/api/v1/apps?workspace=personal&limit=1")).json()).data.total
+    pass("Next twice reaches page 3", range() === "101–130 of 130" && rows() === 30 + phones && page() === "3", `${range()}, ${rows()} rows, ?page=${page()}`)
     pass("Next is disabled on the last page", button("Next")?.disabled === true)
     button("Previous")?.click()
     await until(() => range()?.startsWith("51–"), 5000)

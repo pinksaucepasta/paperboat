@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -246,11 +247,20 @@ func (i *inventory) pageHost(addr netip.Addr) string {
 
 // announces says whether the machine's live listing names port; known is false when there is no live listing for it.
 func (i *inventory) announces(machineID string, port int) (listed, known bool) {
+	return i.lists(machineID, port, func(s api.MachineServicesMachine) []api.MachineServicePort { return s.Services })
+}
+
+// announcesUDP is announces for a UDP port.
+func (i *inventory) announcesUDP(machineID string, port int) (listed, known bool) {
+	return i.lists(machineID, port, func(s api.MachineServicesMachine) []api.MachineServicePort { return s.UDPServices })
+}
+
+func (i *inventory) lists(machineID string, port int, ports func(api.MachineServicesMachine) []api.MachineServicePort) (listed, known bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	for _, s := range i.services {
 		if s.MachineID == machineID && s.ExpiresAt.After(serverclock.Now()) {
-			return slices.ContainsFunc(s.Services, func(p api.MachineServicePort) bool { return p.Port == port }), true
+			return slices.ContainsFunc(ports(s), func(p api.MachineServicePort) bool { return p.Port == port }), true
 		}
 	}
 	return false, false
@@ -310,6 +320,34 @@ func (c *Core) setDeviceType(a arguments) (any, error) {
 		return nil, apiFailure("Paperboat could not change this machine's icon", err)
 	}
 	return nil, nil
+}
+
+// renameMachine names a machine as the console does (console/components/machine-edit.tsx): the same request, with the
+// typed name made a valid one ("Zoë's Mac" is zoes-mac). The server decides who may, and refuses a reserved or taken name.
+func (c *Core) renameMachine(a arguments) (any, error) {
+	machineID, typed := a.str("machineId"), a.str("name")
+	if machineID == "" || typed == "" {
+		return nil, failure("invalid_request", "A machine needs a name.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	m, err := client.RenameUserMachine(ctx, machineID, typed)
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "invalid_machine_name":
+			return nil, failure("invalid_request", "“"+typed+"” cannot be a machine name. Choose another with letters or digits.", err)
+		case "machine_name_conflict":
+			return nil, failure("refused", "A machine named "+machinename.Sanitize(typed)+" already exists. Choose another name.", err)
+		}
+	}
+	if err != nil {
+		return nil, apiFailure("Paperboat could not rename this machine", err)
+	}
+	return map[string]any{"name": m.Alias}, nil
 }
 
 // machineRow is one machine as the app shows it, with its published ports as the gateway names them.

@@ -33,7 +33,8 @@ Access), never by a role. Every role takes a seat.
 | `team.own` | ✓ |  |  |  |  |
 <!-- roles-matrix:end -->
 
-- `team.read`: see the team, members, machines, settings and policy.
+- `team.read`: see the team, its members and settings, and the machines the policy lets you reach. The policy itself and
+  every machine's name need `settings.manage` or `audit.read`, or a machine of your own shared into the team.
 - `members.manage`: invite and remove members, change roles. Admins manage only people
   without `members.manage` and never make someone an admin; only the owner makes or removes admins.
 - `settings.manage`: team name, machine approval, private access, team machines, resource grants.

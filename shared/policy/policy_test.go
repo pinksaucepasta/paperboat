@@ -389,8 +389,8 @@ func TestWhoCanAndWhatCan(t *testing.T) {
 		t.Fatalf("got %q", who)
 	}
 	what := c.WhatCan("cy")
-	if len(what) != 2 || what[0].Reason != "owner" || what[0].Action != ActionInspect {
-		t.Fatalf("cy owns web1, so inspect/replay on it only: %+v", what)
+	if len(what) != 3 || what[0].Reason != "owner" || what[0].Action != ActionInspect || what[2].Target != "service:web1/lan" {
+		t.Fatalf("cy owns web1 and published its lan, so inspect/replay and that service only: %+v", what)
 	}
 }
 
@@ -560,5 +560,19 @@ func TestScopedAPITokenNarrowsItsCreator(t *testing.T) {
 	}
 	if errs := untagged.ValidateTokenScope(inv.Tokens[0].Scope); len(errs) != 1 || errs[0].Code != "unknown_tag" {
 		t.Fatalf("creating a token with an unknown tag is refused: %v", errs)
+	}
+}
+
+// A workspace that sets nothing gets public; each kind is set on its own.
+func TestDefaultAccess(t *testing.T) {
+	for src, want := range map[string]DefaultAccess{
+		`{}`: {Previews: AccessPublic, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "private"}}`:                    {Previews: AccessPrivate, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "team", "tunnels": "private"}}`: {Previews: AccessTeam, Tunnels: AccessPrivate},
+	} {
+		d, errs := Parse([]byte(src))
+		if len(errs) > 0 || d.Defaults() != want {
+			t.Errorf("%s: %+v %v, want %+v", src, d.Defaults(), errs, want)
+		}
 	}
 }

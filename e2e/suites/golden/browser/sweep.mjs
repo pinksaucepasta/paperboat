@@ -11,13 +11,16 @@ export const LOAD_FETCHES = 3
 // only once they are there, so the sweep stays valid on a console tree from before the restore and after it.
 export const RESTORED = ["/access", "/recipes"]
 
-// <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, networkTabs, machineTabs) plus the settings
-// and account pages of console/app.
+const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
+const machineTabs = tab("", "terminals", "previews", "tunnels", "services", "files", "environment", "config", "usage", "logs", "recordings")
+
+// <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, networkTabs, environmentTabs, machineTabs)
+// plus the settings and account pages of console/app.
 export const ROUTES = [
-  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
-  "/settings/api-tokens", "/team", "/billing", ...RESTORED,
-  "/settings/api-tokens/new", "/account", "/account/delete",
-  ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
+  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
+  "/access?tab=tokens", "/team", "/billing", ...RESTORED,
+  "/access/tokens/new", "/account", "/account/delete",
+  ...machineTabs,
 ]
 
 // Pages that send a sign-in older than five minutes to sign-in on purpose (delete-account.tsx, server accountdeletion
@@ -28,6 +31,7 @@ export const REAUTH = ["/account/delete"]
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
   "/apps/[appId]": "needs a phone signed in with the app",
+  "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
   "/previews/[id]": "needs a preview, which a first session does not have",
   "/previews/[id]/inspect": "needs a preview",
@@ -52,15 +56,13 @@ export const NOT_SWEPT = {
 // between two requests in the poll's fastest state (a poll that speeds up while something settles is given its fast rate),
 // source = the file with the refetchInterval, pages = the routes that mount it ("all": every console page; [] = only a
 // dialog or a state a first session does not reach), n = queries of that path with their own interval.
-const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
-const machineTabs = tab("", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs", "recordings")
 const poll = (path, every, source, pages = [], n = 1) => ({ path: `/api/v1/${path}`, every, source, pages, n })
 const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"] // machine picker
 export const POLLS = [
   poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
   poll("team-invitations", 30, "lib/requests.ts", "all"),
   poll("teams/:id", 30, "lib/requests.ts", "all"),
-  poll("machines", 3, "lib/api.ts", [...pickers, "/settings/api-tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
   poll("machines", 30, "lib/api.ts", machineTabs), // names only: a machine's own page reads that machine
   poll("machines", 3, "lib/machine-list.ts", ["/"]),
   poll("machines", 30, "components/machine-table.tsx", ["/"]), // the count of the tab not shown
@@ -79,13 +81,18 @@ export const POLLS = [
   poll("previews/:id", 10, "components/tunnels/preview-page.tsx", ["/previews/[id]"]),
   poll("previews/:id", 10, "components/tunnels/inspector-page.tsx", ["/previews/[id]/inspect"]),
   poll("previews/:id", 1, "components/tunnels/new-preview.tsx", []), // the create dialog, until routing
+  poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
   poll("selfhost/installations", 5, "components/network/region-page.tsx", ["/network/regions/[region]"]),
   poll("selfhost/installations", 3, "components/network/add-machine-to-region-dialog.tsx", []),
   poll("selfhost/regions", 10, "lib/network.ts", ["/network/regions", "/network/regions/[region]"]),
   poll("edges/pair", 30, "lib/network.ts", ["/network/regions"]),
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling
-  poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 3),
+  poll("config-sync/status", 15, "lib/config-sync.ts", ["/config", "/machines/<machine>/config"], 2), // machines that sync + conflicts
+  poll("config-sync/status", 60, "components/config/config-sync.tsx", ["/config"]), // machines that don't sync
+  poll("services", 2, "lib/services.ts", []), // only while a published host's ports are checked, as the next one
+  poll("services/:id/hosts", 2, "lib/services.ts", []),
+  poll("machines/:id/discovered", 2, "lib/services.ts", []), // only while a scan runs
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
   poll("team-inbox/requests", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
   poll("terminal-sessions", 15, "lib/terminal/queries.ts", ["/terminals", "/machines/<machine>/terminals"], 3), // page + open and closed counts

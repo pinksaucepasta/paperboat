@@ -8,7 +8,7 @@ from e2e.suites.golden import common, daemon_start, lifecycle
 
 @golden('G-04', title='Linux: install, pb setup, systemd service active, doctor clean', platforms=(P.LINUX,),
         asserts=['pb install places pb and reports the build under test', 'pb setup --name adds this computer under that name',
-                 'pb service status says running and systemd owns the daemon process (paperboatd.service)',
+                 'pb daemon status says running and systemd owns the daemon process (paperboatd.service)',
                  'the daemon is still running in later login sessions', 'pb doctor is healthy with every check passing',
                  'the account sees the machine Online under the name',
                  'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process'],

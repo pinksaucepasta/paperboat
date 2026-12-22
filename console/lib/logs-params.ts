@@ -28,6 +28,7 @@ export const protocols = {
   ssh: "SSH",
   file_transfer: "File transfer",
   private_tcp: "Private TCP",
+  private_udp: "Private UDP",
   private_http: "Private HTTP",
   inspector: "Inspector",
   recording: "Recording",
