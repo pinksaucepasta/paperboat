@@ -189,7 +189,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	// it, the exit node, and the service published again. Its neighbours stay open.
 	publish := func(name, kind, target, address string) string {
 		t.Helper()
-		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$2,$3,$4,$5,$6,nullif($7,''))`, "pn_"+name+s, name, machine, publisher, kind, target, address)
+		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$2,$3,$4,$5,$6,nullif($7,'')::inet)`, "pn_"+name+s, name, machine, publisher, kind, target, address)
 		return "pn_" + name + s
 	}
 	cam, wide, twin := publish("cam", "host", "192.168.7.10", "127.100.128.11"), publish("wide", "subnet", "192.168.7.0/24", ""), publish("twin", "host", "192.168.7.10", "127.100.128.12")

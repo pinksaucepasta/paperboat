@@ -77,7 +77,7 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 	}
 	for i := range machines { // a name for two of the ports asked for below
 		for _, port := range []int{22, 5432} {
-			exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine','p'||$2,$3,$4,'port',$2::int)`, fmt.Sprintf("%s-%d", id("s", i), port), port, id("m", i), id("u", 0))
+			exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine','p'||$2::int,$3,$4,'port',$2::int)`, fmt.Sprintf("%s-%d", id("s", i), port), port, id("m", i), id("u", 0))
 		}
 	}
 	for i := range machines {
