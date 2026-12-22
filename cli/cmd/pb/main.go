@@ -147,16 +147,29 @@ func writePanicDetail(w io.Writer, failure any, stack []byte) {
 	_, _ = fmt.Fprintf(w, "pb: panic: %v\n%s", failure, stack)
 }
 
+// daemonLifecycle reports pb daemon start|stop|restart|status: a person's commands, unlike the daemon's own processes.
+func daemonLifecycle(command *cobra.Command) bool {
+	if command.Parent() == nil || command.Parent().Name() != "daemon" {
+		return false
+	}
+	switch command.Name() {
+	case "start", "stop", "restart", "status":
+		return true
+	}
+	return false
+}
+
 func processComponent(args []string) string {
 	root := newRootCommand()
 	command, _, err := root.Find(args)
 	if err != nil || command == nil {
 		return "pb"
 	}
+	lifecycle := daemonLifecycle(command)
 	for command.Parent() != nil && command.Parent() != root {
 		command = command.Parent()
 	}
-	if command.Name() == "daemon" || strings.HasPrefix(command.Name(), "__runtime-") {
+	if command.Name() == "daemon" && !lifecycle || strings.HasPrefix(command.Name(), "__runtime-") {
 		return "paperboatd"
 	}
 	return "pb"
@@ -291,7 +304,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if failure.kind == commandCanceled {
 		for command := executed; command != nil; command = command.Parent() {
-			if command.Name() == "daemon" && command.Parent() == root {
+			if command.Name() == "daemon" && command.Parent() == root && !daemonLifecycle(executed) {
 				return 0
 			}
 		}
@@ -586,17 +599,15 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	root.AddCommand(statusCommand())
 	root.AddCommand(waitCommand())
 	root.AddCommand(bugreportCommand())
-	root.AddCommand(daemoncmd.NewCommand())
-	service := daemoncmd.ServiceCommand()
-	for _, sub := range service.Commands() {
-		if run := sub.RunE; run != nil {
+	daemon := daemoncmd.NewCommand()
+	for _, sub := range daemon.Commands() {
+		if run := sub.RunE; run != nil && daemonLifecycle(sub) {
 			sub.RunE = func(command *cobra.Command, args []string) error {
 				return rejectAdministratorRequired(run(command, args))
 			}
 		}
 	}
-	service.AddCommand(serviceCommands()...)
-	root.AddCommand(service)
+	root.AddCommand(daemon, serviceCommand())
 	resolve := daemoncmd.ResolveCommand()
 	resolve.Args = commandArgs(resolve.Args)
 	resolveRun := resolve.RunE

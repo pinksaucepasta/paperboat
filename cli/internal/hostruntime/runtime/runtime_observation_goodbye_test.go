@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// `pb service stop`: the worker's final observation is the signed offline goodbye, so the server marks the machine
+// `pb daemon stop`: the worker's final observation is the signed offline goodbye, so the server marks the machine
 // offline at once; without the owner stop it stays the ordinary final observation.
 func TestFinalObservationIsTheOfflineGoodbyeOnlyAfterAnOwnerStop(t *testing.T) {
 	for _, stopped := range []bool{true, false} {
@@ -55,7 +55,7 @@ func TestFinalObservationIsTheOfflineGoodbyeOnlyAfterAnOwnerStop(t *testing.T) {
 	}
 }
 
-// The caller's context ends together with the service on `pb service stop` (the worker is being stopped): the
+// The caller's context ends together with the service on `pb daemon stop` (the worker is being stopped): the
 // goodbye is still sent, on a context of its own, or the machine shows online until the server's OfflineAfter.
 func TestGoodbyeIsSentWhenTheShutdownContextIsAlreadyCanceled(t *testing.T) {
 	var mu sync.Mutex

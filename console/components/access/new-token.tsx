@@ -4,7 +4,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useId } from "react"
 import { clientConfigQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
-import { actionLabels, createApiToken, machineActions, namePattern, PolicyError, policyQuery } from "@/lib/policy"
+import {
+  actionLabels,
+  createApiToken,
+  machineActions,
+  myAccessQuery,
+  namePattern,
+  PolicyError,
+  policyHidden,
+  policyQuery,
+  reachableMachines,
+  tagsQuery,
+} from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
 import { apiTokensPage } from "@/lib/sections"
 import { dateInDays, daysUntil, expiryChoices, permissionDetails, tokenScope } from "@/lib/token-scope"
@@ -216,7 +227,7 @@ function Block({
 
 const modes = [
   { mode: "full", title: "Full access", detail: "Everything you can do in this workspace." },
-  { mode: "custom", title: "Custom", detail: "Only the machines and permissions you choose." },
+  { mode: "custom", title: "Custom", detail: "Sees and uses only the machines and permissions you choose." },
 ] as const
 
 function ModeChoice({ value, onChange }: { value: Mode | null; onChange: (mode: Mode) => void }) {
@@ -257,7 +268,12 @@ function MachinesBlock({
   const labelId = useId()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const machines = useMachines()
-  const tags = policy.data?.names.tags ?? []
+  // A member who may not see the policy picks from the tags and machines they reach.
+  const hidden = policyHidden(policy.error)
+  const mine = useApiQuery({ ...myAccessQuery(workspace?.id ?? ""), enabled: hidden })
+  const myTags = useApiQuery({ ...tagsQuery(workspace?.id ?? ""), enabled: hidden })
+  const names = hidden ? reachableMachines(mine.data ?? []) : (policy.data?.names.machines ?? [])
+  const tags = hidden ? (myTags.data?.tags.map((tag) => tag.name) ?? []) : (policy.data?.names.tags ?? [])
   const none = !machines.isPending && !policy.isPending && machines.data?.length === 0 && tags.length === 0
   const choices = [
     { id: "all" as const, label: "All machines", disabled: false },
@@ -288,7 +304,7 @@ function MachinesBlock({
           <TokenMachines
             labelledBy={labelId}
             tags={tags}
-            names={policy.data?.names.machines ?? []}
+            names={names}
             value={form.targets}
             onChange={(targets) => onChange({ targets })}
           />

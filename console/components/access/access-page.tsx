@@ -4,8 +4,9 @@ import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
-import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
+import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
 import { ApiTokens } from "@/components/access/api-tokens"
+import { MyAccess } from "@/components/access/my-access"
 import { PolicyEditor } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
@@ -22,20 +23,21 @@ const tabs = [
   { id: "history", title: "History" },
   { id: "tokens", title: "API tokens" },
 ] as const
+/** For a member who may not see the policy. */
+const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3]] as const
 
-export type AccessTab = (typeof tabs)[number]["id"]
+export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
 
 /**
  * Workspace → Access: who and what gets in. One policy per workspace (the file, a tester and its history), and the API
- * tokens. Tokens need no right to see the policy: without it the page has only their tab.
+ * tokens. Tokens need no right to see the policy: without it the page has their tab and what the member can reach.
  */
 export function AccessPage() {
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
-  const refused = policy.error instanceof PolicyError && policy.error.status === 403
-  const shown = refused ? tabs.filter((entry) => entry.id === "tokens") : tabs
+  const shown: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
   const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
   // "Allow others" beside a service opens this page with its rule written, unsaved, until it is saved or discarded.
   const [allow, allowDone] = useUrlRequest("allow")
@@ -75,6 +77,8 @@ export function AccessPage() {
       <div {...tabPanelProps(tab)}>
         {tab === "tokens" ? (
           <ApiTokens />
+        ) : workspace && tab === "mine" ? (
+          <MyAccess workspace={workspace.id} />
         ) : policy.isError ? (
           <PolicyUnavailable error={policy.error} />
         ) : !workspace || !data || text === undefined ? (

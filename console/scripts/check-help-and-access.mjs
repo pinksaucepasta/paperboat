@@ -78,14 +78,18 @@ async function run(name, options, workspace = "personal") {
     await shot("token-new")
     return (await page.locator('header a[href="/access?tab=tokens"]').count()) === 1
   })
-  await step("someone who may not see the policy has the API tokens tab alone", async () => {
+  await step("someone who may not see the policy has what they can reach and the API tokens", async () => {
     await page.route(/\/api\/v1\/workspaces\/[^/]+\/policy$/, (route) =>
       route.fulfill({ status: 403, json: { error: { code: "policy_read_forbidden", message: "Only owners, admins and auditors can see the policy." } } }))
+    await page.route(/\/api\/v1\/workspaces\/[^/]+\/policy\/explain$/, (route) =>
+      route.fulfill({ json: { data: { what_can: ["terminal", "managed_ssh"].map((action) => ({ subject: "user:ana@example.test", target: "machine:homelab", action, reason: "rule" })) } } }))
     await page.goto(`${origin}/access`)
-    await page.getByRole("link", { name: "Create token" }).first().waitFor()
-    await shot("tokens-only")
+    await page.locator("[data-my-access]").getByText("homelab").waitFor()
+    await shot("member")
     const tabs = await page.getByRole("tab").allInnerTexts()
-    return JSON.stringify(tabs) === '["API tokens"]' || JSON.stringify(tabs)
+    await page.getByRole("tab", { name: "API tokens" }).click()
+    await page.getByRole("link", { name: "Create token" }).first().waitFor()
+    return JSON.stringify(tabs) === '["What you can reach","API tokens"]' || JSON.stringify(tabs)
   })
   await context.close()
 }

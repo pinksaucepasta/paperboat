@@ -824,7 +824,7 @@ TLIST=($DEVICES)
         message = str(caught.exception)
         self.assertNotIn('exec self', message)  # only the failed leg is the verdict
         for text in ('attempt at +0.00s took 3.12s: exit 1: pb: the service is not ready yet', 'attempt at +3.37s took 1.93s: exit -1',
-                     'step=carrier_dial state=ready duration_ms=2900', 'pb service restart took 4.40s'):
+                     'step=carrier_dial state=ready duration_ms=2900', 'pb daemon restart took 4.40s'):
             self.assertIn(text, message)
         self.assertIn('attempt at +0.00s took 2.95s: exit 0', out.getvalue())  # a passing leg's timing is printed too
         self.assertIn('PASS exec self 3.0s', out.getvalue())
@@ -878,7 +878,7 @@ TLIST=($DEVICES)
         self.assertEqual(sent['pb'], 'C:\\pb.exe')
         self.assertEqual([l['deadline'] for l in sent['legs']], [5.0, 5.0, 10.0, 10.0])  # exec 5 s, ssh 10 s (measured cold p50/max Mac 6.6/7.2 s), timed in the device script
         script = sent['script']
-        self.assertLess(script.index('foreach'), script.index("'service','restart'"))  # a restart inside the loop: every leg is cold, in the device script
+        self.assertLess(script.index('foreach'), script.index("'daemon','restart'"))  # a restart inside the loop: every leg is cold, in the device script
         FakeDevice.results[2] = dict(leg, leg='ssh self', ok=False, seconds=10.0, limit=10, why='exit -1')
         with is_windows, self.assertRaisesRegex(RuntimeError, 'ssh self: exit -1 after 10.0s, over its 10s limit'):
             e.windows_legs(FakePb, 'me', 'peer')

@@ -368,14 +368,14 @@ PowerShell on windows); `pb(*args, timeout=60, input=None, env=None) -> Result`;
 syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `workdir`, `path(*parts)`,
 `write(path, bytes)`, `read(path)`, `exists(path)`, `sha256(path)`; `serve_http(body) -> port` and
 `stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `clean_stop(then=None)`, the user's
-`pb service stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
+`pb daemon stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
 `pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
 A row that says a service is running or the daemon is back proves paperboatd's host child (`pb daemon __host`: hostd, the work socket, config sync) too, with
-`lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb service status` asks the daemon only. It
+`lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb daemon status` asks the daemon only. It
 reads `host_state()` (paperboatd.service, the LaunchDaemon `com.pinksaucepasta.paperboatd` or the `Paperboat` service
 running, and one `pb daemon __host` process of it; containers: the `daemon __host` process) and
 needs the same process 12 s later. Not for states where the host child is not meant to run: unpaired (`--no-setup`, signed
-out), stopped by the owner (`pb service stop`) or switched off, a container without `pb daemon --foreground`,
+out), stopped by the owner (`pb daemon stop`) or switched off, a container without `pb daemon --foreground`,
 and a non-root container user who only ran `pb login` (a detached user daemon without the foreground supervisor; not checked).
 `go_offline(timeout=45, then=None)` switches every Paperboat service of the machine off, `come_online()` brings them
 back. `then(stopped_at)` runs the moment the stop command returns. After a clean stop a row asserts Offline with

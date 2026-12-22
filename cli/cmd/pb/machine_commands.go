@@ -88,6 +88,9 @@ func machineListCommand() *cobra.Command {
 			if item.CanManage {
 				permissions = strings.Trim(permissions+",manage", ",")
 			}
+			if item.Reach != nil {
+				permissions = item.Reach.String()
+			}
 			if permissions == "" {
 				permissions = "none"
 			}

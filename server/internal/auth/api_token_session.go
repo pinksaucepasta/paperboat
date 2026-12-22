@@ -91,6 +91,28 @@ func WithAPIToken(ctx context.Context, tokenID string) context.Context {
 	return context.WithValue(ctx, apiTokenKey{}, tokenID)
 }
 
+type scopedTokenKey struct{}
+
+// WithScopedToken marks ctx as a request of an API token that has a scope: lists and reads then leave out what the scope
+// does not cover (ScopedToken).
+func WithScopedToken(ctx context.Context, tokenID string) context.Context {
+	return context.WithValue(ctx, scopedTokenKey{}, tokenID)
+}
+
+// ScopedToken is the request's API token when it has a scope, else NULL: the argument of paperboat.api_token_scope_sees
+// and api_token_scope_sees_item in every list query.
+func ScopedToken(ctx context.Context) sql.NullString {
+	id, _ := ctx.Value(scopedTokenKey{}).(string)
+	return sql.NullString{String: id, Valid: id != ""}
+}
+
+// ScopeSees reports whether an API token's scope covers one thing (kind: machine, terminal, service, preview, tunnel, env).
+func (s *DeviceService) ScopeSees(ctx context.Context, tokenID, kind, id string) (bool, error) {
+	var sees bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_sees_item($1,$2,$3)`, tokenID, kind, id).Scan(&sees)
+	return sees, err
+}
+
 // APITokenFromContext returns the API token the request was made with, if any.
 func APITokenFromContext(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(apiTokenKey{}).(string)

@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// L4: a host that is switched off (`pb service stop`, signed out) is serving once paperboatd answers; an online
+// L4: a host that is switched off (`pb daemon stop`, signed out) is serving once paperboatd answers; an online
 // host must have its host child ready. The Unix rule (readyFrom).
 func TestWindowsHostServing(t *testing.T) {
 	for _, test := range []struct {

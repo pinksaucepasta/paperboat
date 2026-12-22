@@ -11,8 +11,8 @@ Windows (PB_SMOKE_WINDOWS_PB set): runs on the controller; pb needs no Git on th
 here. The local repository is built here and copied file by file to ~/.cache/pb-cfg-lifecycle on the
 device (and read back the same way); the HTTP server and the SSH repository (this controller's sshd, the throwaway
 key in this user's authorized_keys) are reached by the device through `ssh -R` loopback ports. Config sync runs
-in the daemon's host child (no separate worker service): pausing it is `pb service stop`, resumed by
-`pb service start`, driven the same way on every platform.
+in the daemon's host child (no separate worker service): pausing it is `pb daemon stop`, resumed by
+`pb daemon start`, driven the same way on every platform.
 
 Checks (one PASS/FAIL line each, JSON summary at the end):
   F11-01 connect + list for local/http/ssh, credentials set (private file), remove (validation says so), set again
@@ -339,14 +339,14 @@ def my_status(alias):
 
 def pause_sync():
     """Stop the whole daemon: config sync runs in its host child, so nothing reconciles while it is stopped."""
-    pb_json('service', 'stop')
+    pb_json('daemon', 'stop')
 
 
 def resume_sync():
     """Start the daemon again, and wait until its status leaves 'starting' (the host child answering)."""
-    pb_json('service', 'start')
+    pb_json('daemon', 'start')
     wait('the daemon running again',
-         lambda: pb_json('service', 'status').get('status') in ('running', 'active'), 90, 3)
+         lambda: pb_json('daemon', 'status').get('status') in ('running', 'active'), 90, 3)
 
 
 def credentials_private():

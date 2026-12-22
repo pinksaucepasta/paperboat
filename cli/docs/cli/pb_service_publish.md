@@ -53,5 +53,5 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services: names for ports and LAN hosts of a machine
 

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"golang.org/x/net/idna"
@@ -99,8 +101,10 @@ type View struct {
 		ExpiresAt *string  `json:"expires_at,omitempty"`
 		Failure   *Failure `json:"failure,omitempty"`
 	} `json:"certificate"`
-	UsedBy    []Use  `json:"used_by"`
-	CreatedAt string `json:"created_at"`
+	UsedBy []Use `json:"used_by"`
+	// UsedByOthers counts the uses by tunnels and previews the viewer cannot see.
+	UsedByOthers int    `json:"used_by_others"`
+	CreatedAt    string `json:"created_at"`
 }
 
 func scopeOf(ctx context.Context) workspace.Scope {
@@ -217,7 +221,7 @@ func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, er
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, row)
+	return s.view(ctx, account, row)
 }
 
 func (s *Service) List(ctx context.Context, account string) ([]View, error) {
@@ -229,7 +233,7 @@ func (s *Service) List(ctx context.Context, account string) ([]View, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.views(ctx, rows)
+	return s.views(ctx, account, rows)
 }
 
 // Search is up to limit of the workspace's domains whose hostname contains q, without their DNS records and uses.
@@ -266,7 +270,7 @@ func (s *Service) Get(ctx context.Context, account, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, row)
+	return s.view(ctx, account, row)
 }
 
 // Check asks for a DNS check now (the console's "Check now", `pb domain verify`); the worker runs it.
@@ -278,7 +282,7 @@ func (s *Service) Check(ctx context.Context, account, id string) (View, error) {
 	if row, err = s.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: row.ID, Now: s.now()}); err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, row)
+	return s.view(ctx, account, row)
 }
 
 // InUseError lists where a domain is used, so removal can say what to change first.
@@ -364,15 +368,43 @@ func listUses(ctx context.Context, q *dbsqlc.Queries, ids []string) (map[string]
 	return out, nil
 }
 
-func (s *Service) view(ctx context.Context, row dbsqlc.WorkspaceDomain) (View, error) {
-	views, err := s.views(ctx, []dbsqlc.WorkspaceDomain{row})
+// hideUnseen leaves out of uses the team tunnels and previews account cannot see, and returns how many per domain. Whoever
+// reads the team's policy sees all.
+func (s *Service) hideUnseen(ctx context.Context, account, team string, uses map[string][]Use) (map[string]int, error) {
+	hidden := map[string]int{}
+	if team == "" || len(uses) == 0 {
+		return hidden, nil
+	}
+	var all bool
+	seen := []string{}
+	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if all, err = teams.ReadsPolicyTx(ctx, tx, account, team); err != nil || all {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM (
+ SELECT paperboat.manageable_tunnel_ids($1,true,$2,'','','','',NULL,NULL,NULL) AS id
+ UNION ALL SELECT paperboat.manageable_preview_ids($1,true,$2,'','','','',NULL,NULL,NULL)) s`, account, team).Scan(&seen)
+	})
+	if err != nil || all {
+		return hidden, err
+	}
+	for domain, list := range uses {
+		uses[domain] = slices.DeleteFunc(list, func(u Use) bool { return !slices.Contains(seen, u.ID) })
+		hidden[domain] = len(list) - len(uses[domain])
+	}
+	return hidden, nil
+}
+
+func (s *Service) view(ctx context.Context, account string, row dbsqlc.WorkspaceDomain) (View, error) {
+	views, err := s.views(ctx, account, []dbsqlc.WorkspaceDomain{row})
 	if err != nil {
 		return View{}, err
 	}
 	return views[0], nil
 }
 
-func (s *Service) views(ctx context.Context, rows []dbsqlc.WorkspaceDomain) ([]View, error) {
+// views shows rows, domains of one workspace, to account.
+func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.WorkspaceDomain) ([]View, error) {
 	ids := make([]string, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
@@ -381,9 +413,17 @@ func (s *Service) views(ctx context.Context, rows []dbsqlc.WorkspaceDomain) ([]V
 	if err != nil {
 		return nil, err
 	}
+	apex, team := map[string]bool{}, ""
+	for _, r := range rows {
+		apex[r.ID], team = apexInUse(uses[r.ID], r.Hostname), r.OwnerTeamID.String
+	}
+	hidden, err := s.hideUnseen(ctx, account, team, uses)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]View, 0, len(rows))
 	for _, r := range rows {
-		records, err := s.Records(ctx, r, apexInUse(uses[r.ID], r.Hostname))
+		records, err := s.Records(ctx, r, apex[r.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -391,6 +431,7 @@ func (s *Service) views(ctx context.Context, rows []dbsqlc.WorkspaceDomain) ([]V
 		if u := uses[r.ID]; u != nil {
 			v.UsedBy = u
 		}
+		v.UsedByOthers = hidden[r.ID]
 		out = append(out, v)
 	}
 	return out, nil

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """exec (5 s) and ssh (10 s) to this machine itself and to a peer must work after a daemon restart.
 
-Every leg (exec self, exec peer, ssh self, ssh peer) starts from its OWN cold daemon: `pb service restart` returns once the
+Every leg (exec self, exec peer, ssh self, ssh peer) starts from its OWN cold daemon: `pb daemon restart` returns once the
 daemon is back, then that leg's `pb exec` / `pb ssh` must print a product the REMOTE side computed (the arithmetic is in the
 command's argument, never its text) within its limit, timed inside the machine that runs it. Every leg runs and all
 failures are reported together: the Windows exec-to-self wedge and the Mac readiness flap after a restart both hid behind a
@@ -141,9 +141,9 @@ def cold(binary, command, target, argv, expected, label=''):
 
 
 def restart_local(binary):
-    result = winhost.run_pb(binary, ['service', 'restart'], 120)
+    result = winhost.run_pb(binary, ['daemon', 'restart'], 120)
     if result.returncode:
-        raise RuntimeError('pb service restart failed: ' + result.stderr.decode(errors='replace')[-200:])
+        raise RuntimeError('pb daemon restart failed: ' + result.stderr.decode(errors='replace')[-200:])
 
 
 # Windows client: ssh + sshpass + powershell cost about 3.6 s a call (measured), most of the 5 s. So every leg's restart and the
@@ -168,8 +168,8 @@ if($at -lt $since -or $line -notmatch ('"category":"'+$cats.Substring(1))){conti
 foreach($k in 'step','state','duration_ms','component','cause','error_chain','source_file','source_line'){if($v.fields.$k){$d+=($k+'='+$v.fields.$k)}}
 $out+=($at+' '+$v.category+'/'+$v.code+' '+($d -join ' '))}};@($out|Sort-Object|Select-Object -Last 40)}
 $res=foreach($l in $req.legs){$since=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss')
-$rw=[Diagnostics.Stopwatch]::StartNew();$r=Call @('service','restart') 120000;$restart=[math]::Round($rw.Elapsed.TotalSeconds,2)
-if($r.rc){throw ('pb service restart failed: '+$r.rc+': '+$r.err.Trim())}
+$rw=[Diagnostics.Stopwatch]::StartNew();$r=Call @('daemon','restart') 120000;$restart=[math]::Round($rw.Elapsed.TotalSeconds,2)
+if($r.rc){throw ('pb daemon restart failed: '+$r.rc+': '+$r.err.Trim())}
 $w=[Diagnostics.Stopwatch]::StartNew();$ok=$false;$why='no attempt';$tries=@()
 $limit=[double]$l.deadline
 while(-not $ok -and $w.Elapsed.TotalSeconds -lt $limit){$at=$w.Elapsed.TotalSeconds
@@ -187,7 +187,7 @@ if(-not $ok){Start-Sleep -Seconds 3}
 
 def leg_detail(r):
     """The attempts of one Windows leg (start, length, exit, stderr) and its daemon events, one per line."""
-    lines = ['  pb service restart took %.2fs' % r['restart_s']] if r.get('restart_s') is not None else []
+    lines = ['  pb daemon restart took %.2fs' % r['restart_s']] if r.get('restart_s') is not None else []
     for t in r.get('attempts') or []:
         lines.append('  attempt at +%.2fs took %.2fs: exit %s%s' % (t['at'], t['s'], t['rc'], (': ' + t['err']) if t.get('err') else ''))
     events = r.get('events') or []

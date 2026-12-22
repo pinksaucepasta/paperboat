@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -383,9 +384,18 @@ func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
 	if got := names(f.member); !reflect.DeepEqual(got, []string{"nas"}) {
 		t.Fatalf("a member allowed one service lists %v", got)
 	}
+	// Another use of the machine tells nothing of the services they cannot reach, nor does a workspace name whose port
+	// they reach nowhere.
 	allow(1, "machine", f.machine, "exec")
-	if got := names(f.member); !reflect.DeepEqual(got, []string{"app", "nas", "print"}) {
-		t.Fatalf("a member who may use the machine lists %v", got)
+	if _, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindPort, Name: "every", Port: 9090, Scope: wire.ScopeAllMachines}); e != nil {
+		t.Fatal(e)
+	}
+	if got := names(f.member); !reflect.DeepEqual(got, []string{"nas"}) {
+		t.Fatalf("a member who may run commands on the machine lists %v", got)
+	}
+	allow(2, "machine", f.machine, "private_access")
+	if got := names(f.member); !slices.Contains(got, "app") || !slices.Contains(got, "every") || slices.Contains(got, "print") {
+		t.Fatalf("a member with private access to every port lists %v", got)
 	}
 }
 
@@ -439,7 +449,7 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	if got, ok := f.item(f.member); !ok || len(got.LANServices) != 1 || got.LANServices[0].Name != "mine" {
 		t.Fatalf("member item %+v %v", got, ok)
 	}
-	// A service a rule denies is named as blocked, so the viewer's computer can say why it does not open.
+	// A service a rule denies is named as blocked to its publisher, so their computer can say why it does not open.
 	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
  SELECT id,0,true,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'host','192.168.1.10' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID, f.machine)
@@ -448,8 +458,12 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	}
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,1,false,'account',$2,'service',$3,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
+	if got, _ := f.item(f.member); got.BlockedServices != nil || len(got.LANServices) != 1 {
+		t.Fatalf("a deny named a service to a member who neither published it nor manages its machine: %+v", got)
+	}
+	f.exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas.ID, f.member)
 	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []string{"nas"}) || len(got.LANServices) != 1 {
-		t.Fatalf("blocked for the member: %+v", got)
+		t.Fatalf("blocked for its publisher: %+v", got)
 	}
 	if got, _ := f.item(f.owner); got.BlockedServices != nil {
 		t.Fatalf("blocked for the owner: %v", got.BlockedServices)
@@ -701,7 +715,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
 	var moved, distinct int
 	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*),count(DISTINCT a) FROM (SELECT address AS a FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'
- UNION ALL SELECT address FROM paperboat.machine_subnet_hosts) x WHERE a>=inet '127.100.192.0'`, f.machine).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
+ UNION ALL SELECT address FROM paperboat.machine_subnet_hosts WHERE service_id=$2) x WHERE a>=inet '127.100.192.0'`, f.machine, lab.ID).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
 		t.Fatalf("after the move %d addresses, %d distinct: %v", moved, distinct, e)
 	}
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
