@@ -209,7 +209,7 @@ func defaultUnixHost() unixHost {
 	h.link = service.PaperboatdBinary
 	if h.platform == "darwin" {
 		h.unitPath = service.PaperboatdLaunchdPath
-		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.PaperboatdLaunchdLabel}.Disabled
+		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.DaemonLabel}.Disabled
 	} else {
 		h.unitPath = service.PaperboatdSystemdPath
 		h.managedUnit = systemdRunning()
@@ -512,7 +512,7 @@ func (h unixHost) unitText() []byte {
 	return service.PaperboatdSystemdUnitText()
 }
 
-func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
+func (h unixHost) launchdTarget() string { return "system/" + service.DaemonLabel }
 
 // waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdGoneWait; a job
 // still there after that is left to bootstrap, which then reports launchd's refusal.

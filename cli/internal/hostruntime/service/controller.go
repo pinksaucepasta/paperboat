@@ -305,7 +305,7 @@ func (c LaunchdController) label() string {
 	if c.Label != "" {
 		return c.Label
 	}
-	return Label
+	return DaemonLabel
 }
 
 func (c LaunchdController) domain() string { return "system" }

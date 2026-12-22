@@ -298,14 +298,12 @@ class ContainerDevice(PosixDevice):
                 f'chmod 440 {SUDOERS}', timeout=600).ok()
 
     def install_build_as_user(self, manifest, user):
-        """The same, run by an ordinary user who may sudo: pb install asks for root itself (its privileged step
-        sudo-escalates inside pb, unlike uninstall's printed refusal), and the NOPASSWD rule allow_sudo grants is
-        that step's passwordless sudo. Plain on purpose: the ordinary-user install with no terminal is what
-        G-07 proves, and wrapping it in sudo would stop proving it."""
+        """The same, run by an ordinary user who may sudo: without systemd pb goes to their ~/.local/bin, and nothing
+        asks for root. Plain on purpose: the ordinary-user install with no terminal is what G-07 proves."""
         self._copy_build(manifest)
         self.add_user(user)
         self.allow_sudo(user)
-        self.owner, self.pb_path = user, SYSTEM_PB
+        self.owner, self.pb_path = user, f'{self.home(user)}/.local/bin/pb'
         done = self.sh('/tmp/pb-new install --json', timeout=300, user=user)
         self.sh('rm -f /tmp/pb-new', timeout=60)
         if done.code == 0:
@@ -343,7 +341,7 @@ class ContainerDevice(PosixDevice):
             self.owner = user
         result = self.piped_installer(url, options, environment, user=user)
         if result.code == 0:
-            found = self.sh(f'command -v {self.home(user)}/.local/bin/pb' if bare else 'command -v pb', timeout=60,
+            found = self.sh(f'command -v {self.home(user)}/.local/bin/pb' if user else 'command -v pb', timeout=60,
                             user=user).stdout.strip()
             if not found.startswith('/'):
                 return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH',

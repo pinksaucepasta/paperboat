@@ -146,8 +146,12 @@ func TestCallsThatNeedApproval(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s %s: %v", c.tool, c.arguments, err)
 		}
-		if why := tool.Ask(args); (why != "") != c.asks {
+		f := &fakeAPI{}
+		if why := tool.Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args); (why != "") != c.asks {
 			t.Errorf("%s %s asks %q, want asking %v", c.tool, c.arguments, why, c.asks)
+		}
+		if !c.asks && len(f.got) > 0 {
+			t.Errorf("%s %s looked up names without asking", c.tool, c.arguments)
 		}
 	}
 }
@@ -155,16 +159,15 @@ func TestCallsThatNeedApproval(t *testing.T) {
 // The person approves what is written, not a look-alike of it.
 func TestQuestionsShowWhatIsStored(t *testing.T) {
 	for _, c := range []struct{ tool, arguments, shows string }{
-		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, "to " + machinename.Sanitize("p\u0430yroll") + "."},
+		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, `to "` + machinename.Sanitize("p\u0430yroll") + `".`},
 		{"access_set", `{"link":"a","add_people":["*@\u0435xample.test"]}`, "*@xn--"},
-		{"machine_revoke", `{"machine":"a","workspace":"team_1"}`, "in the workspace team_1."},
 	} {
 		tool := tool(t, c.tool)
 		args, err := tool.Arguments(json.RawMessage(c.arguments))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if why := tool.Ask(args); !strings.Contains(why, c.shows) {
+		if why := tool.Ask(t.Context(), &Caller{API: (&fakeAPI{}).call, Workspace: "personal"}, args); !strings.Contains(why, c.shows) {
 			t.Errorf("%s asks %q, want %q in it", c.tool, why, c.shows)
 		}
 	}
@@ -324,6 +327,27 @@ func TestAccessSet(t *testing.T) {
 		}
 		if len(f.writes()) != len(c.writes) {
 			t.Errorf("%s: %d writes, want %d", name, len(f.writes()), len(c.writes))
+		}
+	}
+}
+
+// Each HTTP route keeps its own list, so all of them are looked at, also when the call names one route.
+func TestAccessSetChecksTheListOfEveryRoute(t *testing.T) {
+	for _, arguments := range []string{`{"link":"web","access":"private"}`, `{"link":"web","access":"private","route":"default"}`} {
+		f := linkAPI("team", row{"configured": false})
+		f.answers["GET /tunnels/tunnel_1/routes"] = func(r Request) (any, error) { // the one with the old list is on the second page
+			if r.Query.Get("cursor") == "2" {
+				return row{"items": []row{{"id": "route_2", "name": "docs", "protocol": "http"}}}, nil
+			}
+			return row{"items": []row{{"id": "route_1", "name": "default", "protocol": "http"}, {"id": "route_3", "name": "db", "protocol": "tcp"}}, "next_cursor": "2"}, nil
+		}
+		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": true, "audience": "specific_emails", "allowed_emails": []string{"old@example.test"}})
+		if _, err := run(t, f, "access_set", arguments); err == nil || !strings.Contains(err.Error(), "docs") || !strings.Contains(err.Error(), "old@example.test") || len(f.writes()) != 0 {
+			t.Errorf("%s: %v, wrote %v", arguments, err, f.writes())
+		}
+		f.answers["GET /browser-access/policies/tunnel/tunnel_1/route_2"] = always(row{"configured": false})
+		if _, err := run(t, f, "access_set", arguments); err != nil {
+			t.Errorf("%s without lists: %v", arguments, err)
 		}
 	}
 }

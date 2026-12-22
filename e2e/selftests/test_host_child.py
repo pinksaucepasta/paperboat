@@ -15,7 +15,7 @@ from e2e.platforms import base, container, linux, macos, windows
 from e2e.suites.golden import (g04_install_linux, g05_install_macos, g06_install_windows, g07_docker, g08_pair,
                                g09_presence, g25_update, g26_uninstall, g27_doctor, lifecycle)
 
-AGENT = 'com.pinksaucepasta.paperboatd'
+AGENT = 'paperboatd'
 SERVICE_STATUS = ('{"schema_version":"1.0","ok":true,"data":{"host_services_running":true,"service":"paperboatd",'
                   '"status":"running"}}')
 

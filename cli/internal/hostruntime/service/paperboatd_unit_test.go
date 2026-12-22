@@ -47,7 +47,7 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 }
 
 func TestPaperboatdLaunchdPlistGolden(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("testdata", "com.pinksaucepasta.paperboatd.plist"))
+	want, err := os.ReadFile(filepath.Join("testdata", "paperboatd.plist"))
 	if err != nil {
 		t.Fatal(err)
 	}

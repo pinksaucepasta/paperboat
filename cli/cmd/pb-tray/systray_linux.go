@@ -158,7 +158,7 @@ func (d *notifier) post(n tray.Notification, click func(string)) error {
 	var id uint32
 	err := d.conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").
 		Call("org.freedesktop.Notifications.Notify", 0, "Paperboat", uint32(0), d.icon, n.Title, n.Body, actions,
-			map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant("paperboat-menu")}, int32(-1)).Store(&id)
+			map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant("paperboat.menubar")}, int32(-1)).Store(&id)
 	if err == nil && n.Action != "" {
 		d.mu.Lock()
 		d.actions[id] = n.Action

@@ -54,7 +54,7 @@ func (c *mcpCalls) release(user string) {
 
 // refusal is a call stopped before it ran: a stable code for the log and the words the agent shows the person.
 // link and id are the approval page of a call that waits for the person.
-type refusal struct{ code, message, link, id string }
+type refusal struct{ code, message, link, id, question string }
 
 func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handler) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
@@ -89,7 +89,7 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handle
 			if why.link != "" && mcpCanOpenLinks(req) && len(req.Params.InputResponses) == 0 {
 				// The client opens the approval page for the person and repeats the call when they are back.
 				return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{"approve": &mcp.ElicitParams{Mode: "url", URL: why.link, ElicitationID: why.id,
-					Message: "An AI agent needs your approval in the Paperboat console."}}}, nil
+					Message: "An AI agent needs your approval in the Paperboat console:\n" + why.question}}}, nil
 			}
 			return mcpcatalog.ErrorResult(why.message), nil
 		}
@@ -103,12 +103,15 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handle
 		}
 		caller := &mcpcatalog.Caller{}
 		if byToken {
-			if refused := mcpTokenRefusal(tool, arguments); refused != nil {
+			caller.API, caller.Workspace, caller.About = mcpReplay(tokenRoutes, p, token.secret), p.APIToken.Workspace.ID, mcpTokenAbout(p.APIToken)
+			if refused := mcpTokenRefusal(ctx, tool, caller, arguments); refused != nil {
 				return refuse(refused)
 			}
-			caller.API, caller.Workspace, caller.About = mcpReplay(tokenRoutes, p, token.secret), p.APIToken.Workspace.ID, mcpTokenAbout(p.APIToken)
 		} else {
-			scopes, refused := c.authorize(ctx, grant, tool, arguments)
+			// Reads what the question names, with no more than every agent may read.
+			reader := p
+			reader.Client = &auth.ClientPrincipal{User: p.User, Scopes: mcpScopes}
+			scopes, refused := c.authorize(ctx, grant, tool, &mcpcatalog.Caller{API: mcpReplay(routes, reader, ""), Workspace: "personal"}, arguments)
 			if refused != nil {
 				return refuse(refused)
 			}
@@ -137,7 +140,7 @@ func mcpCanOpenLinks(req *mcp.CallToolRequest) bool {
 
 // authorize decides whether the call may run and with which scopes: the read scopes every agent has, plus the tool's own
 // when the person allowed this authorization its toolset. Some calls also use up an approval.
-func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, arguments json.RawMessage) ([]string, *refusal) {
+func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, reader *mcpcatalog.Caller, arguments json.RawMessage) ([]string, *refusal) {
 	if tool.Scope == "" && tool.ReadOnly() {
 		return mcpScopes, nil
 	}
@@ -152,11 +155,11 @@ func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpc
 		return nil, &refusal{code: "toolset_not_granted", message: fmt.Sprintf("%s needs %q, which the person has not allowed %s yet. "+
 			"Ask them to open %s/settings/agents, choose %s and turn it on. Then call again.", tool.Name, tool.Toolset, who, c.consoleOrigin, who)}
 	}
-	if why := tool.Ask(arguments); why != "" {
+	if why := tool.Ask(ctx, reader, arguments); why != "" {
 		if len(why) > mcpcatalog.MaxQuestion {
 			return nil, &refusal{code: "approval_too_long", message: tool.Name + " needs the person's approval, but the question is too long to show them. Shorten the arguments."}
 		}
-		if refused := c.approve(ctx, grant, tool, arguments); refused != nil {
+		if refused := c.approve(ctx, grant, tool, why, arguments); refused != nil {
 			return nil, refused
 		}
 	}
@@ -165,13 +168,14 @@ func (c *mcpCalls) authorize(ctx context.Context, grant mcpauth.Grant, tool mcpc
 
 // approve asks for the person's approval of this exact call. The first call creates it and is refused with the
 // console link; once the person approved, the same call runs once.
-func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, arguments json.RawMessage) *refusal {
-	status, id, err := c.agents.Gate(ctx, grant, tool.Name, arguments)
+func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcatalog.Tool, question string, arguments json.RawMessage) *refusal {
+	status, id, err := c.agents.Gate(ctx, grant, tool.Name, question, arguments)
 	switch {
 	case errors.Is(err, mcpauth.ErrTooManyApprovals):
 		return &refusal{code: "too_many_approvals", message: "Too many calls are already waiting for the person's approval. Ask them to approve or deny those at " + c.consoleOrigin + "/settings/agents, then call again."}
 	case err != nil:
-		return &refusal{code: "approval_unavailable", message: "Could not check the approval for this call: " + err.Error()}
+		supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "approval", "approval_unavailable", err)
+		return &refusal{code: "approval_unavailable", message: "Paperboat could not check the person's approval, so the call did not run. Try again in a moment."}
 	}
 	switch status {
 	case mcpauth.GateApproved:
@@ -180,7 +184,7 @@ func (c *mcpCalls) approve(ctx context.Context, grant mcpauth.Grant, tool mcpcat
 		return &refusal{code: "approval_denied", message: "The person denied this call. Do not repeat it; ask them what they want instead."}
 	}
 	link := c.consoleOrigin + "/settings/agents/approvals/" + id
-	return &refusal{code: "approval_required", link: link, id: id, message: fmt.Sprintf("%s needs the person's approval, which you cannot give. Ask them to open %s, "+
+	return &refusal{code: "approval_required", link: link, id: id, question: question, message: fmt.Sprintf("%s needs the person's approval, which you cannot give. Ask them to open %s, "+
 		"check the call and approve it. Then call %s again with exactly the same arguments; an approval works once.", tool.Name, link, tool.Name)}
 }
 

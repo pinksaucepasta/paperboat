@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -23,7 +24,7 @@ import (
 )
 
 // CleanUserHome removes what pb created in the calling account's profile, as P5's Unix version does: the shell hook
-// (envhook), the SSH config include and pb's managed identity and certificates (managedssh), and the Inbox only when
+// (envhook), pb's unchanged skill for AI agents (agentskill), the SSH config include and pb's managed identity and certificates (managedssh), and the Inbox only when
 // it holds no user file. It refuses a profile folder that is a link or that another account owns.
 func CleanUserHome() error {
 	home, err := windowsProfileDir()
@@ -37,6 +38,9 @@ func CleanUserHome() error {
 	var result error
 	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
+	}
+	if _, _, err := agentskill.Sync(home, false); err != nil {
+		result = errors.Join(result, fmt.Errorf("skill for AI agents: %w", err))
 	}
 	if _, err := managedssh.UninstallOpenSSHConfig(home, 0); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH config include: %w", err))
@@ -103,17 +107,34 @@ func cleanLoginUserHome(ctx context.Context, install statedir.Install) error {
 	if err != nil {
 		return err
 	}
-	if err := runUnelevated(ctx, executable, "daemon", "__userdir", "home-cleanup"); err != nil {
+	if _, err := runUnelevated(ctx, executable, "daemon", "__userdir", "home-cleanup"); err != nil {
 		return fmt.Errorf("cleaning %s's profile: %w", install.LoginUser, err)
 	}
 	return nil
 }
 
+// LoginUserOutput runs the installed pb with args as the login user and returns its output. An elevated install under
+// another account cannot become that user without SYSTEM's privileges, so it is refused.
+func LoginUserOutput(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	install, err := statedir.ReadInstall()
+	if err != nil {
+		return nil, err
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	if install.SID == "" || !strings.EqualFold(user.User.Sid.String(), install.SID) {
+		return nil, fmt.Errorf("this account is not the login user %s", install.LoginUser)
+	}
+	return runUnelevated(ctx, executable, args...)
+}
+
 // runUnelevated runs executable with args under unelevatedToken, bounded to 30 seconds.
-func runUnelevated(ctx context.Context, executable string, args ...string) error {
+func runUnelevated(ctx context.Context, executable string, args ...string) ([]byte, error) {
 	token, err := unelevatedToken()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer token.Close()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -128,9 +149,9 @@ func runUnelevated(ctx context.Context, executable string, args ...string) error
 		if len(detail) > 256 {
 			detail = detail[:256]
 		}
-		return fmt.Errorf("%w (%s)", err, detail)
+		return nil, fmt.Errorf("%w (%s)", err, detail)
 	}
-	return nil
+	return output, nil
 }
 
 var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")

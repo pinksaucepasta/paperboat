@@ -161,7 +161,7 @@ func printAPITokens(w io.Writer, tokens []api.APIToken) error {
 	}
 	now := time.Now()
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "NAME\tID\tCREATED BY\tEXPIRES\tLAST USED\tSTATE\tSCOPED")
+	fmt.Fprintln(writer, "NAME\tSTATE\tEXPIRES\tLAST USED\tSCOPED\tCREATED BY\tID")
 	for _, token := range tokens {
 		lastUsed, scoped := "-", "no"
 		if token.LastUsedAt != nil {
@@ -170,7 +170,7 @@ func printAPITokens(w io.Writer, tokens []api.APIToken) error {
 		if len(token.Scope) > 0 {
 			scoped = "yes"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", token.Name, token.ID, token.CreatedBy, token.ExpiresAt.Local().Format("2006-01-02"), lastUsed, apiTokenState(token, now), scoped)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", token.Name, apiTokenState(token, now), token.ExpiresAt.Local().Format("2006-01-02"), lastUsed, scoped, token.CreatedBy, token.ID)
 	}
 	return writer.Flush()
 }

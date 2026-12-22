@@ -44,18 +44,18 @@ func TestMachineListShowsOnePageAndTheServersTotal(t *testing.T) {
 	}))
 	defer srv.Close()
 	code, out, errOut := runPolicyCLI(t, srv.URL, "machine", "list")
-	if code != 0 || strings.Count(out, "machine_") != defaultListLimit() || requested != 1 || !strings.Contains(errOut, "Showing 50 of 120 machines") {
-		t.Fatalf("code=%d rows=%d requests=%d err=%q", code, strings.Count(out, "machine_"), requested, errOut)
+	if code != 0 || strings.Count(out, "tag:prod") != defaultListLimit() || requested != 1 || !strings.Contains(errOut, "Showing 50 of 120 machines") {
+		t.Fatalf("code=%d rows=%d requests=%d err=%q", code, strings.Count(out, "tag:prod"), requested, errOut)
 	}
 	requested = 0
 	code, out, _ = runPolicyCLI(t, srv.URL, "machine", "list", "--all")
-	if code != 0 || strings.Count(out, "machine_") != pagingTestTotal || requested != 1 {
-		t.Fatalf("--all: code=%d rows=%d requests=%d", code, strings.Count(out, "machine_"), requested)
+	if code != 0 || strings.Count(out, "tag:prod") != pagingTestTotal || requested != 1 {
+		t.Fatalf("--all: code=%d rows=%d requests=%d", code, strings.Count(out, "tag:prod"), requested)
 	}
 	requested = 0
 	code, out, _ = runPolicyCLI(t, srv.URL, "machine", "list", "--tag", "prod", "--limit", "10")
-	if code != 0 || strings.Count(out, "machine_") != 10 || requested != 1 || tag != "prod" {
-		t.Fatalf("--tag: code=%d rows=%d requests=%d tag=%q", code, strings.Count(out, "machine_"), requested, tag)
+	if code != 0 || strings.Count(out, "tag:prod") != 10 || requested != 1 || tag != "prod" {
+		t.Fatalf("--tag: code=%d rows=%d requests=%d tag=%q", code, strings.Count(out, "tag:prod"), requested, tag)
 	}
 	if code, _, _ = runPolicyCLI(t, srv.URL, "machine", "list", "--limit", "500"); code == 0 {
 		t.Fatal("--limit above 200 accepted")
