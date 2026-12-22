@@ -327,7 +327,7 @@ PAPERBOAT_ENROLLMENT_CREDENTIAL=<token from pb machine add> pb daemon --foregrou
 ```
 
 The token is needed on the first start only. The machine keeps its enrollment under the service
-user's `$XDG_STATE_HOME` (default `~/.local/state`; `/var/lib/paperboat` in the supplied image), so a restart with the state volume attached needs no token and no machine
+user's `$XDG_STATE_HOME` (default `~/.local/state`; `/state` in the supplied image), so a restart with the state volume attached needs no token and no machine
 ID (`PAPERBOAT_MACHINE_ID` is optional and, when set, must match). The control server defaults
 to the build's, like a normal install (`PAPERBOAT_CONTROL_URL` overrides it, https only). Keep
 that state persistent and attached only to this container, and run

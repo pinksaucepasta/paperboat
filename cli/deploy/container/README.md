@@ -19,8 +19,8 @@ State lives under the service user's home: `$XDG_STATE_HOME` (default `~/.local/
 `paperboat/runtime` (enrollment and sign-in, shared with that user's `pb`) and `paperboat-container`
 (hostd's token, session owner descriptors, sockets). Keep it on a volume to keep the same machine
 when the container is re-created. The image built from this directory runs as the unprivileged
-`paperboat` user (uid `10001`, home `/workspace`) with `XDG_STATE_HOME=/var/lib/paperboat`, so its
-volumes are `/var/lib/paperboat` and `/workspace`. Never mount them from a less-trusted container,
+`paperboat` user (uid `10001`, home `/workspace`) with `XDG_STATE_HOME=/state`, so its
+volumes are `/state` and `/workspace`. Never mount them from a less-trusted container,
 and never copy the state volume between machines: it holds this machine's identity.
 
 The supervisor rejects unexpected ownership, symlinks and a malformed capability token.
@@ -29,7 +29,7 @@ The supervisor rejects unexpected ownership, symlinks and a malformed capability
 
 Run `pb` as the user the service runs as; terminals open as that user. In a stock container that is
 root, so `docker exec <container> pb send ...` (and `pb login`, `pb inbox`, `pb exec`) just work. With
-`--user N` (the supplied image: `paperboat`), use `docker exec -u N <container> pb ...`. Without
+`--user N`, and in the supplied image, `docker exec` without `-u` already is that user. Without
 systemd, `pb` starts that user's daemon as a detached process that outlives the `docker exec`.
 
 ## Containers without root

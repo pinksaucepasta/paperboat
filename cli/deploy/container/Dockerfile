@@ -30,7 +30,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 10001 paperboat \
   && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home --shell /bin/bash paperboat \
-  && install -d -o 10001 -g 10001 -m 0700 /workspace /var/lib/paperboat
+  && install -d -o 10001 -g 10001 -m 0700 /workspace /state
 
 COPY --from=build /out/pb /usr/local/bin/pb
 
@@ -38,7 +38,8 @@ COPY --from=build /out/pb /usr/local/bin/pb
 # PAPERBOAT_ENROLLMENT_CREDENTIAL, starts the session owner and runs hostd as the user it runs as. This image
 # runs as the unprivileged paperboat user, its state on the /var/lib/paperboat volume. tini only reaps orphaned processes.
 # PAPERBOAT_USER_MODE: every process in the image (docker exec pb login too) uses the same user-mode state layout.
-ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat PAPERBOAT_USER_MODE=1
+# Not /var/lib/paperboat: that is a root install's, and pb refuses one that root does not own.
+ENV HOME=/workspace XDG_STATE_HOME=/state PAPERBOAT_USER_MODE=1
 USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pb", "daemon", "--foreground"]
