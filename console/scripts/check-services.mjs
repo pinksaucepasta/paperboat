@@ -128,6 +128,15 @@ try {
   await page.waitForTimeout(7000)
   log(!reads.some((r) => /services|discovered/.test(r)), "an idle tab does not ask for services", reads.join(", "))
 
+  // A scan that finds nobody says what was tried and what to do, with no table headers above nothing.
+  await page.route("**/machines/m1/discovered", (route) =>
+    route.fulfill({ json: { data: { state: "done", warm: true, finished_at: new Date().toISOString(), items: [] } } }),
+  )
+  await button(page, "Scan again").click()
+  log(await seen(page.getByText(/^No hosts found\. .*use Publish a service/)), "an empty scan says what was tried and what to do")
+  log((await page.getByRole("columnheader", { name: "On its network" }).count()) === 0, "without table headers above nothing")
+  await page.unroute("**/machines/m1/discovered")
+
   // Search lands in the right place.
   const land = async (words, option, check, step) => {
     await page.keyboard.press("Control+k")
