@@ -3751,6 +3751,7 @@ lowercase
 ls
 lstat
 m_hermes
+m_nas
 m_pi
 m_studio
 m_win
