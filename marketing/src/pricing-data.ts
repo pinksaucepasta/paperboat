@@ -1,6 +1,6 @@
 /**
  * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
- * for personal use and differ only in bandwidth, which comes from `plans` in site.ts; Team adds people.
+ * for personal use and differ in limits, bandwidth (`plans` in site.ts) and who can open a public link; Team adds people.
  */
 import { auditRetention, flowLogRetention, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
 
@@ -36,6 +36,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "SSH, SCP, SFTP and rsync with managed keys", cells: [true, true, true] },
       { feature: "File sending and the Inbox", cells: [true, true, true] },
       { feature: "Private access to ports", cells: [true, true, true] },
+      { feature: "Hosts and subnets on a machine's LAN", cells: [true, true, true] },
+      { feature: "Exit nodes", cells: [true, true, true] },
       { feature: "ENV: end-to-end encrypted environment variables", cells: [true, true, true] },
       { feature: "Terminal and pb exec recordings, kept on the machine and replayed in the console or CLI", cells: [true, true, true] },
       { feature: "Config sync from a Git repository", cells: [true, true, true] },
@@ -45,6 +47,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
     title: "Public links",
     rows: [
       { feature: "Previews and tunnels over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", cells: [true, true, true] },
+      { feature: "Who can open a public link in a browser", cells: ["You and people you add", "Everyone", "Everyone"] },
+      { feature: "APIs and webhooks through a public link", cells: [true, true, true] },
       { feature: "Your own domains, with certificates", cells: [true, true, true] },
       { feature: "Request inspector and replay", cells: [true, true, true] },
       { feature: "Self-hosted relays and tunnel servers", cells: [true, true, true] },
@@ -55,8 +59,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
     rows: [
       { feature: "Share a live terminal or a preview link", cells: [true, true, true] },
       { feature: "Tags, policy file and API tokens", cells: [true, true, true] },
-      // Free has no audit log, only the activity page in the console.
-      { feature: "Audit log kept for", cells: [false, auditRetention[1], auditRetention[2]] },
+      { feature: "Audit log kept for", cells: [auditRetention[0], auditRetention[1], auditRetention[2]] },
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
@@ -82,11 +85,11 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `No. Free and Pro have the same features and differ in limits and bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Very few. Free and Pro have the same features and differ in limits and bandwidth. On Free, browser visitors of a public link sign in (you, and the people you add), and public TCP addresses need Pro. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",
-    a: "No. Sharing a live terminal or a preview link works on every plan. Team is for people who use each other's machines every day.",
+    a: "No. Sharing a live terminal or a preview link works on every plan. On Free, add the people who should open the link by email. Team is for people who use each other's machines every day.",
   },
   {
     q: "What counts as a browser terminal?",

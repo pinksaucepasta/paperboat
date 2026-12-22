@@ -1,0 +1,80 @@
+---
+/** Comparisons as short rows: the product's name (never its logo: most of their brand rules ask for permission), what you gain, one link. */
+import Icon from "./Icon.astro"
+import type { Product } from "../compare-data"
+interface Props {
+  products: Product[]
+}
+const { products } = Astro.props
+---
+
+<ul class="versus">
+  {
+    products.map((product) => (
+      <li>
+        <a href={`/compare/${product.slug}/`}>
+          <b>{product.label}</b>
+          <span class="line">{product.tagline}</span>
+          <Icon name="arrow-right" class="link-arrow" />
+        </a>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .versus {
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  li + li {
+    border-top: 0.5px solid var(--rule);
+  }
+
+  a {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr) auto;
+    gap: 2px var(--s5);
+    align-items: center;
+    padding: 13px var(--s5);
+    transition: background 0.15s;
+  }
+
+  a:hover {
+    background: #fbfbfa;
+  }
+
+  b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .line {
+    font-size: var(--text-ui);
+    line-height: 1.5;
+    color: var(--fog);
+  }
+
+  a :global(.link-arrow) {
+    color: #9a9ca3;
+  }
+
+  /* Phones: the line goes under the name, the arrow beside both. */
+  @media (max-width: 719px) {
+    a {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: 14px var(--s4);
+    }
+
+    .line {
+      grid-area: 2 / 1;
+    }
+
+    a :global(.link-arrow) {
+      grid-area: 1 / 2 / 3;
+    }
+  }
+</style>

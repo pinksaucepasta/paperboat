@@ -97,7 +97,7 @@ export const diy: Product = {
     { label: "Public link in one command", them: c.preview_url, us: "Yes, pb preview 3000" },
     { label: "Permanent addresses", them: c.tunnel_permanent, us: "Yes, names that stay" },
     { label: "Set up any number of machines in one command", them: c.setup_one_line, us: "Yes, recipes: access, secrets, config, tunnels" },
-    { label: "Audit log", them: c.audit_log, us: "Pro and Team; Free has an activity page" },
+    { label: "Audit log", them: c.audit_log, us: "On every plan, kept 30 days to a year" },
     { label: "How you pay", them: c.pricing_model, us: "By bandwidth through our servers; Team per seat" },
   ],
   gains: [
