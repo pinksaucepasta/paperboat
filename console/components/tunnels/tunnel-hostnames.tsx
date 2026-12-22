@@ -188,7 +188,7 @@ function HostnameRow({
           {/* A fixed grid, so the arrows and services line up down the list whatever the hostnames. */}
           <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
             <span className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className={cn("min-w-0 truncate-x font-mono text-code trim-cap", off && "text-muted-foreground")}>
+              <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
                 {host}
                 {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
               </span>
@@ -204,7 +204,7 @@ function HostnameRow({
               )}
             </span>
             <span className="hidden text-center text-muted-foreground trim-cap sm:block">→</span>
-            <span className="hidden min-w-0 truncate-x font-mono text-code text-muted-foreground trim-cap sm:block">
+            <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
               {originLabel(route.origin)}
             </span>
             <span className="flex items-center justify-end gap-3">
@@ -317,7 +317,12 @@ function HostnameDialog({
       ? { type: "one_label_wildcard", hostname: domain, wildcard_labels: 1 }
       : { type: "exact", hostname: domain }
   const problems = {
-    domain: own && origin?.scheme === "udp" ? "A UDP service uses the tunnel’s own address." : own && !/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain) ? "Enter a name, or * for every name." : undefined,
+    domain:
+      own && origin?.scheme === "udp"
+        ? "A UDP service uses the tunnel’s own address."
+        : own && !/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/.test(domain)
+          ? "Enter a name, or * for every name."
+          : undefined,
     service: service.trim() && !origin ? "Use a port, host:port, or a URL like https://localhost:8443." : undefined,
   }
   const ready = Boolean(origin) && !problems.domain
@@ -373,12 +378,8 @@ function HostnameDialog({
               onValueChange={(value) => value[0] && setOwn(value[0] === "own")}
               variant="segmented"
             >
-              <ToggleGroupItem value="managed">
-                Tunnel address
-              </ToggleGroupItem>
-              <ToggleGroupItem value="own">
-                Your domain
-              </ToggleGroupItem>
+              <ToggleGroupItem value="managed">Tunnel address</ToggleGroupItem>
+              <ToggleGroupItem value="own">Your domain</ToggleGroupItem>
             </ToggleGroup>
             {own ? (
               <>
@@ -437,7 +438,7 @@ function HostnameDialog({
               <LimitReached error={save.error} />
             ) : (
               <p className="text-sm text-destructive">
-                <ErrorMessage error={save.error} />
+                {needsConfirmation(save.error) ? save.error.message : <ErrorMessage error={save.error} />}
               </p>
             ))}
           <DialogFooter>
