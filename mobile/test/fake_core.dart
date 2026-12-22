@@ -125,8 +125,8 @@ UsageSummary usageFixture({bool usedUp = false, bool ownEdges = false}) {
         relay: 664 * _mb,
         edge: 819 * _mb,
       ),
-      hostedRelayBytes: 509 * _mb,
-      hostedEdgeBytes: 819 * _mb,
+      hostedRelayBytes: (usedUp ? 3100 : 509) * _mb,
+      hostedEdgeBytes: (usedUp ? 5200 : 819) * _mb,
       series: [
         for (final (i, d) in days.indexed)
           TrafficBucket(

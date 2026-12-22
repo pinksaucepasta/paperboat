@@ -9,8 +9,9 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../state/list_refresh.dart';
 import '../theme/space.dart';
+import '../widgets/async_content.dart';
+import '../widgets/row_skeletons.dart';
 import '../widgets/shown.dart';
-import '../widgets/skeleton.dart';
 import '../widgets/states.dart';
 import 'format.dart';
 import 'machine_actions.dart';
@@ -65,16 +66,6 @@ String _bucketText(DateTime start, bool hourly) {
   if (!hourly) return dayText(start);
   final h = start.toLocal().hour;
   return '${h % 12 == 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}';
-}
-
-/// The console's path colours (globals.css --path-*) and its warning, in sRGB.
-extension UsageColors on ColorScheme {
-  bool get _dark => brightness == Brightness.dark;
-  Color get pathDirect => Color(_dark ? 0xFF2E64EA : 0xFF0B3FD8);
-  Color get pathRelay => Color(_dark ? 0xFF6496F4 : 0xFF437BF3);
-  Color get pathEdge => Color(_dark ? 0xFFA0C2FC : 0xFF80ADFF);
-  Color get pathOther => onSurfaceVariant.withValues(alpha: 0.5);
-  Color get usedUp => Color(_dark ? 0xFFF7AC4D : 0xFFE48E26);
 }
 
 typedef _Path = ({String label, Color color, int bytes});
@@ -233,18 +224,12 @@ class _UsageScreenState extends State<UsageScreen> with Shown<UsageScreen> {
           Space.x3,
           Space.x1,
         ).add(Space.list(context, bottom: 0)),
-        children: data == null ? _skeleton() : _cards(data, failed),
+        children: data == null
+            ? const [DelayedSkeleton(child: UsageSkeleton())]
+            : _cards(data, failed),
       ),
     );
   }
-
-  List<Widget> _skeleton() => [
-    Semantics(label: 'Loading usage'),
-    for (final height in const [120.0, 140.0, 260.0]) ...[
-      Skeleton(height: height),
-      const SizedBox(height: Space.x2),
-    ],
-  ];
 
   List<Widget> _cards(UsageSummary data, String? failed) {
     final included = data.included;
@@ -314,18 +299,16 @@ class _StaleNote extends StatelessWidget {
   }
 }
 
-/// One card: its title, what stands beside it, and what it says.
+/// One card: its title and what it says.
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.children, this.trailing});
+  const _Section({required this.title, required this.children});
 
   final String title;
-  final String? trailing;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
     return Card.filled(
       margin: EdgeInsets.zero,
       color: theme.colorScheme.surfaceContainerLow,
@@ -335,25 +318,15 @@ class _Section extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.x4),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: Space.x3,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(color: muted),
-                    ),
+            _inset(
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  if (trailing != null)
-                    Text(
-                      trailing!,
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                ],
+                ),
               ),
             ),
             const SizedBox(height: Space.x1),
@@ -456,9 +429,6 @@ class _IncludedCard extends StatelessWidget {
     ];
     return _Section(
       title: 'Included traffic',
-      trailing: included.throttled || until == null
-          ? null
-          : 'Resets ${dayText(until)}',
       children: [
         _inset(
           included.throttled
@@ -469,20 +439,12 @@ class _IncludedCard extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 )
-              : Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.end,
-                  spacing: Space.x3,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        text: amountText(max(0, amount - included.usedBytes)),
-                        style: figure,
-                        children: [TextSpan(text: ' left', style: muted)],
-                      ),
-                    ),
-                    Text(used, style: muted),
-                  ],
+              : Text.rich(
+                  TextSpan(
+                    text: amountText(max(0, amount - included.usedBytes)),
+                    style: figure,
+                    children: [TextSpan(text: ' left', style: muted)],
+                  ),
                 ),
         ),
         const SizedBox(height: Space.x2),
@@ -497,10 +459,24 @@ class _IncludedCard extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: Space.x2),
-        if (included.throttled)
-          _inset(Text('$used used. Nothing is cut off.', style: muted)),
-        if (traffic != null) _inset(_Legend(split)),
+        const SizedBox(height: Space.x1),
+        _inset(
+          included.throttled
+              ? Text('$used used. Nothing is cut off.', style: muted)
+              : Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: Space.x3,
+                  children: [
+                    Text(used, style: muted),
+                    if (until != null)
+                      Text('Resets ${dayText(until)}', style: muted),
+                  ],
+                ),
+        ),
+        if (traffic != null) ...[
+          const SizedBox(height: Space.x1),
+          _inset(_Legend(split)),
+        ],
       ],
     );
   }
@@ -580,8 +556,16 @@ class _PathLabel extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Text(path.label, style: small),
-          if (spread) const Spacer() else const SizedBox(width: 6),
+          Flexible(
+            fit: spread ? FlexFit.tight : FlexFit.loose,
+            child: Text(
+              path.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small,
+            ),
+          ),
+          const SizedBox(width: Space.x1),
           amount,
         ],
       ),
