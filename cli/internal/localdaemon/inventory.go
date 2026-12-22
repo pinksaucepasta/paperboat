@@ -229,8 +229,9 @@ func (i *Inventory) Snapshot(ctx context.Context) (localapi.Snapshot, error) {
 
 // refresh is one pass that asks the server for reads; mu is held.
 func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error) {
+	teamsHeld := false
 	defer func() {
-		i.failed.Store(refreshErr != nil)
+		i.failed.Store(refreshErr != nil || teamsHeld)
 		if i.onRefresh != nil {
 			i.onRefresh(refreshErr)
 		}
@@ -282,6 +283,12 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 	var pending LocalAccessPendingError
 	if sourceErr == nil && i.reconcileMachines != nil && apply {
 		stage(func(stageCtx context.Context) { reconcileErr = i.reconcileMachines(stageCtx, machines, reads) })
+		// The own machines are current and a team's the last known: the daemon is ready, and the pass is repeated like
+		// a failed one.
+		teamsHeld = errors.As(reconcileErr, new(TeamMachinesHeldError))
+		if _, only := reconcileErr.(TeamMachinesHeldError); only {
+			reconcileErr = nil
+		}
 		// Native access is set up; one step (the browser certificate) is still being retried by the coordinator.
 		if errors.As(reconcileErr, &pending) {
 			reconcileErr = nil
@@ -786,6 +793,14 @@ type LocalAccessPendingError struct{ Step, Detail string }
 
 func (e LocalAccessPendingError) Error() string {
 	return "local access step " + e.Step + " is retrying"
+}
+
+// TeamMachinesHeldError reports a reconciliation that used the last known machines of the teams, because the server
+// failed to list them: everything known works, and the pass counts as failed, so it is repeated with the outage backoff.
+type TeamMachinesHeldError struct{}
+
+func (TeamMachinesHeldError) Error() string {
+	return "machines shared by teams are the last known ones"
 }
 
 // signedOutSnapshot is the state of a computer the server no longer accepts: no machines, and the way back in.
