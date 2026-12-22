@@ -270,9 +270,6 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 		return Session{}, err
 	}
 	expires := now.Add(pendingLifetime)
-	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0,locked_until=NULL WHERE id=$1`, account.ID); err != nil {
-		return Session{}, err
-	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at,mfa_pending) VALUES($1,$2,$3,$4,true)`, hash(token), account.ID, hash(csrf), expires); err != nil {
 		return Session{}, err
 	}
@@ -282,7 +279,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 		return Session{}, err
 	}
 	if enrolled {
+		// Wrong codes share this counter, so only the correct code clears it (Verify): a known password
+		// must not buy fresh guesses at the code.
 		mfa = MFAVerify
+	} else if _, err = tx.ExecContext(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0,locked_until=NULL WHERE id=$1`, account.ID); err != nil {
+		return Session{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return Session{}, err
