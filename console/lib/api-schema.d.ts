@@ -4,6 +4,130 @@
  */
 
 export interface paths {
+    "/v1/mcp-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your connected AI agents (hosted MCP)
+         * @description Active authorizations of the signed-in person, newest first.
+         */
+        get: operations["get_v1_mcp_clients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an AI agent
+         * @description Ends the authorization at once (next MCP call is refused) and revokes it at WorkOS.
+         */
+        delete: operations["delete_v1_mcp_client"];
+        options?: never;
+        head?: never;
+        /**
+         * Choose which toolsets a connected AI agent may change
+         * @description Browser session only (never a CLI or API token, so an agent cannot grant itself writes).
+         */
+        patch: operations["patch_v1_mcp_client"];
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an AI agent's call waiting for approval
+         * @description Browser session only.
+         */
+        get: operations["get_v1_mcp_approval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an AI agent's call
+         * @description Browser session only; a pending, unexpired approval of the signed-in person.
+         */
+        post: operations["post_v1_mcp_approval_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deny an AI agent's call
+         * @description Browser session only; a pending, unexpired approval of the signed-in person.
+         */
+        post: operations["post_v1_mcp_approval_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-tool-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record one local MCP tool call (pb mcp) in the activity log
+         * @description pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.
+         */
+        post: operations["post_v1_mcp_tool_call"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/recordings": {
         parameters: {
             query?: never;
@@ -10110,6 +10234,43 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An AI agent (MCP client) connected to the hosted MCP endpoint: one WorkOS authorization (consent). */
+        McpClient: {
+            /** @description The authorization (WorkOS consent id, sid). */
+            id: string;
+            /** @description The OAuth client id: a Client ID Metadata Document URL or a registered client id. */
+            client_id: string;
+            /** Format: date-time */
+            connected_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** @description Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only. */
+            write_toolsets: string[];
+            /** Format: date-time */
+            write_updated_at?: string | null;
+            /** @description The name the client gave (MCP clientInfo), when known. */
+            client_name?: string | null;
+        };
+        /** @description One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires. */
+        McpApproval: {
+            id: string;
+            mcp_client_id: string;
+            client_id: string;
+            /** @description The MCP tool name (shared catalog). */
+            tool: string;
+            /** @description The exact tool arguments the approval is for. */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** @enum {string} */
+            state: "pending" | "approved" | "denied" | "expired" | "used";
+        };
         /** @description Public half of one generation of the team recording key. */
         RecordingKey: {
             /** Format: int64 */
@@ -14371,7 +14532,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -16448,6 +16609,222 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_v1_mcp_clients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            clients: components["schemas"]["McpClient"][];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_mcp_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_mcp_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    write_toolsets: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_mcp_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_approval_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_approval_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_tool_call: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tool: string;
+                    client_name?: string;
+                    /** @enum {string} */
+                    outcome: "ok" | "error" | "denied" | "timeout";
+                    duration_ms: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_recordings: {
         parameters: {
             query?: {
@@ -34454,7 +34831,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -34493,7 +34870,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;

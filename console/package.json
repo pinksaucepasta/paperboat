@@ -13,6 +13,7 @@
     "lint": "eslint",
     "check:regions": "node scripts/check-regions.mjs",
     "check:edge-switch": "node scripts/check-edge-switch.mjs",
+    "check:agents": "node scripts/check-agents.mjs",
     "check": "bun run api:check && next typegen && tsc --noEmit && eslint && node scripts/check-server-imports.mjs && bun run terminal:wasm && bun run vault:wasm && bun test lib && next build",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
