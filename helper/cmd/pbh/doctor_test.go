@@ -67,7 +67,7 @@ func TestDoctorReportsAWrongOutgoingRangeAndAClosedHostFirewall(t *testing.T) {
 	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
 	}
-	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273"} {
+	for _, want := range []string{"outgoing port range is \"32768 60999\"", "iptables host firewall does not allow TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -126,6 +126,19 @@ func TestTestListenerEchoesTheNonceInsideThePublicRange(t *testing.T) {
 	got, _ := io.ReadAll(connection)
 	if string(got) != "the-nonce-0123456789" {
 		t.Fatalf("echo = %q", got)
+	}
+	// Over UDP only the nonce itself is answered, so the port is no use to reflect anything off.
+	packets, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer packets.Close()
+	_, _ = packets.Write([]byte("anything else"))
+	_, _ = packets.Write([]byte("the-nonce-0123456789"))
+	_ = packets.SetReadDeadline(time.Now().Add(5 * time.Second))
+	answer := make([]byte, 64)
+	if n, err := packets.Read(answer); err != nil || string(answer[:n]) != "the-nonce-0123456789" {
+		t.Fatalf("udp echo = %q, %v", answer[:n], err)
 	}
 }
 

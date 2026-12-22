@@ -170,7 +170,7 @@ func TestUDPLocalhostTriesBothLoopbackAddressesAndReportsRefusal(t *testing.T) {
 		channel.Send(client, []byte("x"))
 		select {
 		case <-replies:
-			if err := origins.Check(route.ID); err != nil {
+			if err := origins.Check(route.ID); !errors.Is(err, ErrUDPOverTCP) { // edgeSide has no datagrams
 				t.Fatalf("an answering service is reported as %v", err)
 			}
 		case <-time.After(50 * time.Millisecond):

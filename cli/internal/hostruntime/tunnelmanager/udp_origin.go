@@ -107,6 +107,9 @@ func (u *UDPOrigins) origin(route hoststate.TunnelConfigRoute) *udpOrigin {
 // ErrUDPRefused is what an origin check of a UDP route reports when nothing listens on its port.
 var ErrUDPRefused = errors.Join(ErrOriginUnavailable, syscall.ECONNREFUSED)
 
+// ErrUDPOverTCP is what an origin check reports of a UDP route that works, but over the machine's TCP connection.
+var ErrUDPOverTCP = errors.New("UDP packets travel over TCP")
+
 // Check reports what live traffic showed of a route's service. UDP has no connect to probe with, and a made-up packet could
 // upset the service.
 func (u *UDPOrigins) Check(routeID string) error {
@@ -115,6 +118,15 @@ func (u *UDPOrigins) Check(routeID string) error {
 	u.mu.Unlock()
 	if origin != nil && origin.refused.Load() {
 		return ErrUDPRefused
+	}
+	if origin != nil {
+		origin.mu.Lock()
+		defer origin.mu.Unlock()
+		for _, c := range origin.channels {
+			if !c.channel.Datagrams() {
+				return ErrUDPOverTCP
+			}
+		}
 	}
 	return nil
 }
