@@ -5,11 +5,10 @@ fast, obvious. These rules come from product review; follow them for every new s
 
 ## Words
 
-- The product object is a **machine** (as in the API and the Go code), never "device". The one exception is
-  the **Devices** list: it holds the machines and, after them, the phones and TVs signed in with the Paperboat
-  app. An app is not a machine: its row offers only the actions its capabilities allow. A row's main action
-  is a button beside its "…" menu, in the same place for every kind of device: "New terminal" on a machine, "Send
-  files" on a phone that receives files.
+- The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
+  Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
+  main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
+  files" on a phone that receives files. "Device" stays only for the sign-in device code and other products' own words.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field

@@ -26,7 +26,7 @@ install bundled manuals automatically. For source installs, use
 `make install` or `make install-man`; see the guide for custom manual paths.
 
 ```sh
-pb new                       # fresh terminal on this device in the current directory
+pb new                       # fresh terminal on this machine in the current directory
 pb <machine>             # fresh terminal on an enrolled machine
 pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
@@ -187,7 +187,7 @@ A machine without managed ENV runs commands normally. When ENV is assigned but c
 be applied to a launch, the command still runs and Paperboat says so once on stderr (in
 JSON mode as an entry in the event's `warnings` list with the same `code`):
 `environment_pending` ("delivery to this machine is pending") means the machine has not
-received its values yet; run `pb env unlock` on any of your devices.
+received its values yet; run `pb env unlock` on any of your machines.
 `environment_undeliverable` ("delivery to this machine failed") means delivery was
 attempted and failed; `pb env host show` shows the machine's delivery state. Values are
 applied only when a process launches, so `pb env host show` reports a delivery as applied

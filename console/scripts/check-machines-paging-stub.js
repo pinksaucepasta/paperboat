@@ -74,9 +74,7 @@
     await until(() => range()?.startsWith("51–"), 5000)
     button("Next")?.click()
     await until(() => range()?.startsWith("101–"), 5000)
-    // The last page also lists the account's signed-in phones, after the machines.
-    const phones = (await (await realFetch("/api/v1/apps?workspace=personal&limit=1")).json()).data.total
-    pass("Next twice reaches page 3", range() === "101–130 of 130" && rows() === 30 + phones && page() === "3", `${range()}, ${rows()} rows, ?page=${page()}`)
+    pass("Next twice reaches page 3", range() === "101–130 of 130" && rows() === 30 && page() === "3", `${range()}, ${rows()} rows, ?page=${page()}`)
     pass("Next is disabled on the last page", button("Next")?.disabled === true)
     button("Previous")?.click()
     await until(() => range()?.startsWith("51–"), 5000)
@@ -92,7 +90,7 @@
 
     const type = (text) => {
       // Looked up per use: the server's page replaces the static shell's box after a navigation.
-      const input = document.querySelector('#machines-table input[placeholder="Search devices"]')
+      const input = document.querySelector('#machines-table input[placeholder="Search machines"]')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text)
       input.dispatchEvent(new Event("input", { bubbles: true }))
     }

@@ -90,7 +90,7 @@ class ServiceImageContractTest(unittest.TestCase):
         block = source["run"].split("expected = {", 1)[1].split("}", 1)[0]
         required = set(re.findall(r"'([^']+)'|\"([^\"]+)\"", block))
         required = {single or double for single, double in required}
-        self.assertEqual(len(required), 14)
+        self.assertEqual(len(required), 15)
         self.assertEqual(required - names, set())
 
 

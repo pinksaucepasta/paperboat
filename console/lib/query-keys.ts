@@ -12,7 +12,6 @@ export const queryKeys = {
   machineList: (workspace: string, text: string, filters: object, page: number, source?: string) =>
     ["machines", workspace, "list", text, filters, page, ...(source ? [source] : [])] as const,
   /** One page of the Machines page's Apps tab: search text, page number. Under "machines", so a workspace change refetches it too. */
-  appList: (workspace: string, text: string) => ["machines", workspace, "apps", text] as const,
   usage: (workspace: string, period: string) => ["usage", period, workspace],
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],
@@ -36,8 +35,6 @@ export const queryKeys = {
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
-  /** A signed-in phone, by its app id. */
-  app: (id: string) => ["machines", "app", id] as const,
   /** One page of a workspace's services (or of one machine's); `["services"]` is the prefix of every list and host. */
   services: (workspace: string, machineId: string | undefined, q: string, page: number) =>
     ["services", workspace, "list", machineId ?? "all", q, page] as const,

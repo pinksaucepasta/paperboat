@@ -117,6 +117,13 @@ const machines = [
   machine("m3", "build-runner", "linux", true),
   machine("m4", "old-thinkpad", "windows", false),
 ]
+/** A phone signed in with the app: a machine of the same list. */
+const phone = machine("m5", "Pixel 9", "android", true, {
+  device_type: "phone",
+  device_type_detected: "phone",
+  assigned_ip: undefined,
+  phone: { model: "Google Pixel 9", os_version: "16", app_version: "0.9.0", signed_in_at: ago(9 * day), waiting_files: 0, waiting_bytes: 0, waiting_on: [] },
+})
 const alias = (id) => machines.find((m) => m.id === id).alias
 
 const preview = (id, label, over = {}) =>
@@ -193,16 +200,6 @@ const latencies = [
     })),
   ...regions.map(([region, name], i) => ({ region, name, role: "relay", self_hosted: false, rtt_ms: 21 + i * 60 })),
 ]
-const phone = {
-  id: "app_p1",
-  label: "Pixel 9",
-  platform: "android",
-  online: true,
-  capabilities: ["file_receive"],
-  waiting_files: 0,
-  app_version: "0.9.0",
-  last_seen_at: new Date().toISOString(),
-}
 const tunnel = (id, name, over = {}) =>
   named("Tunnel", {
     id: `tunnel_${id}`,
@@ -844,7 +841,7 @@ function answer(path, url, scenario, wrote) {
     (empty ? [] : many || big ? longer : rows).filter(
       (row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)),
     )
-  const own = empty ? [] : (big?.machines ?? machines)
+  const own = empty ? [] : scenario === "rows" ? [...machines, phone] : (big?.machines ?? machines)
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) =>
     row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
@@ -926,9 +923,9 @@ function answer(path, url, scenario, wrote) {
       }
     case "machines/overview":
       return {
-        machine_count: own.length,
+        machine_count: own.filter((row) => !row.phone).length,
         machine_limit: 100,
-        available_machines: own.filter((row) => row.online).length,
+        available_machines: own.filter((row) => row.online && !row.phone).length,
         bootstrap_command: "curl -fsSL https://get.example.test | sh",
       }
     case "machines/summary": {
@@ -939,12 +936,10 @@ function answer(path, url, scenario, wrote) {
         total,
         by_state: { online, offline: total - online, pending: 0 },
         by_platform: many
-          ? { linux: 3000, macos: 96, windows: 1000 }
-          : { linux: on("linux"), macos: on("darwin"), windows: on("windows") },
+          ? { linux: 3000, macos: 96, windows: 1000, android: 0 }
+          : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
       }
     }
-    case "apps":
-      return scenario === "rows" ? { total: 1, items: [phone] } : { total: 0, items: [] }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))

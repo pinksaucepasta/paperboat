@@ -219,7 +219,7 @@ function Network() {
         <div className="flex flex-col gap-2">
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Relay regions
-            <InfoTip label="About relay regions">Used when your devices can’t reach this machine directly.</InfoTip>
+            <InfoTip label="About relay regions">Used when your machines can’t reach this machine directly.</InfoTip>
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
 import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { isPhone } from "@/lib/phones"
 import { reachLabel } from "@/lib/machine-reach"
 import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
@@ -16,6 +17,7 @@ import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
 import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
+import { PhonePage } from "@/components/phone-page"
 import { PageTabs } from "@/components/page-tabs"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
@@ -98,6 +100,16 @@ export function MachineShell({ machineId, children }: { machineId: string; child
         ) : (
           <LoadError what="this machine" error={error} retry={() => refetch()} className="py-24" />
         )}
+      </>
+    )
+  }
+
+  // A phone hosts nothing, so whatever tab the address names it has one page.
+  if (isPhone(machine)) {
+    return (
+      <>
+        {header}
+        <PhonePage phone={machine} />
       </>
     )
   }

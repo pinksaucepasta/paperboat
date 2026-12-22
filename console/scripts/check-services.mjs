@@ -218,7 +218,7 @@ try {
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
-  // Devices, Recipe machines and Services in one row, and the search and the tab's action in one line below.
+  // Machines, From recipes and Services in one row, and the search and the tab's action in one line below.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
   const bar = await phone.getByRole("tablist").evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
   log(bar.hidden <= 0, "the tabs fit a phone", JSON.stringify(bar))

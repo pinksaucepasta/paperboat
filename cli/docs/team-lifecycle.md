@@ -25,7 +25,7 @@ again. Paperboat membership controls the team default and its adoption. Access g
 directly by a Git provider remains external and is not revoked or represented as revoked by
 Paperboat.
 
-Removing a device revokes that device and stops all future ENV delivery to it, including already-connected sessions. It does not require ENV key rotation or change the personal or Team key epoch. The removed device may keep the old key and any ENV it already downloaded. Rotating ENV keys is an optional Owner/Admin action for lost or compromised devices. Member removal and ENV grant revocation behave the same way: they never withhold ENV from anyone else and never block team writes.
+Removing a machine revokes that machine and stops all future ENV delivery to it, including already-connected sessions. It does not require ENV key rotation or change the personal or Team key epoch. The removed machine may keep the old key and any ENV it already downloaded. Rotating ENV keys is an optional Owner/Admin action for lost or compromised devices. Member removal and ENV grant revocation behave the same way: they never withhold ENV from anyone else and never block team writes.
 
 Team ENV status appears in `pb team get` and the dashboard:
 

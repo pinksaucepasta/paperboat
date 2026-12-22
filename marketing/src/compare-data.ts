@@ -157,7 +157,7 @@ export const sections: Section[] = [
     title: "Encryption",
     sentence: "Who could read your traffic on the way.",
     rows: [
-      { id: "encryption_native", label: "Between your own devices" },
+      { id: "encryption_native", label: "Between your own machines" },
       { id: "encryption_public", label: "Public links" },
     ],
   },

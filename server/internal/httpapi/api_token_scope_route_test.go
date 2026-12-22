@@ -38,7 +38,7 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/tunnels/t1/routes", true},
 		{"GET", "/v1/services", true},
 		{"GET", "/v1/machine-services", true},
-		{"GET", "/v1/apps", true},
+		{"POST", "/v1/apps/a1/file-transfer-descriptor", false}, // a scope cannot name a phone
 		{"GET", "/v1/teams/acme/recordings", true},
 		{"GET", "/v1/teams", false},
 		{"GET", "/v1/teams/acme", false},

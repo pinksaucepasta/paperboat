@@ -296,7 +296,7 @@ func scopedTokenRead(path string) bool {
 	case "machines":
 		// What its managers decide about it, whom they decided it with and what stands near it on its network: no scope names these.
 		return len(parts) < 3 || !slices.Contains([]string{"config-assignment", "config-rule", "maintenance-approvals", "private-access-policy", "discovered"}, parts[2])
-	case "machine-services", "previews", "tunnels", "services", "apps", "endpoints", "schemas", "environment":
+	case "machine-services", "previews", "tunnels", "services", "endpoints", "schemas", "environment":
 		return true
 	case "terminal-sessions": // the rest is the console's
 		return len(parts) == 1 || len(parts) == 3 && (parts[2] == "sharing" || parts[2] == "transfer-destination")
@@ -311,7 +311,7 @@ func scopedTokenRead(path string) bool {
 // scopedPathKind is what each id in the path of a route a scoped token may call names (ScopeSees; workspace: the token's
 // own). An endpoint is a machine, or the session itself.
 var scopedPathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal", "preview_id": "preview",
-	"tunnel_id": "tunnel", "service_id": "service", "app_id": "app", "team_id": "workspace", "ws": "workspace"}
+	"tunnel_id": "tunnel", "service_id": "service", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.

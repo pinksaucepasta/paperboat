@@ -989,6 +989,8 @@ func friendlyAPIError(err error) string {
 		return "the secure tunnel is not available yet; retry in a moment"
 	case "machine_not_ready":
 		return "the machine is not ready yet; retry in a moment"
+	case api.PhoneRefused: // the server's sentence names the phone
+		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_unreachable": // a preview create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":

@@ -1332,6 +1332,28 @@ export interface paths {
         patch: operations["patch_v1_previews_preview_id"];
         trace?: never;
     };
+    "/v1/previews/{preview_id}/make-permanent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a preview permanent
+         * @description Turns the preview into a tunnel on the same machine that keeps its address, access mode, allowed people, IP rules, custom domains and team shares; only the time limit goes. People using the link are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared the preview can do it. The preview is then in no list, and a read of it names its tunnel_id.
+         */
+        post: operations["post_v1_previews_preview_id_make_permanent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/previews/{preview_id}/lease/renew": {
         parameters: {
             query?: never;
@@ -2689,7 +2711,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List machines */
+        /**
+         * List machines
+         * @description Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only.
+         */
         get: operations["get_v1_user_machines"];
         put?: never;
         post?: never;
@@ -2896,15 +2921,24 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read machine */
+        /**
+         * Read machine
+         * @description A computer, or a phone of the account.
+         */
         get: operations["get_v1_user_machines_machine_id"];
         put?: never;
         post?: never;
-        /** Delete machine */
+        /**
+         * Delete machine
+         * @description Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that.
+         */
         delete: operations["delete_v1_user_machines_machine_id"];
         options?: never;
         head?: never;
-        /** Rename machine or set its device type */
+        /**
+         * Rename machine or set its device type
+         * @description A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed.
+         */
         patch: operations["patch_v1_user_machines_machine_id"];
         trace?: never;
     };
@@ -3198,26 +3232,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/apps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the account's signed-in Paperboat apps as devices
-         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.
-         */
-        get: operations["list_apps"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/apps/{app_id}/file-transfer-descriptor": {
         parameters: {
             query?: never;
@@ -3287,8 +3301,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Report what the calling app runs on
-         * @description The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.
+         * Report what the calling phone runs on
+         * @description The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.
          */
         put: operations["set_app_device"];
         post?: never;
@@ -3719,7 +3733,7 @@ export interface paths {
         };
         /** Retrieve an active endpoint certificate */
         get: operations["get_v1_endpoint_certificate"];
-        /** Register an account-root-signed endpoint certificate */
+        /** Register an endpoint certificate */
         put: operations["put_v1_endpoint_certificate"];
         post?: never;
         /** Revoke an endpoint certificate */
@@ -7923,7 +7937,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser inspector ticket
-         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to a preview's machine for one of the caller's own live inspector credentials (preview only). The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
+         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a preview or tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
          */
         post: operations["inspector_browser_ticket_issue"];
         delete?: never;
@@ -7961,7 +7975,7 @@ export interface paths {
         };
         /**
          * Search everything the reader can open in a workspace
-         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         * @description One search across machines (phones too), running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
          */
         get: operations["get_v1_search"];
         put?: never;
@@ -10010,30 +10024,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/apps/{app_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read one signed-in Paperboat app
-         * @description One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.
-         */
-        get: operations["get_app"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Rename a signed-in Paperboat app
-         * @description Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.
-         */
-        patch: operations["rename_app"];
-        trace?: never;
-    };
     "/v1/runtime-lan-requests": {
         parameters: {
             query?: never;
@@ -11440,6 +11430,8 @@ export interface components {
              * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
              */
             upgrade_url?: string;
+            /** @description The tunnel this preview was made permanent as. The preview is then in no list. */
+            tunnel_id?: string;
         } & (unknown & unknown);
         PreviewLeasePage: {
             items: components["schemas"]["PreviewLease"][];
@@ -11683,6 +11675,8 @@ export interface components {
             /** @constant */
             scope: "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
             cli_client_session_id: string;
+            /** @description A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls. */
+            machine_id?: string;
             /** @description One-shot machine enrollment minted when an enrolling device login is approved; present only for that device. */
             enrollment?: {
                 bootstrap_token: string;
@@ -14529,6 +14523,20 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
+            /** @description Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account. */
+            phone?: {
+                model?: string;
+                os_version?: string;
+                app_version?: string;
+                /** Format: date-time */
+                signed_in_at: string;
+                /** @description Files held for it on the account's machines until Paperboat is opened on it. */
+                waiting_files: number;
+                /** Format: int64 */
+                waiting_bytes: number;
+                /** @description Those machines' names. */
+                waiting_on: string[];
+            };
             /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
             reach?: {
                 /** @description The ports the caller may reach, such as 22,8000-8100; empty for none. */
@@ -16419,33 +16427,6 @@ export interface components {
             next_cursor?: string;
             retention_days: number;
             dropped: number;
-        };
-        PaperboatApp: {
-            /** @description The app's signed-in session id. */
-            id: string;
-            /** @description The name its person gave it. */
-            label: string;
-            /** @description The app's operating system as it signed in ("android"); empty when unknown. */
-            platform: string;
-            /** @description Seen in the last three minutes: Paperboat is open on it. */
-            online: boolean;
-            /** Format: date-time */
-            last_seen_at: string | null;
-            capabilities: "file_receive"[];
-            /** Format: date-time */
-            signed_in_at: string;
-            /** @description Files held on the account's machines until this app collects them. */
-            waiting_files: number;
-            /** Format: int64 */
-            waiting_bytes: number;
-            /** @description The device's model as the app reported it ("Google Pixel 6a"); absent until it has. */
-            model?: string;
-            /** @description The version of platform ("16"); absent until the app reported it. */
-            os_version?: string;
-            /** @description The Paperboat app's version; absent until the app reported it. */
-            app_version?: string;
-            /** @description Names of the machines that hold them; each must be online for the app to collect. */
-            waiting_on: string[];
         };
         /** @description A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host) or a LAN range (subnet). */
         Service: {
@@ -19331,6 +19312,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewLeaseResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    post_v1_previews_preview_id_make_permanent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The tunnel name. The first label of the address when absent. */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The tunnel, once it is serving (idempotent replay). */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            /** @description The tunnel exists; the operation ends when it serves. */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
                 };
             };
             400: components["responses"]["Error"];
@@ -22634,9 +22662,9 @@ export interface operations {
                 state?: "online" | "offline" | "pending";
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
-                /** @description Keyset position from next_cursor: the page after it in alias order. Not with offset. */
+                /** @description Keyset position from next_cursor: the page after it, in the list's order. Not with offset. */
                 cursor?: string;
-                platform?: "linux" | "macos" | "windows";
+                platform?: "linux" | "macos" | "windows" | "android";
                 /** @description A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it. */
                 tag?: string;
                 /** @description recipe lists only machines paired from a recipe, direct only the others; omitted lists both. */
@@ -22842,6 +22870,7 @@ export interface operations {
                                 linux: number;
                                 macos: number;
                                 windows: number;
+                                android: number;
                             } & {
                                 [key: string]: number;
                             };
@@ -23050,6 +23079,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description A computer's name is its hostname: lower-case letters, digits and hyphens, at most 63 (^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$). */
                     alias?: string;
                     /**
                      * @description The device type override; an empty string returns the machine to Automatic (the detected type).
@@ -23648,45 +23678,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             503: components["responses"]["Error"];
-        };
-    };
-    list_apps: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-                limit?: number;
-                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case. */
-                q?: string;
-                /** @description Keyset position from next_cursor: the page after it. */
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of Paperboat apps. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description Every app matching q, not only this page. */
-                            total: number;
-                            /** @description Present when more apps follow this page. */
-                            next_cursor?: string;
-                            items: components["schemas"]["PaperboatApp"][];
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
         };
     };
     create_app_send_descriptor: {
@@ -35698,7 +35689,7 @@ export interface operations {
                         data: {
                             groups: {
                                 /** @enum {string} */
-                                type: "machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                type: "machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
                                 items: {
                                     id: string;
                                     name: string;
@@ -35718,7 +35709,7 @@ export interface operations {
                                 more: boolean;
                             }[];
                             /** @description Types that could not be searched this time. */
-                            failed: ("machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                            failed: ("machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
                         };
                     };
                 };
@@ -40852,71 +40843,6 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-        };
-    };
-    get_app: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                app_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The app. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["PaperboatApp"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    rename_app: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                app_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    label: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The renamed app. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["PaperboatApp"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
         };
     };
     get_v1_runtime_lan_requests: {

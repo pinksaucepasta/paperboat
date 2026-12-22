@@ -346,15 +346,15 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 
 // inboxSourceAllowed is where a sender may send from ($1 the source endpoint, $3 the sender): their own personal
 // machine, a machine of a team they are an active member of (the same rule as every descriptor's source check), or
-// their own signed-in app, whose endpoint id is its cli session (an app hosts nothing, so it is never a machine).
+// their own signed-in phone.
 const inboxSourceAllowed = `(EXISTS(SELECT 1 FROM user_machines source WHERE source.id=$1
  AND source.revoked_at IS NULL AND source.deleted_at IS NULL AND (source.owner_team_id IS NULL AND source.user_id=$3
  OR EXISTS(SELECT 1 FROM team_members tm JOIN teams t ON t.team_id=tm.team_id
   WHERE tm.team_id=source.owner_team_id AND tm.account_id=$3 AND tm.active AND t.deleted_at IS NULL AND NOT t.suspended)))
  OR ` + appSource + `)`
 
-// appSource is the sender's own active app session as the source endpoint ($1 the source, $3 the sender).
-const appSource = `EXISTS(SELECT 1 FROM cli_client_sessions app WHERE app.id=$1 AND app.user_id=$3
+// appSource is the sender's own signed-in phone as the source ($1 the source, $3 the sender).
+const appSource = `EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=$1 AND p.user_id=$3
  AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL)`
 
 // route is where a send goes: one of the sender's own machines (live, no request), or a teammate's machine,
@@ -599,7 +599,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			JOIN user_machines destination ON destination.id=r.destination_machine_id AND destination.user_id=r.recipient_account AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL
 			WHERE r.request_id=$1 AND r.recipient_account=$2
 			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-			 OR EXISTS(SELECT 1 FROM cli_client_sessions app WHERE app.id=r.source_machine_id AND app.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
+			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
 			AND destination.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR destination.observed_capabilities @> ARRAY['file_receive'])
 			AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files'))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr

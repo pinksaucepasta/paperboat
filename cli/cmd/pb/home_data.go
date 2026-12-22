@@ -441,6 +441,8 @@ func platformLabel(platform string) string {
 		return "Linux"
 	case "windows":
 		return "Windows"
+	case "android":
+		return "Android"
 	}
 	return platform
 }

@@ -506,6 +506,10 @@ type UserMachine struct {
 	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
 	// use on it. The details they do not see are empty then (withoutDetails).
 	Reach *MachineReach `json:"reach,omitempty"`
+	// Phone is set on a phone, and only there.
+	Phone *Phone `json:"phone,omitempty"`
+	// sortKey is the machine list's sort key of this row (Position).
+	sortKey string
 }
 
 // MachineReach is what a viewer who does not see a machine's details may use on it.
@@ -522,7 +526,7 @@ func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
-	out.Tags, out.Reach = []string{}, &reach
+	out.Tags, out.Reach, out.sortKey = []string{}, &reach, m.sortKey
 	return out
 }
 

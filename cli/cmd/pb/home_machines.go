@@ -416,7 +416,7 @@ func machineListState(machine api.UserMachine) string {
 		return "online"
 	}
 	state := machine.State
-	if machine.Availability.DesiredMode == "allow_sleep" && state != "revoked" && state != "deleted" {
+	if machine.Availability.DesiredMode == "allow_sleep" && machine.Phone == nil && state != "revoked" && state != "deleted" {
 		return "offline (allowed to sleep)"
 	}
 	return state

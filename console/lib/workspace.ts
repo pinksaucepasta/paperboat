@@ -56,7 +56,7 @@ export function useWorkspaceSwitch(onSwitch: () => void) {
 
 /** Pages about one thing of a workspace, and the list each goes back to. */
 const things: [RegExp, string][] = [
-  [/^\/(machines|apps)\/./, "/"],
+  [/^\/machines\/./, "/"],
   [/^\/previews\/./, "/previews"],
   [/^\/tunnels\/./, "/tunnels"],
   [/^\/recordings\/./, "/terminals?view=recordings"],

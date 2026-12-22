@@ -50,7 +50,7 @@ const readers = [
     "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext sits in your team's own S3-compatible bucket. Our server never reads it.",
   ],
   ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
-  ["ENV values", "Yes", "Your devices and the machines you send them to. Our servers store ciphertext only."],
+  ["ENV values", "Yes", "The machine you set them on and the machines you send them to. Our servers store ciphertext only."],
   [
     "Public previews, tunnels and custom domains",
     "No",
@@ -82,8 +82,8 @@ const crypto = [
   ],
   [
     "ENV values",
-    "AES-256-GCM on your device. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
-    "Your vault keys live on your devices. Each machine gets values encrypted to its own X25519 key.",
+    "AES-256-GCM on your machine. Vault keys wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id (t=3, 64 MiB, p=4).",
+    "Your vault keys live on your machines. Each machine gets values encrypted to its own X25519 key.",
   ],
   [
     "Recordings (terminals and exec)",
@@ -121,7 +121,7 @@ const unseen = [
   "Terminal input and output",
   "The commands and arguments you run with pb exec, in a form we can read",
   "SSH traffic",
-  "Traffic to private ports between your devices",
+  "Traffic to private ports between your machines",
   "ENV values, your vault password and your recovery code",
   "Any machine's private key",
   "Recording contents",
@@ -196,11 +196,11 @@ const faq = [
   },
   {
     q: "Can Paperboat read my ENV values?",
-    a: "We don't, and we hold no key to them. Values are encrypted on your device with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot reset your password. We do see the variable names and who may receive them.",
+    a: "We don't, and we hold no key to them. Values are encrypted on your machine with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot reset your password. We do see the variable names and who may receive them.",
   },
   {
     q: "Can Paperboat read my previews?",
-    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own devices is end to end. You can also run your own edge.",
+    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own edge.",
   },
   {
     q: "What if your servers are hacked?",
@@ -347,7 +347,7 @@ const faq = [
         <h2 class="h2" id="env-title">ENV values</h2>
         <div class="prose">
           <p>
-            <a href="/features/env/">ENV</a> values are encrypted on your device with AES-256-GCM before they are uploaded. Vault keys are
+            <a href="/features/env/">ENV</a> values are encrypted on your machine with AES-256-GCM before they are uploaded. Vault keys are
             wrapped with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM). Password unlocking uses argon2id with t=3, 64 MiB and p=4.
           </p>
           <p>
@@ -495,7 +495,7 @@ const faq = [
         <div class="prose">
           <ul>
             <li>
-              <strong>Your devices.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
+              <strong>Your machines.</strong> Traffic is decrypted on your machines, so keep them patched and their OS credential store
               protected. If one is lost, remove it and rotate what it knew.
             </li>
             <li>

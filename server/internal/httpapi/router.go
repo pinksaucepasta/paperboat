@@ -741,7 +741,7 @@ func NewRouter(opts Options) http.Handler {
 					mux.HandleFunc("POST /v1/runtime-machine-services/authorize", runtimeMachineServiceAuthorize(opts.RuntimeIdentity, opts.NativePrivateAccess))
 				}
 			}
-			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines))))
+			mux.Handle("PATCH /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineRename(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("GET /v1/machines/{machine_id}/update-status", userMachineAuth("machines:read", userMachineUpdateStatus(opts.Machines)))
 			if opts.MachineLatency != nil {
 				mux.Handle("GET /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:read", machineLatencyList(opts.Machines, opts.MachineLatency)))
@@ -804,7 +804,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("DELETE /v1/machines/{machine_id}/terminal-sessions/{session_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineTerminalSessionsDelete(opts.Machines))))
 			mux.HandleFunc("POST /v1/machines/pairings/installation", userMachineInstallationConsume(opts.Machines))
 			mux.Handle("POST /v1/machines/{machine_id}/disconnect", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDisconnect(opts.Machines))))
-			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines))))
+			mux.Handle("DELETE /v1/machines/{machine_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineDelete(opts.Machines, opts.DeviceAuth))))
 			mux.Handle("POST /v1/machines/{machine_id}/replace", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineReplace(opts.Machines))))
 			if opts.DeviceAuth != nil {
 				mux.Handle("GET /v1/machines", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machinesList(opts.Machines)))))
@@ -863,6 +863,9 @@ func NewRouter(opts Options) http.Handler {
 		}
 		mux.HandleFunc("/", notFound)
 		handler, routes = matchedRoute(mux), mux
+	}
+	if opts.Machines != nil {
+		handler = withPhoneNames(opts.Machines.PhoneName, handler)
 	}
 	handler = clientUpdatePolicyGuard(opts.ClientUpdatePolicy, time.Now, handler)
 	tokenFailures := ratelimit.New(opts.Config.RateLimits.TokenFailuresPerMinute, opts.Config.RateLimits.TokenFailuresBurst, opts.Config.RateLimits.MaxClients)

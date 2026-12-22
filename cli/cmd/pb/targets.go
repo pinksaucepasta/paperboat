@@ -186,8 +186,11 @@ func resolveTerminalTargetOrDefault(ctx context.Context, commandContext *command
 		}
 	}
 	machine, err := resolveUserMachineIn(machines, bareMachineName(ctx, client, requested))
-	if err != nil {
+	if machine, err = phoneIfNotFound(ctx, client, requested, machine, err); err != nil {
 		return environmentTarget{}, err
+	}
+	if machine.Phone != nil {
+		return environmentTarget{}, api.PhoneRefusal(machine)
 	}
 	if err := terminalHostError(machine); err != nil {
 		return environmentTarget{}, err
@@ -261,7 +264,18 @@ func resolveEnvironmentTargetWithMachine(ctx context.Context, client *api.Client
 	return environmentTarget{kind: environmentUserMachine, id: machine.ID, name: machine.Alias}, machine, nil
 }
 
+// resolveUserMachine finds the computer a person named. A phone's name is refused in plain words.
 func resolveUserMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
+	machine, err := resolveMachineOrPhone(ctx, client, requested)
+	if err == nil && machine.Phone != nil {
+		return api.UserMachine{}, api.PhoneRefusal(machine)
+	}
+	return machine, err
+}
+
+// resolveMachineOrPhone is resolveUserMachine for a command a phone takes too. A computer goes before a phone of the
+// same name, so a phone's name never takes a command away from a computer.
+func resolveMachineOrPhone(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
 	requested = bareMachineName(ctx, client, requested)
 	// The server filters by a case-insensitive substring of name and ID, so a machine named or
 	// identified exactly by requested is always in this page; the account is not listed in full
@@ -272,9 +286,24 @@ func resolveUserMachine(ctx context.Context, client *api.Client, requested strin
 	}
 	machine, err := resolveUserMachineIn(machines, requested)
 	if err != nil {
-		return resolveInOtherWorkspaces(ctx, client, requested, err)
+		machine, err = resolveInOtherWorkspaces(ctx, client, requested, err)
 	}
-	return machine, nil
+	return phoneIfNotFound(ctx, client, requested, machine, err)
+}
+
+// phoneIfNotFound answers with the account's phone of that name or id when no computer has it.
+func phoneIfNotFound(ctx context.Context, client *api.Client, requested string, machine api.UserMachine, err error) (api.UserMachine, error) {
+	if !errors.Is(err, resolver.ErrMachineNotFound) {
+		return machine, err
+	}
+	phone, phoneErr := client.FindPhone(ctx, requested)
+	if api.IsPhoneRefusal(phoneErr) {
+		return api.UserMachine{}, phoneErr // two phones have the name
+	}
+	if phone == nil {
+		return api.UserMachine{}, err
+	}
+	return *phone, nil
 }
 
 // bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name

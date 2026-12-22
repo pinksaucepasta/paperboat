@@ -155,7 +155,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb mcp](pb_mcp.md) | Let AI agents use Paperboat on this computer |
 | [pb mcp install](pb_mcp_install.md) | Connect AI agents to Paperboat |
 | [pb mcp uninstall](pb_mcp_uninstall.md) | Take Paperboat out of AI agents |
-| [pb new](pb_new.md) | Open a fresh terminal on this device in the current directory |
+| [pb new](pb_new.md) | Open a fresh terminal on this machine in the current directory |
 | [pb pair](pb_pair.md) | Pair this machine from a recipe token or a one-shot enrollment token |
 | [pb ping](pb_ping.md) | Measure authenticated connectivity to a machine |
 | [pb policy](pb_policy.md) | Read, test and change the workspace access policy |

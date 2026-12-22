@@ -120,7 +120,7 @@ func transferBytes(bytes int64) string {
 // PublicTCPNeedsPro, PublicUDPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
 // names Pro, the self-hosted edge that lifts the limit, and the private way.
 const (
-	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
 	PublicUDPNeedsPro     = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )

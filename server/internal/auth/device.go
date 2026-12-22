@@ -63,6 +63,8 @@ type TokenSet struct {
 	// Enrollment is the one-shot machine enrollment an approved device login mints; nil for
 	// refreshes and for devices that are already machines.
 	Enrollment *DeviceEnrollment
+	// MachineID is a phone's own machine id; empty for a computer, which gets one when it enrolls.
+	MachineID string
 }
 
 // DeviceEnrollment is returned only to the device that owns the approved grant.
@@ -198,6 +200,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 	}
 	in.Workspace, in.EnrolledMachineID = strings.TrimSpace(in.Workspace), strings.TrimSpace(in.EnrolledMachineID)
 	if len(in.Workspace) > 64 || len(in.EnrolledMachineID) > 128 || in.Enroll && in.EnrolledMachineID != "" || !in.Enroll && in.Workspace != "" ||
+		in.DeviceType == "app" && in.Installation == "" || // its machine id belongs to the installation
 		in.DeviceType == "app" && (in.Enroll || in.EnrolledMachineID != "") || // an app hosts nothing, so it never becomes a machine
 		in.Installation != "" && !validInstallation(in.Installation) {
 		return DeviceAuthorization{}, &DeviceError{Code: "validation_failed"}
@@ -361,6 +364,12 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		if err := s.replaceInstallationSessionsTx(ctx, tx, grant.UserID, grant.InstallationHash, sessionID); err != nil {
 			return err
 		}
+		phoneID := ""
+		if grant.DeviceType == "app" {
+			if phoneID, err = signInPhoneTx(ctx, tx, grant.UserID, grant.InstallationHash.String, sessionID, grant.ClientLabel, grant.Os, now); err != nil {
+				return err
+			}
+		}
 		// A login on a paired machine is that machine's login: removing or revoking the machine ends it. A stale or
 		// foreign machine id leaves it an account login, as on an unpaired computer.
 		if grant.EnrolledMachineID.Valid {
@@ -385,7 +394,7 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "auth.device.completed", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "auth.device.completed:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID, "cli_client_session_id": sessionID, "latency_ms": completionLatency}}); err != nil {
 			return err
 		}
-		out = TokenSet{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(s.cfg.AccessTokenLifetime / time.Second), Scope: grant.Scopes, CLIClientSessionID: sessionID, Enrollment: enrollment}
+		out = TokenSet{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(s.cfg.AccessTokenLifetime / time.Second), Scope: grant.Scopes, CLIClientSessionID: sessionID, Enrollment: enrollment, MachineID: phoneID}
 		encoded, err := json.Marshal(out)
 		if err != nil {
 			return err
@@ -676,6 +685,12 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 	if _, err := tx.Exec(ctx, `DELETE FROM client_refresh_redemptions WHERE cli_client_session_id=$1`, sid); err != nil {
 		return err
 	}
+	if reason == "user_revoked" || reason == "user_revoked_others" {
+		// Removed, not signed out: what waits for the phone goes with it.
+		if _, err := tx.Exec(ctx, `DELETE FROM phone_deliveries WHERE phone_id IN (SELECT id FROM phones WHERE session_id=$1)`, sid); err != nil {
+			return err
+		}
+	}
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
@@ -732,6 +747,18 @@ func (s *DeviceService) replaceInstallationSessionsTx(ctx context.Context, tx *d
 		}
 	}
 	return nil
+}
+
+// signInPhoneTx gives the installation's phone its new sign-in and returns the phone's machine id: the one this account
+// already has for the installation, else a new one. A name given to it later stays, unless the person typed another one
+// at this sign-in than at the last.
+func signInPhoneTx(ctx context.Context, tx *db.Tx, userID, installationHash, sessionID, label, os string, now time.Time) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,
+  name=CASE WHEN EXISTS(SELECT 1 FROM cli_client_sessions last WHERE last.id=phones.session_id AND last.client_label<>excluded.name) THEN excluded.name ELSE phones.name END
+ RETURNING id`, newID("machine"), userID, installationHash, sessionID, label, os, now).Scan(&id)
+	return id, err
 }
 
 // validInstallation: 16 to 64 characters of [A-Za-z0-9_-], as clients mint it (random, base64url).
