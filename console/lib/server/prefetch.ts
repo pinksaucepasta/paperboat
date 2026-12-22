@@ -117,6 +117,8 @@ export type PageRead = {
   infinite?: boolean
   /** Shapes the response as the browser query's queryFn does, when that's more than one field. */
   select?: (data: Record<string, unknown>) => unknown
+  /** Lists the browser query reads with it, by the field each fills (a team's members). A list longer than one page is left to the browser. */
+  lists?: Record<string, string>
 }
 
 /** The session data, plus a page's own reads (see `WithSession`), for every console page. */
@@ -125,10 +127,15 @@ export async function prefetchSession(
 ): Promise<{ state: DehydratedState; workspace: string; viewer?: Viewer; ended: boolean }> {
   const { workspace, get, viewer, state: auth } = await request()
   const list = reads?.(workspace) ?? []
-  const [data, ...results] = await Promise.all([
-    session(),
-    ...list.map((read) => get<Record<string, unknown>>(read.path)),
-  ])
+  const whole = async ({ path, lists = {} }: PageRead) => {
+    const [result, ...pages] = await Promise.all([
+      get<Record<string, unknown>>(path),
+      ...Object.values(lists).map((each) => get<{ items: unknown[]; next_cursor?: string }>(each)),
+    ])
+    if (!result || pages.some((page) => !page || page.next_cursor)) return
+    return { ...result, ...Object.fromEntries(Object.keys(lists).map((field, index) => [field, pages[index]!.items])) }
+  }
+  const [data, ...results] = await Promise.all([session(), ...list.map(whole)])
   const queryClient = new QueryClient()
   seed(queryClient, workspace, data)
   list.forEach((read, index) => {

@@ -232,7 +232,7 @@ export const configRepositoriesPageSize = 20
 /** Your connected repositories; listed in a team workspace, each says whether it is that team's default. */
 export const configRepositoriesQuery = (page: number, workspace = "personal") =>
   queryOptions({
-    queryKey: ["config-sync", "repositories", page, workspace] as const,
+    queryKey: queryKeys.configRepositories(page, workspace),
     queryFn: ({ signal }) =>
       api<Data<"/v1/config-repositories">>(
         `config-repositories?${new URLSearchParams({

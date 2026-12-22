@@ -12,7 +12,9 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 
 /** Keys the user changed in this shell; null outside one. */
 const InShell = createContext<Set<string> | null>(null)
-const held = new Map<string, unknown>()
+const held = new Map<string, { value: unknown }>()
+/** How long the page may take to draw a part that takes something over (a row of a list it reads again). */
+const grace = 3000
 
 type Caret = { selector: string; start: number | null; end: number | null; el: HTMLElement }
 /** The text field the user last focused in a shell, with its caret: the swap removes that element and focus with it. */
@@ -63,7 +65,7 @@ function restoreCaret() {
   requestAnimationFrame(look)
 }
 
-/** Wraps the static shell: when the server page replaces it, what it held is dropped (the page has read it by then). */
+/** Wraps the static shell: what it held and the server page has not taken over soon after replacing it is dropped. */
 export function ShellScope({ children }: { children: React.ReactNode }) {
   const [keys] = useState(() => new Set<string>())
   // Layout-effect cleanup runs in the commit that swaps the shell for the page, after the page's first render.
@@ -72,8 +74,10 @@ export function ShellScope({ children }: { children: React.ReactNode }) {
     events.forEach((name) => document.addEventListener(name, noteCaret))
     return () => {
       events.forEach((name) => document.removeEventListener(name, noteCaret))
-      for (const key of keys) held.delete(key)
+      const left = [...keys].map((key) => [key, held.get(key)] as const)
       keys.clear()
+      // A later shell may hold the same key anew: drop only this shell's.
+      setTimeout(() => left.forEach(([key, entry]) => held.get(key) === entry && held.delete(key)), grace)
       restoreCaret()
     }
   }, [keys])
@@ -91,14 +95,15 @@ export function useShellState<T>(key: string, initial?: T | (() => T)): [T, (nex
   // A shell inside a shell (the machine layout's, then the page's) adopts too, and holds the value on for the next swap.
   const adopt = held.has(key)
   const [value, setValue] = useState<T>(() =>
-    adopt ? (held.get(key) as T) : typeof initial === "function" ? (initial as () => T)() : (initial as T),
+    adopt ? (held.get(key)!.value as T) : typeof initial === "function" ? (initial as () => T)() : (initial as T),
   )
   const touched = useRef(adopt)
   useLayoutEffect(() => {
-    if (shell && touched.current) {
-      held.set(key, value)
+    if (!touched.current) return
+    if (shell) {
+      held.set(key, { value })
       shell.add(key)
-    }
+    } else held.delete(key) // taken over: a part drawn again later starts fresh
   }, [shell, key, value])
   const set = useCallback((next: SetStateAction<T>) => {
     touched.current = true

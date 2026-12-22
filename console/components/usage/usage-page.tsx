@@ -120,7 +120,7 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
       {loadState(usage) === "failed" ? (
         <LoadError what="usage" error={usage.error} retry={() => usage.refetch()} />
       ) : !data ? (
-        <UsageSkeleton perMachine={!scope} rows={lastRows ?? 5} />
+        <UsageSkeleton perMachine={!scope} rows={lastRows ?? 3} />
       ) : (
         <Loaded usage={data} period={period} perMachine={!scope} />
       )}
@@ -338,16 +338,25 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
                   {path.label}
                 </dt>
                 <dd>
-                  <Skeleton className="my-1 h-3.5 w-14" />
+                  <Skeleton className="my-1 h-3 w-18" />
                 </dd>
               </div>
             ))}
           </dl>
         </div>
         <div className="flex flex-col gap-2">
-          <div className="text-xs">&nbsp;</div>
+          <div className="flex h-4 items-center justify-between">
+            <Skeleton className="h-2.5 w-10" />
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Skeleton className="h-2.5 w-12" /> at the busiest
+            </span>
+          </div>
           <div className={cn(chartBox, "border-b border-foreground/10")} />
-          <div className="text-xs">&nbsp;</div>
+          <div className="flex h-4 items-center justify-between">
+            {[0, 1, 2].map((tick) => (
+              <Skeleton key={tick} className="h-2.5 w-10" />
+            ))}
+          </div>
         </div>
       </div>
       <div className="flex flex-col gap-3">
