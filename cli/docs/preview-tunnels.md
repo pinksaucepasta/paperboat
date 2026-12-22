@@ -400,6 +400,13 @@ private hostname, path, header, payload, or local address.
 For recovery procedures, see
 [`runbooks-preview-tunnels.md`](runbooks-preview-tunnels.md).
 
+### Inspecting requests
+
+`pb preview inspect`, `pb tunnel inspect` and the console's Requests page show the requests the machine captured, as
+sent, cookies and tokens included. **Whoever may inspect and replay can act as the captured visitor on your service**:
+give that right only to people you trust with your visitors' sessions. Captures stay in the machine's memory for at
+most 24 hours, and capture is off until you turn it on.
+
 ### On-demand private/team ports
 
 Approve a port once, then use its reserved URL while the policy is valid:

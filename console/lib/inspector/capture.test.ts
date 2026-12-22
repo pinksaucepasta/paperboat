@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { captureMatcher, curlOf, headerEdits, headerLines, publicUrl, visitorOf } from "./capture"
+import { captureMatcher, headerEdits, headerLines, publicUrl, visitorOf } from "./capture"
 import type { Capture } from "./feed"
 
 const record = (over: Partial<Capture> = {}): Capture => ({
@@ -33,24 +33,6 @@ const record = (over: Partial<Capture> = {}): Capture => ({
 test("the address and visitor are the public ones", () => {
   expect(publicUrl(record())).toBe("https://app.example.test/hooks?a=1")
   expect(visitorOf(record())).toBe("203.0.113.9")
-})
-
-test("curl sends the same request and escapes quotes", () => {
-  expect(curlOf(record())).toEqual({
-    command: `curl \\
-  -X 'POST' \\
-  'https://app.example.test/hooks?a=1' \\
-  -H 'Content-Type: application/json' \\
-  -H 'X-Sign: it'\\''s' \\
-  --data-raw '{"event":"it'\\''s paid"}'`,
-  })
-})
-
-test("curl is refused when the body isn't there in full", () => {
-  expect(curlOf(record({ request_body_state: "truncated" }))).toHaveProperty("refused")
-  expect(curlOf(record({ request_body: "", request_body_state: "dropped" }))).toHaveProperty("refused")
-  expect(curlOf(record({ request_body: "AAE=", request_body_encoding: "base64" }))).toHaveProperty("refused")
-  expect(curlOf(record({ method: "GET", request_body: "", request_bytes: 0 }))).toHaveProperty("command")
 })
 
 test("search looks in the address, headers and bodies, literally", () => {

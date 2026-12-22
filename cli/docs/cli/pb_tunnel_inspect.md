@@ -6,13 +6,13 @@ Show daemon-local HTTP captures
 
 Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
 route with --route when the tunnel has several. --id shows one capture with its headers and
-bodies, and --curl prints it as a curl command; page with --cursor and --limit (1-100, default
+bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
 20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.
 
 JSON output is supported with --json.
 
@@ -48,6 +48,7 @@ pb tunnel inspect <tunnel> [flags]
       --purge                     purge retained captures for this resource
       --raw                       retain exact raw requests for replay with --enable
       --route string              inspect one route ID (required when the tunnel has several routes)
+      --shell string              write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
 ```
 
 ### Options inherited from parent commands

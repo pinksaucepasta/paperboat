@@ -33,8 +33,8 @@ func TestCaptureTextShowsHeadersAndBodiesWithoutTerminalControls(t *testing.T) {
 }
 
 func TestCaptureCurl(t *testing.T) {
-	got, err := captureCurl(detailCapture())
-	want := `curl \
+	got, err := captureCurl(detailCapture(), "bash")
+	want := `curl -g \
   -X 'POST' \
   'https://app.example.test/hooks?a=1' \
   -H 'Content-Type: application/json' \
@@ -45,12 +45,12 @@ func TestCaptureCurl(t *testing.T) {
 	}
 	cut := detailCapture()
 	cut.RequestBodyState = "truncated"
-	if _, err := captureCurl(cut); err == nil {
+	if _, err := captureCurl(cut, "bash"); err == nil {
 		t.Fatal("a truncated body became a curl command")
 	}
 	missing := detailCapture()
 	missing.RequestBody = ""
-	if _, err := captureCurl(missing); err == nil {
+	if _, err := captureCurl(missing, "bash"); err == nil {
 		t.Fatal("a body that was not kept became an empty one")
 	}
 }

@@ -121,13 +121,13 @@ happened; for the current state use pb tunnel status.`,
 	"pb tunnel inspect": {
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
 route with --route when the tunnel has several. --id shows one capture with its headers and
-bodies, and --curl prints it as a curl command; page with --cursor and --limit (1-100, default
+bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
 20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.`,
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.`,
 		Example: `
   pb tunnel inspect web --limit 10
   pb tunnel inspect web --min-size 1MB
@@ -361,14 +361,14 @@ previews and durable tunnels are not affected. The command prints the stopped pr
   pb preview delete preview_abc123`},
 	"pb preview inspect": {
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a preview. --id
-shows one capture with its headers and bodies, and --curl prints it as a curl command; page with
+shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
 --cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
 bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.`,
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.`,
 		Example: `
   pb preview inspect preview_abc123 --limit 10
   pb preview inspect preview_abc123 --min-size 1MB

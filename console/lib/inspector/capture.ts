@@ -47,24 +47,6 @@ export function fixedHeader(name: string) {
   )
 }
 
-const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-
-/** The request as a curl command through the public address, or why there is none. */
-export function curlOf(record: Capture): { command: string } | { refused: string } {
-  if (record.request_body_encoding === "base64")
-    return { refused: "A binary body can’t be written as a curl command. Use Replay." }
-  if (record.request_body_state === "truncated" || (!record.request_body && record.request_bytes > 0))
-    return { refused: "The request body wasn’t kept in full, so curl would send something else." }
-  const parts = ["curl"]
-  if (record.method !== "GET" || record.request_body) parts.push(`-X ${quote(record.method)}`)
-  parts.push(quote(publicUrl(record)))
-  for (const [name, values] of Object.entries(record.request_headers ?? {}).sort(([a], [b]) => a.localeCompare(b)))
-    if (!fixedHeader(name) && name.toLowerCase() !== "accept-encoding")
-      for (const value of values) parts.push(`-H ${quote(`${name}: ${value}`)}`)
-  if (record.request_body) parts.push(`--data-raw ${quote(record.request_body)}`)
-  return { command: parts.join(" \\\n  ") }
-}
-
 /** Matches text anywhere in a capture: address, visitor, headers and bodies. */
 export function captureMatcher(text: string): (record: Capture) => boolean {
   if (!text) return () => true
