@@ -26,7 +26,7 @@ const faq = [
   },
   {
     q: "What does the audit log record?",
-    a: `Who did what to which machine or setting, whether it was allowed, and from where. Never terminal contents, file contents or secrets. It is kept ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team. Free has an activity page in the console instead.`,
+    a: `Who did what to which machine or setting, whether it was allowed, and from where. Never terminal contents, file contents or secrets. It is kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team.`,
   },
   {
     q: "How is a team billed?",
@@ -46,7 +46,7 @@ const commands: [string, string][] = [
   ["pb policy explain --dst machine:db --action terminal", "See who can open a terminal on a machine"],
   ["pb team invite acme maya@acme.com --generation 7", "Invite someone to the team"],
   ["pb team role acme maya auditor --generation 8", "Change their role"],
-  ["pb team activity acme --since 1h", "Read the last hour of the activity log"],
+  ["pb team activity acme --since 1h", "Read the last hour of the audit log"],
 ]
 
 const permissions: [string, boolean][] = [
@@ -131,7 +131,7 @@ const permissions: [string, boolean][] = [
     </Fragment>
   </Row>
 
-  <Row id="audit-title" title="Every action in the log" points={["Who did what to which machine, and whether it was allowed", "Never terminal contents, file contents or secrets", `Kept ${auditRetention[1]} on Pro and ${auditRetention[2]} on Team`]}>
+  <Row id="audit-title" title="Every action in the log" points={["Who did what to which machine, and whether it was allowed", "Never terminal contents, file contents or secrets", `Kept ${auditRetention[0]} on Free, ${auditRetention[1]} on Pro, ${auditRetention[2]} on Team`]}>
     <p>Someone opened a terminal, sent a file or changed a rule. It's in the log. Export it, or stream it to your own storage.</p>
     <Fragment slot="stage">
       <div class="solo">

@@ -69,6 +69,14 @@ export const socials: { label: string; path: string; href?: string }[] = [
 const latest = await fetch(`${sourceUrl}/releases/latest`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
 const releaseTag = latest.headers.get("location")?.match(/\/releases\/tag\/([^/?#]+)$/)?.[1]
 if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release (HTTP ${latest.status})`)
+
+/** The Android app: mobile.yml builds app-release.apk, and the release carries it under that name. Undefined while the Latest release has none. */
+const apkUrl = `${sourceUrl}/releases/download/${releaseTag}/app-release.apk`
+const apk = await fetch(apkUrl, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) })
+if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed with HTTP ${apk.status}`)
+if (apk.status === 404) console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
+export const androidUrl: string | undefined = apk.status === 302 ? apkUrl : undefined
+
 type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
@@ -138,10 +146,8 @@ export const speeds = {
 /** Extra bandwidth (PLAN 1.3): bought in 100 GB units for a paid workspace, used after the plan's own allowance. */
 export const topUp = { size: "100 GB", price: "$5" }
 
-/** Audit log retention per plan. Free has no audit log, only the console's activity page (user decision 2026-12-02). */
-export const auditRetention = ["–", "90 days", "365 days"] as const
-/** How long the server keeps a Free workspace's events, shown as its activity page (server config business.audit_retention_free). The privacy policy states it. */
-export const freeActivityRetention = "30 days"
+/** How long each plan keeps its audit log (server config business.audit_retention_*). The privacy policy states it too. */
+export const auditRetention = ["30 days", "90 days", "365 days"] as const
 /** Network flow log retention per plan (who connected to which machine, when). Paid plans only (user decision 2026-12-09). */
 export const flowLogRetention = ["–", "30 days", "90 days"] as const
 

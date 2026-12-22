@@ -1,4 +1,4 @@
-import { consoleUrl, sourceUrl, statusUrl } from "./site"
+import { consoleUrl, sourceUrl } from "./site"
 import { compares } from "./compare-data"
 import { useCases } from "./features"
 import { legalPages } from "./legal-data"
@@ -11,6 +11,7 @@ export const compareLinks: NavLink[] = compares.map((item) => ({ href: `/compare
 
 /** The header's plain links, after the Features menu. */
 export const topLinks: NavLink[] = [
+  { href: "/apps/", label: "Apps" },
   { href: "/compare/", label: "Compare" },
   { href: "/pricing/", label: "Pricing" },
   { href: "/security/", label: "Security" },
@@ -26,6 +27,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
     title: "Product",
     links: [
       { href: "/features/", label: "Features" },
+      { href: "/apps/", label: "Apps" },
       { href: "/pricing/", label: "Pricing" },
       { href: "/security/", label: "Security" },
       { href: "/docs/", label: "Docs" },
@@ -54,7 +56,6 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
   {
     title: "Resources",
     links: [
-      ...(statusUrl ? [{ href: "/status/", label: "Status" }] : []),
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },
     ],
