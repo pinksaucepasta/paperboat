@@ -25,10 +25,10 @@ const (
 	PeerStreamSchemaV1   = "paperboat.peer-stream-request/v1"
 	FileTransferSchemaV1 = "paperboat.file-transfer-request/v1"
 	maxMachines          = 10_000
-	// maxMachineStatusBytes bounds one machine's entry in a snapshot (about 500-700 B measured
-	// audit A1); maxSnapshotBytes is sized from it so a snapshot of maxMachines machines fits. The
+	// maxMachineStatusBytes bounds one machine's entry in a snapshot (about 700-900 B, more with several SSH host
+	// keys); maxSnapshotBytes is sized from it so a snapshot of maxMachines machines fits. The
 	// general 1 MiB request bound broke pb status, watch and warm resolution near 1,500 machines.
-	maxMachineStatusBytes = 1 << 10
+	maxMachineStatusBytes = 2 << 10
 	maxSnapshotBytes      = maxMachines*maxMachineStatusBytes + 64<<10
 	maxUnixSocketPath     = 100
 )
@@ -343,9 +343,18 @@ type MachineStatus struct {
 	OwnerAccount string `json:"owner_account,omitempty"`
 	OwnerTeamID  string `json:"owner_team_id,omitempty"`
 	// Tags are the machine's tags in the account's policy (tag:<name>), for pb status.
-	Tags           []string   `json:"tags,omitempty"`
-	Platform       string     `json:"platform,omitempty"`
-	Eligible       bool       `json:"eligible"`
+	Tags     []string `json:"tags,omitempty"`
+	Platform string   `json:"platform,omitempty"`
+	Eligible bool     `json:"eligible"`
+	// State to EnvironmentInjection are what the machine lists and Home show and offer beside the rest of this entry.
+	// They decide no access. Permissions is null when the server names none, which is not "nothing allowed".
+	State                string   `json:"state,omitempty"`
+	Permissions          []string `json:"permissions"`
+	CanManage            bool     `json:"can_manage,omitempty"`
+	AvailabilityMode     string   `json:"availability_mode,omitempty"`
+	TerminalReadiness    string   `json:"terminal_readiness,omitempty"`
+	EnvironmentInjection bool     `json:"environment_injection,omitempty"`
+
 	RuntimeState   string     `json:"runtime_state"`
 	Generation     uint64     `json:"generation"`
 	LastObservedAt *time.Time `json:"last_observed_at,omitempty"`

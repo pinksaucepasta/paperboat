@@ -77,7 +77,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 	}
 	probeCtx, cancel := context.WithTimeout(command.Context(), 20*time.Second)
 	defer cancel()
-	connection, reader, done, err := dialSSHServer(probeCtx, actionContext(command, args), client, machine, target)
+	connection, reader, done, err := dialSSHServer(probeCtx, actionContext(command, args), client.Workspace(), machine, target)
 	if err != nil {
 		return err
 	}
