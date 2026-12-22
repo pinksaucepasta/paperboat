@@ -502,6 +502,10 @@ func TestContainerStartReadyRefusesAStartThatCannotWork(t *testing.T) {
 	if err := containerStartReady(func(string) string { return "pbe_token" }); err != nil {
 		t.Fatalf("not enrolled, with a token: %v", err)
 	}
+	follows := func(name string) string { return map[string]string{PairingFollowsEnv: "1"}[name] }
+	if err := containerStartReady(follows); err != nil {
+		t.Fatalf("started by the pb that pairs next: %v", err)
+	}
 }
 
 // paperboatd runs with its unit's UMask 0077; the children that run the user's programs go back to the login umask,

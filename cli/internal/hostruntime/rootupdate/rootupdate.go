@@ -70,7 +70,7 @@ const (
 )
 
 var (
-	ErrUnsupported = errors.New("unavailable: the service does not run as root")
+	ErrUnsupported = errors.New("this container's pb belongs to its image, and Paperboat runs here without root, so it cannot replace it: build the image with the new version and start the container again")
 	ErrNoSource    = errors.New("unavailable: this build has no official release source")
 	ErrInProgress  = errors.New("an update is already in progress")
 	// ErrSettingsBusy: a settings save waited settingsWait for an automatic install's swap to finish.
@@ -295,7 +295,7 @@ func supported() error {
 	if err := windowsbuild.RefuseUnsupportedWindows(); err != nil {
 		return err
 	}
-	if usermode.Enabled() {
+	if usermode.Enabled() && !ownBinary() {
 		return ErrUnsupported
 	}
 	if _, err := buildinfo.ReleaseRepository(); err != nil {

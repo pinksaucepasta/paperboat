@@ -20,7 +20,8 @@ func rootUninstall(command *cobra.Command) error {
 // machineguardPurge is machineguard.Purge; tests replace it.
 var machineguardPurge = machineguard.Purge
 
-// purgeMachineGuard is machineguard.Purge. A user-mode paperboatd (a container run with --user) never ran a guard.
+// purgeMachineGuard is machineguard.Purge. A user-mode guard (a container run with --user)
+// changed nothing outside its own state directory, which the uninstall removes.
 func purgeMachineGuard(ctx context.Context) error {
 	if usermode.Enabled() {
 		return nil

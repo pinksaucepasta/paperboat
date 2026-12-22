@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -214,5 +217,33 @@ func TestCleanUserHomeRemovesTheManagedSSHLocks(t *testing.T) {
 	}
 	if _, err := os.Lstat(lock); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the managed SSH lock is still there: %v", err)
+	}
+}
+
+// A container without root has no service binary and may have no account for its user id: the login user's uninstall
+// steps run with the pb that uninstalls, in the recorded home. "missing" and "gone" failed the whole uninstall.
+func TestLoginUserStepsWithoutRootUseThisPb(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("user mode is for a caller without root")
+	}
+	t.Setenv(usermode.Env, "1")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	old := execCommand
+	t.Cleanup(func() { execCommand = old })
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		ran = append(ran, name+" "+strings.Join(args, " "))
+		return exec.CommandContext(ctx, "true")
+	}
+	record := statedir.Install{LoginUser: "4711", UID: os.Geteuid(), GID: os.Getegid(), Home: t.TempDir()}
+	host := unixHost{binary: filepath.Join(t.TempDir(), "paperboatd")}.withLoginUserSteps()
+	if err := errors.Join(host.stopSessions(t.Context(), record), host.cleanHome(t.Context(), record)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{self + " daemon __sessions --stop", self + " daemon __userdir home-cleanup"}; !slices.Equal(ran, want) {
+		t.Fatalf("ran %q, want %q", ran, want)
 	}
 }

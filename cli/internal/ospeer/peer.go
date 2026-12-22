@@ -5,10 +5,12 @@ package ospeer
 import (
 	"errors"
 	"net"
+	"os"
 	"os/user"
 	"strconv"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/tailscale/peercred"
 )
 
@@ -38,6 +40,9 @@ func Get(connection net.Conn) (Identity, error) {
 		return Identity{}, ErrUnverified
 	}
 	account, err := user.LookupId(uidText)
+	if err != nil && uid == os.Geteuid() {
+		account, err = usermode.CurrentAccount() // this process's own uid, which a container need not list
+	}
 	if err != nil {
 		return Identity{}, errors.Join(ErrUnverified, err)
 	}

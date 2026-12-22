@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -51,7 +52,7 @@ func runDetachedDaemonStart(command *cobra.Command, progress io.Writer) error {
 func StartContainerSupervisor(ctx context.Context, configPath string) error {
 	logPath := daemonStartLogPath(os.TempDir(), os.Geteuid())
 	return startContainerSupervisor(ctx, func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
-		func() error { return spawnForegroundDaemon(configPath, logPath) }, logPath)
+		func() error { return spawnForegroundDaemon(configPath, logPath, hostruntimecmd.PairingFollowsEnv+"=1") }, logPath)
 }
 
 // containerSupervisorWait bounds the wait for the admin socket; the poll interval is a variable for tests.
@@ -151,7 +152,7 @@ func isForegroundDaemonCmdline(data []byte) bool {
 	return daemon && foreground
 }
 
-func spawnForegroundDaemon(configPath, logPath string) error {
+func spawnForegroundDaemon(configPath, logPath string, environment ...string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -167,6 +168,7 @@ func spawnForegroundDaemon(configPath, logPath string) error {
 	defer logFile.Close()
 	command := exec.Command(self, args...)
 	command.Args[0] = "pb" // the name `pb daemon start` and `pb uninstall` look for
+	command.Env = append(os.Environ(), environment...)
 	command.Stdout, command.Stderr = logFile, logFile
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := command.Start(); err != nil {

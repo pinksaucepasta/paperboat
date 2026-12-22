@@ -11,7 +11,8 @@ from e2e.suites.golden import common, daemon_start, g13_ssh, lifecycle, sshsetup
 
 SIZE = 1 << 20
 USER = 'pbuser'
-RUN_UID = 4711  # `docker run --user`
+RUN_UID = 4711  # `docker run --user`: no account in the image has it
+BARE = f'{RUN_UID}:{RUN_UID}'
 FOREIGN_UID = 4242  # nobody in either container: what the sabotage gives the inbox to
 ROOT_RUNTIME = '/var/lib/paperboat/user/runtime'  # statedir.RuntimeDir() in the system layout root's foreground
 # supervisor runs: the machine registration and runtime identity live here (cli/internal/hostruntime/statedir)
@@ -57,13 +58,19 @@ def not_run(t, part, why):
                  'same bytes in the inbox both times, served both times by the same host child process of root\'s own '
                  'foreground daemon; '
                  'root\'s pb inbox path works and the inbox belongs to root',
-                 '--user container: pb inbox path and pb send work as the container\'s user'],
+                 '--user container: pb inbox path and pb send work as the container\'s user',
+                 '--user container, its user id without an account: a page on another machine opens at its 127.100 address, '
+                 'and at its https name in a command Paperboat runs there; another user id in the container is refused and '
+                 'pb doctor names it; pb exec from the other machine answers as that user id; pb doctor says why pb ssh '
+                 'cannot reach it'],
         timeout=3000, needs=['account', 'devices:4'],  # long enough for every part to run when several fail
         breaks={'state-lost': 'the daemon state in /var/lib/paperboat/user/runtime is gone after the restart',
                 'service-send-altered': 'stock container: the file root sent is changed in the receiving inbox',
                 'send-daemon-killed': 'stock container: the daemon that served the first send is killed before the second',
                 'ssh-daemon-stopped': 'stock container: the daemon is stopped when pb ssh first connects',
                 'root-inbox-foreign': 'stock container: a third user owns the inbox when root asks for its path',
+                'userrun-origin-stopped': '--user container: the page on the other machine is stopped before it is opened',
+                'userrun-caller-own': '--user container: the user id to be refused is the one Paperboat runs as',
                 'userrun-inbox-foreign': '--user container: a third user owns the inbox its own user asks about'})
 def run(t):
     account = t.account()
@@ -440,16 +447,20 @@ def non_root(t, account, peer, box):
 
 
 def non_root_foreground(t, account, peer, box):
-    """The other non-root way in: a fresh container started with `docker run --user`, whose user runs
-    `pb daemon --foreground` (docker exec here, as the root part starts its daemon)."""
+    """The other non-root way in: a fresh container started with `docker run --user`, whose user id
+    has no account, as in Kubernetes, and runs `pb daemon --foreground` (docker exec here, as the root part starts its daemon)."""
     with t.setup('name the third container'):
         box.hostname = t.unique('g07fg')
         box.run_uid = RUN_UID
 
     with checked(t, 'non-root: pb daemon --foreground as an ordinary user brings a fresh machine Online') as online:
-        install_as_user(t, box)
+        if devices.published():
+            done = devices.published_install(t, box, config.install_url(), user=BARE)
+        else:
+            done = box.install_build_as_uid(build.manifest(), BARE)
+        t.equal(done.code, 0, f'install as a user id without an account ({done.output[-1500:]})')
         before = {m.get('id') for m in account.machines()}
-        box.launch_user_foreground(USER, t.secret(account.enrollment_token()))
+        box.launch_user_foreground(BARE, t.secret(account.enrollment_token()))
 
         def serving():
             code = box.foreground_exit()
@@ -461,5 +472,57 @@ def non_root_foreground(t, account, peer, box):
         lifecycle.host_up(t, box)
     if not online.passed:
         return not_run(t, 'userrun_cli', 'the CLI as the container user: no daemon online')
-    inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=USER)
-    send_step(t, peer, box, '--user container', 'as the container user', USER)
+    inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=BARE)
+    send_step(t, peer, box, '--user container', 'as the container user', BARE)
+    local_access(t, peer, box)
+
+
+def local_access(t, peer, box):
+    """What a container without root has no firewall rules for: other machines' addresses and names, for its own user id
+    alone."""
+    body = t.unique('page')
+    with t.setup('serve a page on the other machine'):
+        port = peer.serve_http(body)
+    if t.broken('userrun-origin-stopped'):
+        peer.stop_http(port)
+
+    def address():
+        found = re.search(r'127\.100\.\d+\.\d+', box.pb('resolve', peer.name, timeout=60).output)
+        assert found, 'pb resolve names no 127.100 address'
+        return found[0]
+
+    with box.as_user(BARE):
+        with t.step('--user container: the other machine\'s page opens at its 127.100 address', independent=True):
+            def opens():
+                got = box.sh(f'curl -sS -m 10 http://{address()}:{port}/', timeout=60)
+                assert got.stdout.strip() == body, f'exit {got.code}: {got.output[-400:]}'
+                return True
+            t.wait_until(opens, 90, 'the page at the 127.100 address', interval=3)
+
+        with t.step('--user container: the page opens at its https name in a command Paperboat runs', independent=True):
+            def named():
+                domain = re.search(r'\*\.([a-z0-9.-]+) works', box.pb('trust', timeout=60).output)
+                assert domain, 'pb trust does not say that https works in what Paperboat starts'
+                url = f'https://{port}.{peer.name}.{domain[1]}/'
+                got = box.pb('exec', box.name, '--', 'curl', '-sS', '-m', '10', url, timeout=90)
+                assert got.stdout.strip() == body, f'exit {got.code}: {got.output[-400:]}'
+                return True
+            t.wait_until(named, 90, 'the page at the https name', interval=3)
+
+        with t.step('--user container: another user id is refused, and pb doctor names it', independent=True):
+            stranger = BARE if t.broken('userrun-caller-own') else f'{FOREIGN_UID}:{FOREIGN_UID}'
+            got = box.sh(f'curl -sS -m 10 http://{address()}:{port}/', timeout=60, user=stranger)
+            t.check(got.code != 0 and body not in got.output, f'user id {stranger} reached the other machine: {got.output[-400:]}')
+            doctor = box.pb('doctor', timeout=90).output
+            t.check(f'user id {FOREIGN_UID}' in doctor, f'pb doctor does not name the refused user id: {doctor[-1200:]}')
+
+        with t.step('--user container: pb doctor says why pb ssh cannot reach it', independent=True):
+            doctor = box.pb('doctor', timeout=90).output
+            t.check(f'{RUN_UID} has none in /etc/passwd' in doctor, f'pb doctor does not name the missing account: {doctor[-1200:]}')
+
+    with t.step('--user container: pb exec from the other machine answers as its user id', independent=True):
+        def as_the_uid():
+            result = peer.pb('exec', box.name, '--timeout', '60s', '--', 'id', '-u', timeout=120)
+            assert result.code == 0 and result.stdout.strip() == str(RUN_UID), f'exit {result.code}: {result.output[-800:]}'
+            return True
+        t.wait_until(as_the_uid, 90, 'pb exec to the container: its user id', interval=5)

@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
@@ -46,7 +47,7 @@ func Connect(ctx context.Context, path string) (*Client, error) {
 	}
 	conn := connection.(*net.UnixConn)
 	uid, err := peerUID(conn)
-	if err != nil || uid != 0 {
+	if err != nil || !usermode.TrustedOwner(uid) {
 		return nil, peerIdentityError{cause: errors.Join(err, conn.Close())}
 	}
 	return &Client{conn: conn}, nil
@@ -204,14 +205,14 @@ func (c *Client) ReplaceClaims(ctx context.Context, account string, machines []s
 }
 
 func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.Addr, error) {
-	file, ip, err := c.acquireFile(ctx, in)
+	file, ip, handoff, err := c.acquireFile(ctx, in)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
 	defer file.Close()
 	port := in.Port
 	var listener net.Listener
-	if in.Handoff {
+	if in.Handoff || handoff {
 		listener, err = newHandoffListener(file, ip, port)
 	} else {
 		listener, err = net.FileListener(file)

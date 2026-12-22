@@ -62,13 +62,21 @@ func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	}
 }
 
-// A paperboatd that is not root (user mode: a container run with --user) starts no machine guard at all.
-func TestPaperboatdStartsNoGuardWhenNotRoot(t *testing.T) {
+// A container's paperboatd that is not root (docker run --user) runs the guard, which checks callers itself, and loads no
+// firewall rules: only root can.
+func TestPaperboatdWithoutRootRunsTheGuardWithoutRules(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
+	d.container = true
 	d.failClosed = func(context.Context) error { platform.record("guard fail-closed"); return nil }
 	d.notifyReady = func() error { platform.record("ready"); return nil }
-	d.runGuard = func(context.Context, machineguard.Config) error { platform.record("guard"); return nil }
+	guarded := make(chan struct{})
+	d.runGuard = func(ctx context.Context, _ machineguard.Config) error {
+		platform.record("guard")
+		close(guarded)
+		<-ctx.Done()
+		return nil
+	}
 	d.started = func(context.Context) { platform.record("container sshd") }
 	admin, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -78,10 +86,11 @@ func TestPaperboatdStartsNoGuardWhenNotRoot(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); d.run(ctx, admin) }()
 	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	<-guarded
 	cancel()
 	<-done
 	calls, _, _ := platform.snapshot()
-	if slices.Contains(calls, "guard") || slices.Contains(calls, "guard fail-closed") || !slices.Contains(calls, "container sshd") {
+	if !slices.Contains(calls, "guard") || slices.Contains(calls, "guard fail-closed") || !slices.Contains(calls, "container sshd") {
 		t.Fatalf("a non-root paperboatd ran %q", calls)
 	}
 }
