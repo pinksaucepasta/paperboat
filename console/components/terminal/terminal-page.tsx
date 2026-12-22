@@ -4,7 +4,8 @@ import { ArrowsOutIcon, ListIcon, LockSimpleIcon, PowerIcon, RecordIcon, StopIco
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Children, Fragment, useEffect, useRef, useState } from "react"
+import { Children, createContext, Fragment, useContext, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ApiError, meQuery, useApiQuery, useMachine } from "@/lib/api"
@@ -17,7 +18,7 @@ import {
   recordingWorkspaceFor,
   startRecording,
 } from "@/lib/recordings"
-import { closeTerminal, terminalKeys, terminalQuery } from "@/lib/terminal/queries"
+import { closeTerminal, startingSession, terminalKeys, terminalQuery, type StartedShell } from "@/lib/terminal/queries"
 import {
   terminalCanAttach,
   useTerminalConnection,
@@ -59,11 +60,30 @@ import { ErrorMessage } from "@/components/error-reference"
 /**
  * A terminal on its own page, outside the console's sidebar: a top bar, the terminal and the
  * People panel. It is what every "open" leads to, and the page you share.
+ *
+ * A terminal started on this page shows at once from its `machine`, before it has an id or the server has described it.
  */
-export function TerminalPage({ id, active = true }: { id: string; /** False under a tab that is not shown: it keeps its connection but leaves the tab's title alone. */ active?: boolean }) {
+export function TerminalPage({
+  id,
+  machine,
+  shell,
+  active,
+  onEnded,
+}: {
+  /** "" while the shell is being started. */
+  id: string
+  machine?: { id: string; name: string }
+  shell?: StartedShell
+  /** False under a tab that is not shown: it keeps its connection but leaves the tab's title alone. */
+  active: boolean
+  /** After the terminal was closed for everyone; without it the page goes to the list. */
+  onEnded?: () => void
+}) {
   const [pushed, setPushed] = useState(false)
-  const query = useApiQuery(terminalQuery(id, pushed))
-  if (query.isPending) {
+  const query = useApiQuery({ ...terminalQuery(id, pushed), enabled: Boolean(id) })
+  const alias = useMachine(machine && !machine.name ? machine.id : null).data?.alias
+  const session = query.data ?? (machine && startingSession({ id: machine.id, name: machine.name || alias || "" }, shell))
+  if (!session && query.isPending) {
     return (
       <Frame>
         <TopBar>
@@ -76,7 +96,7 @@ export function TerminalPage({ id, active = true }: { id: string; /** False unde
   // A failed refresh (console API down, server restart) keeps the open terminal: only a first load that failed, or a
   // terminal that is gone or no longer shared with you (403/404), replaces it.
   const missing = query.isError && query.error instanceof ApiError && [403, 404].includes(query.error.status)
-  if (!query.data || missing) {
+  if (!session || missing) {
     return (
       <Frame>
         <TopBar />
@@ -99,20 +119,33 @@ export function TerminalPage({ id, active = true }: { id: string; /** False unde
   // Mounted once: later polls update the panel and title without restarting the terminal.
   // Keyed by whether it can attach: a session first read as closed or not yet running (just
   // created) gets a fresh connection when a later poll shows it running, instead of staying closed.
-  return <TerminalRoom key={String(terminalCanAttach(query.data))} session={query.data} onPushed={setPushed} active={active} />
+  return (
+    <TerminalRoom
+      key={String(terminalCanAttach(session))}
+      session={session}
+      starting={!query.data}
+      onPushed={setPushed}
+      active={active}
+      onEnded={onEnded}
+    />
+  )
 }
 
 export function Frame({ children }: { children: React.ReactNode }) {
-  // Under the terminal tabs the page is shorter by the tab strip's height (set as --terminal-tabs).
+  // Under the terminal tabs the page is shorter by the bar and the tab strip above it (set as --terminal-tabs).
   return <div className="flex h-[calc(100svh-var(--terminal-tabs,0px))] min-h-0 flex-col bg-background">{children}</div>
 }
+
+/** Under the terminal tabs: the place above the strip where the shown terminal's bar goes. */
+export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean } | null>(null)
 
 /**
  * The terminal page's only chrome, built like the console's page header: a breadcrumb on the
  * left (the boat, then where this terminal lives) and the actions on the right.
  */
 export function TopBar({ children, actions }: { children?: React.ReactNode; actions?: React.ReactNode }) {
-  return (
+  const tab = useContext(TabHeader)
+  const bar = (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 md:px-6">
       <Breadcrumb className="min-w-0 flex-1">
         <BreadcrumbList className="flex-nowrap text-sm">
@@ -133,6 +166,8 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
       {actions}
     </header>
   )
+  if (!tab) return bar
+  return tab.shown && tab.slot ? createPortal(bar, tab.slot) : null
 }
 
 /** An icon button with its name in a tooltip, the size of the header's other controls. */
@@ -178,16 +213,21 @@ function Action({
  */
 export function TerminalRoom({
   session: polled,
+  starting = false,
   guest = false,
   onPushed,
   active = true,
+  onEnded,
 }: {
   session: TerminalSession
+  /** `session` is this page's own guess until the server's arrives: nothing can be shared or closed yet. */
+  starting?: boolean
   guest?: boolean
   /** Told whether the host pushes participants, so /sharing can poll less. */
   onPushed?: (pushed: boolean) => void
   /** False under a tab that is not shown. */
   active?: boolean
+  onEnded?: () => void
 }) {
   const router = useRouter()
   const { theme } = useTerminalTheme()
@@ -200,7 +240,7 @@ export function TerminalRoom({
     accessMethod: guest ? "code" : "account",
     targetPlatform: target?.platform,
   })
-  const session = useLiveParticipants(polled, connection.participants, onPushed)
+  const session = useLiveParticipants(polled, starting, connection.participants, onPushed)
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
   const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
   const isOwner = session.role === "owner"
@@ -281,7 +321,7 @@ export function TerminalRoom({
             )}
             <TerminalThemeMenu size="icon" />
             {session.can_manage && !over && (
-              <Action label="Close terminal" destructive onClick={() => setClosing(true)}>
+              <Action label="Close terminal" destructive disabled={starting} onClick={() => setClosing(true)}>
                 <PowerIcon />
               </Action>
             )}
@@ -317,7 +357,7 @@ export function TerminalRoom({
               </>
             )}
             {isOwner && !over && (
-              <Button className="ml-1" onClick={() => setShareOpen(true)}>
+              <Button className="ml-1" disabled={starting} onClick={() => setShareOpen(true)}>
                 Share
               </Button>
             )}
@@ -381,7 +421,7 @@ export function TerminalRoom({
         />
       )}
       {isOwner && <TerminalShareDialog session={session} open={shareOpen} onOpenChange={setShareOpen} />}
-      {closing && <CloseTerminal session={session} onClose={() => setClosing(false)} />}
+      {closing && <CloseTerminal session={session} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )
 }
@@ -444,7 +484,7 @@ function StatusLine({
   )
 }
 
-function CloseTerminal({ session, onClose }: { session: TerminalSession; onClose: () => void }) {
+function CloseTerminal({ session, onClose, onEnded }: { session: TerminalSession; onClose: () => void; onEnded?: () => void }) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const close = useMutation({
@@ -452,7 +492,8 @@ function CloseTerminal({ session, onClose }: { session: TerminalSession; onClose
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: terminalKeys.list })
       toast.success(`${session.name} closed`)
-      router.push("/terminals")
+      if (onEnded) onEnded()
+      else router.push("/terminals")
     },
   })
   return (
@@ -494,6 +535,7 @@ function CloseTerminal({ session, onClose }: { session: TerminalSession; onClose
  */
 function useLiveParticipants(
   session: TerminalSession,
+  starting: boolean,
   pushed: HostParticipant[] | null,
   onPushed?: (pushed: boolean) => void,
 ): TerminalSession {
@@ -501,12 +543,14 @@ function useLiveParticipants(
   const asked = useRef(new Set<string>())
   useEffect(() => onPushed?.(pushed !== null), [pushed, onPushed])
   useEffect(() => {
+    // The first /sharing is on its way and names them.
+    if (starting) return
     const unknown = pushed?.filter((p) => !session.participants.some((s) => s.account_id === p.account_id))
     const fresh = unknown?.filter((p) => !asked.current.has(p.account_id)) ?? []
     if (!fresh.length) return
     fresh.forEach((p) => asked.current.add(p.account_id))
     void queryClient.invalidateQueries({ queryKey: terminalKeys.session(session.id) })
-  }, [pushed, session, queryClient])
+  }, [pushed, session, starting, queryClient])
   if (!pushed) return session
   const participants = pushed.map((p) => {
     const known = session.participants.find((s) => s.account_id === p.account_id)

@@ -536,6 +536,11 @@ function change(method, path, body) {
     state.lastPreview = body
     return created
   }
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
+    const at = new Date().toISOString()
+    openTerminals.unshift(terminal(`new${openTerminals.length}`, `Terminal ${openTerminals.length + 1}`, { machine_id: m[1], state: "unavailable", created_at: at, updated_at: at, is_default: false }))
+    return openTerminals[0]
+  }
   if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(state.previews.find((row) => row.id === m[1]), body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
