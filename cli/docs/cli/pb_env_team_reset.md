@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb env team reset <team> [flags]
 ```
 
+### Examples
+
+```
+  pb env team reset team_abc123 --confirm "RESET ENV TEAM team_abc123"
+```
+
 ### Options
 
 ```

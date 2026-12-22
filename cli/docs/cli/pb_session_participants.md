@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session participants <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session participants session_abc123
+```
+
 ### Options
 
 ```

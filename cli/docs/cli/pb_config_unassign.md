@@ -13,7 +13,13 @@ Configuration commands distinguish local CLI settings from synchronized reposito
 JSON output is supported with --json.
 
 ```
-pb config unassign <environment> [flags]
+pb config unassign <machine> [flags]
+```
+
+### Examples
+
+```
+  pb config unassign homelab
 ```
 
 ### Options

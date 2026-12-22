@@ -34,5 +34,5 @@ pb env hook [bash|zsh|fish|powershell] [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

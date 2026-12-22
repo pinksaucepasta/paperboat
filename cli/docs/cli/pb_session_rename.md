@@ -13,7 +13,7 @@ Terminal sessions persist independently of a single connection and can be reatta
 JSON output is supported with --json.
 
 ```
-pb session rename <environment> <session> <new-name> [flags]
+pb session rename <machine> <session> <new-name> [flags]
 ```
 
 ### Examples

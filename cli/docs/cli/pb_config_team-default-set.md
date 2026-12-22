@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config team-default-set <team> <repository> [flags]
 ```
 
+### Examples
+
+```
+  pb config team-default-set acme dotfiles
+```
+
 ### Options
 
 ```

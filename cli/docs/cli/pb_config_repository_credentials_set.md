@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config repository credentials set <repository> [flags]
 ```
 
+### Examples
+
+```
+  pb config repository credentials set dotfiles --file credentials.json
+```
+
 ### Options
 
 ```

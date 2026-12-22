@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config repository credentials remove <repository> [flags]
 ```
 
+### Examples
+
+```
+  pb config repository credentials remove dotfiles
+```
+
 ### Options
 
 ```

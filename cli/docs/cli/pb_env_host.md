@@ -1,14 +1,14 @@
 ## pb env host
 
-Inspect automatic workspace ENV delivery
+Check whether a machine has received its variables
 
 ### Synopsis
 
-Inspect automatic workspace ENV delivery
+Check whether a machine has received its variables
 
-Inspect automatic encrypted ENV delivery for the active workspace. Personal globals apply to your devices with device overrides; Team globals have private member and device overrides. Delivery does not require selecting names or provisioning a host.
+Machines receive variables by themselves. Use show when a value you set does not appear on one.
 
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 With --json, this command group lists its available commands.
 
@@ -34,6 +34,6 @@ pb env host [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
-* [pb env host show](pb_env_host_show.md)	 - Show published ENV delivery and observed application on a host
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
+* [pb env host show](pb_env_host_show.md)	 - Show whether a machine has received its variables
 

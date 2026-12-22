@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config repository connect <url-or-absolute-path> [flags]
 ```
 
+### Examples
+
+```
+  pb config repository connect https://git.example.com/me/dotfiles.git --name dotfiles
+```
+
 ### Options
 
 ```

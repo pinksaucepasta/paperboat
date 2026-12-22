@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team sso exempt <team> <account> [flags]
 ```
 
+### Examples
+
+```
+  pb team sso exempt acme account_abc123
+```
+
 ### Options
 
 ```

@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session remove <session-id> <account-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session remove session_abc123 account_abc123
+```
+
 ### Options
 
 ```

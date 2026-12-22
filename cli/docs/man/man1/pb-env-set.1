@@ -64,9 +64,8 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb env set API_KEY
-  pb env set API_KEY --machine web-1
-  printf %s "$SECRET" | pb env set API_KEY --value-stdin
+  pb env set API_URL --value-file api-url.txt
+  pb env set API_URL
 .EE
 
 

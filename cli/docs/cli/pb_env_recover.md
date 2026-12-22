@@ -1,14 +1,14 @@
 ## pb env recover
 
-Recover vault access and replace the password and recovery code
+Forgot the password: use the recovery code to set a new one
 
 ### Synopsis
 
-Recover vault access and replace the password and recovery code
+Forgot the password: use the recovery code to set a new one
 
-Use the recovery code to regain vault access and replace the password and recovery code. Store the newly generated code in a new owner-only file.
+Asks for the recovery code you saved, then for a new password. The old code stops working; the new one is saved in the file you name with --recovery-file.
 
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 JSON output is supported with --json.
 
@@ -21,8 +21,8 @@ pb env recover [flags]
 ```
   -h, --help                         help for recover
       --json                         print canonical JSON
-      --password-file string         read the raw master password from an absolute owner-only file
-      --password-stdin               read the raw master password from non-interactive stdin
+      --password-file string         read the raw environment password from an absolute owner-only file
+      --password-stdin               read the raw environment password from non-interactive stdin
       --recovery-file string         save a newly generated recovery code to a new absolute file path
       --recovery-input-file string   read the old recovery code from an absolute owner-only file
 ```
@@ -38,5 +38,5 @@ pb env recover [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

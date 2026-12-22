@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team scim status <team> [flags]
 ```
 
+### Examples
+
+```
+  pb team scim status acme
+```
+
 ### Options
 
 ```

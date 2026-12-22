@@ -19,7 +19,7 @@ line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
 ```
-pb connect <environment> [new] [flags]
+pb connect <machine> [new] [flags]
 ```
 
 ### Examples

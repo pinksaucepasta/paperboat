@@ -60,7 +60,7 @@ pb [environment] [new] [flags]
 * [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
 * [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
-* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 * [pb environments](pb_environments.md)	 - List enrolled machines available to this account
 * [pb exec](pb_exec.md)	 - Run one command on a machine
 * [pb inbox](pb_inbox.md)	 - See files sent to you and answer requests

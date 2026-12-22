@@ -330,8 +330,8 @@ app_deliveries
 app_delivery_limit
 app_id
 app_not_found
-app_offline
 app_slug
+app_version
 appears
 append_after_commit
 append_before_commit
@@ -961,6 +961,7 @@ catch_all
 cause
 causetext
 cbor
+center
 cert
 certificate
 certificate_action_failed
@@ -1144,6 +1145,7 @@ clienthello
 clients
 clientupdate
 cliout
+clip
 clipboard
 clock
 clock_sanity
@@ -1935,7 +1937,6 @@ don't
 done
 dot
 dotenv
-dots
 down
 downgrade
 download
@@ -2620,6 +2621,7 @@ frozen_paths
 fsync
 full
 full_name
+fullscreen
 fully
 function
 future
@@ -2853,6 +2855,7 @@ holds_copy
 home
 home_kept
 home_not_answering
+homelab
 hook
 hop_label
 hop_source_file
@@ -3042,6 +3045,7 @@ inbox
 inbox_delete
 inbox_file
 inbox_file_not_found
+inbox_hold
 inbox_items
 inbox_kept
 inbox_list
@@ -3837,6 +3841,7 @@ machine_signing_public
 machine_snapshot
 machine_ssh_host_key_set
 machine_ssh_target
+machine_storage_full
 machine_tags
 machine_target
 machine_team_owned
@@ -4613,6 +4618,7 @@ os
 os_boot_id
 os_error
 os_user
+os_version
 ospeer
 other
 other_components
@@ -5356,6 +5362,7 @@ principal_valid
 printed
 prior
 priority
+privacy
 privacy_url
 private
 private-key
@@ -6898,6 +6905,7 @@ signature_valid
 signed
 signed-in
 signed_in
+signed_in_at
 signed_out
 signed_up
 signer
@@ -7120,7 +7128,6 @@ static
 statistics
 statm
 status
-status-bar
 status_bar
 status_changed
 status_class
@@ -7434,6 +7441,7 @@ temporary
 temporary_state_removed
 terminal
 terminal-capable
+terminal-title
 terminal_access_policy_changed
 terminal_access_required
 terminal_browser_access_policies
@@ -7538,6 +7546,7 @@ them
 theme
 then
 there
+these
 they
 third_party
 third_party_checklist
@@ -7830,6 +7839,7 @@ udpsocket
 ufw
 uid
 unable
+uname
 unauthenticated
 unauthorized
 unavailable
@@ -8197,9 +8207,12 @@ wait_transport
 waited
 waited_ms
 waiting
+waiting_bytes
 waiting_dns
+waiting_files
 waiting_for_dns
 waiting_for_parent
+waiting_on
 waits
 wake
 wakes
@@ -8229,6 +8242,7 @@ welcome_invalid
 went
 were
 wfp
+what
 when
 where
 whether
