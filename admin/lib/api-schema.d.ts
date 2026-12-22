@@ -308,7 +308,7 @@ export interface paths {
         put?: never;
         /**
          * Issue an exact native machine-service credential
-         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.
+         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.
          */
         post: operations["post_v1_native_private_access_grants"];
         delete?: never;
@@ -6906,7 +6906,7 @@ export interface paths {
         };
         /**
          * List Personal and currently available team workspaces
-         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.
+         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.
          */
         get: operations["get_v1_workspaces"];
         put?: never;
@@ -6926,7 +6926,7 @@ export interface paths {
         };
         /**
          * Read workspace resource bandwidth history
-         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
+         * @description Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
          */
         get: operations["get_v1_usage"];
         put?: never;
@@ -7857,7 +7857,7 @@ export interface paths {
         };
         /**
          * Read the workspace policy
-         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version.
+         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members.
          */
         get: operations["get_v1_workspace_policy"];
         /**
@@ -7883,7 +7883,7 @@ export interface paths {
         put?: never;
         /**
          * Validate a policy file (dry run)
-         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version.
+         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy.
          */
         post: operations["post_v1_workspace_policy_validate"];
         delete?: never;
@@ -7903,7 +7903,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -8544,7 +8544,7 @@ export interface paths {
         };
         /**
          * List machines shared into the team
-         * @description Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
+         * @description Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
          */
         get: operations["team_machines_list"];
         put?: never;
@@ -12956,6 +12956,8 @@ export interface components {
             started_at: string;
             generation: number;
             services: components["schemas"]["MachineServicePort"][];
+            /** @description The announced UDP ports; services are TCP. */
+            udp_services: components["schemas"]["MachineServicePort"][];
         };
         MachineServiceRuntimePolicy: {
             /** @description Monotonic generation of the derived discovery policy. Advances when discovery enablement or explicit ports change, independently of native source-policy generations. */
@@ -12973,6 +12975,8 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             services: components["schemas"]["MachineServicePublishedPort"][];
+            /** @description The listed UDP ports, reached at the machine's address; services are TCP. */
+            udp_services: components["schemas"]["MachineServicePort"][];
             /** @description Browser names of listed ports: <name>.<alias>.<domain>. Machine names beat all-machines names of the same label. */
             port_names: components["schemas"]["PortName"][];
             /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
@@ -13995,7 +13999,7 @@ export interface components {
                 access_session_id: string;
                 stream_id: string;
                 /** @enum {string} */
-                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "inspector" | "config_compare" | "recording";
+                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge";
                 node_id: string;
@@ -14362,6 +14366,13 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
+            /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
+            reach?: {
+                /** @description The ports the caller may reach, such as 22,8000-8100; empty for none. */
+                ports: string;
+                exit_node: boolean;
+                services: string[];
+            };
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14770,6 +14781,8 @@ export interface components {
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
+            /** @description Uses by tunnels and previews the caller cannot see */
+            used_by_others: number;
             /** Format: date-time */
             created_at: string;
         };
@@ -16223,7 +16236,7 @@ export interface components {
                 target: string;
             };
             /** @enum {string} */
-            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
                 mode: "direct" | "relay" | "edge" | "server";
@@ -16288,7 +16301,7 @@ export interface components {
             port?: number;
             /** @description host: an IP address or DNS name; subnet: a CIDR. */
             target?: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports?: string;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
@@ -16316,7 +16329,7 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports: string;
             /** @description A hint from the last scan, for display only; absent when there is none. */
             name?: string;
@@ -16334,7 +16347,7 @@ export interface components {
             port?: number;
             /** @description host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128. */
             target?: string;
-            /** @description host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked). */
+            /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
             ports?: string;
             /**
              * @description Default machine; host and subnet are machine scope only.
@@ -16357,7 +16370,7 @@ export interface components {
             /** @enum {string} */
             kind: "host" | "subnet";
             target: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports: string;
             /** @description host: the server's preferred client address. */
             address?: string;
@@ -16433,6 +16446,8 @@ export interface components {
                 /** @description The probed target, telling a subnet's hosts apart. */
                 target: string;
                 open_ports: number[];
+                /** @description UDP ports whose service answered a question in its own protocol (DNS, NTP). */
+                open_udp_ports: number[];
                 error?: string;
             };
         };
@@ -17426,7 +17441,7 @@ export interface operations {
                     resource_id: string;
                     route_id: string;
                     /** @enum {string} */
-                    protocol: "tcp";
+                    protocol: "tcp" | "udp";
                 };
             };
         };
@@ -34565,7 +34580,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -34602,7 +34617,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;

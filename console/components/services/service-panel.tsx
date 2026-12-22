@@ -280,7 +280,7 @@ function Ports({ service }: { service: Service }) {
           <Input
             aria-label="Ports to add"
             aria-invalid={Boolean(text) && !added}
-            placeholder="8096 or 8000-8100"
+            placeholder="8096 or 53/udp"
             value={text}
             onChange={(event) => {
               change.reset()
