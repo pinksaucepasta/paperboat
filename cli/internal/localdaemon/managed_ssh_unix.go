@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 type ManagedSSHConfig struct {
@@ -35,8 +36,8 @@ type ManagedSSHRuntime struct {
 	agent   *managedssh.AgentService
 	mu      sync.Mutex
 	refresh func(context.Context, []api.UserMachine) error
-	// domain is the alias domain of the last installed OpenSSH configuration, guarded by mu after start.
-	domain *string
+	// names are the endings of the last installed OpenSSH configuration, guarded by mu after start.
+	names *sshnames.Endings
 }
 
 // StartManagedSSH starts the agent and installs the OpenSSH configuration for
@@ -69,30 +70,31 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	if strings.ContainsAny(cfg.Executable, "'\"%") {
 		return nil, errors.Join(ErrInvalidInventoryConfig, errors.New("the pb executable path holds a quote or % that OpenSSH configuration cannot carry"))
 	}
-	domain := new(string)
+	installed := new(sshnames.Endings)
 	clientConfiguration := cachedClientConfiguration(client.ClientConfiguration, func() time.Time { return clientConfigurationNow() })
 	install := func(refreshCtx context.Context, machines []api.UserMachine) error {
-		// The alias domain comes from discovery and may change: read at most every clientConfigurationTTL.
-		configuration, err := clientConfiguration(refreshCtx)
+		// The endings come from discovery and may change: read at most every clientConfigurationTTL.
+		names, err := managedSSHNames(refreshCtx, clientConfiguration)
 		if err != nil {
 			return err
 		}
 		knownHosts := filepath.Join(cfg.RuntimeDirectory, ManagedSSHKnownHostsFile)
-		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, configuration.LocalAccessBaseDomain), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, names), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
 			return fmt.Errorf("write managed SSH known hosts: %w", err)
 		}
-		_, err = managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
-			Home: cfg.Home, OwnerUID: cfg.OwnerUID, AliasDomain: configuration.LocalAccessBaseDomain,
-			ProxyCommand:      ManagedSSHProxyCommandFor(cfg.Executable),
-			KnownHostsCommand: "/bin/cat " + strconv.Quote(knownHosts),
-			AgentSocket:       agent.Socket(),
-			IdentityFile:      managedssh.ManagedIdentityPublicKeyPath(cfg.Home),
+		result, err := managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
+			Home: cfg.Home, OwnerUID: cfg.OwnerUID, Endings: names,
+			ProxyCommand:         ManagedSSHProxyCommandFor(cfg.Executable),
+			KnownHostsCommand:    "/bin/cat " + strconv.Quote(knownHosts),
+			LANKnownHostsCommand: lanKnownHostsCommand(strconv.Quote(cfg.Executable)),
+			AgentSocket:          agent.Socket(),
+			IdentityFile:         managedssh.ManagedIdentityPublicKeyPath(cfg.Home),
 			// Match exec runs through the user's shell: single quotes keep the path one word.
 			CertificateCommand: "'" + cfg.Executable + "'",
 			Targets:            managedSSHAliasTargets(machines),
 		})
 		if err == nil {
-			*domain = configuration.LocalAccessBaseDomain
+			*installed = result.Endings
 		}
 		return err
 	}
@@ -104,7 +106,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	if err != nil {
 		return nil, errors.Join(err, agent.Close())
 	}
-	return &ManagedSSHRuntime{agent: agent, refresh: renewingManagedSSHInstall(install, client, cfg.Home, identity.PublicKey, cfg.CLIClientSessionID), domain: domain}, nil
+	return &ManagedSSHRuntime{agent: agent, refresh: renewingManagedSSHInstall(install, client, cfg.Home, identity.PublicKey, cfg.CLIClientSessionID), names: installed}, nil
 }
 
 // ManagedSSHProxyCommandFor is the fragment's ProxyCommand for executable, quoted for OpenSSH here.
@@ -122,14 +124,14 @@ func (r *ManagedSSHRuntime) Refresh(ctx context.Context, machines []api.UserMach
 	return r.refresh(ctx, machines)
 }
 
-// Domain is the alias domain the managed OpenSSH configuration uses, for the CLI's SSH helpers.
-func (r *ManagedSSHRuntime) Domain() string {
-	if r == nil || r.domain == nil {
-		return ""
+// Names are the endings the managed OpenSSH configuration answers, for the CLI's SSH helpers.
+func (r *ManagedSSHRuntime) Names() sshnames.Endings {
+	if r == nil || r.names == nil {
+		return sshnames.Endings{}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return *r.domain
+	return *r.names
 }
 
 func (r *ManagedSSHRuntime) Close() error {

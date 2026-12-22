@@ -22,6 +22,7 @@ type Redactor struct {
 	anonymizer *Anonymizer
 	seen       map[seenValue]string
 	rename     func(string) string
+	labels     []*regexp.Regexp // known domains of one label (AddDomain)
 }
 
 type seenValue struct {
@@ -76,16 +77,35 @@ func registrableDomain(serviceURL string) string {
 func (r *Redactor) RenamePeers(rename func(string) string) { r.rename = rename }
 
 // AddDomain makes domain known, so it is replaced wherever it appears afterwards.
-func (r *Redactor) AddDomain(domain string) { r.anonymizer.AnonymizeDomain(domain) }
+func (r *Redactor) AddDomain(domain string) {
+	if !strings.Contains(domain, ".") {
+		// One label does not read as a domain. The same word with more behind it (label.dev) is another name.
+		r.labels = append(r.labels, regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(domain)+`\b(?:\.[a-z0-9-]+)?`))
+		return
+	}
+	r.anonymizer.AnonymizeDomain(domain)
+}
+
+func (r *Redactor) known(value string) string {
+	for _, label := range r.labels {
+		value = label.ReplaceAllStringFunc(value, func(word string) string {
+			if strings.Contains(word, ".") {
+				return word
+			}
+			return "[REDACTED]"
+		})
+	}
+	return r.anonymizer.AnonymizeString(safe.MaskEmails(safe.RedactSecretsAndPaths(value)))
+}
 
 // Text rewrites a plain-text entry.
 func (r *Redactor) Text(data []byte) []byte {
-	return []byte(r.anonymizer.AnonymizeString(safe.MaskEmails(safe.RedactSecretsAndPaths(string(data)))))
+	return []byte(r.known(string(data)))
 }
 
 func (r *Redactor) value(value, key string) string {
 	// Secrets and home paths first, then emails whole; then addresses and URLs, and last the bare domains left.
-	result := r.anonymizer.AnonymizeString(safe.MaskEmails(safe.RedactSecretsAndPaths(value)))
+	result := r.known(value)
 	if codeFields[key] {
 		return result
 	}

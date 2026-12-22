@@ -23,7 +23,7 @@ func TestOpenSSHRoutesLANHostsThroughTheProxy(t *testing.T) {
 	owned := lanFragment()
 	owned.Agent, owned.Identity = filepath.Join(dir, "agent.sock"), filepath.Join(dir, "pb.pub")
 	owned.ProxyCommand, owned.KnownHostsCommand, owned.CertificateCommand = "pb-proxy %h %p", "/bin/cat known", "/bin/true"
-	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}

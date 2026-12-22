@@ -153,6 +153,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_REGIONAL_DNS_ZONE_ID", &c.RegionalDNSZoneID)
 	setString("PAPERBOAT_REGIONAL_HTTPS_ADDRESS", &c.RegionalHTTPSAddress)
 	setDerived("PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN", &c.LocalAccessBaseDomain)
+	if v, ok := lookup("PAPERBOAT_SSH_ENDINGS"); ok && strings.TrimSpace(v) != "" {
+		c.SSHEndings = splitCSV(v)
+	}
 	setString("PAPERBOAT_OPERATOR_EMAIL", &c.OperatorBootstrapEmail)
 	if value, ok := lookup("PAPERBOAT_BILLING_STRIPE_TAX"); ok {
 		on, err := strconv.ParseBool(value)

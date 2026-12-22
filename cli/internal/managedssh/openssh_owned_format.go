@@ -9,15 +9,17 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The Paperboat-owned OpenSSH fragment (~/.ssh/paperboat_config) has one format on every platform:
 //
 //	# BEGIN paperboat-managed-ssh-v1
-//	Host <alias>.<domain>                 one group per machine
+//	Host <alias>.<ending> ...             one group per machine, naming it under every ending (sshnames.Endings)
 //	    Port <n>
-//	Match host <alias>.<domain> user "<setup user>" !exec "printenv <ready variable>" exec "<pb> __ssh-certificate --host <alias>.<domain>"
-//	Match host <alias>.<domain> user "<setup user>"
+//	Match host <alias>.<ending>,... user "<setup user>" !exec "printenv <ready variable>" exec "<pb> __ssh-certificate --host <alias>.<canonical ending>"
+//	Match host <alias>.<ending>,... user "<setup user>"
 //	    IdentityAgent "<pb agent>"        the managed key is offered only to the user who set pb up
 //	    IdentityFile "<public key file>"
 //	    CertificateFile "<certificate>"   a certificate for this machine, fetched or renewed by the exec above
@@ -25,9 +27,10 @@ import (
 //	    BatchMode yes
 //	    PasswordAuthentication no
 //	    KbdInteractiveAuthentication no
-//	Host *.*.<domain>                     published LAN hosts: transport only, the user's own known_hosts
+//	Host *.*.<ending> ...                 published LAN hosts: transport only, the user's own known_hosts
 //	    ProxyCommand ...
-//	Host *.<domain> !*.*.<domain>         machines: transport and host-key trust for every user
+//	    KnownHostsCommand ...             the key the user accepted under another ending (LANKnownHosts)
+//	Host *.<ending> ... !*.*.<ending> ... machines: transport and host-key trust for every user
 //	    ProxyCommand ...
 //	    KnownHostsCommand ...
 //	    StrictHostKeyChecking yes
@@ -40,8 +43,10 @@ type ownedOpenSSH struct {
 	Targets           []OpenSSHAliasTarget
 	ProxyCommand      string
 	KnownHostsCommand string
-	Agent             string
-	Identity          string
+	// LANKnownHostsCommand answers for published LAN hosts only.
+	LANKnownHostsCommand string
+	Agent                string
+	Identity             string
 	// CertificateCommand runs before each managed connection of a plain ssh (Match exec, so before OpenSSH loads the
 	// certificate file; a ProxyCommand runs too late) and keeps that machine's certificate file fresh. `pb ssh` fetches
 	// the certificate itself and skips it (certificateHelperSkip).
@@ -143,31 +148,39 @@ func capitalized(value string) string {
 	return string(unicode.ToUpper(first)) + value[size:]
 }
 
+// prefixed puts prefix before every ending, for a Host line.
+func prefixed(prefix string, endings sshnames.Endings) string {
+	return prefix + strings.Join(endings.All(), " "+prefix)
+}
+
 // formatOwnedOpenSSH renders the fragment. Callers validate the inputs first.
-func formatOwnedOpenSSH(domain string, owned ownedOpenSSH) ([]byte, error) {
+func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, error) {
 	var out strings.Builder
 	out.WriteString(openSSHBeginMarker + "\n")
 	seen := make(map[string]struct{}, len(owned.Targets))
 	for _, target := range owned.Targets {
-		host, err := AliasHost(target.Alias, domain)
+		canonical, err := AliasHost(target.Alias, endings.Canonical())
 		if err != nil || target.Port == 0 || !ValidUsername(target.User) || !validCertificateCommand(owned.CertificateCommand) {
 			return nil, ErrOpenSSHConfigConflict
 		}
-		if _, exists := seen[host]; exists {
+		if _, exists := seen[canonical]; exists {
 			return nil, ErrOpenSSHConfigConflict
 		}
-		seen[host] = struct{}{}
+		seen[canonical] = struct{}{}
+		hosts := endings.Hosts(strings.TrimSuffix(canonical, "."+endings.Canonical()))
+		matched := strings.Join(hosts, ",")
 		users := matchUserPattern(target)
-		fmt.Fprintf(&out, "Host %s\n    Port %d\nMatch host %s user \"%s\" %s%s\n", host, target.Port, host, users, certificateHelperSkip(target.Alias), certificateMatchCommand(owned.CertificateCommand, host))
-		fmt.Fprintf(&out, "Match host %s user \"%s\"\n", host, users)
+		fmt.Fprintf(&out, "Host %s\n    Port %d\nMatch host %s user \"%s\" %s%s\n", strings.Join(hosts, " "), target.Port, matched, users, certificateHelperSkip(target.Alias), certificateMatchCommand(owned.CertificateCommand, canonical))
+		fmt.Fprintf(&out, "Match host %s user \"%s\"\n", matched, users)
 		out.WriteString("    IdentityAgent " + quoteOpenSSHPath(owned.Agent) + "\n")
 		out.WriteString("    IdentityFile " + quoteOpenSSHPath(owned.Identity) + "\n")
 		out.WriteString("    CertificateFile " + quoteOpenSSHPath(managedCertificatePathIn(filepath.Dir(owned.Identity), target.Alias)) + "\n")
 		out.WriteString(ownedOpenSSHManagedAuth)
 	}
-	out.WriteString("Host *.*." + domain + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
+	out.WriteString("Host " + prefixed("*.*.", endings) + "\n    ProxyCommand " + owned.ProxyCommand + "\n")
+	out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + "\n")
 	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
-	out.WriteString("Host *." + domain + " !*.*." + domain + "\n")
+	out.WriteString("Host " + prefixed("*.", endings) + " " + prefixed("!*.*.", endings) + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.KnownHostsCommand + "\n")
 	out.WriteString(ownedOpenSSHTransport)
@@ -177,15 +190,15 @@ func formatOwnedOpenSSH(domain string, owned ownedOpenSSH) ([]byte, error) {
 
 // parseOwnedOpenSSH reads a fragment in the current format and accepts it only when rendering what
 // was read gives back exactly the same bytes, so no line outside the format can pass.
-func parseOwnedOpenSSH(value []byte, domain string) (ownedOpenSSH, bool) {
+func parseOwnedOpenSSH(value []byte, endings sshnames.Endings) (ownedOpenSSH, bool) {
 	lines := strings.Split(strings.TrimSuffix(string(value), "\n"), "\n")
 	var owned ownedOpenSSH
-	index := 1
-	for index+10 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != "Host *.*."+domain {
-		host := strings.TrimPrefix(lines[index], "Host ")
-		alias, err := ParseAliasHost(host, domain)
+	index, lanHosts := 1, "Host "+prefixed("*.*.", endings)
+	for index+10 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != lanHosts {
+		first, _, _ := strings.Cut(strings.TrimPrefix(lines[index], "Host "), " ")
+		alias, err := ParseAliasHost(first, endings)
 		port, portErr := strconv.ParseUint(strings.TrimPrefix(lines[index+1], "    Port "), 10, 16)
-		prefix, execPrefix, execSuffix := "Match host "+host+" user \"", "\" "+certificateHelperSkip(alias)+"exec \"", " __ssh-certificate --host "+host+"\""
+		prefix, execPrefix, execSuffix := "Match host "+strings.Join(endings.Hosts(alias), ",")+" user \"", "\" "+certificateHelperSkip(alias)+"exec \"", " __ssh-certificate --host "+alias+"."+endings.Canonical()+"\""
 		users, command, execOK := strings.Cut(strings.TrimPrefix(lines[index+2], prefix), execPrefix)
 		if err != nil || portErr != nil || !strings.HasPrefix(lines[index+1], "    Port ") || !strings.HasPrefix(lines[index+2], prefix) || !execOK || !strings.HasSuffix(command, execSuffix) {
 			return ownedOpenSSH{}, false
@@ -202,16 +215,17 @@ func parseOwnedOpenSSH(value []byte, domain string) (ownedOpenSSH, bool) {
 		owned.Targets = append(owned.Targets, OpenSSHAliasTarget{Alias: alias, User: user, Port: uint16(port), AnyCaseUser: anyCase})
 		index += 11
 	}
-	if index+2 >= len(lines) || lines[index] != "Host *.*."+domain {
+	if index+6 >= len(lines) || lines[index] != lanHosts || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
 	}
-	index += 2
-	if index+3 >= len(lines) || lines[index] != "Host *."+domain+" !*.*."+domain || !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
+	owned.LANKnownHostsCommand = strings.TrimPrefix(lines[index+2], "    KnownHostsCommand ")
+	index += 3
+	if !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
 	}
 	owned.ProxyCommand = strings.TrimPrefix(lines[index+1], "    ProxyCommand ")
 	owned.KnownHostsCommand = strings.TrimPrefix(lines[index+2], "    KnownHostsCommand ")
-	rendered, err := formatOwnedOpenSSH(domain, owned)
+	rendered, err := formatOwnedOpenSSH(endings, owned)
 	if err != nil || string(rendered) != string(value) {
 		return ownedOpenSSH{}, false
 	}

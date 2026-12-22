@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlifetime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"io"
@@ -29,12 +30,12 @@ import (
 // parseSSHMachineOperand reads pb ssh's [user@]machine operand with the same rule as pb scp, sftp and rsync
 // (managedssh.ParseMachineReference). The managed SSH domain is looked up only for a dotted operand, so a plain
 // name or machine ID costs no lookup.
-func parseSSHMachineOperand(value string, domain func() string) (target, username string, err error) {
-	namespace := ""
-	if strings.Contains(value, ".") && domain != nil {
-		namespace = domain()
+func parseSSHMachineOperand(value string, names func() sshnames.Endings) (target, username string, err error) {
+	var endings sshnames.Endings
+	if strings.Contains(value, ".") && names != nil {
+		endings = names()
 	}
-	return managedssh.ParseMachineReference(value, namespace)
+	return managedssh.ParseMachineReference(value, endings)
 }
 
 func actionSSH(command *cobra.Command, args []string) error {
@@ -49,16 +50,14 @@ func actionSSH(command *cobra.Command, args []string) error {
 	defer cancelConnect()
 	connect := *ctx
 	connect.Context = connectCtx
-	if host, user, ok := lanSSHOperand(args[0], func() string {
-		domain, _ := configuredManagedSSHDomain(&connect)
-		return domain
-	}); ok {
+	lookupNames := func() sshnames.Endings {
+		names, _ := configuredManagedSSHNames(&connect)
+		return names
+	}
+	if host, user, ok := lanSSHOperand(args[0], lookupNames); ok {
 		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
 	}
-	targetName, targetUser, err := parseSSHMachineOperand(args[0], func() string {
-		domain, _ := configuredManagedSSHDomain(&connect)
-		return domain
-	})
+	targetName, targetUser, err := parseSSHMachineOperand(args[0], lookupNames)
 	if err != nil {
 		return machineOperandError(err)
 	}
@@ -71,11 +70,11 @@ func actionSSH(command *cobra.Command, args []string) error {
 	if err != nil {
 		return friendlyCommandError(err)
 	}
-	domain, err := configuredManagedSSHDomain(&connect)
+	names, err := configuredManagedSSHNames(&connect)
 	if err != nil {
 		return err
 	}
-	destination, err := managedssh.ResolveDestination(managedssh.DestinationInput{AliasDomain: domain, Alias: machine.Alias, RegisteredPort: target.Port, RequestedUser: requestedUser, RegisteredUser: target.OSUser, HasRegisteredUser: true, Platform: machine.Platform})
+	destination, err := managedssh.ResolveDestination(managedssh.DestinationInput{AliasDomain: names.Canonical(), Alias: machine.Alias, RegisteredPort: target.Port, RequestedUser: requestedUser, RegisteredUser: target.OSUser, HasRegisteredUser: true, Platform: machine.Platform})
 	if err != nil {
 		return err
 	}
@@ -298,9 +297,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	setupCommand := *ctx
 	setupCommand.Context = setupCtx
 	ctx = &setupCommand
-	domain, alias, machine, target, resolvedClient, err := sshProxyTarget(ctx, host)
-	if _, _, serviceErr := managedssh.ParseServiceHost(host, domain); errors.Is(err, managedssh.ErrSSHAliasInvalid) && serviceErr == nil {
-		return proxyLANSSH(command, ctx, host, portText)
+	names, alias, machine, target, resolvedClient, err := sshProxyTarget(ctx, host)
+	if service, lanMachine, serviceErr := managedssh.ParseServiceHost(host, names); errors.Is(err, managedssh.ErrSSHAliasInvalid) && serviceErr == nil {
+		return proxyLANSSH(command, ctx, service+"."+lanMachine+"."+names.Canonical(), portText)
 	}
 	if err != nil {
 		if timedOut := named(err); timedOut != err {
@@ -311,14 +310,14 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	// resolvedClient is set when the machine came from the server, not the daemon's inventory (a machine added since
 	// its last refresh).
 	step = "refresh host keys"
-	machine, noHostKeys := freshenSSHHostKeys(setupCtx, machine, machine.Alias+"."+domain, target.Port, resolvedClient == nil, func() (api.UserMachine, error) {
+	machine, noHostKeys := freshenSSHHostKeys(setupCtx, machine, machine.Alias+"."+names.Canonical(), target.Port, resolvedClient == nil, func() (api.UserMachine, error) {
 		_, refreshed, _, err := resolveSSHCommandTargetWarm(ctx, alias)
 		return refreshed, err
 	})
 	if noHostKeys {
 		fmt.Fprintf(command.ErrOrStderr(), "pb: %s has not published its SSH host keys yet. Check that sshd is installed and running there; a new sshd is picked up within about 30 seconds. `pb ssh doctor %s` shows the state.\n", machine.Alias, machine.Alias)
 	}
-	if _, err := managedssh.ResolveDestination(managedssh.DestinationInput{AliasDomain: domain, Alias: machine.Alias, RegisteredPort: target.Port, RequestedUser: proxyUser, RegisteredUser: target.OSUser, HasRegisteredUser: true, Platform: machine.Platform}); err != nil {
+	if _, err := managedssh.ResolveDestination(managedssh.DestinationInput{AliasDomain: names.Canonical(), Alias: machine.Alias, RegisteredPort: target.Port, RequestedUser: proxyUser, RegisteredUser: target.OSUser, HasRegisteredUser: true, Platform: machine.Platform}); err != nil {
 		return err
 	}
 	if _, err := managedssh.ValidateDestinationPort(portText, target.Port); err != nil {
@@ -394,22 +393,22 @@ func proxySSHStream(command *cobra.Command, connection io.ReadWriteCloser, refus
 // sshProxyTarget resolves the proxy's target: from its parent pb ssh when that passed one for host (no snapshot read),
 // else from the daemon's snapshot or the server, waiting out a machine that is offline for a moment. client is set when
 // the machine came from the server.
-func sshProxyTarget(ctx *command.Context, host string) (domain, alias string, machine api.UserMachine, target api.ManagedSSHTarget, client *api.Client, err error) {
-	domain, machine, fromParent := parentSSHTarget(host)
+func sshProxyTarget(ctx *command.Context, host string) (names sshnames.Endings, alias string, machine api.UserMachine, target api.ManagedSSHTarget, client *api.Client, err error) {
+	names, machine, fromParent := parentSSHTarget(host)
 	if !fromParent {
-		if domain, err = configuredManagedSSHDomain(ctx); err != nil {
-			return "", "", api.UserMachine{}, api.ManagedSSHTarget{}, nil, err
+		if names, err = configuredManagedSSHNames(ctx); err != nil {
+			return sshnames.Endings{}, "", api.UserMachine{}, api.ManagedSSHTarget{}, nil, err
 		}
 	}
-	if alias, err = managedssh.ParseAliasHost(host, domain); err != nil || fromParent {
-		return domain, alias, machine, warmSSHTarget(machine), nil, err
+	if alias, err = managedssh.ParseAliasHost(host, names); err != nil || fromParent {
+		return names, alias, machine, warmSSHTarget(machine), nil, err
 	}
 	_, err = retryWhileMachineOffline(ctx.Context, func() (struct{}, error) {
 		var resolveErr error
 		client, machine, target, resolveErr = resolveSSHCommandTargetWarm(ctx, alias)
 		return struct{}{}, resolveErr
 	})
-	return domain, alias, machine, target, client, err
+	return names, alias, machine, target, client, err
 }
 
 // finishSSHProxy is the proxy's result. A session that ended normally (OpenSSH closed its input, or exited and took the
@@ -641,11 +640,15 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	host, _ := command.Flags().GetString("host")
 	portText, _ := command.Flags().GetString("port")
 	ctx := actionContext(command, nil)
-	domain, err := configuredManagedSSHDomain(ctx)
+	names, err := configuredManagedSSHNames(ctx)
 	if err != nil {
 		return err
 	}
-	alias, err := managedssh.ParseAliasHost(host, domain)
+	alias, err := managedssh.ParseAliasHost(host, names)
+	if service, lanMachine, serviceErr := managedssh.ParseServiceHost(host, names); err != nil && serviceErr == nil {
+		printLANKnownHosts(command, names, service+"."+lanMachine, host, portText)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -737,33 +740,37 @@ func trustSSHHost(command *cobra.Command, client *api.Client, machine api.UserMa
 	return nil
 }
 
-func managedSSHDomain(ctx context.Context, client *api.Client) (string, error) {
+// managedSSHNames are the endings the server publishes, checked before any of them reaches OpenSSH.
+func managedSSHNames(ctx context.Context, client *api.Client) (sshnames.Endings, error) {
 	lookup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	configuration, err := client.ClientConfiguration(lookup)
 	if err != nil {
-		return "", fmt.Errorf("discover managed SSH domain: %w", err)
+		return sshnames.Endings{}, fmt.Errorf("discover managed SSH domain: %w", err)
 	}
-	if err := managedssh.ValidateAliasDomain(configuration.LocalAccessBaseDomain); err != nil {
-		return "", fmt.Errorf("server returned an invalid managed SSH domain: %w", err)
+	names, err := sshnames.New(configuration.LocalAccessBaseDomain, configuration.SSHEndings)
+	if err != nil {
+		return sshnames.Endings{}, fmt.Errorf("server returned an invalid managed SSH domain: %w", err)
 	}
-	return configuration.LocalAccessBaseDomain, nil
+	return names, nil
 }
 
-// configuredManagedSSHDomain is the alias domain from the daemon's snapshot (no request), else from the server.
-func configuredManagedSSHDomain(ctx *command.Context) (string, error) {
-	if snapshot, err := hostDependenciesOf(ctx.Context).warmSnapshot(ctx.Context); err == nil && managedssh.ValidateAliasDomain(snapshot.SSHDomain) == nil {
-		return snapshot.SSHDomain, nil
+// configuredManagedSSHNames are the managed SSH endings from the daemon's snapshot (no request), else from the server.
+func configuredManagedSSHNames(ctx *command.Context) (sshnames.Endings, error) {
+	if snapshot, err := hostDependenciesOf(ctx.Context).warmSnapshot(ctx.Context); err == nil {
+		if names := snapshot.SSHNames(); names.Canonical() != "" {
+			return names, nil
+		}
 	}
 	dependencies, err := buildDeps(ctx)
 	if err != nil {
-		return "", err
+		return sshnames.Endings{}, err
 	}
 	client, err := sshAPIClient(ctx, dependencies)
 	if err != nil {
-		return "", err
+		return sshnames.Endings{}, err
 	}
-	return managedSSHDomain(ctx.Context, client)
+	return managedSSHNames(ctx.Context, client)
 }
 
 // sshWindowsAgentForwardingMessage is printed when `pb ssh -A` targets a Windows machine. Microsoft's sshd cannot forward an

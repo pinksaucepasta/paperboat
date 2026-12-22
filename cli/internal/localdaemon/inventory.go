@@ -378,7 +378,8 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	if _, err := i.store.Update(now, func(current *localapi.Snapshot) (localapi.Snapshot, error) {
 		desired := localapi.Snapshot{DaemonState: "ready", DaemonVersion: buildinfo.Version}
 		if current != nil {
-			desired.Machines, desired.SSHDomain, desired.Account = current.Machines, current.SSHDomain, current.Account
+			desired.Machines, desired.Account = current.Machines, current.Account
+			desired.SSHDomain, desired.SSHEndings = current.SSHDomain, current.SSHEndings
 		}
 		if sourceErr == nil {
 			desired.Machines = preserveLocalObservations(mapMachines(machines), current)

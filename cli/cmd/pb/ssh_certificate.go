@@ -27,11 +27,11 @@ func actionSSHCertificate(cobraCommand *cobra.Command, _ []string) error {
 	host, _ := cobraCommand.Flags().GetString("host")
 	ctx := actionContext(cobraCommand, nil)
 	err := func() error {
-		domain, err := configuredManagedSSHDomain(ctx)
+		names, err := configuredManagedSSHNames(ctx)
 		if err != nil {
 			return err
 		}
-		alias, err := managedssh.ParseAliasHost(host, domain)
+		alias, err := managedssh.ParseAliasHost(host, names)
 		if err != nil {
 			return err
 		}

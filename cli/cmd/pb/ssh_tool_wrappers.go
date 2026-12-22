@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
 )
 
@@ -55,7 +56,7 @@ func newManagedSSHToolCommand(name string) *cobra.Command {
 
 func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []string) error {
 	ctx := actionContext(cobraCommand, nil)
-	domain, err := configuredManagedSSHDomain(ctx)
+	names, err := configuredManagedSSHNames(ctx)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []strin
 			return managedssh.Destination{}, err
 		}
 		return managedssh.ResolveDestination(managedssh.DestinationInput{
-			Alias: machine.Alias, AliasDomain: domain,
+			Alias: machine.Alias, AliasDomain: names.Canonical(),
 			RegisteredPort: sshTarget.Port, RequestedUser: requestedUser, RegisteredUser: sshTarget.OSUser,
 			HasRegisteredUser: true, Platform: machine.Platform,
 		})
@@ -82,7 +83,7 @@ func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []strin
 	if err != nil {
 		return err
 	}
-	rewritten, err := rewriteManagedToolArguments(ctx, tool, args, domain, resolve, func(destination managedssh.Destination, user, path string) (string, error) {
+	rewritten, err := rewriteManagedToolArguments(ctx, tool, args, names, resolve, func(destination managedssh.Destination, user, path string) (string, error) {
 		return targetRsyncPath(ctx.Context, environment, destination, user, path)
 	})
 	if err != nil {
@@ -91,7 +92,7 @@ func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []strin
 	return executeManagedSSHTool(cobraCommand.Context(), tool, rewritten, environment)
 }
 
-func rewriteManagedToolArguments(ctx *command.Context, tool string, args []string, domain string, resolve managedToolTargetResolver, drivePath remoteDrivePathConverter) ([]string, error) {
+func rewriteManagedToolArguments(ctx *command.Context, tool string, args []string, names sshnames.Endings, resolve managedToolTargetResolver, drivePath remoteDrivePathConverter) ([]string, error) {
 	if ctx == nil || resolve == nil || len(args) == 0 {
 		return nil, errManagedToolOperand
 	}
@@ -106,7 +107,7 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 			}
 			// Only an operand naming a machine (name, alias or machine ID) is managed; any other host:path
 			// passes to the tool unchanged.
-			target, requestedUser, err := managedssh.ParseMachineReference(prefix, domain)
+			target, requestedUser, err := managedssh.ParseMachineReference(prefix, names)
 			if err != nil {
 				continue
 			}
@@ -138,7 +139,7 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 		if prefix, path, ok := splitManagedRemoteOperand(operand); ok {
 			operand, suffix = prefix, ":"+path
 		}
-		target, requestedUser, err := managedssh.ParseMachineReference(operand, domain)
+		target, requestedUser, err := managedssh.ParseMachineReference(operand, names)
 		if err != nil {
 			return nil, machineOperandError(err)
 		}

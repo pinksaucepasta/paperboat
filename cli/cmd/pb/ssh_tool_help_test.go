@@ -40,7 +40,7 @@ func TestManagedSSHOperandRefusalNamesReason(t *testing.T) {
 		{"sftp", "a@b@" + hostile, managedssh.ErrSSHAliasInvalid.Error()},
 	} {
 		var calls []string
-		_, err := rewriteManagedToolArguments(managedToolTestContext(), test.tool, []string{test.operand}, managedToolTestDomain, managedToolTestResolver(&calls), nil)
+		_, err := rewriteManagedToolArguments(managedToolTestContext(), test.tool, []string{test.operand}, managedToolTestNames, managedToolTestResolver(&calls), nil)
 		message := userFacingError(err)
 		if err == nil || !strings.Contains(message, test.want) || strings.Contains(message, "evil") || strings.Contains(message, "\x1b") {
 			t.Fatalf("%s %q: message=%q, want %q", test.tool, test.operand, message, test.want)

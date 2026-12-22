@@ -201,7 +201,7 @@ func (f *trayFeed) openConsole(path string, query url.Values) error {
 // sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
 func (f *trayFeed) sshCommand(machineID string) (string, error) {
 	f.mu.Lock()
-	machines, domain := f.state.Machines, f.state.Snapshot.SSHDomain
+	machines, domain := f.state.Machines, f.state.Snapshot.SSHNames().Shown()
 	f.mu.Unlock()
 	for _, machine := range machines {
 		if machine.ID != machineID {

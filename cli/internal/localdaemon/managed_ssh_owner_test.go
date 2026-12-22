@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // Managed SSH used to start before the daemon served its local API; on a slow server its start (key
@@ -179,9 +180,13 @@ func TestSnapshotCarriesTheSSHDomainAndTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	publishSSHDomain(store, "example.test")
-	if snapshot, _ := store.Snapshot(t.Context()); snapshot.SSHDomain != "example.test" {
-		t.Fatalf("domain = %q", snapshot.SSHDomain)
+	names, err := sshnames.New("example.test", []string{"box.test", "example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishSSHNames(store, names)
+	if snapshot, _ := store.Snapshot(t.Context()); snapshot.SSHNames().Canonical() != "example.test" || snapshot.SSHNames().Shown() != "box.test" {
+		t.Fatalf("domain = %q endings = %q", snapshot.SSHDomain, snapshot.SSHEndings)
 	}
 	machines := applyListedSSH([]api.UserMachine{{ID: "machine_1", Alias: "m", State: "ready", Online: true, InstallationGeneration: 3, SSH: &api.MachineSSH{OSUser: "pbt", Port: 2222, TargetGeneration: 3, HostKeyGeneration: 3, HostKeys: []string{"ssh-ed25519 AAAA"}}}})
 	if status := mapMachines(machines); len(status) != 1 || status[0].SSHUser != "pbt" || status[0].SSHPort != 2222 || len(status[0].SSHHostKeys) != 1 {

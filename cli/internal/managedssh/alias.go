@@ -1,6 +1,10 @@
 package managedssh
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
+)
 
 func validAliasSuffix(value string) bool {
 	if value == "" || len(value) > 253 || value != strings.ToLower(value) || strings.HasPrefix(value, ".") || strings.HasSuffix(value, ".") {
@@ -56,16 +60,16 @@ func ValidMachineReference(value string) bool {
 }
 
 // ParseMachineReference parses a [user@]machine operand shared by every managed SSH command. A trailing
-// ".<domain>" (the managed SSH namespace) is removed when domain is set. The returned target is lowercase:
+// ".<ending>" (any of the managed SSH endings) is removed. The returned target is lowercase:
 // aliases match case-insensitively and machine IDs are lowercase.
-func ParseMachineReference(value, domain string) (target, username string, err error) {
+func ParseMachineReference(value string, endings sshnames.Endings) (target, username string, err error) {
 	target, username, err = ParseMachineTarget(value)
 	if err != nil {
 		return "", "", err
 	}
 	target = strings.ToLower(target)
-	if domain != "" {
-		target = strings.TrimSuffix(target, "."+strings.ToLower(domain))
+	if name, ok := endings.Cut(target); ok {
+		target = name
 	}
 	if !ValidMachineReference(target) {
 		return "", "", ErrMachineReferenceInvalid

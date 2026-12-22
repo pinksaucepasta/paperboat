@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"net"
 	"net/url"
@@ -88,7 +89,11 @@ type Config struct {
 	// to edges in the heartbeat answer. One set for all plans, from this one place.
 	EdgeIngressLimits     edgelimits.IngressLimits `json:"edge_ingress_limits"`
 	LocalAccessBaseDomain string                   `json:"local_access_base_domain"`
-	RuntimeBaseDomain     string                   `json:"runtime_base_domain"`
+	// SSHEndings are the endings a machine's SSH name works under, the one clients show first. The local access domain
+	// always works and is added last when it is not listed. They are for ssh only: browser names and the local CA stay on
+	// the local access domain.
+	SSHEndings        []string `json:"ssh_endings,omitempty"`
+	RuntimeBaseDomain string   `json:"runtime_base_domain"`
 	// RegionalDomain names each server-node region's API origin, https://<region>.<regional_domain>; empty
 	// publishes no control regions.
 	RegionalDomain string `json:"regional_domain"`
@@ -1111,6 +1116,11 @@ func (c Config) Validate() error {
 	}
 	if (c.LocalAccessBaseDomain != "" || c.Environment == EnvironmentProduction) && !validEndpointBaseDomain(c.LocalAccessBaseDomain) {
 		errs = append(errs, fmt.Errorf("local_access_base_domain must be a DNS hostname"))
+	}
+	if c.LocalAccessBaseDomain != "" || len(c.SSHEndings) != 0 {
+		if _, err := sshnames.New(c.LocalAccessBaseDomain, c.PublishedSSHEndings()); err != nil {
+			errs = append(errs, fmt.Errorf("ssh_endings: %w", err))
+		}
 	}
 	if !validEndpointBaseDomain(c.Preview.BaseDomain) {
 		errs = append(errs, fmt.Errorf("preview.base_domain must be a DNS hostname"))

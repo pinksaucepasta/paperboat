@@ -5,10 +5,11 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
-// SSH to published LAN services: `ssh user@<service>.<machine>.<domain>` reaches a host service and
-// `ssh user@192.168.1.50.<machine>.<domain>` a host of a published subnet, both through the machine that published them;
+// SSH to published LAN services: `ssh user@<service>.<machine>.<ending>` reaches a host service and
+// `ssh user@192.168.1.50.<machine>.<ending>` a host of a published subnet, both through the machine that published them;
 // the daemon's route table (lanroute) picks the route. The LAN host keeps its own host keys in the user's normal known_hosts: pb
 // pins nothing and offers no managed certificate.
 
@@ -19,17 +20,16 @@ var (
 
 // ParseServiceHost accepts <service>.<machine>.<domain>, and <address>.<machine>.<domain> for a host of a published
 // subnet (lanaddr.HostLabels; service is then the address's labels). Any other numeric first label is a port, never a
-// service.
-func ParseServiceHost(host, domain string) (service, machine string, err error) {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if ValidateAliasDomain(domain) != nil || !strings.HasSuffix(host, "."+domain) {
+// service. <domain> is any of the endings.
+func ParseServiceHost(host string, endings sshnames.Endings) (service, machine string, err error) {
+	name, ok := endings.Cut(host)
+	if !ok {
 		return "", "", ErrServiceHostInvalid
 	}
-	name := strings.TrimSuffix(host, "."+domain)
 	if address, machine, ok := lanaddr.CutHostLabels(name); ok && validAliasLabel(machine) {
 		return lanaddr.HostLabels(address), machine, nil
 	}
-	service, machine, ok := strings.Cut(name, ".")
+	service, machine, ok = strings.Cut(name, ".")
 	if !ok || !validAliasLabel(service) || !validAliasLabel(machine) || allDigits(service) {
 		return "", "", ErrServiceHostInvalid
 	}

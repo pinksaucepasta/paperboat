@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
 )
 
@@ -90,14 +91,16 @@ func TestLANSSHProxyExplainsEveryRefusal(t *testing.T) {
 
 func TestPbSSHLANOperandAndArguments(t *testing.T) {
 	asked := 0
-	domain := func() string { asked++; return "machines.example.test" }
+	names := func() sshnames.Endings { asked++; return managedToolTestNames }
 	for operand, want := range map[string]string{
 		"10.20.3.4": "-", "root@10.20.3.4": "-", "10.20.3.4.home": " 10.20.3.4.home.machines.example.test", "root@10.20.3.4.home.machines.example.test": "root 10.20.3.4.home.machines.example.test",
 		"nas.home": " nas.home.machines.example.test", "root@NAS.Home.machines.example.test": "root nas.home.machines.example.test",
 		"box": "-", "root@box": "-", "machine_abc": "-", "box.machines.example.test": "-", "fe80::1%eth0": "-",
+		"root@nas.home.box.test": "root nas.home.machines.example.test", "NAS.home.ExampleBoat": " nas.home.machines.example.test", "10.20.3.4.home.exampleboat": " 10.20.3.4.home.machines.example.test",
+		"home.box.test": "-", "home.exampleboat": "-", "nas.home.evil.test": "-",
 		"22.home": "-", "a.b.c": "-", "a@b@10.0.0.1": "-",
 	} {
-		host, user, ok := lanSSHOperand(operand, domain)
+		host, user, ok := lanSSHOperand(operand, names)
 		got := user + " " + host
 		if !ok {
 			got = "-"
@@ -107,7 +110,7 @@ func TestPbSSHLANOperandAndArguments(t *testing.T) {
 		}
 	}
 	asked = 0
-	if _, _, ok := lanSSHOperand("box", domain); ok || asked != 0 {
+	if _, _, ok := lanSSHOperand("box", names); ok || asked != 0 {
 		t.Fatalf("a plain machine name must not ask for the domain (asked %d)", asked)
 	}
 	got := strings.Join(lanOpenSSHArguments(`"/opt/pb" __ssh-proxy --host %h --port %p --user "%r"`, "10.20.3.4.home.machines.example.test", "root", []string{"-p", "2222", "uptime"}, true), "|")
