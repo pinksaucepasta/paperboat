@@ -18,6 +18,7 @@ class TerminalModel internal constructor(val handle: String) {
   private var cellHeight = 1
   private var selecting = false
   private var theme = TerminalTheme.DEFAULT
+  private var conpty = false
 
   // Output before the first layout: the grid size is unknown, so it is replayed into the
   // terminal when it is created. Bounded (512 KiB) like T3 Code's replay ring.
@@ -98,6 +99,15 @@ class TerminalModel internal constructor(val handle: String) {
     onChanged = null
   }
 
+  /** The machine runs Windows (set by the core plugin): its screen changes size in ConPTY's way. */
+  fun useConpty() {
+    synchronized(lock) {
+      conpty = true
+      if (session != 0L) GhosttyBridge.nativeSetConpty(session)
+    }
+  }
+
+  /** The view changed: the screen follows at once. The machine hears of it from [sendSize]. */
   internal fun resize(newCols: Int, newRows: Int, cellWidthPx: Int, cellHeightPx: Int) {
     val responses = synchronized(lock) {
       if (closed) return
@@ -110,8 +120,13 @@ class TerminalModel internal constructor(val handle: String) {
         GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
       }
     }
-    sink?.resize(newCols, newRows)
     changed(responses)
+  }
+
+  /** Gives the machine the view's size, once the view has stopped changing. */
+  internal fun sendSize() {
+    val size = synchronized(lock) { if (closed || !grid.send()) return else grid.view }
+    sink?.resize(size.first, size.second)
   }
 
   /** Another window sets the PTY size: the screen is drawn at the host's grid, with a hint to take the size back. */
@@ -210,6 +225,7 @@ class TerminalModel internal constructor(val handle: String) {
       theme.foreground, theme.background, theme.cursor, theme.palette,
     )
     if (session == 0L) return null
+    if (conpty) GhosttyBridge.nativeSetConpty(session)
     val replay = pending?.data
     pending = null
     if (replay == null || replay.isEmpty()) return null

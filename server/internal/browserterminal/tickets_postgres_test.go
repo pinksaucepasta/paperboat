@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 )
 
 var testBrowserKeyDigest = strings.Repeat("A", 43)
@@ -45,7 +46,7 @@ func TestBrowserTerminalTicketIsSingleUseAndSessionBoundPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'browser-ticket-host','linux','amd64','/workspace','offline','released')`, machineID, userID, "env_btt_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,launch_cwd,owner_account) VALUES ($1,$2,'test','/workspace',$3)`, terminalID, machineID, userID); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,owner_account) VALUES ($1,$2,'test',$3)`, terminalID, machineID, userID); err != nil {
 		t.Fatal(err)
 	}
 	tickets := TicketStore{DB: store}
@@ -236,7 +237,7 @@ func TestEdgeTicketResumesItsAttachmentAndIsKeptWhileAttachedPostgres(t *testing
 	defer store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	exec(`INSERT INTO sessions (id,user_id,session_hash,csrf_hash,expires_at) VALUES ($1,$2,$1||'_s',$1||'_c',now()+interval '1 hour')`, session, user)
 	exec(`INSERT INTO user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'btr','linux','amd64','/w','offline','released')`, machine, user)
-	exec(`INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,launch_cwd,owner_account) VALUES ($1,$2,'t','/w',$3)`, terminal, machine, user)
+	exec(`INSERT INTO user_machine_terminal_sessions (id,user_machine_id,name,owner_account) VALUES ($1,$2,'t',$3)`, terminal, machine, user)
 	tickets := TicketStore{DB: store}
 	issue := func() Ticket {
 		t.Helper()
@@ -338,5 +339,20 @@ func TestBrowserRecordingTicketIsBoundToItsRecordingPostgres(t *testing.T) {
 	}
 	if _, err := tickets.Issue(ctx, Ticket{UserID: userID, BrowserSessionID: browserSessionID, Origin: "https://dashboard.example.test", Role: RoleRecording, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}); !errors.Is(err, ErrTicketInvalid) {
 		t.Fatalf("recording ticket without a recording: %v", err)
+	}
+	// A machine channel's ticket names one machine and nothing else.
+	machine := Ticket{UserID: userID, BrowserSessionID: browserSessionID, MachineID: "mch_1", Origin: "https://dashboard.example.test", Role: machinechannel.Role, PolicyGeneration: 1, BrowserPublicKeySHA256: testBrowserKeyDigest}
+	if issued, err = tickets.Issue(ctx, machine); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := tickets.ConsumeEdge(ctx, issued.Value, issued.Origin, "attachment_mch"); err != nil || used.Role != machinechannel.Role || used.MachineID != "mch_1" || used.TerminalSessionID != "" || used.RecordingID != "" {
+		t.Fatalf("consumed machine ticket = %#v, %v", used, err)
+	}
+	for name, mutate := range map[string]func(*Ticket){"no machine": func(t *Ticket) { t.MachineID = "" }, "a terminal too": func(t *Ticket) { t.TerminalSessionID = "term_1" }, "another role": func(t *Ticket) { t.Role = RoleRecording }} {
+		bad := machine
+		mutate(&bad)
+		if _, err := tickets.Issue(ctx, bad); !errors.Is(err, ErrTicketInvalid) {
+			t.Errorf("machine ticket with %s: %v", name, err)
+		}
 	}
 }

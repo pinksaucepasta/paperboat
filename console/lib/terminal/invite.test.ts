@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { codeInUse } from "@/lib/terminal/invite"
+import { codeInUse, withGuestsStillIn } from "@/lib/terminal/invite"
 import type { CodeAccess } from "@/lib/terminal/queries"
 
 const access = (enabled: boolean, guests: string[]): CodeAccess => ({
@@ -15,4 +15,11 @@ test("an expired code is still in use while someone it let in is connected, so S
   expect(codeInUse(access(false, ["Ana"]))).toBe(true)
   expect(codeInUse(access(false, []))).toBe(false)
   expect(codeInUse(undefined)).toBe(false)
+})
+
+test("after its expiry a code's guests are the ones the machine still has", () => {
+  const names = (value: CodeAccess) => value.guests.map((guest) => guest.id)
+  expect(names(withGuestsStillIn(access(false, ["Ana", "Ben"]), [{ account_id: "Ben" }]))).toEqual(["Ben"])
+  expect(names(withGuestsStillIn(access(false, ["Ana"]), undefined))).toEqual(["Ana"])
+  expect(names(withGuestsStillIn(access(true, ["Ana"]), []))).toEqual(["Ana"])
 })

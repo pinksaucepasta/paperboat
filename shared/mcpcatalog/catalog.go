@@ -22,6 +22,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // Kind is how much a tool may do. The MCP annotations and the hosted permission check both follow from it, so a tool
@@ -66,6 +68,9 @@ type Caller struct {
 	Workspace string
 	// CreateTunnel makes a tunnel on this computer; nil when the server asks the named machine to (hosted).
 	CreateTunnel func(context.Context, TunnelCreate) (map[string]any, error)
+	// TerminalDetails asks the machines what their terminals show, by session, over Paperboat's private network; nil
+	// when hosted: Paperboat's servers cannot read it.
+	TerminalDetails func(context.Context, []string) map[string]terminaldetails.Session
 	// About adds what only this server knows to the overview (this computer, the tools served).
 	About map[string]any
 }

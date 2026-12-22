@@ -44,6 +44,7 @@ func TestSQLRepositoryExpiryResetOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
+	database.SetEncryptionKey("test-encryption-key")
 	if err := db.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
@@ -469,6 +470,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	database.SetEncryptionKey("test-encryption-key")
 	if err := db.Migrate(context.Background(), database); err != nil {
 		_ = database.Close()
 		t.Fatal(err)

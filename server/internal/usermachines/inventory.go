@@ -23,9 +23,6 @@ type InventoryOptions struct {
 	Platform, Tag string
 	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
 	Source string
-	// WithoutLiveMetadata skips the terminal catalog's live host enrichment (current directory,
-	// foreground process, participants) for callers that need only the stored rows.
-	WithoutLiveMetadata bool
 }
 
 // InventoryPosition is a machine list keyset position: the sort key (online machines first, then the lowercased
@@ -256,28 +253,10 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	}
 	out := make([]TerminalSession, 0, len(records))
 	for _, row := range records {
-		item := mapTerminalSession(row)
-		item.Machine = machine.Alias
-		out = append(out, item)
+		out = append(out, s.listedTerminalSession(row, machine))
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, 0, err
-	}
-	if opts.WithoutLiveMetadata {
-		return out, total, nil
-	}
-	for index, live := range s.terminalInventoryObservations(ctx, account, ids) {
-		if live == nil {
-			continue
-		}
-		item := &out[index]
-		item.Title, item.StartedIn, item.State, item.LastActiveAt, item.ExpiresAt = live.Title, live.StartedIn, live.State, live.LastActiveAt, live.ExpiresAt
-		item.CurrentDirectory, item.ForegroundProcess = live.CurrentDirectory, live.ForegroundProcess
-		if live.ParticipantsAvailable {
-			count := len(live.Participants)
-			item.AttachedCount = &count
-			item.Columns, item.Rows = live.Columns, live.Rows
-		}
 	}
 	return out, total, nil
 }

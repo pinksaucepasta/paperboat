@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -86,6 +85,7 @@ func inboxRequestsCommand(c *command.Context) error {
 		return friendlyCommandError(err)
 	}
 	if c.Bool("json") {
+		nameRequests(c.Context, client, requests)
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"requests": requests, "total": total}})
 	}
 	defer writeListFooter(c.ErrWriter, len(requests), total, "requests")
@@ -97,7 +97,7 @@ func inboxRequestsCommand(c *command.Context) error {
 	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "REQUEST\tSENDER\tFILES\tSTATUS\tEXPIRES")
 	for _, request := range requests {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, sender(request), teamInboxFileCount(request), request.Status, relativeTimestamp(request.ExpiresAt))
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, sender(request), request.FileCount, request.Status, relativeTimestamp(request.ExpiresAt))
 	}
 	return w.Flush()
 }
@@ -111,21 +111,12 @@ func inboxDecisionCommand(c *command.Context, action string) error {
 		return err
 	}
 	generation := uint64(c.Uint("generation"))
-	if generation == 0 || action == "approve" {
+	if generation == 0 {
 		request, getErr := client.TeamInboxRequest(c.Context, c.Args().First())
 		if getErr != nil {
 			return friendlyCommandError(getErr)
 		}
-		if action == "approve" {
-			// A stored file is pulled by the machine that approves it: refuse here what this OS cannot store, instead of leaving
-			// the request approved with an Inbox that can never be written.
-			if err := approveNameRefusal(runtime.GOOS, request.Files); err != nil {
-				return err
-			}
-		}
-		if generation == 0 {
-			generation = request.DecisionGeneration
-		}
+		generation = request.DecisionGeneration
 	}
 	machineID, _ := configuredMachineID()
 	request, err := client.DecideTeamInboxRequest(c.Context, c.Args().First(), action, generation, machineID)

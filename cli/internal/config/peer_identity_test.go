@@ -91,7 +91,7 @@ func TestPeerIdentityKeysRollsBackFailedCreation(t *testing.T) {
 	}
 }
 
-func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
+func TestPeerIdentityCreationPreservesRollbackFailureAndRefusesHalfAPair(t *testing.T) {
 	const issuer, accountID, endpointID = "https://api.example.test", "account_1", "cli_1"
 	writeFailure := errors.New("write failed")
 	cleanupFailure := errors.New("cleanup failed")
@@ -112,10 +112,13 @@ func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
 		t.Fatal("fixture did not retain the key whose rollback failed")
 	}
 
+	// The key left behind is never paired with a new one; the next sign-in has an endpoint of its own.
 	secrets.failDeleteRef = ""
-	identity, err = store.FreshPeerIdentityKeys(issuer, accountID, endpointID)
-	if err != nil || len(identity.RootPrivate) != ed25519.PrivateKeySize || len(identity.QUICPrivate) != ed25519.PrivateKeySize {
-		t.Fatal("retry did not recover a complete identity")
+	if identity, err = store.FreshPeerIdentityKeys(issuer, accountID, endpointID); err == nil || identity.RootPrivate != nil || identity.QUICPrivate != nil {
+		t.Fatalf("half a pair was used: err=%v", err)
+	}
+	if identity, err = store.FreshPeerIdentityKeys(issuer, accountID, "cli_2"); err != nil || len(identity.RootPrivate) != ed25519.PrivateKeySize || len(identity.QUICPrivate) != ed25519.PrivateKeySize {
+		t.Fatalf("the next sign-in got no complete identity: %v", err)
 	}
 	clearPeerIdentity(&identity)
 }

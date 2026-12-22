@@ -22,39 +22,53 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
+// sealForTest encrypts a file list under a throwaway key, standing in for the sender's sealed list.
+func sealForTest(t *testing.T, files []wire.File) []byte {
+	t.Helper()
+	plain, err := json.Marshal(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, nonce := make([]byte, 32), make([]byte, 12)
+	rand.Read(key)
+	rand.Read(nonce)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The 32 bytes before the nonce stand for the key commitment.
+	return aead.Seal(append(make([]byte, 32), nonce...), nonce, plain, nil)
+}
+
 // L12: a stored (team bucket) request never puts a file name, size or hash where the server stores, logs or returns
 // it. The sender seals the list; the server keeps the sealed bytes, the count and the total only.
 func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 	f := newStoredFixture(t)
 	const name = "l12-secret-plan.pdf"
 	sha := strings.Repeat("5e", 32)
-	plain, _ := json.Marshal([]File{{Basename: name, Size: 5, SHA256: sha}})
-	key := make([]byte, 32)
-	nonce := make([]byte, 12)
-	rand.Read(key)
-	rand.Read(nonce)
-	block, _ := aes.NewCipher(key)
-	aead, _ := cipher.NewGCM(block)
 	if _, err := f.s.SetPolicy(f.ctx, f.recipient, Policy{Acceptance: "manual", ReceiptEmail: true}, 1); err != nil {
 		t.Fatal(err)
 	}
 
-	// A plaintext list for a stored destination is refused and not kept anywhere.
+	// A teammate send without its sealed list is refused and not kept.
 	refused := f.input()
-	refused.SealedManifest, refused.FileCount, refused.TotalBytes = nil, 0, 0
-	refused.Files = []File{{Basename: name, Size: 5, SHA256: sha}}
+	refused.SealedManifest = nil
 	if _, err := f.s.Create(f.ctx, refused); !errors.Is(err, ErrSendModeChanged) {
-		t.Fatalf("plaintext files on a stored send: %v, want ErrSendModeChanged", err)
+		t.Fatalf("stored send without a sealed list: %v, want ErrSendModeChanged", err)
 	}
 
 	in := f.input()
-	in.SealedManifest = aead.Seal(nonce, nonce, plain, nil)
+	in.SealedManifest = sealForTest(t, []wire.File{{Basename: name, Size: 5, SHA256: sha}})
 	r, err := f.s.Create(f.ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(in.SealedManifest)
-	if !r.Stored || r.Files == nil || len(r.Files) != 0 || r.FileCount != 1 || r.TotalBytes != 5 || !bytes.Equal(r.SealedManifest, in.SealedManifest) || r.ManifestDigest != hex.EncodeToString(digest[:]) {
+	if !r.Stored || r.FileCount != 1 || r.TotalBytes != 5 || !bytes.Equal(r.SealedManifest, in.SealedManifest) || r.ManifestDigest != hex.EncodeToString(digest[:]) {
 		t.Fatalf("stored create = %+v", r)
 	}
 	if retry, err := f.s.Create(f.ctx, in); err != nil || retry.RequestID != r.RequestID {
@@ -79,7 +93,7 @@ func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 	responses := []any{r}
 	for _, account := range []string{f.sender, f.recipient} {
 		got, err := f.s.Get(f.ctx, account, r.RequestID)
-		if err != nil || len(got.Files) != 0 || got.FileCount != 1 || got.TotalBytes != 5 || got.ManifestDigest != r.ManifestDigest {
+		if err != nil || got.FileCount != 1 || got.TotalBytes != 5 || got.ManifestDigest != r.ManifestDigest {
 			t.Fatalf("get as %s = %+v: %v", account, got, err)
 		}
 		page, err := f.s.List(f.ctx, account)
@@ -134,10 +148,6 @@ func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 			t.Fatalf("%s rows holding the plaintext name or hash: %d (%v)", table, leaked, err)
 		}
 	}
-	var manifest []byte
-	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT manifest FROM paperboat.team_inbox_requests WHERE request_id=$1`, r.RequestID).Scan(&manifest); err != nil || manifest != nil {
-		t.Fatalf("stored row kept a plaintext manifest: %q (%v)", manifest, err)
-	}
 }
 
 func TestPostgresStoredCreateRefusesBadSealedInput(t *testing.T) {
@@ -146,13 +156,9 @@ func TestPostgresStoredCreateRefusesBadSealedInput(t *testing.T) {
 		edit func(*RequestInput)
 		want error
 	}{
-		"plaintext files": {func(in *RequestInput) {
-			in.SealedManifest = nil
-			in.Files = []File{{Basename: "x", SHA256: strings.Repeat("a", 64)}}
-		}, ErrSendModeChanged},
-		"files and sealed":   {func(in *RequestInput) { in.Files = []File{{Basename: "x", SHA256: strings.Repeat("a", 64)}} }, ErrInvalid},
+		"no sealed list":     {func(in *RequestInput) { in.SealedManifest = nil }, ErrSendModeChanged},
 		"oversize sealed":    {func(in *RequestInput) { in.SealedManifest = make([]byte, wire.MaxSealedManifestBytes+1) }, ErrInvalid},
-		"sealed without tag": {func(in *RequestInput) { in.SealedManifest = make([]byte, 28) }, ErrInvalid},
+		"sealed without tag": {func(in *RequestInput) { in.SealedManifest = make([]byte, wire.SealedManifestOverhead) }, ErrInvalid},
 		"no files":           {func(in *RequestInput) { in.FileCount = 0 }, ErrInvalid},
 		"too many files":     {func(in *RequestInput) { in.FileCount = wire.MaxFiles + 1 }, ErrInvalid},
 		"negative total":     {func(in *RequestInput) { in.TotalBytes = -1 }, ErrInvalid},
@@ -169,10 +175,6 @@ func TestPostgresStoredCreateRefusesBadSealedInput(t *testing.T) {
 	if _, err := f.s.Create(f.ctx, in); !errors.As(err, &limit) || limit.MaxBatchFiles != wire.MaxFiles {
 		t.Errorf("too many files: %v, want the %d-file limit", err, wire.MaxFiles)
 	}
-	f.s.SetBuckets(nil)
-	if _, err := f.s.Create(f.ctx, f.input()); !errors.Is(err, ErrSendModeChanged) {
-		t.Errorf("sealed list on a live send: %v, want ErrSendModeChanged", err)
-	}
 	own := f.input()
 	own.DestinationMachineID = f.source
 	if _, err := f.s.Create(f.ctx, own); !errors.Is(err, ErrSendModeChanged) {
@@ -186,18 +188,63 @@ func TestPostgresStoredCreateRefusesBadSealedInput(t *testing.T) {
 
 func TestPostgresStoredSendModeMatchesCreate(t *testing.T) {
 	f := newStoredFixture(t)
-	if stored, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination); err != nil || !stored {
-		t.Fatalf("bucket files on: stored=%v %v", stored, err)
-	}
-	if stored, err := f.s.SendMode(f.ctx, f.sender, f.source, f.source); err != nil || stored {
-		t.Fatalf("own machine: stored=%v %v, want live", stored, err)
+	if mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.source); err != nil || !mode.Own || len(mode.HostKeys) != 0 {
+		t.Fatalf("own machine: %+v %v", mode, err)
 	}
 	if _, err := f.s.SendMode(f.ctx, f.recipient, f.source, f.destination); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("another account's source: %v, want ErrForbidden", err)
 	}
-	f.b.enabled = false
-	if stored, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination); err != nil || stored {
-		t.Fatalf("bucket files off: stored=%v %v, want live", stored, err)
+	f.exec(`INSERT INTO paperboat.environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, f.source, f.sender, bytes.Repeat([]byte{3}, 32))
+	for _, files := range []bool{true, false} { // stored or live, a teammate needs the same seals
+		f.b.enabled = files
+		mode, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination)
+		if err != nil || mode.Own || len(mode.HostKeys) != 2 || len(mode.HostKeys[f.source]) != 32 || len(mode.HostKeys[f.destination]) != 32 {
+			t.Fatalf("teammate, bucket files %v: %+v %v", files, mode, err)
+		}
+	}
+}
+
+// A live send to a teammate is stored as the sealed list and its sealed keys: no file name or hash.
+func TestPostgresLiveTeammateRequestHoldsOnlyTheSealedList(t *testing.T) {
+	f := newStoredFixture(t)
+	f.s.SetBuckets(nil)
+	f.exec(`UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, f.destination)
+	const name = "l12-live-plan.pdf"
+	sha := strings.Repeat("6f", 32)
+	sealed := sealForTest(t, []wire.File{{Basename: name, Size: 5, SHA256: sha}})
+	input := func() RequestInput {
+		in := f.input()
+		in.SealedManifest, in.WriterPublic = sealed, f.writer
+		in.SealedKeys = map[string][]byte{f.source: bytes.Repeat([]byte{1}, 64), f.destination: bytes.Repeat([]byte{2}, 64)}
+		return in
+	}
+	for what, tc := range map[string]struct {
+		edit func(*RequestInput)
+		want error
+	}{
+		"a key for a third machine": {func(in *RequestInput) { in.SealedKeys[f.alternate] = []byte{1} }, ErrInvalid},
+		"another writer":            {func(in *RequestInput) { in.WriterPublic = bytes.Repeat([]byte{9}, 32) }, ErrForbidden},
+		"a teammate without a list": {func(in *RequestInput) { in.SealedManifest, in.SealedKeys, in.WriterPublic = nil, nil, nil }, ErrSendModeChanged},
+		"a list to one's own":       {func(in *RequestInput) { in.DestinationMachineID, in.SealedKeys, in.WriterPublic = f.source, nil, nil }, ErrSendModeChanged},
+	} {
+		in := input()
+		tc.edit(&in)
+		if _, err := f.s.Create(f.ctx, in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", what, err, tc.want)
+		}
+	}
+	r, err := f.s.Create(f.ctx, input())
+	if err != nil || r.Stored || r.FileCount != 1 || r.TotalBytes != 5 || !bytes.Equal(r.SealedManifest, sealed) {
+		t.Fatalf("live teammate create = %+v: %v", r, err)
+	}
+	var row string
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT x::text FROM paperboat.team_inbox_requests x WHERE request_id=$1`, r.RequestID).Scan(&row); err != nil || strings.Contains(row, name) || strings.Contains(row, sha) {
+		t.Fatalf("row holds file metadata: %s (%v)", row, err)
+	}
+	unkeyed := input()
+	unkeyed.SealedKeys, unkeyed.WriterPublic = nil, nil
+	if _, err := f.s.Create(f.ctx, unkeyed); err != nil {
+		t.Fatalf("a list without sealed keys: %v", err)
 	}
 }
 
@@ -221,8 +268,8 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 	files := token("files", "", inside, "files")
 	exec := token("exec", "", inside, "exec")
 	team := token("team", f.team, f.destination, "files")
-	if stored, err := f.s.SendMode(files, f.sender, f.source, inside); err != nil || stored {
-		t.Fatalf("inside the scope: stored=%v %v", stored, err)
+	if mode, err := f.s.SendMode(files, f.sender, f.source, inside); err != nil || !mode.Own {
+		t.Fatalf("inside the scope: %+v %v", mode, err)
 	}
 	for _, refused := range []struct {
 		what                string

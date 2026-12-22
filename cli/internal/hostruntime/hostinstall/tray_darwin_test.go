@@ -91,13 +91,12 @@ func (f *darwinTray) files() []string {
 
 func placeFakeTray(t *testing.T) []string {
 	t.Helper()
+	base, run := statedir.Base(), statedir.RunDir()
 	f := fakeDarwinTray(t, []byte("tray-app-1"), 0)
 	if err := f.ensure(t); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(statedir.RootDir()); err != nil { // empty again: the caller decides whether pb was installed before
-		t.Fatal(err)
-	}
+	t.Cleanup(statedir.SetBaseForTest(base, run)) // the caller's state decides whether pb was installed before
 	return append(f.files(), trayDarwinApp)
 }
 

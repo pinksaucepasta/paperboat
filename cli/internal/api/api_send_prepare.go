@@ -19,9 +19,11 @@ type SendPrepareRequest struct {
 	RequestID            string
 	OperationID          string
 	BatchID              string
-	Files                []TeamInboxFile
-	// SealedManifest, FileCount and TotalBytes replace Files for a stored send.
+	// SealedManifest is the file list for a teammate, SealedKeys its key sealed to each machine that may open it and
+	// WriterPublic the key that signed those; a send to an own machine has only FileCount and TotalBytes.
 	SealedManifest []byte
+	SealedKeys     map[string][]byte
+	WriterPublic   []byte
 	FileCount      int
 	TotalBytes     int64
 	ExpiresAt      time.Time
@@ -46,7 +48,7 @@ type SendPrepareResponse struct {
 // waited out by retryWhileMachineOffline). Repeating a lost answer is safe: the operation ID resolves to the same request.
 func (c *Client) PrepareSend(ctx context.Context, in SendPrepareRequest) (SendPrepareResponse, error) {
 	var out SendPrepareResponse
-	if strings.TrimSpace(in.DestinationMachineID) == "" || strings.TrimSpace(in.SourceMachineID) == "" || strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.OperationID) == "" || strings.TrimSpace(in.BatchID) == "" || len(in.Files) == 0 && in.SealedManifest == nil {
+	if strings.TrimSpace(in.DestinationMachineID) == "" || strings.TrimSpace(in.SourceMachineID) == "" || strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.OperationID) == "" || strings.TrimSpace(in.BatchID) == "" || in.FileCount < 1 {
 		return out, errors.New("send prepare requires a destination, source machine, request, operation and batch IDs, and files")
 	}
 	body := map[string]any{
@@ -59,8 +61,15 @@ func (c *Client) PrepareSend(ctx context.Context, in SendPrepareRequest) (SendPr
 		"expires_at":             in.ExpiresAt,
 		"transfer_mode":          in.TransferMode,
 		"declared_bytes":         in.DeclaredBytes,
+		"file_count":             in.FileCount,
+		"total_bytes":            in.TotalBytes,
 	}
-	addTeamInboxFiles(body, in.Files, in.SealedManifest, in.FileCount, in.TotalBytes)
+	if in.SealedManifest != nil {
+		body["sealed_manifest"] = in.SealedManifest
+	}
+	if len(in.SealedKeys) > 0 {
+		body["sealed_keys"], body["writer_public"] = in.SealedKeys, in.WriterPublic
+	}
 	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/sends/prepare", body, &out, http.Header{"Idempotency-Key": []string{in.OperationID}})
 	return out, err
 }

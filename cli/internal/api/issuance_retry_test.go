@@ -76,7 +76,7 @@ func TestSessionCreateDescriptorRetriesServiceUnavailable(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
 	client.SetSourceMachineID("machine_local")
-	_, _, err := client.UserMachineConnectionDescriptorWithSessionCreate(context.Background(), "machine_target", "fresh", "create-key", "")
+	_, _, err := client.UserMachineConnectionDescriptorWithSessionCreate(context.Background(), "machine_target", "fresh", "create-key", false)
 	if err == nil || calls.Load() != issuanceAttempts || len(keys) != 1 || !keys["create-key"] {
 		t.Fatalf("calls=%d keys=%v err=%v", calls.Load(), keys, err)
 	}

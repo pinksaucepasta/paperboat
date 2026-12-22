@@ -425,12 +425,12 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 			return
 		}
 		if signInRoutes[r.Method+" "+r.URL.Path] {
-			if ok, wait := limiter.Allow("sign-in:" + resolvedRequestNetwork(r)); !ok {
+			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}
 		} else if failureLimited(r) {
-			key := "exchange-failure:" + resolvedRequestNetwork(r)
+			key := "exchange-failure:" + limitedAddress(r)
 			if ok, wait := limiter.Check(key); !ok {
 				writeRateLimited(w, r, wait)
 				return

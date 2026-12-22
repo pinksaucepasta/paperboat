@@ -126,14 +126,12 @@ func TestAppTerminalDescriptorNeedsNoSourceMachinePostgres(t *testing.T) {
 		})
 	}
 
-	// Create-and-connect: an app gets a plain session; a desktop without source and an app with a directory do not.
-	if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", ownerApp, f.machine, "made", "app_made_"+f.suffix, ""); err != nil {
+	// Create-and-connect: an app needs no source machine, a desktop does.
+	if _, err := f.service.CreateConnectedTerminalSession(personal, f.account, "", ownerApp, f.machine, "made", "app_made_"+f.suffix, false); err != nil {
 		t.Fatalf("app create-and-connect: %v", err)
 	}
-	for _, test := range []struct{ cli, cwd string }{{desktop, ""}, {ownerApp, "/tmp"}} {
-		if _, err := f.service.CreateConfiguredTerminalSessionInDirectory(personal, f.account, "", test.cli, f.machine, "refused", "app_refused_"+test.cli+test.cwd, test.cwd); !errors.Is(err, ErrNotFound) {
-			t.Fatalf("create without source for %s cwd %q: %v", test.cli, test.cwd, err)
-		}
+	if _, err := f.service.CreateConnectedTerminalSession(personal, f.account, "", desktop, f.machine, "refused", "app_refused_"+f.suffix, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a desktop created a session without its machine: %v", err)
 	}
 
 	// A signed-out app is no source either.

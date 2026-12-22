@@ -29,7 +29,15 @@ var darwinPlatform struct {
 	retiring bool            // darwinRetireLater is scheduled
 	active   map[string]bool // addresses the last applied policy serves
 	applied  string          // the anchor's rules as pfctl printed them after the last apply; "" when none succeeded
+	// pfGeneration as it was before the last whole check that found the policy intact; "" when none did since an apply.
+	verified   string
+	verifiedAt time.Time
 }
+
+// darwinRecheck is how long protectionIntact takes an unchanged pfGeneration for an unchanged policy. The kernel moves a
+// ticket on every change pfctl can make; the whole check once a minute covers one that ends on an old ticket (an anchor
+// removed and made again counts from the start).
+const darwinRecheck = time.Minute
 
 func darwinLoadAliases(cfg Config) error {
 	if darwinPlatform.aliases != nil && darwinPlatform.cfg.StateDir == cfg.StateDir {
@@ -110,7 +118,7 @@ func darwinEnsureAliasLocked(ctx context.Context, address string) error {
 func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) error {
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
-	darwinPlatform.applied = ""
+	darwinPlatform.applied, darwinPlatform.verified = "", ""
 	if err := darwinApplyLocked(ctx, cfg, leases); err != nil {
 		return err
 	}
@@ -125,12 +133,34 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 // protectionIntact reports whether the policy the last apply installed is still in force, without changing PF: the
 // anchor's rules as applied, the root filter and translation rules reaching it, PF enabled, and every lease's and
 // managed SSH source's lo0 alias. Another program reloading PF (pfctl -f /etc/pf.conf, -F all, -d) changes one of them.
+// The PF part starts pfctl only when pfGeneration moved: this runs every policyCheckInterval on an idle machine.
 func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bool, error) {
 	darwinPlatform.Lock()
 	defer darwinPlatform.Unlock()
 	if darwinPlatform.applied == "" {
 		return false, nil
 	}
+	// Read before the rules, so a change during the check makes the next one read them again.
+	generation, generationErr := pfGeneration()
+	if generationErr != nil || generation != darwinPlatform.verified || time.Since(darwinPlatform.verifiedAt) >= darwinRecheck {
+		darwinPlatform.verified = ""
+		if intact, err := darwinPolicyIntactLocked(ctx); err != nil || !intact {
+			return false, err
+		}
+		if generationErr == nil {
+			darwinPlatform.verified, darwinPlatform.verifiedAt = generation, time.Now()
+		}
+	}
+	for _, address := range darwinServedAddresses(leases) {
+		if exists, err := darwinAliasPresent(address); err != nil || !exists {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// darwinPolicyIntactLocked is the PF part of protectionIntact, read with pfctl.
+func darwinPolicyIntactLocked(ctx context.Context) (bool, error) {
 	anchor, err := darwinAnchorRules(ctx)
 	if err != nil || anchor != darwinPlatform.applied {
 		return false, err
@@ -146,11 +176,6 @@ func protectionIntact(ctx context.Context, _ Config, leases []*guardedLease) (bo
 	info, err := darwinRun(ctx, "", "/sbin/pfctl", "-s", "info")
 	if err != nil || !strings.Contains(string(info), "Status: Enabled") {
 		return false, err
-	}
-	for _, address := range darwinServedAddresses(leases) {
-		if exists, err := darwinAliasPresent(address); err != nil || !exists {
-			return false, err
-		}
 	}
 	return true, nil
 }

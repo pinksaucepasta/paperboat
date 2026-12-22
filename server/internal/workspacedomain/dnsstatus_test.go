@@ -140,11 +140,29 @@ func TestApplyStatusANAME(t *testing.T) {
 		{[]string{host + " A 203.0.113.9", "edge.test A 192.0.2.1"}, RecordWrongAddress},
 		{[]string{host + " A (none)", "edge.test A 192.0.2.1"}, RecordMissing},
 		{[]string{host + " A 192.0.2.1", "edge.test A (unavailable)"}, RecordPending},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::1", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordVerified},
+		{[]string{host + " A 192.0.2.1", host + " AAAA (none)", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordVerified},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordWrongAddress},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (none)"}, RecordWrongAddress},
+		{[]string{host + " A 192.0.2.1", host + " AAAA 2001:db8::9", "edge.test A 192.0.2.1", "edge.test AAAA (unavailable)"}, RecordVerified},
+		{[]string{host + " A (none)", host + " AAAA 2001:db8::1", "edge.test A 192.0.2.1", "edge.test AAAA 2001:db8::1"}, RecordMissing},
 	} {
 		recs := []Record{{Name: host, Type: "ANAME", Value: "edge.test", Purpose: "apex_routing", Required: true}}
 		applyStatus(row, recs, tc.observed)
 		if recs[0].Status != tc.want {
 			t.Fatalf("%v: status %s, want %s", tc.observed, recs[0].Status, tc.want)
 		}
+	}
+}
+
+// The addresses to copy at a provider without ALIAS records are both families, known before anything uses the apex.
+func TestApexAddressesAreBothFamilies(t *testing.T) {
+	recs := []Record{{Name: "example.test", Type: "ANAME", Value: "edge.test", Purpose: "apex_routing"}}
+	lines := observeRouting(context.Background(), func(_ context.Context, name string, qtype uint16) ([]string, error) {
+		return map[uint16][]string{dns.TypeA: {"192.0.2.1"}, dns.TypeAAAA: {"2001:db8::1"}}[qtype], nil
+	}, recs)
+	applyStatus(dbsqlc.WorkspaceDomain{Hostname: "example.test"}, recs, lines)
+	if !reflect.DeepEqual(recs[0].Addresses, []string{"192.0.2.1", "2001:db8::1"}) || recs[0].Status != RecordNotChecked {
+		t.Fatalf("addresses %v status %s from %v", recs[0].Addresses, recs[0].Status, lines)
 	}
 }

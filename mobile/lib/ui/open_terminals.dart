@@ -97,7 +97,17 @@ class _OpenTerminalsState extends State<OpenTerminals> with Shown {
       if (kept) show(await _models.core.keptTerminals());
       final page = await _models.core.terminalsList();
       // The Terminals page opens on it.
-      if (show(page)) _models.pages.write(_key, page, scope: scope);
+      if (!show(page)) return;
+      _models.pages.write(_key, page, scope: scope);
+      final said = Paged(
+        await _models.core.describeTerminals(page.items),
+        page.total,
+        page.next,
+        workspace: page.workspace,
+      );
+      if (identical(_page, page) && show(said)) {
+        _models.pages.write(_key, said, scope: scope);
+      }
     } catch (_) {
       // What showed stays; the Terminals page says what is wrong.
     }

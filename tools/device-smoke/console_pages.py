@@ -635,7 +635,7 @@ def console_site(m):
 
 def console_access_login(m):
     """The /access-login page: a private preview in the browser (console_access_login.mjs): the owner comes back to the
-    page, a signed-out browser is asked to sign in, another account gets 404."""
+    page, a signed-out browser is asked to sign in, another account gets 403."""
     f = fx()
     _, state = m.account('access')
     _, stranger = m.account('access-other')

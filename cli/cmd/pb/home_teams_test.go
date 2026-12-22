@@ -198,7 +198,7 @@ func TestReceivedInvitationAnswers(t *testing.T) {
 }
 
 func TestInboxNamesSenderAndFiles(t *testing.T) {
-	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", DecisionGeneration: 4, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
+	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", DecisionGeneration: 4, FileCount: 2, TotalBytes: 2 << 20, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
 	view := teamInboxView{pending: []api.TeamInboxRequest{request}, sender: func(api.TeamInboxRequest) string { return "ana@example.test" }}
 	row := teamInboxItems(view)[0]
 	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from ana@example.test · expires ") {

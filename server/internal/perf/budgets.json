@@ -118,28 +118,28 @@
    "path": "/v1/terminal-sessions",
    "max_queries": 16,
    "p50_ms": 280,
-   "reason": "one page context (grants, routes, ingress, launch workspaces) per request, not per row: measured 12"
+   "reason": "the grants of the page are read once, not per row: measured 12"
   },
   {
    "actor": "user_perf_0003",
    "path": "/v1/terminal-sessions",
    "max_queries": 16,
    "p50_ms": 150,
-   "reason": "one page context (grants, routes, ingress, launch workspaces) per request, not per row: measured 12"
+   "reason": "the grants of the page are read once, not per row: measured 12"
   },
   {
    "actor": "user_perf_0001",
    "path": "/v1/terminal-sessions?workspace=perf-team-001",
    "max_queries": 20,
    "p50_ms": 250,
-   "reason": "one page context (grants, routes, ingress, launch workspaces) per request, not per row: measured 16"
+   "reason": "the grants of the page are read once, not per row: measured 16"
   },
   {
    "actor": "user_perf_0003",
    "path": "/v1/terminal-sessions?workspace=perf-team-001",
    "max_queries": 22,
    "p50_ms": 280,
-   "reason": "one page context (grants, routes, ingress, launch workspaces) per request, not per row: measured 18"
+   "reason": "the grants of the page are read once, not per row: measured 18"
   },
   {
    "actor": "user_perf_0001",

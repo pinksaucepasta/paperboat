@@ -271,12 +271,11 @@ export function SendFilesDialog({
   const startFiles = (chosen: File[]) => start(chosen, () => Promise.resolve(chosen))
   const startInbox = () => {
     if (!inbox) return
-    const abort = new AbortController()
-    cancels.current.push(() => abort.abort())
     // Read once, and only when another machine needs it.
-    let read: Promise<File[]> | undefined
-    const source = () => (read ??= readInboxFile(inbox.machine, inbox.file, abort.signal).then((file) => [file]))
-    void start([inbox.file], source)
+    let read: ReturnType<typeof readInboxFile> | undefined
+    cancels.current.push(() => read?.cancel())
+    const source = () => (read ??= readInboxFile(inbox.machine, workspace?.id ?? "personal", inbox.file)).file.then((file) => [file])
+    void start([inbox.file], source).finally(() => read?.discard())
   }
 
   // Files dropped on the page start as soon as there's a machine to take them.

@@ -34,7 +34,7 @@ func TestSendUsesRenewedCredentialWhileWaitingForApproval(t *testing.T) {
 			machine := api.UserMachine{ID: "machine_destination", Alias: "destination", State: "ready", Online: true, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/team-inbox/send-mode":
-			writeAPIData(t, w, map[string]bool{"stored": false})
+			writeAPIData(t, w, map[string]bool{"own": true})
 		case "/v1/sends/prepare":
 			cfg, err := config.Load(configPath)
 			if err != nil {

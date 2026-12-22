@@ -3,9 +3,11 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -56,22 +58,21 @@ func (f *fakeTerminalList) Delete(id string) error {
 
 // The server learns a native session's state from the host's own signed observation, not from an edge probe.
 func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
+	var sent []byte
 	var body struct {
 		TerminalSessions []struct {
-			ID           string `json:"id"`
-			State        string `json:"state"`
-			Generation   uint64 `json:"generation"`
-			Participants []struct {
-				AccountID string `json:"account_id"`
-			} `json:"participants"`
+			ID         string `json:"id"`
+			State      string `json:"state"`
+			Generation uint64 `json:"generation"`
 		} `json:"terminal_sessions"`
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent, _ = io.ReadAll(r.Body)
+		_ = json.Unmarshal(sent, &body)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
 	}))
 	defer server.Close()
-	terminals := fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 3, Participants: []session.Participant{{AttachmentID: "at_a", AccountID: "usr_viewer", ClientID: "cli_a", Role: "viewer", ConnectedAt: time.Now()}}}}
+	terminals := fakeTerminalList{{ID: "ts_a", State: session.Running, Generation: 3, Title: "vim secret-title", CWD: "/srv/secret-start", CurrentDirectory: "/srv/secret-folder", ForegroundProcess: "secret-program", Participants: []session.Participant{{AttachmentID: "at_a", AccountID: "usr_viewer", ClientID: "cli_a", Role: "viewer", ConnectedAt: time.Now()}}}}
 	s := &runtimeObservationSender{endpoint: server.URL, machineID: "machine_a", environmentID: "env_a", reporterVersion: "2026.11.1.1",
 		tokens: livenessObservationTokenSource{}, proofs: livenessObservationProofSource{}, operationID: func() (string, error) { return "operation_a", nil }, client: server.Client(), terminals: &terminals}
 	before, err := s.snapshot(context.Background(), 0)
@@ -84,9 +85,11 @@ func TestRuntimeObservationCarriesTerminalStates(t *testing.T) {
 	if len(body.TerminalSessions) != 1 || body.TerminalSessions[0].ID != "ts_a" || body.TerminalSessions[0].State != "running" || body.TerminalSessions[0].Generation != 3 {
 		t.Fatalf("terminal_sessions = %+v, want ts_a running at generation 3", body.TerminalSessions)
 	}
-	// Who is attached travels with the state, so participant lists need no edge.
-	if p := body.TerminalSessions[0].Participants; len(p) != 1 || p[0].AccountID != "usr_viewer" {
-		t.Fatalf("participants = %+v, want the attached viewer", p)
+	// What the terminal shows and who is in it never leave the machine this way.
+	for _, private := range []string{"secret", "usr_viewer", "participants"} {
+		if bytes.Contains(sent, []byte(private)) {
+			t.Fatalf("the observation tells the server %q: %s", private, sent)
+		}
 	}
 	// An exit changes the observation, so the state poll sends it at once instead of at the heartbeat.
 	terminals[0].State = session.Exited

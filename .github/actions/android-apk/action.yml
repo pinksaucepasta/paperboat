@@ -33,7 +33,9 @@ runs:
     - id: ghostty-cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: mobile/android/app/src/main/jniLibs
+        path: |
+          mobile/android/app/src/main/jniLibs
+          mobile/native/libghostty-vt/host
         key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
     - name: Terminal library
       if: steps.ghostty-cache.outputs.cache-hit != 'true'

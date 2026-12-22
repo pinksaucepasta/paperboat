@@ -151,7 +151,6 @@ type Options struct {
 	ConfigRepositoryAccess   *controlplane.ConfigRepositoryAccessService
 	ConfigRuntime            *controlplane.ConfigRuntimeService
 	ConfigConflicts          *controlplane.ConfigConflictService
-	Routes                   *controlplane.RouteService
 	Favorites                *favorites.Service
 	APITokens                *apitokens.Service
 	Recipes                  *recipes.Service
@@ -495,10 +494,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machine-installation-failures", helperInstallationFailure(opts.Enrollment, opts.Machines))
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
 			}
-			if opts.Auth != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/helper-enrollments", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperEnrollmentIssue(opts.Enrollment))))
-				mux.Handle("POST /v1/environments/{environment_id}/helpers/{helper_id}/replace", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperReplacement(opts.Enrollment))))
-			}
 		}
 		if opts.ReleaseAuthority != nil {
 			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
@@ -584,10 +579,6 @@ func NewRouter(opts Options) http.Handler {
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.MaxClients),
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.MaxClients))))
 				mux.Handle("POST /v1/diagnostic-upload-intents/{intent_id}/complete", diagnosticAuth(diagnosticUploadIntentComplete(opts.DiagnosticUploads)))
-			}
-			if opts.Routes != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/routes", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentCreate(opts.Routes))))
-				mux.Handle("PATCH /v1/routes/{route_id}", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentTransition(opts.Routes))))
 			}
 			if opts.ConfigAssignments != nil {
 				configAuth := func(scope string, next http.Handler) http.Handler {
@@ -747,9 +738,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("PUT /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineLatencyReport(opts.Machines, opts.MachineLatency))))
 			}
 			if opts.Inbox != nil {
-				mux.Handle("GET /v1/machines/{machine_id}/inbox", userMachineAuth("machines:read", userMachineInboxList(opts.Machines, opts.Inbox)))
-				mux.Handle("GET /v1/machines/{machine_id}/inbox/{file_id}/content", userMachineAuth("machines:read", userMachineInboxContent(opts.Machines, opts.Inbox)))
-				mux.Handle("DELETE /v1/machines/{machine_id}/inbox/{file_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, userMachineInboxDelete(opts.Machines, opts.Inbox))))
 				if opts.PreviewLeases != nil {
 					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuthAny([]string{"previews:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.PreviewLeases, opts.Config.Preview.SharedFileMaxBytes))))
 				}
@@ -769,6 +757,7 @@ func NewRouter(opts Options) http.Handler {
 					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, h))))
 				}
 				mux.Handle("GET /v1/terminal-sessions", terminalRead(terminalSessionCatalog(opts.Machines)))
+				mux.Handle("POST /v1/terminal-sessions/details", terminalWrite(terminalSessionDetails(opts.Machines)))
 				mux.Handle("GET /v1/terminal-sessions/{session_id}/sharing", terminalRead(terminalSessionSharing(opts.Machines)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionGrant(opts.Machines)))
 				mux.Handle("DELETE /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionEndSharing(opts.Machines)))
@@ -778,6 +767,9 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machines/{machine_id}/file-transfer-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineFileTransferDescriptor(opts.Machines)))))
 				mux.Handle("POST "+fileTransferReleasePath, requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", releaseFileTransferSessions(opts.Machines))))
 				mux.Handle("POST "+operationAccessReleasePath, requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", releaseOperationAccess(opts.Machines))))
+				if opts.TeamInbox != nil {
+					mux.Handle("POST /v1/team-inbox/files", terminalWrite(teamInboxFiles(opts.Machines)))
+				}
 				if opts.TeamInbox != nil && opts.AccountPreferences != nil {
 					mux.Handle("POST /v1/sends/prepare", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, sendPrepare(opts.Machines, opts.TeamInbox, opts.AccountPreferences)))))
 				}
@@ -793,6 +785,7 @@ func NewRouter(opts Options) http.Handler {
 			if opts.BrowserTerminal != nil {
 				mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
+				mux.Handle("POST /v1/machines/{machine_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/inspector/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, inspectorBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
 			}
 			mux.Handle("GET /v1/machines/{machine_id}/terminal-sessions", userMachineAuth("machines:read", userMachineTerminalSessionsList(opts.Machines)))

@@ -26,9 +26,9 @@ const tunnelPath = (id: string) => `tunnels/${encodeURIComponent(id)}`
 export const tunnelKeys = {
   previews: (workspace: string) => ["previews", workspace] as const,
   tunnels: (workspace: string) => ["tunnels", workspace] as const,
-  tunnel: (id: string) => ["tunnel", id] as const,
+  tunnel: queryKeys.tunnel,
   health: (id: string) => ["tunnel", id, "health"] as const,
-  routes: (id: string) => ["tunnel", id, "routes"] as const,
+  routes: queryKeys.tunnelRoutes,
   domains: (id: string) => ["tunnel", id, "domains"] as const,
 }
 
@@ -174,7 +174,7 @@ export async function stopPreview(id: string) {
 
 export const previewQuery = (id: string) =>
   queryOptions({
-    queryKey: ["preview", id] as const,
+    queryKey: queryKeys.preview(id),
     queryFn: ({ signal }) => api<Preview>(previewPath(id), { signal }),
   })
 
@@ -201,7 +201,9 @@ export const previewPoll =
 /** Turns a live preview into a tunnel: same address, access and domains, no time limit. Returns the tunnel's ID. */
 export async function makePermanent(id: string, name: string) {
   const etag = await previewEtag(id)
-  return resourceId(await change<OperationOrResource>(`${previewPath(id)}/make-permanent`, "POST", { etag, body: { name } }))
+  return resourceId(
+    await change<OperationOrResource>(`${previewPath(id)}/make-permanent`, "POST", { etag, body: { name } }),
+  )
 }
 
 /** A fresh owner session per create (3 to 128 characters, no whitespace); the machine binds it on first dispatch. */
@@ -327,7 +329,12 @@ export type RouteInput = {
   name: string
   host_match: TunnelRoute["host_match"]
   path_prefix: string | null
-  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean; acknowledge_abuse_risk?: true }
+  origin: {
+    scheme: TunnelRoute["origin"]["scheme"]
+    address: string
+    preserve_host: boolean
+    acknowledge_abuse_risk?: true
+  }
 }
 
 /** Creates a route and returns its ID (from the route, or from the operation still applying it). */
@@ -336,7 +343,10 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
     `${tunnelPath(tunnelId)}/routes`,
     "POST",
     {
-      body: { ...input, protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http" },
+      body: {
+        ...input,
+        protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http",
+      },
     },
   )
   return result.kind === "operation" ? result.resource_id! : result.id
@@ -405,6 +415,7 @@ export function originLabel(origin: { scheme: string; address: string }) {
 }
 
 export type IPRules = { allow: string[]; deny: string[] }
+export type SavedIPRules = IPRules & { notes: string[] }
 
 const rulesPath = (kind: "tunnel" | "preview", id: string) =>
   `${kind === "tunnel" ? tunnelPath(id) : previewPath(id)}/ip-rules`
@@ -412,12 +423,12 @@ const rulesPath = (kind: "tunnel" | "preview", id: string) =>
 export const ipRulesQuery = (kind: "tunnel" | "preview", id: string) =>
   queryOptions({
     queryKey: ["ip-rules", kind, id] as const,
-    queryFn: ({ signal }) => api<IPRules>(rulesPath(kind, id), { signal }),
+    queryFn: ({ signal }) => api<SavedIPRules>(rulesPath(kind, id), { signal }),
   })
 
 /** Replaces both lists in one request; a 400 `invalid_ip_rules` names the entry the server refused. */
 export const saveIpRules = (kind: "tunnel" | "preview", id: string, rules: IPRules) =>
-  api<IPRules>(rulesPath(kind, id), {
+  api<SavedIPRules>(rulesPath(kind, id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(rules),

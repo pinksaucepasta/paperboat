@@ -67,9 +67,12 @@ func TestPostgresAppSendsAsItsOwnSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, _ := New(store, config.Default().Access.FileTransfer)
-	files := []File{{Basename: "photo.jpg", Size: 5, SHA256: strings.Repeat("c", 64)}}
 	send := func(sender, source, id string) (Request, error) {
-		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		var list []byte // only a send to a teammate carries one
+		if sender != owner {
+			list = sealedList()
+		}
+		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, SealedManifest: list, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	}
 	if request, err := send(owner, "machine_"+ownerApp, "own"); err != nil || request.Status != "not_required" {
 		t.Fatalf("app send to the account's own machine = %+v, %v; want not_required", request, err)

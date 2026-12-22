@@ -160,7 +160,7 @@ func TestFailingStepsReachTheSnapshotUntilTheyRecover(t *testing.T) {
 		t.Fatalf("failing step: health=%+v err=%v", snapshot.Health, err)
 	}
 	if item := snapshot.Health[0]; item.Code != StepRegisterNetwork || item.Severity != "error" ||
-		!strings.Contains(item.Title, "connection refused") || !strings.Contains(item.Title, "retrying in 4s") {
+		!strings.Contains(item.Recovery, "connection refused") || !strings.Contains(item.Recovery, "retrying in 4s") || len(item.Title) > 52 {
 		t.Fatalf("failing step item = %+v", item)
 	}
 	steps.Set(StepRegisterNetwork, health.Ready, "", 0)

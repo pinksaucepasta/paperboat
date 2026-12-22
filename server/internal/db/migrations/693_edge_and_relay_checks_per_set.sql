@@ -24,31 +24,31 @@ BEGIN
    AND n.roles @> ARRAY['edge']::text[] AND n.transports @> ARRAY['http2','http3']::text[]
    AND n.last_heartbeat_at > now() - interval '30 seconds' AND n.registry_expires_at > now()
    AND (n.drain_deadline IS NULL OR n.drain_deadline > now())
+ ), held AS MATERIALIZED (
+  SELECT * FROM runtime_carrier_attachments a WHERE a.edge_node_id = wanted_node AND a.edge_process_epoch = wanted_epoch AND EXISTS(SELECT 1 FROM node)
+   AND (a.ready OR a.expires_at > now()) AND (NOT require_ready OR (a.ready AND a.observed_at > now() - interval '2 minutes'))
  ), carrier AS MATERIALIZED (
+  -- OFFSET 0 keeps the order: this edge's carriers, then one lookup by key for each. One kept plan serves an edge with
+  -- ten carriers and one with thousands; left free, it started from every route of the product.
   SELECT a.route_id, a.account_id, m.owner_team_id
-  FROM runtime_carrier_attachments a
-  JOIN user_machines m ON m.id = a.machine_id
-  JOIN control_routes r ON r.id = a.route_id
-  JOIN control_environments e ON e.id = r.environment_id
-  JOIN users u ON u.id = a.account_id
-  WHERE a.edge_node_id = wanted_node AND a.edge_process_epoch = wanted_epoch AND EXISTS(SELECT 1 FROM node)
-   AND (a.ready OR a.expires_at > now()) AND m.user_id = a.account_id AND u.status = 'active'
+  FROM held a
+  CROSS JOIN LATERAL (SELECT * FROM user_machines WHERE id = a.machine_id OFFSET 0) m
+  CROSS JOIN LATERAL (SELECT * FROM control_routes WHERE id = a.route_id OFFSET 0) r
+  CROSS JOIN LATERAL (SELECT * FROM control_environments WHERE id = r.environment_id OFFSET 0) e
+  CROSS JOIN LATERAL (SELECT * FROM users WHERE id = a.account_id OFFSET 0) u
+  WHERE m.user_id = a.account_id AND u.status = 'active'
    AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.seat_state = 'occupied'
    AND m.installation_generation = a.installation_generation AND m.worker_generation >= a.worker_generation
    AND m.public_identity_key = a.public_identity_key
    AND r.environment_id = m.environment_id AND r.desired_revision = a.route_revision
    AND r.kind = 'runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state = 'active'
    AND r.public_host = r.managed_public_host
-   AND (NOT require_ready OR (a.ready AND a.observed_at > now() - interval '2 minutes'))
- ), workspace AS MATERIALIZED (
-  -- node_managed_edge_eligible for a managed node; anything else asks the function, once per workspace
-  SELECT w.account_id, w.owner_team_id, CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR w.account_id = ANY(node.allowed_account_ids))
-    AND (w.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = w.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended)) THEN true
-   ELSE node_serves_runtime_carrier(wanted_node, w.account_id, w.owner_team_id) END AS served
-  FROM (SELECT DISTINCT c.account_id, c.owner_team_id FROM carrier c) w CROSS JOIN node
  )
- SELECT c.route_id FROM carrier c JOIN workspace w ON w.account_id = c.account_id AND w.owner_team_id IS NOT DISTINCT FROM c.owner_team_id
- WHERE w.served;
+ -- node_managed_edge_eligible for a managed node; anything else asks the function, once per workspace
+ SELECT unnest(w.routes) FROM (SELECT c.account_id, c.owner_team_id, array_agg(c.route_id) AS routes FROM carrier c GROUP BY c.account_id, c.owner_team_id) w CROSS JOIN node
+ WHERE CASE WHEN node.managed AND (node.allowed_account_ids IS NULL OR w.account_id = ANY(node.allowed_account_ids))
+    AND (w.owner_team_id IS NULL OR EXISTS(SELECT 1 FROM teams t WHERE t.team_id = w.owner_team_id AND t.deleted_at IS NULL AND NOT t.suspended)) THEN true
+   ELSE node_serves_runtime_carrier(wanted_node, w.account_id, w.owner_team_id) END;
 END
 $$;
 -- +goose StatementEnd

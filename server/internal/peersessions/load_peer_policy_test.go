@@ -322,7 +322,7 @@ func TestLoadPeerPolicy(t *testing.T) {
 		churnHost := firstMachine[owner]
 		for n := 0; churnCtx.Err() == nil; n++ {
 			id := fmt.Sprintf("load_ts_%s_%d", run, n)
-			_, _ = store.SQL().ExecContext(churnCtx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,$4,'/')`, id, churnHost, owner, fmt.Sprintf("t%d", n))
+			_, _ = store.SQL().ExecContext(churnCtx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,$4)`, id, churnHost, owner, fmt.Sprintf("t%d", n))
 			_, _ = store.SQL().ExecContext(churnCtx, `DELETE FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, id)
 			select {
 			case <-churnCtx.Done():

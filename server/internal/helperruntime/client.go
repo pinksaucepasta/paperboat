@@ -1,6 +1,5 @@
 // Package helperruntime is the server's client of a machine's host runtime for terminal control: it
-// creates and attaches to terminal sessions, passes terminal modes, dimensions and participants, and
-// reads session snapshots and exit results. Host failures are surfaced as finite codes, never as
+// creates, closes and deletes terminal sessions and reads whether one runs. Host failures are surfaced as finite codes, never as
 // remote messages.
 package helperruntime
 
@@ -32,46 +31,16 @@ type Client struct {
 	HTTPClient *http.Client
 }
 
+// Snapshot is what a machine tells the server about one session: that it runs, and which process it is. What the
+// session shows and who is attached goes to its viewers only (shared/terminaldetails).
 type Snapshot struct {
-	Title             string        `json:"title"`
-	CurrentDirectory  string        `json:"current_directory,omitempty"`
-	ForegroundProcess string        `json:"foreground_process,omitempty"`
-	ID                string        `json:"id"`
-	Name              string        `json:"name"`
-	CWD               string        `json:"cwd"`
-	Dimensions        Dimensions    `json:"dimensions"`
-	State             string        `json:"state"`
-	Generation        uint64        `json:"generation"`
-	EarliestSequence  uint64        `json:"earliest_sequence"`
-	LatestSequence    uint64        `json:"latest_sequence"`
-	Exit              *ExitResult   `json:"exit,omitempty"`
-	Participants      []Participant `json:"participants,omitempty"`
-	TerminalModes     TerminalModes `json:"terminal_modes"`
-	LastActiveAt      *time.Time    `json:"last_active_at,omitempty"`
-}
-
-type TerminalModes struct {
-	AlternateScreen bool `json:"alternate_screen"`
-	MouseClick      bool `json:"mouse_click"`
-	MouseDrag       bool `json:"mouse_drag"`
-	MouseMotion     bool `json:"mouse_motion"`
-	MouseURXVT      bool `json:"mouse_urxvt"`
-	MouseSGR        bool `json:"mouse_sgr"`
-	FocusEvents     bool `json:"focus_events"`
-	BracketedPaste  bool `json:"bracketed_paste"`
-}
-
-type Participant struct {
-	AttachmentID string    `json:"attachment_id"`
-	AccountID    string    `json:"account_id"`
-	ClientID     string    `json:"client_id"`
-	Role         string    `json:"role"`
-	ConnectedAt  time.Time `json:"connected_at"`
-}
-
-type Dimensions struct {
-	Columns uint16 `json:"columns"`
-	Rows    uint16 `json:"rows"`
+	ID               string      `json:"id"`
+	Name             string      `json:"name"`
+	State            string      `json:"state"`
+	Generation       uint64      `json:"generation"`
+	EarliestSequence uint64      `json:"earliest_sequence"`
+	LatestSequence   uint64      `json:"latest_sequence"`
+	Exit             *ExitResult `json:"exit,omitempty"`
 }
 
 type ExitResult struct {
@@ -140,52 +109,6 @@ func (c Client) Terminal(ctx context.Context, route, credential, action, session
 	return c.terminal(ctx, route, credential, action, sessionID, operationID, map[string]any{"action": action, "session_id": sessionID})
 }
 
-// SnapshotResult is one session's answer of TerminalSnapshots: its snapshot, or the host's error for it.
-type SnapshotResult struct {
-	Snapshot Snapshot
-	Err      error
-}
-
-// TerminalSnapshots reads several sessions of one machine in one request; credential carries
-// terminalprotocol.SnapshotsHash of them. A session the answer had no room for is absent from the result.
-func (c Client) TerminalSnapshots(ctx context.Context, route, credential string, sessions []string, operationID string) (map[string]SnapshotResult, error) {
-	if len(sessions) == 0 || len(sessions) > terminalprotocol.MaxSnapshotSessions {
-		return nil, protocolError("operation_invalid", "invalid helper runtime operation", nil)
-	}
-	endpoint, err := runtimeEndpoint(route)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := c.terminalRequest(ctx, endpoint, credential, "snapshots", sessions[0], operationID, map[string]any{"action": "snapshots", "session_ids": sessions})
-	if err != nil {
-		return nil, err
-	}
-	var answer struct {
-		Sessions []struct {
-			SessionID string          `json:"session_id"`
-			Snapshot  json.RawMessage `json:"snapshot"`
-			Error     string          `json:"error"`
-		} `json:"sessions"`
-	}
-	if err := decodeResponse(raw, &answer); err != nil {
-		return nil, protocolError("snapshot_encoding_invalid", "helper runtime returned an invalid terminal snapshot encoding", err)
-	}
-	out := make(map[string]SnapshotResult, len(answer.Sessions))
-	for _, entry := range answer.Sessions {
-		if _, twice := out[entry.SessionID]; twice || !contains(sessions, entry.SessionID) {
-			return nil, protocolError("snapshot_id_mismatch", "helper runtime returned the wrong terminal snapshot", nil)
-		}
-		var found SnapshotResult
-		if entry.Error != "" {
-			found.Err = &remoteError{Code: entry.Error}
-		} else {
-			found.Snapshot, found.Err = decodeSnapshot(entry.Snapshot, entry.SessionID)
-		}
-		out[entry.SessionID] = found
-	}
-	return out, nil
-}
-
 func decodeSnapshot(raw json.RawMessage, sessionID string) (Snapshot, error) {
 	var snapshot Snapshot
 	if err := decodeResponse(raw, &snapshot); err != nil {
@@ -194,16 +117,13 @@ func decodeSnapshot(raw json.RawMessage, sessionID string) (Snapshot, error) {
 	if snapshot.ID != sessionID {
 		return Snapshot{}, protocolError("snapshot_id_mismatch", "helper runtime returned the wrong terminal snapshot", nil)
 	}
-	if !ValidParticipants(snapshot.Participants) {
-		return Snapshot{}, protocolError("participants_invalid", "helper runtime returned invalid terminal participants", nil)
-	}
 	return snapshot, nil
 }
 
 // CreateTerminal starts the exact server-owned session on its enrolled host.
 // The host's create-or-get response makes worker retries safe after a lost ACK.
-func (c Client) CreateTerminal(ctx context.Context, route, credential, sessionID, operationID, name, cwd string) (Snapshot, error) {
-	return c.terminal(ctx, route, credential, "create", sessionID, operationID, map[string]any{"action": "create", "session_id": sessionID, "name": name, "cwd": cwd, "columns": 80, "rows": 24, "environment": map[string]string{"COLORTERM": "truecolor"}, "existing_snapshot": true})
+func (c Client) CreateTerminal(ctx context.Context, route, credential, sessionID, operationID, name string) (Snapshot, error) {
+	return c.terminal(ctx, route, credential, "create", sessionID, operationID, map[string]any{"action": "create", "session_id": sessionID, "name": name, "columns": 80, "rows": 24, "environment": map[string]string{"COLORTERM": "truecolor"}, "existing_snapshot": true})
 }
 
 func (c Client) terminal(ctx context.Context, route, credential, action, sessionID, operationID string, requestPayload map[string]any) (Snapshot, error) {
@@ -252,7 +172,7 @@ func (c Client) terminalEndpoint(ctx context.Context, endpoint, credential, acti
 		if err := decodeResponse(raw, &created); err != nil {
 			return Snapshot{}, protocolError("create_ack_invalid", "helper runtime returned an invalid terminal creation", err)
 		}
-		if created.ID != sessionID || !ValidParticipants(created.Participants) {
+		if created.ID != sessionID {
 			return Snapshot{}, protocolError("create_ack_invalid", "helper runtime returned an invalid terminal creation", nil)
 		}
 		return created.Snapshot, nil
@@ -372,24 +292,6 @@ func (c Client) terminalRequest(ctx context.Context, endpoint, credential, actio
 		}
 		return envelope.Result, nil
 	}
-}
-
-// ValidParticipants checks a host's list of live attachments: required fields, a known role, no attachment twice.
-func ValidParticipants(participants []Participant) bool {
-	if len(participants) > 128 {
-		return false
-	}
-	seen := make(map[string]struct{}, len(participants))
-	for _, participant := range participants {
-		if participant.AttachmentID == "" || participant.AccountID == "" || participant.ClientID == "" || participant.ConnectedAt.IsZero() || (participant.Role != "owner" && participant.Role != "viewer" && participant.Role != "interactive") {
-			return false
-		}
-		if _, ok := seen[participant.AttachmentID]; ok {
-			return false
-		}
-		seen[participant.AttachmentID] = struct{}{}
-	}
-	return true
 }
 
 func runtimeEndpoint(route string) (string, error) {

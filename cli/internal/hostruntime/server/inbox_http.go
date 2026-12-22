@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,20 +30,24 @@ const (
 	inboxDeleteCapability = "inbox.delete.v1"
 	inboxListCapability   = "inbox.list.v1"
 	inboxHoldCapability   = "inbox.hold.v1"
+	inboxSizeCapability   = "inbox.size.v1"
 )
 
 type InboxHandlerConfig struct {
 	Authorizer AuthorizerFactory
 	MachineID  string
 	InboxPath  func() (string, error)
+	// Native serves a client's own end-to-end encrypted stream: list, read, delete. Without it the handler serves the
+	// control plane's route through an edge, which may learn one file's size and have a file held, never a name or a byte.
+	Native bool
 	// Transfers is the spool a file is held in for an app; without it the machine holds none.
 	Transfers    *filetransfer.Service
 	Capabilities CapabilityGate
 }
 
-// NewInboxHandler serves the control plane's live view of the Paperboat Inbox: GET /v1/inbox-files
-// lists it, GET /v1/inbox-files/{id} streams one file, DELETE removes it, POST holds a copy in the
-// file-transfer spool for the app the credential names. Each call carries a
+// NewInboxHandler serves the Paperboat Inbox. On a native stream GET /v1/inbox-files lists it,
+// GET /v1/inbox-files/{id} streams one file and DELETE removes it. For the control plane HEAD answers a file's size
+// and POST holds a copy in the file-transfer spool for the app the credential names. Each call carries a
 // single-use credential bound to this machine and one operation (and one file); the file is found
 // by its id in the Inbox folder, never by a path the caller supplies. Nothing is kept anywhere else.
 func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
@@ -57,14 +62,17 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "path")
 			return
 		}
-		capability, class := inboxReadCapability, "inbox_read"
+		var capability, class string
 		switch {
-		case request.Method == http.MethodGet && listing:
+		case config.Native && request.Method == http.MethodGet && listing:
 			capability, class = inboxListCapability, "inbox_list"
-		case request.Method == http.MethodGet:
-		case request.Method == http.MethodDelete && !listing:
+		case config.Native && request.Method == http.MethodGet:
+			capability, class = inboxReadCapability, "inbox_read"
+		case config.Native && request.Method == http.MethodDelete && !listing:
 			capability, class = inboxDeleteCapability, "inbox_delete"
-		case request.Method == http.MethodPost && !listing && config.Transfers != nil:
+		case !config.Native && request.Method == http.MethodHead && !listing:
+			capability, class = inboxSizeCapability, "inbox_size"
+		case !config.Native && request.Method == http.MethodPost && !listing && config.Transfers != nil:
 			capability, class = inboxHoldCapability, "inbox_hold"
 		default:
 			rejectInbox(writer, http.StatusMethodNotAllowed, "method_not_allowed", "method")
@@ -125,6 +133,10 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			serveInboxHold(writer, request, config, root, id, claims)
 			return
 		}
+		if request.Method == http.MethodHead {
+			serveInboxSize(writer, root, id)
+			return
+		}
 		serveInboxRead(writer, request, root, id)
 	}), nil
 }
@@ -143,33 +155,64 @@ func NativeFilesHandler(transfers, inbox http.Handler) http.Handler {
 	})
 }
 
-func serveInboxList(writer http.ResponseWriter, root string) {
+type inboxItem struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Size       int64     `json:"size"`
+	ReceivedAt time.Time `json:"received_at"`
+}
+
+// inboxListing is the Inbox, newest first; Total counts every file, Items holds the newest inboxListLimit.
+type inboxListing struct {
+	Total int         `json:"total"`
+	Items []inboxItem `json:"items"`
+}
+
+func listInbox(root string) (inboxListing, error) {
 	files, err := inbox.Files(root)
+	if err != nil {
+		return inboxListing{}, err
+	}
+	answer := inboxListing{Total: len(files), Items: make([]inboxItem, 0, min(len(files), inboxListLimit))}
+	for _, file := range files[:min(len(files), inboxListLimit)] {
+		answer.Items = append(answer.Items, inboxItem{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt})
+	}
+	return answer, nil
+}
+
+func serveInboxList(writer http.ResponseWriter, root string) {
+	answer, err := listInbox(root)
 	if err != nil {
 		log.Printf("inbox list failed: %v", err)
 		rejectInbox(writer, http.StatusServiceUnavailable, "inbox_unavailable", "list")
 		return
 	}
-	type item struct {
-		ID         string    `json:"id"`
-		Name       string    `json:"name"`
-		Size       int64     `json:"size"`
-		ReceivedAt time.Time `json:"received_at"`
-	}
-	answer := struct {
-		Total int    `json:"total"`
-		Items []item `json:"items"`
-	}{Total: len(files), Items: make([]item, 0, min(len(files), inboxListLimit))}
-	for _, file := range files {
-		if len(answer.Items) == inboxListLimit {
-			break
-		}
-		answer.Items = append(answer.Items, item{ID: file.ID, Name: file.Name, Size: file.Size, ReceivedAt: file.ReceivedAt})
-	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(writer).Encode(answer)
+}
+
+// serveInboxSize answers a file's size and nothing else about it.
+func serveInboxSize(writer http.ResponseWriter, root, id string) {
+	handle, file, err := inbox.Open(root, id)
+	switch {
+	case errors.Is(err, inbox.ErrFileNotFound):
+		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "size")
+		return
+	case err != nil:
+		log.Printf("inbox size failed: %v", err)
+		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "size")
+		return
+	}
+	_ = handle.Close()
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
+}
+
+// inboxEtag names a file's content: a reader that continues a file names the size and time it began with.
+func inboxEtag(file inbox.File) string {
+	return fmt.Sprintf(`"%x-%x"`, file.Size, file.ReceivedAt.UnixNano())
 }
 
 func serveInboxDelete(writer http.ResponseWriter, root, id string) {
@@ -269,9 +312,7 @@ func serveInboxRead(writer http.ResponseWriter, request *http.Request, root, id 
 	header.Set("X-Content-Type-Options", "nosniff")
 	// A resuming client sends Range with If-Range set to this tag: the bytes it kept are only continued while the
 	// file still has this size and time, otherwise it gets the whole file again (net/http ServeContent).
-	header.Set("ETag", fmt.Sprintf(`"%x-%x"`, file.Size, file.ReceivedAt.UnixNano()))
-	// The file name travels in the standard header: the edge removes X-Paperboat-* headers from every
-	// response, so a private header never reached the control plane.
+	header.Set("ETag", inboxEtag(file))
 	header.Set("Content-Disposition", "attachment; filename*=UTF-8''"+inboxDispositionName(transfername.Portable(file.Name)))
 	// Exactly the size read at open: a file that grows while it is read is cut off, not extended.
 	http.ServeContent(writer, request, "", time.Time{}, io.NewSectionReader(contextReaderAt{ctx: request.Context(), reader: handle}, 0, file.Size))

@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
@@ -789,7 +790,7 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	switch header.Consumer {
 	case "inspector":
 		return s.serveInspector(ctx, header, stream)
-	case "terminal", "exec", "config_compare", "recording":
+	case "terminal", "exec", "config_compare", "recording", peerconsumer.TerminalDetails:
 		if offline, ok := stream.(*native.OfflineConn); ok {
 			stream = answeringOfflineConn{OfflineConn: offline, answering: s.paperboatAnswering()}
 		}

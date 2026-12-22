@@ -4,7 +4,7 @@ import { XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery } from "@/lib/api"
-import { ipRulesQuery, saveIpRules, type IPRules as Rules } from "@/lib/tunnels"
+import { ipRulesQuery, saveIpRules, type IPRules as Rules, type SavedIPRules as SavedRules } from "@/lib/tunnels"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -36,6 +36,15 @@ export function IpRules({ kind, id }: { kind: "tunnel" | "preview"; id: string }
   return <RulesForm key={JSON.stringify(query.data)} kind={kind} id={id} saved={query.data} />
 }
 
+/** What the saved lists miss because they name only one kind of address (the server's sentences). */
+function Notes({ notes }: { notes: string[] }) {
+  return notes.map((note) => (
+    <p key={note} data-ip-rules-note className="text-sm text-amber-700">
+      {note}
+    </p>
+  ))
+}
+
 /** The rules in one line, for the closed section. */
 export function rulesSummary({ allow, deny }: Rules): string {
   const list = (entries: string[]) =>
@@ -48,7 +57,7 @@ export function rulesSummary({ allow, deny }: Rules): string {
     .join(", ")
 }
 
-function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string; saved: Rules }) {
+function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string; saved: SavedRules }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useShellState<Rules>("tunnels/ip-rules.tsx:draft", {
     allow: saved.allow ?? [],
@@ -58,9 +67,9 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
   const dirty = JSON.stringify(draft) !== JSON.stringify({ allow: saved.allow ?? [], deny: saved.deny ?? [] })
   const save = useMutation({
     mutationFn: () => saveIpRules(kind, id, draft),
-    onSuccess: async () => {
+    onSuccess: async ({ notes }) => {
       await queryClient.invalidateQueries({ queryKey: ["ip-rules", kind, id] })
-      toast.success("IP rules saved")
+      toast.success("IP rules saved", { description: notes.join(" ") || undefined })
     },
   })
   if (!editing)
@@ -74,6 +83,7 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
         }
       >
         <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground">{rulesSummary(saved)}</p>
+        <Notes notes={saved.notes} />
       </Section>
     )
   return (
@@ -100,6 +110,7 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
           values={draft.deny}
           onChange={(deny) => setDraft({ ...draft, deny })}
         />
+        {!dirty && <Notes notes={saved.notes} />}
         {save.isError && (
           <FieldError>
             <ErrorMessage error={save.error} message={save.error.message.replace(/^ip rules invalid: /, "")} />

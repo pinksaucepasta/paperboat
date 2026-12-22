@@ -136,7 +136,7 @@ func (s *Service) ReadsRepository(ctx context.Context, recipeID, repositoryID st
 		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recipes r
 		 JOIN control_config_repositories c ON c.owner_user_id=r.account_id AND c.state='active'
 		 WHERE r.id=$1 AND r.revoked_at IS NULL AND c.id=$2
-		 AND r.canonical->'config'->>'repository' IN (c.display_name, nullif(split_part(c.display_name,'/',2),'')))`,
+		 AND coalesce(nullif(r.config_repository, ''), r.canonical->'config'->>'repository') IN (c.display_name, nullif(split_part(c.display_name,'/',2),'')))`,
 			recipeID, repositoryID).Scan(&allowed)
 	})
 	return allowed, err

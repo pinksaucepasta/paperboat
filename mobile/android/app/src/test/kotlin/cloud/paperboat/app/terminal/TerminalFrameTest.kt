@@ -12,13 +12,13 @@ import org.junit.Test
 class TerminalFrameTest {
   private val magic = 0x54564250 // "PBVT", little endian
 
-  private fun snapshot(cols: Int, rows: Int, cells: List<Triple<Int, Int, String>>): ByteArray {
+  private fun snapshot(cols: Int, rows: Int, cells: List<Triple<Int, Int, String>>, cursorY: Int = 0, scrolled: Boolean = false): ByteArray {
     val bodies = cells.map { it.third.toByteArray(Charsets.UTF_8) }
     val buffer = ByteBuffer.allocate(30 + cells.size * 12 + bodies.sumOf { it.size })
       .order(ByteOrder.LITTLE_ENDIAN)
     buffer.putInt(magic).putShort(1).putShort(cols.toShort()).putShort(rows.toShort())
-    buffer.putShort(1).putShort(0)
-    buffer.put(1).put(2).put(1).put(0)
+    buffer.putShort(1).putShort(cursorY.toShort())
+    buffer.put(1).put(2).put(1).put(if (scrolled) 1 else 0)
     buffer.putInt(0xFFF5F5F5.toInt()).putInt(0xFF121212.toInt()).putInt(0xFF4275F8.toInt())
     cells.forEachIndexed { index, (fg, flags, _) ->
       buffer.putInt(fg).putInt(0xFF121212.toInt()).putShort(flags.toShort())
@@ -70,5 +70,23 @@ class TerminalFrameTest {
   fun invisibleCellsReadAsBlanks() {
     val frame = TerminalFrame.decode(snapshot(2, 1, listOf(Triple(0, 1 shl 4, "s"), Triple(0, 0, "x"))))!!
     assertEquals(listOf(" x"), frame.lines())
+  }
+
+  private fun screen(vararg lines: String, cursorY: Int, scrolled: Boolean = false) =
+    TerminalFrame.decode(snapshot(1, lines.size, lines.map { Triple(0, 0, it) }, cursorY, scrolled))!!
+
+  @Test
+  fun theKeyboardLiftsAFullScreenByTheRowsItCoversAndALittleOutputNotAtAll() {
+    assertEquals(3, screen("a", "b", "c", "d", "$", cursorY = 4).rowsToLift(2))
+    assertEquals(0, screen("a", "$", "", "", "", cursorY = 1).rowsToLift(2))
+    assertEquals(1, screen("a", "b", "$", "", "", cursorY = 2).rowsToLift(2))
+    // A program's status line below the cursor stays in view too.
+    assertEquals(3, screen("a", "", "", "", "status", cursorY = 0).rowsToLift(2))
+    assertEquals(0, screen("a", "b", "c", "d", "$", cursorY = 4).rowsToLift(5))
+  }
+
+  @Test
+  fun aScreenScrolledBackKeepsItsPlaceUnderTheKeyboard() {
+    assertEquals(0, screen("a", "b", "c", "d", "e", cursorY = 0, scrolled = true).rowsToLift(2))
   }
 }

@@ -83,8 +83,11 @@ export function ViewerAccess({
   if (!query.data)
     return (
       <div className="flex flex-col gap-3 border-b border-divider py-3">
-        <h3 className="text-sm">{title}</h3>
+        <div className="flex min-h-8 items-center">
+          <h3 className="text-sm">{title}</h3>
+        </div>
         <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-3 w-72 max-w-full max-sm:h-7" />
       </div>
     )
   // A saved policy remounts the form, so its draft starts from what the server holds.

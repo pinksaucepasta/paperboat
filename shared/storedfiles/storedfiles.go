@@ -1,4 +1,5 @@
-// Package storedfiles defines encrypted, accept-first team bucket deliveries.
+// Package storedfiles defines encrypted, accept-first team bucket deliveries, and the sealed file list that every send
+// to a teammate, stored or live, gives the server.
 package storedfiles
 
 import (
@@ -12,14 +13,15 @@ const (
 	MaxParts         = 65536
 	MaxRecipients    = 128
 	MaxMetadataBytes = 16 << 20
-	// MaxSealedManifestBytes bounds the sealed file list: the old plaintext bound plus nonce and tag.
-	MaxSealedManifestBytes = 16384 + 12 + 16
+	// MaxSealedManifestBytes bounds the sealed file list: the plaintext bound plus key commitment, nonce and tag.
+	MaxSealedManifestBytes = 16384 + SealedManifestOverhead
+	SealedManifestOverhead = 32 + 12 + 16
 	MaxFiles               = 10
 	MachinePath            = "/v1/machine/stored-transfers"
 )
 
-// File is one entry of the sealed manifest. Only the sender and the recipient
-// machines see it; the server stores SealedManifest, never a File.
+// File is one entry of the sealed manifest. Only the sender, the recipient and
+// their machines see it; the server stores SealedManifest, never a File.
 type File struct {
 	Basename string `json:"basename"`
 	Size     int64  `json:"size"`

@@ -39,6 +39,8 @@ type WorkspaceDomainRecord struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, apex_routing
 	Required bool   `json:"required"`
+	// Addresses is what an ANAME's value resolves to, once checked: the A and AAAA records for a provider without ALIAS.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 type WorkspaceDomainFailure struct {

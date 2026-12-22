@@ -671,9 +671,10 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 			TerminalSessionID string `json:"terminal_session_id"`
 			SourceMachineID   string `json:"source_machine_id"`
 			CreateSession     *struct {
-				Name           string  `json:"name"`
-				IdempotencyKey string  `json:"idempotency_key"`
-				CWD            *string `json:"cwd,omitempty"`
+				Name           string `json:"name"`
+				IdempotencyKey string `json:"idempotency_key"`
+				// ClientStarts: the client starts the shell itself, in a folder of its own choice.
+				ClientStarts bool `json:"client_starts"`
 			} `json:"create_session"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
@@ -690,15 +691,7 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must not mix terminal_session_id with create_session.")
 				return
 			}
-			cwd := ""
-			if body.CreateSession.CWD != nil {
-				cwd = *body.CreateSession.CWD
-				if cwd == "" {
-					userMachineTerminalSessionError(w, r, usermachines.ErrTerminalSessionInvalidCWD)
-					return
-				}
-			}
-			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
+			item, err := service.CreateConnectedTerminalSession(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, body.CreateSession.ClientStarts)
 			if userMachineTerminalSessionError(w, r, err) {
 				return
 			}
@@ -939,15 +932,11 @@ func userMachineTerminalSessionsList(service *usermachines.Service) http.Handler
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true, "live")
+		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true)
 		if !valid {
 			return
 		}
-		withoutLive, valid := readWithoutLive(w, r)
-		if !valid {
-			return
-		}
-		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, WithoutLiveMetadata: withoutLive})
+		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed})
 		if userMachineTerminalSessionError(w, r, err) {
 			return
 		}
@@ -1073,8 +1062,6 @@ func userMachineTerminalSessionError(w http.ResponseWriter, r *http.Request, err
 		writeError(w, r, http.StatusConflict, "terminal_session_not_closed", "Close the terminal and wait for the host to confirm it is closed before deleting its history.")
 	case errors.Is(err, usermachines.ErrTerminalSessionConflict):
 		writeError(w, r, http.StatusConflict, "terminal_session_name_conflict", "A terminal session already uses that name.")
-	case errors.Is(err, usermachines.ErrTerminalSessionInvalidCWD):
-		writeError(w, r, http.StatusBadRequest, "invalid_terminal_session_cwd", "Terminal launch directory must be an absolute directory path for this machine, at most 1024 bytes. No terminal was created.")
 	case errors.Is(err, usermachines.ErrTerminalSessionInvalidName):
 		writeError(w, r, http.StatusBadRequest, "invalid_terminal_session_name", "Terminal session name is invalid.")
 	case errors.Is(err, usermachines.ErrTerminalSessionIdempotency):

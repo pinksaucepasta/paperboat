@@ -273,11 +273,6 @@ void main() {
       expect(row.running, 'vim');
       expect(row.shared, isTrue);
       expect(TerminalRow.fromJson({}).shared, isFalse);
-      expect(
-        TerminalSession.fromJson({'id': 's', 'name': 'n', 'title': 'vim'})
-            .title,
-        'vim',
-      );
     });
 
     test('core.init carries the local domain', () {

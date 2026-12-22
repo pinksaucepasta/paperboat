@@ -107,12 +107,12 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		t.Fatal("members share implicit terminal")
 	}
 	titled, err := service.RenameTerminalSession(ctx, owner, machine, first.ID, "api-debugging")
-	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || titled.Title != "" || !titled.CreatedAt.Equal(first.CreatedAt) {
+	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || !titled.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("owner rename: session=%+v err=%v", titled, err)
 	}
 	// The reserved session and owner-local namespace retain their authority.
 	reservedID, conflictID := "sm_default_"+suffix, "sm_conflict_"+suffix
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,is_default,launch_cwd) VALUES($1,$3,$4,'default',true,'/workspace'),($2,$3,$4,'occupied',false,'/workspace')`, reservedID, conflictID, machine, owner); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,is_default) VALUES($1,$3,$4,'default',true),($2,$3,$4,'occupied',false)`, reservedID, conflictID, machine, owner); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -140,9 +140,9 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if _, err = service.RenameTerminalSession(ctx, owner, machine, reservedID, "changed-default"); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("reserved default renamed: %v", err)
 	}
-	var persistedName, persistedLaunch, persistedState string
-	if err = store.SQL().QueryRowContext(ctx, `SELECT name,launch_cwd,runtime_state FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, first.ID).Scan(&persistedName, &persistedLaunch, &persistedState); err != nil || persistedName != "api-debugging" || persistedLaunch != "/workspace" || persistedState != "unknown" {
-		t.Fatalf("rename changed durable process identity: name=%q launch=%q state=%q error=%v", persistedName, persistedLaunch, persistedState, err)
+	var persistedName, persistedState string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT name,runtime_state FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, first.ID).Scan(&persistedName, &persistedState); err != nil || persistedName != "api-debugging" || persistedState != "unknown" {
+		t.Fatalf("rename changed durable process identity: name=%q state=%q error=%v", persistedName, persistedState, err)
 	}
 	if _, err = service.RenameTerminalSession(ctx, member, machine, first.ID, "stolen"); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("foreign session rename: %v", err)
@@ -160,7 +160,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		t.Fatalf("foreign attachment: %v", err)
 	}
 	sessions, err := service.ListTerminalSessions(ctx, member, machine)
-	if err != nil || len(sessions) != 1 || sessions[0].ID != second.ID || sessions[0].Title != "" || sessions[0].Name != "member-work" || sessions[0].Machine != "shared-host" || sessions[0].StartedIn != "/workspace" || sessions[0].State != "unavailable" {
+	if err != nil || len(sessions) != 1 || sessions[0].ID != second.ID || sessions[0].Name != "member-work" || sessions[0].Machine != "shared-host" || sessions[0].State != "unavailable" {
 		t.Fatalf("session visibility: count=%d err=%v", len(sessions), err)
 	}
 	persist := func(actor, id, capability string) error {

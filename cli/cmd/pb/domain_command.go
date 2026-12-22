@@ -220,6 +220,12 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t(%s)\n", r.Name, r.Type, r.Value, need)
+		if len(r.Addresses) > 0 {
+			b.WriteString("    Without ALIAS, ANAME or CNAME flattening at your DNS provider, add these instead:\n")
+			for _, address := range r.Addresses {
+				fmt.Fprintf(&b, "    %s\t%s\t%s\n", r.Name, map[bool]string{true: "AAAA", false: "A"}[strings.Contains(address, ":")], address)
+			}
+		}
 	}
 	fmt.Fprintf(&b, "Certificate: %s", d.Certificate.State)
 	if d.Certificate.ExpiresAt != "" {

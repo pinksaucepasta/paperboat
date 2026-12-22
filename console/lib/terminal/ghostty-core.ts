@@ -33,3 +33,19 @@ export async function loadGhosttyCores(wasmPath: string): Promise<(options: Ghos
     return new construct({ exports: instance.exports, instance }, { ...options, wasmPath })
   }
 }
+
+/** ConPTY, the terminal of Windows machines, keeps no scrollback: when its screen grows it adds blank rows below and
+ *  repaints its rows from the top. Ghostty would pull rows out of scrollback under that repaint, and they are lost
+ *  (xterm.js has the option windowsPty for it). It pulls only while the cursor is on the last row, so the cursor waits
+ *  on the first one while such a screen grows. */
+export function resizeAsConpty(core: GhosttyCore, windows: () => boolean): GhosttyCore {
+  const resize = core.resize.bind(core)
+  core.resize = (columns, rows) => {
+    if (!windows() || rows <= core.getRows() || core.usingAltScreen()) return resize(columns, rows)
+    const { row, col } = core.getCursor()
+    core.writeString("\x1b[H")
+    resize(columns, rows)
+    core.writeString(`\x1b[${row + 1};${Math.min(col, columns - 1) + 1}H`)
+  }
+  return core
+}
