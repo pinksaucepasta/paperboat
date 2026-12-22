@@ -167,18 +167,23 @@ func openOwnSSHDirectory(directory string, ownerUID uint32) (int, error) {
 }
 
 // openSSHDirectoryForRemoval opens owner's ~/.ssh to take Paperboat's files out of it. Like OpenSSH it asks only that
-// nobody else can write there: a ~/.ssh others may list, which Paperboat never writes to, must not fail an uninstall.
+// nobody else can write there. Every Paperboat writer leaves its lock behind, so a refused ~/.ssh (others can write to
+// it or to the home, another owner, a link) without one never held anything of Paperboat: unix.ENOENT, nothing to take out.
 func openSSHDirectoryForRemoval(home string, ownerUID uint32) (int, error) {
 	if !filepath.IsAbs(home) {
 		return -1, ErrOpenSSHConfigConflict
 	}
 	home = filepath.Clean(home)
-	if err := validateOwnedDirectory(home, ownerUID, false); err != nil {
-		return -1, err
+	directory := filepath.Join(home, ".ssh")
+	fd, stat, err := openSSHDirectoryOf(directory, ownerUID)
+	if err == nil && (stat.Mode&0o022 != 0 || validateOwnedDirectory(home, ownerUID, false) != nil) {
+		fd, err = -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
 	}
-	fd, stat, err := openSSHDirectoryOf(filepath.Join(home, ".ssh"), ownerUID)
-	if err == nil && stat.Mode&0o022 != 0 {
-		return -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
+	if err != nil && !slices.ContainsFunc(managedLocks, func(name string) bool {
+		_, err := os.Lstat(filepath.Join(directory, name))
+		return !errors.Is(err, os.ErrNotExist)
+	}) {
+		return -1, unix.ENOENT
 	}
 	return fd, err
 }
