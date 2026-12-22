@@ -398,7 +398,7 @@ through it (`host`: an IP address or DNS name; it gets a client address 127.100.
 and a common-port check by the publishing machine, `ports_checking`) or a LAN range (`subnet`: a CIDR,
 IPv4 /16-/32, IPv6 /48-/128). `GET /v1/services` pages the selected workspace's services (`machine_id`,
 `q`, `limit`, `offset` or `cursor`; `total` and `next_cursor`), `POST /v1/services` publishes (machine
-managers; workspace owners and admins for `all_machines` and `top_level` port names; 409 `name_taken`
+managers; workspace owners and admins for `all_machines` and `top_level` port names; 403 `publish_denied` when a policy rule denies it; 409 `name_taken`
 names the service holding a name, 409 `name_is_machine`, 422 `target_refused` for loopback, link-local,
 metadata, multicast and broadcast addresses and `.local`/`.lan`/single-label names), `PATCH
 /v1/services/{service_id}` renames or adds and removes ports, `DELETE /v1/services/{service_id}`
@@ -438,7 +438,8 @@ Native `machine_service` grants bind machine ID and `tcp:<port>` to the selected
 installation, boot, authorization source, and announcement generations. Grant expiry
 is an admission deadline; an admitted stream must renew its exact authority through
 signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. Each
-renewal lasts at most 30 seconds; current caller/session/source revocation or a changed
+renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
+machine checks before it dials; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
 Browser `pPORT-environmentlabel` hostnames use the configured preview domain and
 existing lazy activation only after exact authorization. Browser TLS terminates at

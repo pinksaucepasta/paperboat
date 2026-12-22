@@ -44093,6 +44093,28 @@
                         "expires_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "service": {
+                          "type": "object",
+                          "description": "machine_lan_service only: what is published, which the machine checks the target against before it dials.",
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "host",
+                                "subnet"
+                              ]
+                            },
+                            "target": {
+                              "type": "string",
+                              "description": "An IP address, DNS name or CIDR."
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "target"
+                          ]
                         }
                       },
                       "required": [
@@ -44112,7 +44134,7 @@
           }
         },
         "summary": "Renew admitted machine-service stream authority",
-        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead.",
+        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead and, for machine_lan_service, the published service.",
         "requestBody": {
           "required": true,
           "content": {
@@ -69836,7 +69858,7 @@
             "description": "invalid: a field breaks its rule; the message restates the rules."
           },
           "403": {
-            "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which."
+            "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it."
           },
           "409": {
             "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
@@ -70521,7 +70543,7 @@
           }
         ],
         "summary": "Offer a machine as an exit node",
-        "description": "Machine managers. Policy action exit_node decides who may use it (the machine owner always); browsers and proxy-aware apps use it through the local PAC and proxy.",
+        "description": "Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
         "security": [
           {
             "bearerAccess": []

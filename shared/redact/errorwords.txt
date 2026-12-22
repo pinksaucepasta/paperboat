@@ -304,6 +304,7 @@ another
 ansi
 answer
 answered
+answering
 answers
 any
 anyway
@@ -332,8 +333,8 @@ app_deliveries
 app_delivery_limit
 app_id
 app_not_found
-app_offline
 app_slug
+app_version
 appears
 append_after_commit
 append_before_commit
@@ -1167,6 +1168,7 @@ closed
 closed_by_peer
 closed_locally
 closing
+cloud
 cloudflare
 cloudflare_api_url
 cname
@@ -1834,7 +1836,6 @@ disco
 disco_public_key
 disconnected
 discover
-discoverable
 discovery
 disk
 disk_quota_mb
@@ -2135,6 +2136,7 @@ ended_publications
 ended_sessions
 ended_total
 ending
+endings
 endpoint
 endpoint-certificate
 endpoint-host
@@ -2343,6 +2345,7 @@ exit_node_offered
 exit_status
 exited
 exited_at
+exitnode
 exits
 expect_capability
 expect_region
@@ -3046,6 +3049,7 @@ inbox
 inbox_delete
 inbox_file
 inbox_file_not_found
+inbox_hold
 inbox_items
 inbox_kept
 inbox_list
@@ -3210,7 +3214,6 @@ integrity
 intent
 intent_id
 interactive
-interactive-user
 interactive_confirmation_required
 interactive_email_count
 interactive_emails
@@ -3311,6 +3314,7 @@ invalid_retry
 invalid_return_to
 invalid_root
 invalid_scope
+invalid_search
 invalid_selection
 invalid_server_response
 invalid_signature
@@ -3459,17 +3463,30 @@ kind
 known
 known-host
 known_hosts
+known_hosts2
 label
 label_value_rejected
 labels
 lacks
 lag
 lan
+lan_access
+lan_machine_offline
+lan_no_access
+lan_not_answering
+lan_not_published
+lan_not_routed
+lan_port_closed
 lan_requests
 lan_service
 lan_services
+lan_stream
+lan_stream_failed
+lan_stream_unavailable
+lan_unavailable
 lanaddr
 landed_revision
+lanroute
 lanscan
 large
 larger
@@ -3561,6 +3578,7 @@ limits
 line
 line_items
 link
+link-local
 link_id
 link_local
 link_url
@@ -3720,6 +3738,7 @@ lost
 lower
 lower_latency
 lowercase
+ls
 lstat
 m_hermes
 m_pi
@@ -3815,6 +3834,7 @@ machine_pairing_expired
 machine_peer_network_config_burst
 machine_peer_network_config_per_minute
 machine_plan_inactive
+machine_port_names_address_check
 machine_preview_targets
 machine_provisioning_unavailable
 machine_public_key
@@ -3850,6 +3870,7 @@ machine_signing_public
 machine_snapshot
 machine_ssh_host_key_set
 machine_ssh_target
+machine_storage_full
 machine_tags
 machine_target
 machine_team_owned
@@ -4293,6 +4314,7 @@ no_admissions
 no_authorized_common_node
 no_context
 no_daemon
+no_desktop
 no_edge_decision
 no_eligible_path
 no_fresh_probe
@@ -4380,6 +4402,7 @@ not_found_or_forbidden
 not_found_page
 not_holder
 not_in_network
+not_in_subnet
 not_installed
 not_listed
 not_observed
@@ -4397,6 +4420,7 @@ not_required
 not_retryable
 not_served
 not_serving
+not_set
 not_set_up
 not_started
 not_tunnel
@@ -4631,12 +4655,14 @@ os
 os_boot_id
 os_error
 os_user
+os_version
 ospeer
 other
 other_components
 other_node
 other_operator_sessions_to_revoke
 other_process
+other_proxy
 other_user
 others
 otpauth_uri
@@ -5194,6 +5220,7 @@ port
 port_action
 port_answering
 port_in_use
+port_name
 port_names
 port_not_allowed
 port_probe_unavailable
@@ -5531,6 +5558,7 @@ provisioning
 proxies
 proxy
 proxy_authorization
+proxycommand
 pto_count
 pty
 pty_operation_locked
@@ -5588,6 +5616,7 @@ publication_unblock
 publicationdns
 publications
 publish
+publish_denied
 publish_service
 publish_url
 publish_validation
@@ -6625,6 +6654,7 @@ sealed_keys
 sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
+search
 search_path
 seat
 seat_required
@@ -6659,6 +6689,7 @@ segments
 select
 select_account
 selected
+selected_at
 selected_member
 selected_members
 selected_node_missed
@@ -6920,6 +6951,7 @@ signature_valid
 signed
 signed-in
 signed_in
+signed_in_at
 signed_out
 signed_up
 signer
@@ -7023,6 +7055,7 @@ ssh_ca_set
 ssh_cas
 ssh_directory_unsafe
 ssh_domain
+ssh_endings
 ssh_host
 ssh_host_ed25519_key
 ssh_host_key_changed
@@ -7050,6 +7083,7 @@ ssh_user_certificate
 sshd
 sshd_config
 sshd_unreachable
+sshnames
 ssl
 sso
 sso-exempt
@@ -8221,9 +8255,12 @@ wait_transport
 waited
 waited_ms
 waiting
+waiting_bytes
 waiting_dns
+waiting_files
 waiting_for_dns
 waiting_for_parent
+waiting_on
 waits
 wake
 wake-on-lan
@@ -8254,6 +8291,7 @@ welcome_invalid
 went
 were
 wfp
+what
 when
 where
 whether
@@ -8263,7 +8301,6 @@ whitespace
 who
 whole
 whole-second
-whose
 why
 widen
 wider
