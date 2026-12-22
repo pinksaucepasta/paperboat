@@ -250,7 +250,8 @@ func (d *lanDialer) openUDP(origins *tunnelmanager.UDPOrigins) server.NativePriv
 		}
 		return func() error {
 			return origins.ServePrivate(ctx, stream, mux, id, tunnelmanager.PrivateUDP{
-				Key: strings.Join([]string{binding.UserID, binding.CLIClientSessionID, binding.ResourceKind, binding.TargetAddress}, "\x00"), Address: target, Count: count,
+				Viewer: binding.UserID,
+				Key:    strings.Join([]string{binding.UserID, binding.CLIClientSessionID, binding.ResourceKind, binding.TargetAddress}, "\x00"), Address: target, Count: count,
 				Dial: func(address netip.AddrPort) (net.Conn, error) {
 					return d.dial(context.Background(), "udp", address.String())
 				},
