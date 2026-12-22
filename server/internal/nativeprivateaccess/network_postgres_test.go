@@ -67,7 +67,6 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		 SELECT p.id,0,$2,'account',$3,$4,$5,$6,int4range($7,$8,'[]'),n.machine_id,n.kind,n.target,n.port FROM paperboat.workspace_policies p LEFT JOIN paperboat.machine_port_names n ON n.id=$5 WHERE p.team_id=$1`, team, deny, account, targetKind, targetID, action, from, to)
 	}
 	rule(false, member, "service", host, "private_access", 22, 22)
-	rule(false, member, "machine_services", machine, "private_access", 445, 445)
 	t.Cleanup(func() {
 		c, done := context.WithTimeout(context.Background(), 20*time.Second)
 		defer done()
@@ -87,6 +86,27 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		_, port, _ := net.SplitHostPort(address)
 		return resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "lan-" + actor, ResourceKind: kind, ResourceID: machine, RouteID: "tcp:" + port, Protocol: "tcp", ServiceID: service, TargetAddress: address})
 	}
+	// The member holds a rule on one service: nothing else of the machine, its own port included.
+	exec(`UPDATE paperboat.user_machines SET exit_node_offered=true WHERE id=$1`, machine)
+	for _, c := range []struct {
+		name, kind, service, address string
+	}{{"the subnet beside it", "machine_lan_service", subnet, "10.1.0.7:22"}, {"another host", "machine_lan_service", host, "192.168.1.11:22"}, {"the exit node", "machine_exit", "", "example.test:443"}} {
+		if _, err := grant(member, c.kind, c.service, c.address); !errors.Is(err, ErrDenied) {
+			t.Errorf("a rule on one service: %s: %v, want refused", c.name, err)
+		}
+	}
+	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
+	port := func(actor string) error {
+		_, err := resolver.ResolveNativePrivate(ctx, Request{AccountID: actor, UserID: actor, CLIClientSessionID: actor, OperationID: "port-" + actor, ResourceKind: "machine_service", ResourceID: machine, RouteID: "tcp:8080", Protocol: "tcp"})
+		return err
+	}
+	if err := port(publisher); !errors.Is(err, ErrServiceNotAnnounced) {
+		t.Errorf("the publisher's own machine port: %v, want allowed but not announced", err)
+	}
+	if err := port(member); !errors.Is(err, ErrDenied) {
+		t.Errorf("a rule on one service: the machine's own port: %v, want refused", err)
+	}
+	rule(false, member, "machine_services", machine, "private_access", 445, 445)
 	for _, c := range []struct {
 		name, actor, kind, service, address string
 		want                                error
@@ -111,6 +131,13 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		if !errors.Is(err, c.want) || (err == nil && (got.TargetAddress != c.address || got.ResourceKind != c.kind || got.AccessSessionID == "" || got.BootID == "")) {
 			t.Errorf("%s: %+v %v, want %v", c.name, got, err, c.want)
 		}
+	}
+
+	// A rule on a service is no permission on its machine.
+	var held []string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(json_agg(c),'[]') FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) c
+	 WHERE paperboat.machine_capability_allowed($1,$2,c) OR paperboat.team_machine_capability_allowed($1,$3,$2,c)`, member, machine, team).Scan(jsonInto{&held}); err != nil || len(held) != 0 {
+		t.Errorf("a rule on a service gave its machine's %v, %v", held, err)
 	}
 
 	// The binding stays current while the service is published, and ends when it is not.
@@ -272,4 +299,16 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err := current(memberExit); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit stayed current after the offer ended: %v", err)
 	}
+}
+
+type jsonInto struct{ into any }
+
+func (j jsonInto) Scan(raw any) error {
+	switch raw := raw.(type) {
+	case []byte:
+		return json.Unmarshal(raw, j.into)
+	case string:
+		return json.Unmarshal([]byte(raw), j.into)
+	}
+	return fmt.Errorf("json column holds %T", raw)
 }

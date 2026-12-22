@@ -687,7 +687,13 @@ ORDER BY 1,2 DESC,3`, encoded)
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	desks, e := tx.QueryContext(ctx, `SELECT machine_id,port,scheme FROM paperboat.machine_front_desks WHERE machine_id IN (SELECT jsonb_array_elements_text($1::jsonb))`, encoded)
+	withPorts := []string{} // a front desk is one of the machine's ports: a viewer who reaches none is not told of it
+	for _, item := range items {
+		if len(item.Services) > 0 {
+			withPorts = append(withPorts, item.MachineID)
+		}
+	}
+	desks, e := tx.QueryContext(ctx, `SELECT machine_id,port,scheme FROM paperboat.machine_front_desks WHERE machine_id=ANY($1::text[])`, withPorts)
 	if e != nil {
 		return e
 	}

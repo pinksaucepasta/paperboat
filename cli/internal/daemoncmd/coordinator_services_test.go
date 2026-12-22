@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 )
 
@@ -102,5 +103,51 @@ func TestParsePorts(t *testing.T) {
 	wide, _ := parsePorts("1000-9000")
 	if got := wide.ports(maxServicePorts); len(got) != maxServicePorts || got[0] != 1000 {
 		t.Fatalf("wide range: %d ports from %d", len(got), got[0])
+	}
+}
+
+// A rule that names one service ("Allow others") gives nothing on its machine: the member's own list does not hold the
+// machine, and the computer left the service out. It serves that service, by address and name, and no port of the machine.
+func TestCoordinatorServesAServiceOfAMachineNotListed(t *testing.T) {
+	names := &coordinatorNameClient{}
+	c, err := NewCoordinator(CoordinatorConfig{AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
+		DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, net.ErrClosed },
+		DialService: func(context.Context, string, uint16) (net.Conn, error) { return nil, net.ErrClosed }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ctx, c.cancel = context.WithCancel(t.Context())
+	defer c.Stop()
+	shared := []api.MachineServicesMachine{{MachineID: "m_team", Alias: "lab", ExpiresAt: time.Now().Add(time.Hour), Services: []api.MachineServicePort{{Port: 8080}},
+		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Kind: "host", Address: "127.100.130.7", Ports: "22", Workspaces: []string{"team-a"}}}}}
+	workspace := "team-a"
+	routes := func(services []api.MachineServicesMachine) (keys []string) {
+		t.Helper()
+		if err := c.ApplyNamedMachines(t.Context(), []api.UserMachine{}, services, daemonrpc.MachineNames{Owner: map[string]string{}, Workspace: workspace}); err != nil {
+			t.Fatal(err)
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for key := range c.routes {
+			keys = append(keys, key)
+		}
+		return keys
+	}
+	if got, want := routes(shared), serviceRouteKey("m_team", "svc_nas", "nas.lab."+testBrowserDomain, 22); len(got) != 1 || got[0] != want {
+		t.Errorf("routes = %q, want only %q", got, want)
+	}
+	status, err := c.rpcBackend.GetStatus(t.Context())
+	if err != nil || len(status.Peers) != 0 {
+		t.Errorf("pb status lists %+v, %v; want no machine", status, err)
+	}
+	workspace = "personal" // names are the selected workspace's; the address stays
+	if got := routes(shared); len(got) != 1 {
+		t.Errorf("routes = %q with another workspace selected", got)
+	}
+	if c.names.Owner["lab"] != "" {
+		t.Error("another workspace's machine has a name")
+	}
+	if got := routes(nil); len(got) != 0 {
+		t.Errorf("routes = %q after the rule was removed", got)
 	}
 }

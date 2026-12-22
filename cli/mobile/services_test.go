@@ -81,3 +81,21 @@ func TestPublishedHostsAnswerEveryApp(t *testing.T) {
 		t.Errorf("the gateway has no route for the service's name: %v", route)
 	}
 }
+
+// A machine only a service is allowed on is not in the list: its service answers by address and name, the machine does not.
+func TestAServiceOfAMachineNotListedAnswers(t *testing.T) {
+	x := newVPNTest(t, nil)
+	x.c.inventory.set(0, []api.UserMachine{}, []api.MachineServicesMachine{{MachineID: "mch_team", Alias: "Lab", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Hour),
+		Services:    []api.MachineServicePort{{Port: 8080}},
+		LANServices: []api.LANService{{ID: "svc_nas", Name: "nas", Kind: "host", Target: "192.168.1.20", Ports: "80", Address: "127.100.128.5"}}}}, "example.test")
+	if host, ok := x.c.inventory.lanAt(netip.MustParseAddr("100.127.128.5")); !ok || !host.online || host.name != "nas.lab.example.test" {
+		t.Errorf("the service is %+v, %v", host, ok)
+	}
+	_, routes, _ := x.c.inventory.routeSnapshot()
+	if len(routes) != 1 || routes["nas.lab.example.test"].ServiceID != "svc_nas" {
+		t.Errorf("routes = %+v, want the service alone", routes)
+	}
+	if _, ok := x.v.dns.lookup(t.Context(), "lab"); ok {
+		t.Error("the machine itself has a name")
+	}
+}

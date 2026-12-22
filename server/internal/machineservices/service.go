@@ -8,13 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
-	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
@@ -614,6 +615,9 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 		// A machine the viewer may reach nothing on is not listed: a name never grants anything.
 		if len(allowed) > 0 || len(i.LANServices) > 0 || i.ExitNode || len(i.BlockedServices) > 0 {
 			i.Services = allowed
+			if len(allowed) == 0 { // only a service is reached: the machine's restarts and policy changes are not the viewer's
+				i.BootID, i.PolicyGeneration, i.AnnouncementGeneration = "", 0, 0
+			}
 			out = append(out, i)
 		}
 	}

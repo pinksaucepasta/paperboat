@@ -7,6 +7,9 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
 type testExit struct{}
@@ -214,5 +217,39 @@ func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
 		if _, err := open(); !errors.As(err, &refusal) || refusal.Err != ErrBlocked || !strings.HasPrefix(refusal.Message, "An access rule blocks port 443 of ") {
 			t.Errorf("%s: %v", route, err)
 		}
+	}
+}
+
+// An access rule on one service of a machine outside the account's list brings that service's machine by name, and no
+// address or port of it; a name the account already has, or two such machines share, is not given to it.
+func TestServiceMachinesAreOnlyTheServicesOfAMachineNotListed(t *testing.T) {
+	item := func(id, alias string, services ...api.LANService) api.MachineServicesMachine {
+		return api.MachineServicesMachine{MachineID: id, Alias: alias, ExpiresAt: time.Now().Add(time.Hour), LANServices: services,
+			Services: []api.MachineServicePort{{Port: 8080}}}
+	}
+	nas := api.LANService{ID: "svc_nas", Kind: "host"}
+	mine := []api.UserMachine{{ID: "mch_mine", Alias: "Home"}}
+	expired := item("mch_old", "old", nas)
+	expired.ExpiresAt = time.Now().Add(-time.Hour)
+	found := ServiceMachines(mine, []api.MachineServicesMachine{item("mch_mine", "Home", nas), item("mch_team", "Lab", nas), item("mch_ports", "ports"),
+		item("mch_home", "home", nas), item("mch_twin1", "twin", nas), item("mch_twin2", "twin", nas), item("mch_picked", "picked", nas), expired})
+	var ids []string
+	for _, m := range found {
+		ids = append(ids, m.ID)
+		if m.AssignedIP != "" || len(m.Permissions) != 0 || !m.Online {
+			t.Errorf("%+v, want an online machine with no address and no permission", m)
+		}
+	}
+	if got := strings.Join(ids, " "); got != "mch_team mch_home mch_twin1 mch_twin2 mch_picked" {
+		t.Fatalf("service machines = %s", got)
+	}
+	other := nas
+	nas.Workspaces, other.Workspaces = []string{"team-a"}, []string{"personal", "team-b"}
+	if got := InWorkspace([]api.MachineServicesMachine{item("mch_a", "a", nas, other)}, "team-a"); len(got) != 1 || len(got[0].LANServices) != 1 || got[0].LANServices[0].Workspaces[0] != "team-a" {
+		t.Errorf("team-a's services = %+v", got)
+	}
+	owner := NameServiceMachines(map[string]string{"home": "mch_mine"}, map[string]bool{"picked": true}, found)
+	if len(owner) != 2 || owner["home"] != "mch_mine" || owner["lab"] != "mch_team" {
+		t.Errorf("names = %v, want home kept and lab added", owner)
 	}
 }

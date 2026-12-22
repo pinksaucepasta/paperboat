@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -269,6 +270,12 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		return err
 	}
 	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
+	serviceMachines := lanroute.ServiceMachines(machines, services)
+	ambiguous := make(map[string]bool, len(names.Shared))
+	for alias := range names.Shared {
+		ambiguous[alias] = true
+	}
+	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, lanroute.InWorkspace(services, names.Workspace)))
 	if c.cfg.ObserveServices != nil {
 		c.cfg.ObserveServices(machines, services, names, c.localDomain())
 	}
@@ -317,6 +324,9 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
 			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: servedLANHosts(service.LANServices)})
+	}
+	for _, m := range serviceMachines { // no address and no ports: only its services are served here
+		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices)})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision
@@ -565,7 +575,7 @@ func (c *Coordinator) deferToPendingRetry(peers []*daemonrpc.PeerUpdate, revisio
 func samePeer(a, b *daemonrpc.PeerUpdate) bool {
 	return (a == nil) == (b == nil) && (a == nil || a.PeerId == b.PeerId && a.Alias == b.Alias &&
 		a.AssignedIp == b.AssignedIp && a.Online == b.Online && a.Approved == b.Approved &&
-		slices.Equal(a.ExportedPorts, b.ExportedPorts))
+		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.Services, b.Services))
 }
 
 // PendingLocalAccessStep names the local access step still being retried after the last reconciliation
@@ -665,6 +675,9 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 		active := make(map[string]map[int]bool)
 		bound := make(map[string]string)
 		for _, route := range c.routes {
+			if route.serviceID != "" { // a published service's address and ports are not its machine's
+				continue
+			}
 			if active[route.machineID] == nil {
 				active[route.machineID] = make(map[int]bool)
 			}
@@ -691,6 +704,8 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 	c.mu.Lock()
 	names := c.machineNamesLocked(localPeers)
 	c.mu.Unlock()
+	// A machine known only by a service is not one to connect to: pb status and pb resolve leave it out.
+	localPeers = slices.DeleteFunc(localPeers, func(p *daemonrpc.PeerUpdate) bool { return p.GetAssignedIp() == "" })
 	c.rpcBackend.ApplyPeerSnapshot(localPeers, revision, c.BrowserURLs(), names)
 	c.reportReconcileError(skipped)
 	return skipped

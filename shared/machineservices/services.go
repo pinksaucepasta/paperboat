@@ -113,6 +113,8 @@ type LANService struct {
 	Address string `json:"address,omitempty"`
 	// Hosts are a subnet service's hosts that have an address: found by a scan, added or used once.
 	Hosts []SubnetHost `json:"hosts,omitempty"`
+	// Workspaces are the ones that let the viewer reach it, "personal" or a team: its name is that workspace's.
+	Workspaces []string `json:"workspaces"`
 }
 
 // SubnetHost is one host of a published subnet: reached at Address in every app, and over ssh by its name

@@ -549,10 +549,7 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
 			continue
 		}
-		if _, err := netip.ParseAddr(peer.GetAssignedIp()); err != nil {
-			continue
-		}
-		for _, port := range peer.GetExportedPorts() {
+		for _, port := range peer.GetExportedPorts() { // a machine without an address has none
 			authorized[peer.GetPeerId()+"\x00"+strconv.Itoa(int(port))] = true
 		}
 		for _, service := range peer.GetServices() {

@@ -24,53 +24,7 @@ const (
 func TestE2EServices(t *testing.T) {
 	e := startE2E(t, []string{"e2e-a", "e2e-b"})
 	const user, publisher, domain = "e2e-a", "e2e-b", "local.example.test"
-	network := "e2e-lan-" + e.id
-	hosts := map[string]string{"e2e-nas": lanNAS, "e2e-print": lanPrint}
-	t.Cleanup(func() { // before e.cleanup: the network goes once nothing uses it
-		for name := range hosts {
-			_, _ = e.run(time.Minute, "docker", "rm", "-f", e.ctr(name))
-		}
-		_, _ = e.run(time.Minute, "docker", "network", "disconnect", "-f", network, e.ctr(publisher))
-		_, _ = e.run(time.Minute, "docker", "network", "rm", network)
-	})
-	e.step("LAN hosts on a network only "+publisher+" joins", func() error {
-		if _, err := e.shell(user, "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519"); err != nil {
-			return err
-		}
-		key, err := e.shell(user, "cat ~/.ssh/id_ed25519.pub")
-		if err != nil {
-			return err
-		}
-		if _, err := e.run(time.Minute, "docker", "network", "create", "--internal", "--subnet", lanSubnet, network); err != nil {
-			return err
-		}
-		if _, err := e.run(time.Minute, "docker", "network", "connect", network, e.ctr(publisher)); err != nil {
-			return err
-		}
-		for name, ip := range hosts {
-			serve := `rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && mkdir -p /run/sshd /srv/www && echo "web on $(hostname)" >/srv/www/index.html &&
-				install -d -m 700 -o pbt -g pbt /home/pbt/.ssh && echo "$KEY" >/home/pbt/.ssh/authorized_keys && chown pbt:pbt /home/pbt/.ssh/authorized_keys &&
-				(cd /srv/www && python3 -m http.server 80 >/dev/null 2>&1 &) && exec /usr/sbin/sshd -D`
-			if _, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(name), "--hostname", name, "--cap-add", "NET_ADMIN", "--network", network, "--ip", ip,
-				"-e", "KEY="+strings.TrimSpace(key), "paperboat-e2e-machine", "bash", "-c", serve); err != nil {
-				return err
-			}
-		}
-		if _, err := e.docker("e2e-print", "ip", "address", "add", internetSite+"/32", "dev", "lo"); err != nil {
-			return err
-		}
-		if _, err := e.docker(publisher, "ip", "route", "add", internetSite, "via", lanPrint); err != nil {
-			return err
-		}
-		return waitFor(30*time.Second, func() error {
-			for _, ip := range []string{lanNAS, lanPrint, internetSite} {
-				if _, err := e.docker(publisher, "curl", "-fsS", "-m", "5", "http://"+ip+"/"); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-	})
+	e.startLAN(user, publisher, map[string]string{"e2e-nas": lanNAS, "e2e-print": lanPrint})
 	e.step(user+" itself has no way to the LAN", func() error {
 		if out, err := e.shell(user, "curl -sS -m 5 http://"+lanNAS+"/"); err == nil {
 			return fmt.Errorf("%s reached %s without Paperboat: %s", user, lanNAS, out)
@@ -227,6 +181,56 @@ func TestE2EServices(t *testing.T) {
 	e.step("unpublish the subnet", func() error { _, err := e.pb(user, "service", "unpublish", "office."+publisher); return err })
 	fails("an unpublished subnet's host address stops", "curl -fsS -m 10 http://"+printer.Address+"/", "")
 	fails("ssh to an unpublished subnet's host stops", ssh+lanPrint+"."+publisher+"."+domain+" hostname", "not a published")
+}
+
+// startLAN runs hosts (name to address) with sshd, which takes user's key, and a web server on a network only publisher joins.
+func (e *e2eCore) startLAN(user, publisher string, hosts map[string]string) {
+	network := "e2e-lan-" + e.id
+	e.t.Cleanup(func() { // before e.cleanup: the network goes once nothing uses it
+		for name := range hosts {
+			_, _ = e.run(time.Minute, "docker", "rm", "-f", e.ctr(name))
+		}
+		_, _ = e.run(time.Minute, "docker", "network", "disconnect", "-f", network, e.ctr(publisher))
+		_, _ = e.run(time.Minute, "docker", "network", "rm", network)
+	})
+	e.step("LAN hosts on a network only "+publisher+" joins", func() error {
+		if _, err := e.shell(user, "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519"); err != nil {
+			return err
+		}
+		key, err := e.shell(user, "cat ~/.ssh/id_ed25519.pub")
+		if err != nil {
+			return err
+		}
+		if _, err := e.run(time.Minute, "docker", "network", "create", "--internal", "--subnet", lanSubnet, network); err != nil {
+			return err
+		}
+		if _, err := e.run(time.Minute, "docker", "network", "connect", network, e.ctr(publisher)); err != nil {
+			return err
+		}
+		for name, ip := range hosts {
+			serve := `rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && mkdir -p /run/sshd /srv/www && echo "web on $(hostname)" >/srv/www/index.html &&
+				install -d -m 700 -o pbt -g pbt /home/pbt/.ssh && echo "$KEY" >/home/pbt/.ssh/authorized_keys && chown pbt:pbt /home/pbt/.ssh/authorized_keys &&
+				(cd /srv/www && python3 -m http.server 80 >/dev/null 2>&1 &) && exec /usr/sbin/sshd -D`
+			if _, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(name), "--hostname", name, "--cap-add", "NET_ADMIN", "--network", network, "--ip", ip,
+				"-e", "KEY="+strings.TrimSpace(key), "paperboat-e2e-machine", "bash", "-c", serve); err != nil {
+				return err
+			}
+		}
+		if _, err := e.docker("e2e-print", "ip", "address", "add", internetSite+"/32", "dev", "lo"); err != nil {
+			return err
+		}
+		if _, err := e.docker(publisher, "ip", "route", "add", internetSite, "via", lanPrint); err != nil {
+			return err
+		}
+		return waitFor(30*time.Second, func() error {
+			for _, ip := range []string{lanNAS, lanPrint, internetSite} {
+				if _, err := e.docker(publisher, "curl", "-fsS", "-m", "5", "http://"+ip+"/"); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
 }
 
 // exitNode sends one app through the publishing machine with the SOCKS5 address pb prints: the site is reached only that

@@ -364,8 +364,11 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
 SELECT m.id,m.exit,coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',h.name,
-  'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=n.id),'[]'::jsonb)
-FROM m LEFT JOIN paperboat.machine_port_names n ON n.machine_id=m.id AND n.kind<>'port' AND paperboat.viewer_reaches_service($2,n.id)
+  'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.machine_subnet_hosts h WHERE h.service_id=n.id),'[]'::jsonb),coalesce(n.workspaces,'[]'::jsonb)
+FROM m LEFT JOIN LATERAL (SELECT p.*,(SELECT jsonb_agg(coalesce(w.team,'personal') ORDER BY w.team NULLS FIRST) FROM (SELECT NULL::text AS team
+  UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=p.machine_id AND b.active) w
+  WHERE paperboat.service_reach_allowed($2,w.team,p.id,NULL)) AS workspaces
+ FROM paperboat.machine_port_names p WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.workspaces IS NOT NULL
 WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(subnetProbeWait))
 	if e != nil {
 		return nil, nil, e
@@ -375,15 +378,15 @@ WHERE m.exit OR n.id IS NOT NULL ORDER BY m.id,n.name`, encoded, actor, seconds(
 		var machine string
 		var exit bool
 		var l wire.LANService
-		var hosts []byte
-		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &l.Target, &l.Ports, &l.Address, &hosts); e != nil {
+		var hosts, workspaces []byte
+		if e = rows.Scan(&machine, &exit, &l.ID, &l.Name, &l.Kind, &l.Target, &l.Ports, &l.Address, &hosts, &workspaces); e != nil {
 			return nil, nil, e
 		}
 		exits[machine] = exit
 		if l.ID == "" {
 			continue
 		}
-		if e = json.Unmarshal(hosts, &l.Hosts); e != nil {
+		if e = errors.Join(json.Unmarshal(hosts, &l.Hosts), json.Unmarshal(workspaces, &l.Workspaces)); e != nil {
 			return nil, nil, e
 		}
 		if len(l.Hosts) == 0 {

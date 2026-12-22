@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -85,13 +86,22 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 		byAlias[alias] = m
 	}
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	routes := browserRoutes(byAlias, services, domain)
 	owner := map[string]string{}
 	for alias, m := range byAlias {
 		owner[alias] = m.ID
 	}
+	// A machine only a service is allowed on is no machine of this list: just the service answers, as on a computer.
+	serviceMachines := lanroute.ServiceMachines(machines, services)
+	owner = lanroute.NameServiceMachines(owner, ambiguous, serviceMachines)
+	named := maps.Clone(byAlias)
+	for _, m := range serviceMachines {
+		if alias := strings.ToLower(m.Alias); owner[alias] == m.ID {
+			named[alias] = m
+		}
+	}
+	routes := browserRoutes(named, services, domain)
 	lan := lanroute.FromSnapshot(services, owner, domain)
-	lanHosts, lanNames := servedHosts(machines, services, owner, domain)
+	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, domain)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope < i.scope {
@@ -138,9 +148,12 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		m := byAlias[alias]
 		service, found := listed[m.ID]
 		addr, addressed := deviceAddress(m.AssignedIP)
-		if !found || !addressed || !m.Online || m.State != "online" || !m.NetworkApproved ||
+		if !found || !m.Online || m.State != "online" || !m.NetworkApproved ||
 			service.InstallationGeneration != int64(m.InstallationGeneration) {
 			continue
+		}
+		if !addressed {
+			service.Services = nil // its ports are reached by its address; its services have their own
 		}
 		frontDesk := service.FrontDesk.Port
 		if frontDesk == 0 {
@@ -396,6 +409,8 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 		c.report("machine_services", servicesErr)
 		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
 	}
+	// Only the selected workspace is on this device: another one's services could carry its names and addresses.
+	services = lanroute.InWorkspace(services, cmp.Or(client.Workspace(), "personal"))
 	domain := c.pinnedDomain()
 	if domain == "" {
 		if configuration, err := client.ClientConfiguration(ctx); err == nil {
