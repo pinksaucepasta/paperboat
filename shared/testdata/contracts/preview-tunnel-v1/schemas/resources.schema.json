@@ -61,6 +61,10 @@
       "format": "uri",
       "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
     },
+    "tunnel_address": {
+      "type": "string",
+      "pattern": "^(?:https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[1-9][0-9]{3,4})$"
+    },
     "timestamp": {
       "type": "string",
       "format": "date-time"
@@ -339,7 +343,7 @@
           "$ref": "#/definitions/endpoint_uuid"
         },
         "stable_endpoint": {
-          "$ref": "#/definitions/managed_tunnel_endpoint"
+          "$ref": "#/definitions/tunnel_address"
         },
         "created_by_host_id": {
           "$ref": "#/definitions/id"

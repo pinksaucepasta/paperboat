@@ -214,7 +214,11 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
-		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": publicURL(t.StableEndpoint), "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
+		address := t.StableEndpoint // host:port when it serves only TCP or UDP ports, which no browser opens
+		if strings.Contains(address, "://") {
+			address = publicURL(address)
+		}
+		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": address, "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }

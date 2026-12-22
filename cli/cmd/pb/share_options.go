@@ -234,6 +234,9 @@ func linkMenu(command *cobra.Command, link shareLink) error {
 
 func linkItems(link shareLink) []selector.Item {
 	items := []selector.Item{{ID: "copy", Title: "Copy link"}, {ID: "open", Title: "Open in browser"}}
+	if link.url != "" && !strings.HasPrefix(link.url, "https://") {
+		items = []selector.Item{{ID: "copy", Title: "Copy address"}} // host:port of a TCP or UDP tunnel
+	}
 	if link.url == "" {
 		items = nil // a tunnel on the workspace's own relay has no address until a domain is attached
 	}

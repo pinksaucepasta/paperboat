@@ -90,7 +90,7 @@ func (c *Client) EndpointCertificate(ctx context.Context, endpointID string, gen
 // authenticated CLI session.
 func (c *Client) BootstrapE2EEFresh(ctx context.Context, operationID string, input E2EEBootstrapInput) (E2EEBootstrapResult, error) {
 	var out E2EEBootstrapResult
-	headers := http.Header{"Idempotency-Key": []string{operationID}}
+	headers := http.Header{"Idempotency-Key": []string{operationID}, "X-Paperboat-Fresh-Enrollment": []string{"1"}}
 	if err := c.doWithHeaders(ctx, http.MethodPost, "/v1/e2ee/bootstrap", input, &out, headers); err != nil {
 		return E2EEBootstrapResult{}, err
 	}

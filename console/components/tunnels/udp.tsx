@@ -1,7 +1,7 @@
 "use client"
 
-import { ApiError, useApiQuery } from "@/lib/api"
-import { hostOf, routesQuery, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
+import { ApiError } from "@/lib/api"
+import { type Tunnel, type TunnelRoute } from "@/lib/tunnels"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { FieldLabel, Field } from "@/components/ui/field"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -23,7 +23,8 @@ export function ServiceChoice({ value, onChange }: { value: Service; onChange: (
       </ToggleGroup>
       {value === "udp" && (
         <p className="text-xs text-muted-foreground">
-          A game server, WireGuard, voice. It gets a host name and a port that anyone can send to.
+          A game server, WireGuard, voice. Its address is open to everyone: anyone can
+          send to it, whatever your workspace’s default access is.
         </p>
       )}
     </Field>
@@ -41,14 +42,12 @@ export const needsConfirmation = (error: unknown): error is ApiError =>
 export const publicPort = (route: TunnelRoute) =>
   route.public_udp_port ?? (route.protocol === "tcp" ? route.public_tcp_port : undefined)
 
-/** A new UDP tunnel's address: its host name and the port of its route. */
+/** A new UDP tunnel's address, a host name and port. */
 export function UdpLive({ tunnel, waiting, onDone }: { tunnel: Tunnel; waiting?: string; onDone: () => void }) {
-  const route = useApiQuery(routesQuery(tunnel.id)).data?.find((each) => each.protocol === "udp")
-  const port = route && publicPort(route)
   return (
     <LinkLive
       label={tunnel.name}
-      endpoint={`${hostOf(tunnel.stable_endpoint)}${port ? `:${port}` : ""}`}
+      endpoint={tunnel.stable_endpoint}
       who="Anyone can send to it, over UDP."
       waiting={waiting}
       onDone={onDone}

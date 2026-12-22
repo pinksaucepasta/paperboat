@@ -107,8 +107,12 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	machineTLSDER, machineTLSPrivate, machineQUICPublic := networkEndpointTLS(t, "machine", now)
-	machineRaw, machineFingerprint := networkCertificateWithKeys(t, machineTLSPrivate, userID, wire.RoleMachine, machineID, 1, 1, machineQUICPublic, now, now.Add(time.Hour))
-	_, err = identityService.RegisterMachine(ctx, peeridentity.MachineRegistrationRequest{OperationID: "operation_machine_certificate_" + suffix, UserID: userID, MachineID: machineID, Generation: 1, Certificate: machineRaw, Now: now})
+	request, err := identityService.RequestMachineEndpoint(ctx, peeridentity.MachineEndpointRequest{OperationID: "operation_machine_request_" + suffix, UserID: userID, EndpointID: machineID, Generation: 1, QUICPublicKey: machineQUICPublic, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	machineRaw, machineFingerprint := networkCertificateWithKeys(t, rootPrivate, userID, wire.RoleMachine, machineID, 1, 1, request.QUICPublicKey, now, now.Add(time.Hour))
+	_, err = identityService.Register(ctx, peeridentity.RegisterRequest{OperationID: "operation_machine_certificate_" + suffix, UserID: userID, KeyID: keyID, Certificate: machineRaw, Expected: wire.Expected{AccountID: userID, Role: wire.RoleMachine, EndpointID: machineID, Generation: 1, Serial: 1}, ExpectedRootFingerprint: rootFingerprint, ExpectedCertificateFingerprint: machineFingerprint, ExpectedIssuedAt: now, ExpectedExpiresAt: now.Add(time.Hour), Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}

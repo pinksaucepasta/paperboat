@@ -1402,6 +1402,7 @@ function change(method, path, body) {
       summary_code: "pending",
       created_at: new Date().toISOString(),
       expires_at: body.expires_at ?? null,
+      ...(udp && { stable_endpoint: `${body.name}.tunnel.example.test:24567` }),
     })
     tunnels.unshift(created)
     routes.push(
