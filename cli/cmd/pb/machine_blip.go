@@ -53,10 +53,14 @@ func retryWhileMachineOffline[T any](ctx context.Context, call func() (T, error)
 // well past the server's own wait for a missed report.
 const longOffline = 2 * time.Minute
 
+func offlineForLong(machine api.UserMachine) bool {
+	return !machine.Online && machine.LastSeenAt != nil && serverclock.Now().Sub(*machine.LastSeenAt) >= longOffline
+}
+
 // sureOffline is ctx without the wait for a machine to come back, when machine has been offline for long: the answer
 // is then given at once instead of asking about it for 15 s.
 func sureOffline(ctx context.Context, machine api.UserMachine) context.Context {
-	if machine.ID == "" || machine.Online || machine.LastSeenAt != nil && serverclock.Now().Sub(*machine.LastSeenAt) < longOffline {
+	if !offlineForLong(machine) {
 		return ctx
 	}
 	return withTimings(ctx, func(timings *commandTimings) { timings.machineBlipGrace = 0 })
