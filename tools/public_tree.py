@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""usage: public_tree.py <commit> <new directory> <owner/repo> [--replace FILE] [--refuse FILE]
+
+Writes the tree of <commit> as a new repository with one commit and no history: without our notes (LEAVE_OUT) and with
+every reference to this repository (Go module paths, installers, images, links) pointing at <owner/repo>.
+--replace FILE: lines "old new", whole words to swap (our machine names). --refuse FILE: one regular expression per line
+that must not occur; every hit is printed as file:line and the exit code is 1. Both files name private things, so they
+stay outside the repository."""
+import argparse, concurrent.futures, os, pathlib, re, shutil, subprocess, sys
+
+LEAVE_OUT = ("AGENTS.md", "CHECKLIST.md", "PLAN.md", "WHITEBOARD.md", "admin/AGENTS.md", "console/AGENTS.md",
+             "tools/device-smoke/results", "tools/progress.py", "tools/test_progress.py",
+             "tools/public_tree.py", "tools/test_public_tree.py")
+
+
+def rename(data: bytes, old: bytes, new: bytes) -> bytes:
+    """old and new are owner/repo. A generated .pb.go holds the path with its length in the byte before it (and the
+    length of the message around it two bytes earlier), so both shrink or grow with the name."""
+    delta = len(new) - len(old)
+
+    def descriptor(m):
+        lengths = [m[1][0] + delta, m[2][0] + delta]
+        if not all(0x23 <= n <= 0x5b for n in lengths):  # printable and no escape: still one byte in a Go string
+            raise SystemExit("public_tree: a protobuf descriptor's length no longer fits; regenerate it with protoc")
+        return b"B%cZ%cgithub.com/%s" % (*lengths, new)
+
+    data = re.sub(rb"B([#-\[])Z([#-\[])github\.com/" + re.escape(old), descriptor, data)
+    return re.sub(re.escape(old) + rb"(?![\w-])", new, data)
+
+
+def main():
+    p = argparse.ArgumentParser(usage=__doc__)
+    p.add_argument("commit"), p.add_argument("dest", type=pathlib.Path), p.add_argument("repo")
+    p.add_argument("--replace", type=pathlib.Path), p.add_argument("--refuse", type=pathlib.Path)
+    a = p.parse_args()
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", a.repo):
+        p.error("the repository is owner/repo")
+    words = [l.split() for l in a.replace.read_text().splitlines() if l.strip()] if a.replace else []
+    refuse = [re.compile(l) for l in a.refuse.read_text().splitlines() if l.strip()] if a.refuse else []
+    a.dest.mkdir(parents=True)  # refuses an existing directory
+    archive = subprocess.Popen(["git", "archive", a.commit], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "x", "-C", a.dest], stdin=archive.stdout, check=True)
+    if archive.wait():
+        raise SystemExit("public_tree: git archive failed")
+    module = re.search(r"^module github\.com/([^/\s]+/[^/\s]+)/", (a.dest / "shared/go.mod").read_text(), re.M)[1]
+    for path in LEAVE_OUT:
+        target = a.dest / path
+        shutil.rmtree(target) if target.is_dir() else target.unlink(missing_ok=True)
+
+    go, hits = [], []
+    for path in sorted(a.dest.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if b"\0" in data:
+            continue
+        new = rename(data, module.encode(), a.repo.encode())
+        for old, word in words:
+            new = re.sub(rb"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(old.encode()), word.encode(), new)
+        if new != data:
+            path.write_bytes(new)
+            if path.suffix == ".go":
+                go.append(path)
+        name = path.relative_to(a.dest)
+        for n, line in enumerate(new.decode(errors="replace").splitlines(), 1):
+            hits += [f"{name}:{n}: {rx.pattern[:40]}" for rx in refuse if rx.search(line)]
+    if go:  # the new name sorts differently between other imports
+        chunks = [go[i::4] for i in range(4) if go[i::4]]
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            for r in pool.map(lambda c: subprocess.run(["gofmt", "-w", *c]), chunks):
+                r.check_returncode()
+
+    owner = a.repo.split("/")[0]
+    git = ["git", "-C", a.dest, "-c", f"user.name={owner}", "-c", f"user.email={owner}@users.noreply.github.com"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # never this machine's own identity
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True, env=env)
+    subprocess.run([*git, "add", "-Af", "."], check=True, env=env)
+    subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "Paperboat"], check=True, env=env)
+    print("\n".join(hits))
+    print(f"{a.dest}: {len(go)} Go files renamed, {len(hits)} refused lines", file=sys.stderr)
+    return bool(hits)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

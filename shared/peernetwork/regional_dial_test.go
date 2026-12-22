@@ -5,7 +5,7 @@ import "testing"
 // A relay is dialed at the address the server verified, else by name.
 func TestDialHostPrefersTheVerifiedAddress(t *testing.T) {
 	for _, c := range []struct{ v4, v6, want string }{
-		{"152.67.0.60", "2001:db8::1", "152.67.0.60"},
+		{"8.8.4.4", "2001:db8::1", "8.8.4.4"},
 		{"", "2a01:4f8::1", "2a01:4f8::1"},
 		{"10.0.0.1", "", "edge.example.test"},
 		{"not-an-ip", "", "edge.example.test"},
@@ -21,7 +21,7 @@ func TestDialHostPrefersTheVerifiedAddress(t *testing.T) {
 func TestUnfitAddressesAreLeftOut(t *testing.T) {
 	for _, bad := range []struct{ v4, v6 string }{
 		{"0.0.0.0", "::"}, {"127.0.0.1", "::1"}, {"169.254.1.1", "fe80::1"}, {"10.0.0.1", "fd00::1"},
-		{"100.64.0.1", ""}, {"1.2.3", "zz::"}, {"2001:db8::1", "152.67.0.60"}, {"", "::ffff:152.67.0.60"},
+		{"100.64.0.1", ""}, {"1.2.3", "zz::"}, {"2001:db8::1", "8.8.4.4"}, {"", "::ffff:8.8.4.4"},
 		{"", "fe80::1%eth0"},
 	} {
 		n := RegionalNode{EndpointHost: "edge.example.test", EndpointIPv4: bad.v4, EndpointIPv6: bad.v6}
