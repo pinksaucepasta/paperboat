@@ -145,7 +145,7 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			}
 		}
 		if err = apply(ctx, tx, t, m); err != nil {
-			return err
+			return refusalFor(m.Role, err)
 		}
 		if err = advance(ctx, tx, team); err != nil {
 			return err

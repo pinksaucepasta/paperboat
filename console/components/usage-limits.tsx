@@ -130,7 +130,8 @@ function Machines({ summary, phones = 0 }: { summary?: MachineSummary; phones?: 
         <span className={cn("flex h-9 items-center", summary && !count && "text-muted-foreground")}>
           {summary ? <Figure>{formatCount(count)}</Figure> : <Placeholder className="h-6 w-8" />}
         </span>
-        <span className="flex items-center gap-1.5 text-sm">
+        {/* A whole height, so the dot and the word round to the same pixel. */}
+        <span className="flex h-2.5 items-center gap-1.5 text-sm">
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           <span className={cn("trim-cap underline-offset-4 group-enabled/count:group-hover/count:underline", filters.status === value && "underline")}>
             {filterKeys.status.options[value]}

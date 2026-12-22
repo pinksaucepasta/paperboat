@@ -215,6 +215,40 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	if _, err = service.SnapshotTerminalForBrowser(ctx, decision); err != nil {
 		t.Fatalf("browser terminal snapshot: %v", err)
 	}
+	// A browser that arrives while its terminal is being started waits for the start and is admitted to the generation
+	// the host answered it with, without another call to the host. Later the host is asked, as for any terminal.
+	insert(`INSERT INTO paperboat.user_machine_terminal_session_operations(id,user_machine_id,terminal_session_id,operation) VALUES($1,$2,$3,'create')`, "start_"+suffix, machine, session)
+	asked := runtime.calls.Load()
+	type admitted struct {
+		generation uint64
+		err        error
+	}
+	admission := make(chan admitted, 1)
+	go func() {
+		generation, err := service.TerminalGenerationForBrowser(ctx, decision)
+		admission <- admitted{generation, err}
+	}()
+	select {
+	case early := <-admission:
+		t.Fatalf("admitted before the start was done: %+v", early)
+	case <-time.After(400 * time.Millisecond):
+	}
+	insert(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_generation=7 WHERE id=$1`, session)
+	insert(`UPDATE paperboat.user_machine_terminal_session_operations SET state='applied',completed_at=now() WHERE id=$1`, "start_"+suffix)
+	if got := <-admission; got.err != nil || got.generation != 7 || runtime.calls.Load() != asked {
+		t.Fatalf("admission during a start: %+v after %d host calls, want generation 7 and none", got, runtime.calls.Load()-asked)
+	}
+	revoked := decision
+	revoked.PolicyGeneration++
+	if _, err = service.TerminalGenerationForBrowser(ctx, revoked); !errors.Is(err, ErrTerminalSessionNotFound) {
+		t.Fatalf("a start admitted a browser whose access had changed: %v", err)
+	}
+	insert(`UPDATE paperboat.user_machine_terminal_session_operations SET completed_at=now()-interval '1 minute' WHERE id=$1`, "start_"+suffix)
+	if generation, err := service.TerminalGenerationForBrowser(ctx, decision); err != nil || generation != 1 || runtime.calls.Load() != asked+1 {
+		t.Fatalf("a terminal started a minute ago: generation %d after %d host calls (%v), want the live 1", generation, runtime.calls.Load()-asked, err)
+	}
+	insert(`DELETE FROM paperboat.user_machine_terminal_session_operations WHERE id=$1`, "start_"+suffix)
+	insert(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_generation=NULL WHERE id=$1`, session)
 	insert(`UPDATE paperboat.users SET email_verified=true WHERE id=$1`, stranger)
 	insert(`UPDATE paperboat.terminal_browser_access_policies SET audience='specific_emails',allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, session, stranger+"@invalid.test")
 	if item, err = service.TerminalSessionSharing(ctx, stranger, session); err != nil || !item.BrowserOnly || item.Title != "vim main.go" {

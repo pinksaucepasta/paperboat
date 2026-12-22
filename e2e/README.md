@@ -731,7 +731,7 @@ must fail. Selftests: `test_g58.py` (refusals, logs before the restart, the exac
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
-machine tabs, `/settings/api-tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
+machine tabs, `/access/tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
 leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
 judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
 one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`

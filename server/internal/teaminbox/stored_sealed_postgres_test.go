@@ -7,14 +7,18 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -233,6 +237,34 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 	} {
 		if _, err := f.s.SendMode(refused.ctx, f.sender, refused.source, refused.destination); !errors.Is(err, auth.ErrOutsideTokenScope) {
 			t.Errorf("%s: %v, want ErrOutsideTokenScope", refused.what, err)
+		}
+	}
+	// The answer is the send's own: the workspace of the token decides, as in getMachineForCapability.
+	shared, ofTeam := f.source+"_shared", f.source+"_team"
+	for id, owner := range map[string]string{shared: "", ofTeam: f.team} {
+		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities,owner_team_id)
+ VALUES($1,$2,'env_'||$1,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'],nullif($3,''))`, id, f.sender, owner)
+		f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, f.team, id, f.sender)
+		teamstest.SetMachineAccess(t, f.db, f.team, id, f.sender, "files")
+	}
+	for i, c := range []struct {
+		what, team, machine string
+		allowed             bool
+	}{
+		{"a personal token to a personal machine", "", inside, true},
+		{"a personal token to a personal machine shared with a team", "", shared, true},
+		{"a personal token to a team machine", "", ofTeam, false},
+		{"a team token to a personal machine", f.team, inside, false},
+		{"a team token to a personal machine shared with the team", f.team, shared, true},
+		{"a team token to a team machine", f.team, ofTeam, true},
+	} {
+		_, err := f.s.SendMode(token(fmt.Sprintf("workspace%d", i), c.team, c.machine, "files"), f.sender, f.source, c.machine)
+		if (err == nil) != c.allowed || err != nil && !errors.Is(err, auth.ErrOutsideTokenScope) {
+			t.Errorf("%s: %v, want allowed %v", c.what, err, c.allowed)
+		}
+		_, err = f.db.Queries().GetUserMachineForCapabilityInWorkspace(f.ctx, dbsqlc.GetUserMachineForCapabilityInWorkspaceParams{ID: c.machine, UserID: f.sender, WorkspaceSet: true, WorkspaceTeamID: sql.NullString{String: c.team, Valid: c.team != ""}, Capability: "files"})
+		if (err == nil) != c.allowed {
+			t.Errorf("%s: the send itself: %v, want allowed %v", c.what, err, c.allowed)
 		}
 	}
 	in := f.input()

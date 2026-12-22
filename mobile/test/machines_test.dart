@@ -580,7 +580,6 @@ void main() {
       'Logs',
       'Team',
       'Access',
-      'API tokens',
       'Billing',
       'Settings',
     ]);

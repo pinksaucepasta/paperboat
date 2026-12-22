@@ -1292,8 +1292,8 @@ SELECT o.id,o.user_machine_id,o.terminal_session_id,o.operation,o.attempts,
 FROM user_machine_terminal_session_operations o
 JOIN user_machines m ON m.id=o.user_machine_id
 JOIN user_machine_terminal_sessions s ON s.id=o.terminal_session_id
-WHERE o.user_machine_id=sqlc.arg(user_machine_id) AND o.state='pending'
-ORDER BY o.created_at LIMIT sqlc.arg(batch_size);
+WHERE o.user_machine_id=sqlc.arg(user_machine_id) AND o.terminal_session_id=sqlc.arg(terminal_session_id) AND o.state='pending'
+ORDER BY o.created_at;
 
 -- name: MarkUserMachineTerminalSessionOperationApplied :exec
 UPDATE user_machine_terminal_session_operations

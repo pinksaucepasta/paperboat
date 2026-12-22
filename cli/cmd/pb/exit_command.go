@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 	"github.com/spf13/cobra"
 )
@@ -216,6 +218,26 @@ func exitSelectionPath(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("find this computer's Paperboat state folder: %w", err)
 	}
 	return exitnode.Path(paths.StateRoot), nil
+}
+
+// writeExitNodeLine is pb status's line about a selected exit node, from what the daemon knows: while its machine is
+// offline, web browsing is blocked. An account the daemon has not read says nothing.
+func writeExitNodeLine(ctx context.Context, w io.Writer, account *localapi.AccountStatus) {
+	path, err := exitSelectionPath(ctx)
+	if err != nil || account == nil {
+		return
+	}
+	selection, selected, err := exitnode.Load(path)
+	if err != nil || !selected {
+		return
+	}
+	allowed, online := false, false
+	for _, node := range account.ExitNodes {
+		if node.ID == selection.MachineID {
+			allowed, online = true, node.Online
+		}
+	}
+	fmt.Fprintln(w, "Exit node: "+onThisComputer(ctx, exitnode.Evaluate(selection, true, allowed, online)).Line)
 }
 
 func writeExitStatus(command *cobra.Command, status exitnode.Status) error {
