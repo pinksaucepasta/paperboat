@@ -117,8 +117,11 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		RequestTimeout:    config.RequestTimeout,
 		Clock:             config.Clock,
 		ReconcileMachines: config.ReconcileMachines,
+		ApplyWorkspace:    config.ApplyWorkspace,
 		Events:            config.InventoryEvents,
 		AccessEvents:      config.AccessEvents,
+		InboxEvents:       config.InboxEvents,
+		WarmPeers:         peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata),
 		Nudge:             config.LocalAccessChanged,
 		CachePath:         inventoryCachePath(config.Paths.StateRoot),
 		OnRefresh:         inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
@@ -136,24 +139,13 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 				publishSSHNames(store, managedSSH.names())
 				cancelSSH()
 			}
-			if config.WarmPeerMetadata == nil {
-				return
-			}
-			warmTimeout := config.RequestTimeout
-			if warmTimeout <= 0 {
-				warmTimeout = defaultRequestTimeout
-			}
-			warmCtx, cancelWarm := context.WithTimeout(refreshCtx, warmTimeout)
-			warmErr := config.WarmPeerMetadata(warmCtx, machines)
-			cancelWarm()
-			observePeerMetadata(warmErr)
 		},
 	})
 	if err != nil {
 		return err
 	}
 	if managedSSH != nil {
-		managedSSH.onStarted = inventory.RequestRefresh
+		managedSSH.onStarted = inventory.LocalChange
 	}
 	observations, err := NewObservationStore(ObservationConfig{Store: store, OwnerUID: -1, OwnerSID: ownerSID, Clock: config.Clock})
 	if err != nil {
