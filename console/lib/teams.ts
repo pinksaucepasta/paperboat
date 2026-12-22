@@ -219,10 +219,14 @@ export async function teamAction(
 }
 
 /**
- * An owner or admin answers a machine a member asked to add ("approve", "decline"); its owner can
- * withdraw the request ("unshare").
+ * Shares one of your machines with a team ("share": it waits for an owner or admin where the team asks for that) and
+ * stops it or withdraws the request ("unshare"); an owner or admin answers a request ("approve", "decline").
  */
-export async function answerMachine(team: TeamSummary, machineId: string, action: "approve" | "decline" | "unshare") {
+export async function changeTeamMachine(
+  team: Pick<TeamSummary, "team_id">,
+  machineId: string,
+  action: "share" | "approve" | "decline" | "unshare",
+) {
   const expected_generation = await freshGeneration(team)
   return api<TeamSummary>(`${teamPath(team.team_id)}/machines`, {
     method: "POST",
@@ -235,6 +239,25 @@ export async function answerMachine(team: TeamSummary, machineId: string, action
     }),
   })
 }
+
+/** Where a machine stands in a team: in it, or waiting for an owner or admin to accept it. */
+export const teamMachinesQuery = (team: string) =>
+  queryOptions({
+    // Under the team's key, so a change to the team reads it again.
+    queryKey: [...queryKeys.team(team), "machines"],
+    queryFn: async ({ signal }) => {
+      const [summary, machines] = await Promise.all([
+        api<TeamSummary>(teamPath(team), { signal }),
+        teamRows<Schemas["TeamMachine"]>(team, "machines", signal),
+      ])
+      return {
+        suspended: summary.suspended,
+        shared: machines.filter((machine) => machine.active).map((machine) => machine.machine_id),
+        waiting: (summary.machine_requests ?? []).filter((r) => r.state === "pending").map((r) => r.machine_id),
+      }
+    },
+    staleTime: minute,
+  })
 
 /** What a member can do on a team machine, in the order the grant dialog lists them. */
 export const machineCapabilities = [
