@@ -5,14 +5,14 @@ Show daemon-local HTTP captures
 ### Synopsis
 
 Read or manage the HTTP requests this machine's daemon captured for a preview. --id
-shows one capture with its headers and bodies, and --curl prints it as a curl command; page with
+shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
 --cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
 bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.
 
 JSON output is supported with --json.
 
@@ -46,6 +46,7 @@ pb preview inspect <preview> [flags]
       --min-size string           only captures whose response body is at least this big, for example 100KB or 2MB
       --purge                     purge retained captures for this resource
       --raw                       retain exact raw requests for replay with --enable
+      --shell string              write the --curl command for bash (also zsh), powershell or cmd (default: this system's)
 ```
 
 ### Options inherited from parent commands
