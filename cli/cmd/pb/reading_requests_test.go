@@ -96,3 +96,20 @@ func TestExitOfferAsksTheServerOnce(t *testing.T) {
 		t.Fatalf("requests=%q err=%v, want the offer only", names, err)
 	}
 }
+
+// The services answer lists only online machines, so an allowed exit node needs no second look at the machine.
+func TestExitUseDoesNotReadTheMachine(t *testing.T) {
+	answer := map[string]http.HandlerFunc{
+		"GET /v1/client-configuration": func(w http.ResponseWriter, _ *http.Request) {
+			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "console_url": "https://console.example.test", "installer_base_url": "https://install.example.test"})
+		},
+		"GET /v1/machine-services": func(w http.ResponseWriter, _ *http.Request) {
+			writeAPIData(t, w, map[string]any{"items": []any{map[string]any{"machine_id": "machine_destination", "alias": "destination", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": true}}})
+		},
+	}
+	names, inRow, err := runCounted(t, []localapi.MachineStatus{readableMachine()}, answer, "exit", "use", "destination")
+	slices.Sort(names)
+	if err != nil || inRow != 1 || !slices.Equal(names, []string{"GET /v1/client-configuration", "GET /v1/machine-services"}) {
+		t.Fatalf("use: requests=%q in a row=%d err=%v", names, inRow, err)
+	}
+}
