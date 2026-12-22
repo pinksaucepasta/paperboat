@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -22,14 +24,10 @@ func hostileCapture(url, value, body string) inspectorCapture {
 	return inspectorCapture{Method: "POST", URL: url, RequestHeaders: map[string][]string{"X-Hostile": {value}}, RequestBody: body, RequestBytes: int64(len(body)), RequestBodyState: "complete"}
 }
 
-// The command, run by the real shell, sends exactly the captured request and does nothing else.
+// The commands, run by the real shell, send exactly the captured requests and do nothing else. One shell runs them all:
+// PowerShell takes 20 s to start on the Windows ARM runners.
 func TestCaptureCurlInRealShells(t *testing.T) {
-	var got struct{ header, body, target string }
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		got.header, got.body, got.target = request.Header.Get("X-Hostile"), string(body), request.RequestURI
-	}))
-	defer server.Close()
+	type sent struct{ header, body, target string }
 	shells := map[string]string{"bash": "bash"}
 	if runtime.GOOS == "windows" {
 		shells = map[string]string{"powershell": "powershell.exe", "cmd": "cmd.exe"}
@@ -39,12 +37,21 @@ func TestCaptureCurlInRealShells(t *testing.T) {
 			if _, err := exec.LookPath(program); err != nil {
 				t.Skip(err)
 			}
+			var mu sync.Mutex
+			var got, want []sent
+			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+				body, _ := io.ReadAll(request.Body)
+				mu.Lock()
+				defer mu.Unlock()
+				got = append(got, sent{request.Header.Get("X-Hostile"), string(body), request.RequestURI})
+			}))
+			defer server.Close()
+			script := ""
 			for _, value := range hostileValues {
 				for _, body := range []string{value, "two\r\nlines\n'@\n\ttab \x1b[201~ " + value} {
 					if shell == "powershell" {
 						body = strings.ReplaceAll(body, "\x1b", "")
 					}
-					got.header, got.body, got.target = "", "", ""
 					command, err := captureCurl(hostileCapture(server.URL+"/a?q=[1-3]&x=%25PATH%25", value, body), shell)
 					if err != nil {
 						if shell == "cmd" && strings.Contains(err.Error(), "powershell") {
@@ -52,30 +59,30 @@ func TestCaptureCurlInRealShells(t *testing.T) {
 						}
 						t.Fatal(err)
 					}
-					dir := t.TempDir()
-					run := exec.Command(program)
-					switch shell {
-					case "powershell":
-						script := filepath.Join(dir, "run.ps1")
-						if err := os.WriteFile(script, []byte("\ufeff"+command+"\r\n"), 0o600); err != nil {
-							t.Fatal(err)
-						}
-						run = exec.Command(program, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script)
-					default: // typed at the prompt, as a paste is
-						run.Stdin = strings.NewReader(command + "\n")
-					}
-					run.Dir = dir
-					output, err := run.CombinedOutput()
-					if err != nil {
-						t.Fatalf("%s: %v\n%s\n%s", shell, err, command, output)
-					}
-					if got.header != strings.TrimSpace(value) || got.body != body || got.target != "/a?q=[1-3]&x=%25PATH%25" {
-						t.Fatalf("%s sent %q\nwant header %q\nbody %q\n%s\n%s", shell, got, value, body, command, output)
-					}
-					if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
-						t.Fatalf("%s ran the visitor's command:\n%s", shell, command)
-					}
+					script += command + "\n"
+					want = append(want, sent{strings.TrimSpace(value), body, "/a?q=[1-3]&x=%25PATH%25"})
 				}
+			}
+			dir := t.TempDir()
+			run := exec.Command(program)
+			if shell == "powershell" {
+				file := filepath.Join(dir, "run.ps1")
+				if err := os.WriteFile(file, []byte("\ufeff"+script), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				run = exec.Command(program, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file)
+			} else { // typed at the prompt, as a paste is
+				run.Stdin = strings.NewReader(script)
+			}
+			run.Dir = dir
+			output, err := run.CombinedOutput()
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || len(want) == 0 || !slices.Equal(got, want) {
+				t.Fatalf("%v\nsent %q\nwant %q\n%s\n%s", err, got, want, script, output)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
+				t.Fatalf("ran the visitor's command:\n%s", script)
 			}
 		})
 	}
