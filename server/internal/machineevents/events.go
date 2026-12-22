@@ -204,7 +204,7 @@ func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
 	defer h.listening.Unlock()
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	if err := h.listen(session); err != nil && session.Err() == nil {
+	if _ = h.listen(session); session.Err() == nil { // it returned before the session's end: the connection failed
 		h.wakeAll()
 		select {
 		case <-session.Done():
