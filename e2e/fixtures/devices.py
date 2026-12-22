@@ -6,7 +6,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, modal_host, netblock, packed, pool, removal_logs, uninstall
+from e2e.fixtures import build, durations, hostbudget, hostmark, modal_host, netblock, packed, pool, removal_logs, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -41,10 +41,10 @@ def ensure_clean(t, device):
 
 
 def acquire(t, role, platform, among=None, unused=False):
-    """The one place a cell claims a machine, Macs included. A Mac is scarce and a Blacksmith VM (macOS or Windows) is
-    paid by the minute: neither is ever held while the cell waits for another host. Every other host (the browser
-    runner, peers) is claimed before it, and nothing is claimed after it, a second Mac included. A cell that asks anyway
-    is a harness bug and gets nothing. So macOS and Windows rows claim the machine of their platform last.
+    """The one place a cell claims a machine, Macs included. A Mac is scarce: it is never held while the
+    cell waits for another host. Every other host (the browser runner, peers) is claimed before it, and nothing is claimed
+    after it, a second Mac included. A cell that asks anyway is a harness bug and gets nothing. So macOS rows claim the
+    machine of their platform last.
 
     `among`: the only machines that will do (a row that needs a host in a given place; Linux only). Such a host is not
     part of the cell's Linux reservation and is claimed before it, so that a shared browser host never lands on it: the
@@ -112,9 +112,6 @@ def acquire(t, role, platform, among=None, unused=False):
         browser host is cleaned only by the cell that opened it: nothing is removed under another cell's feet."""
         slot = isinstance(claim, hostbudget.Slot)
         device = prepare(claim.name, 'reserve', P.LINUX, clean=not slot or claim.first)
-        if isinstance(claim, blacksmith.VM):
-            normalise_home(t, device.host)
-            regenerate_ssh_host_keys(t, device.host)
         if slot:
             claim.set_lease(lease_ends[claim.name])
             if claim.first:
@@ -173,11 +170,9 @@ def acquire(t, role, platform, among=None, unused=False):
     else:
         if linux and among is None and hostbudget.linux_need(t.test, t.platform):
             t.log(f'harness bug: {t.test.id} claims more Linux hosts than its needs declare ({role})')
-        on_demand = blacksmith.OnDemand(t, platform, need, purpose) if platform in blacksmith.KIND else None
         claim, device = pool.claim_prepared(pool.POOLS[platform], need, purpose, prepare, log=t.log,
-                                            patience=t.runner_wait, on_demand=on_demand, among=among)
+                                            patience=t.runner_wait, among=among)
     t.log(f'claimed {claim.name} as {device.label}')
-    paid = isinstance(claim, blacksmith.VM)
     answers = device.probe if platform == P.WINDOWS else device.host.probe
     watch = pool.RunnerWatch(claim.name, lease_ends[claim.name], answers, t.log)
     t.watch_runner(watch)
@@ -233,78 +228,11 @@ def acquire(t, role, platform, among=None, unused=False):
     if not shared:  # a shared host's logs and processes are other cells' too: no evidence of the host is taken
         t.devices.append(device)
     t.cleanup(release, f'leave the shared browser host {claim.name}' if shared else f'clean and free {device.label}')
-    if platform == P.MACOS or (paid and claim.entry['os'] != 'linux'):  # a Linux VM is one of several: freed with the cell's hosts
-        what = f'the Blacksmith VM {claim.name}' if paid else f'the Mac {claim.name}'
-        t.hold_last(what, device, release, claim if paid else None)
+    if platform == P.MACOS:
+        t.hold_last(f'the Mac {claim.name}', device, release)
     if os.environ.get('E2E_BUILD'):
         t.note('build_sha', build.info()['commit'])
     return device
-
-
-# A Blacksmith VM's image leaves $HOME, ~/.config and others world-writable (mode 777), which pb's service and socket
-# checks (cli/internal/ownerpath: every ancestor of a private directory must be ours or root's and not writable by another
-# account) rightly refuse. A pool host has them as a login makes them. So a VM gets what a pool host has before pb is
-# installed: no group or other write on the directories of $HOME that pb's directories live under; then every ancestor of
-# what pb creates is checked the way the product does, so an unfixable one is named now and not by `pb install`.
-NORMALISE_HOME = r'''set -u
-me=$(id -u)
-for d in "$HOME" "$HOME/.config" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/state" "$HOME/.cache"; do
-  if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u "$d")" = "$me" ]; then chmod go-w "$d" || true; fi
-done
-find "$HOME" -maxdepth 3 -type d -user "$me" -perm /022 -exec chmod go-w {} + 2>/dev/null || true
-bad=''
-for leaf in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" "$HOME/.cache/paperboat"; do
-  p=$(dirname "$leaf")
-  while :; do
-    if [ -d "$p" ]; then
-      mode=$(stat -c %a "$p"); owner=$(stat -c %u "$p")
-      if { [ "$owner" != "$me" ] && [ "$owner" != 0 ]; } || { [ $((0$mode & 2)) != 0 ] && ! { [ "$owner" = 0 ] && [ $((0$mode & 01000)) != 0 ]; }; }; then
-        bad="$bad $p(owner $owner mode $mode)"
-      fi
-    fi
-    [ "$p" = / ] && break
-    p=$(dirname "$p")
-  done
-done
-echo "PBE2E-HOME-NORMALISED bad:${bad:- none} home=$(stat -c %a "$HOME") config=$(stat -c %a "$HOME/.config" 2>/dev/null || echo -)"
-[ -z "$bad" ]
-'''
-
-
-# The Blacksmith image is cloned: every VM has the same /etc/ssh/ssh_host_* keys, and pb refuses to publish managed ssh
-# for a second machine with the same identity (server ssh_host_key_in_use; "SSH host keys are identical to ..."). The
-# GitHub-hosted pool hosts have keys of their own (checked on four of them), so only a VM gets new ones. The harness
-# reaches the host through the runner's own sshd on 127.0.0.1:2222 (linuxpool.yml): neither its process nor its host key
-# is touched, and it is not the service restarted here.
-REGENERATE_HOST_KEYS = r'''set -u
-sudo -n rm -f /etc/ssh/ssh_host_* || exit 1
-sudo -n ssh-keygen -A >/dev/null || exit 1
-for unit in ssh sshd; do
-  if systemctl is-active --quiet "$unit" 2>/dev/null; then sudo -n systemctl restart "$unit" || exit 1; fi
-done
-test -s /etc/ssh/ssh_host_ed25519_key.pub || exit 1
-echo "PBE2E-SSH-HOSTKEYS-REGENERATED $(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)"
-'''
-
-
-def regenerate_ssh_host_keys(t, host):
-    """Give a Blacksmith VM sshd host keys of its own, before pb is installed; logged. SetupError (the VM is
-    destroyed) when it cannot."""
-    done = host.run(REGENERATE_HOST_KEYS, timeout=120)
-    last = (done.output or '').strip().splitlines()[-1:] or ['']
-    t.log(f'Blacksmith VM system sshd host keys regenerated (exit {done.code}): {last[0]}'[:600])
-    if done.code:
-        raise V.SetupError(f'the Blacksmith VM\'s ssh host keys cannot be regenerated: {done.output[-300:]}'[:600])
-
-
-def normalise_home(t, host):
-    """Make a Blacksmith VM's home what pb's directory checks accept (above); logged. SetupError (the VM is destroyed)
-    when an ancestor of pb's directories is still one another account could change."""
-    done = host.run(NORMALISE_HOME, timeout=90)
-    last = (done.output or '').strip().splitlines()[-1:] or ['']
-    t.log(f'Blacksmith VM home normalised for pb\'s directory checks (exit {done.code}): {last[0]}'[:600])
-    if done.code:
-        raise V.SetupError(f'the Blacksmith VM\'s home cannot be made private: {last[0]}'[:600])
 
 
 def memory_kb(host):

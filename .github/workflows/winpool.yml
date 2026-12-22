@@ -17,18 +17,13 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
-      runner:
-        description: The runner image; a blacksmith label is paid by the minute (winpool.sh keep sets it)
-        type: choice
-        options: ["windows-latest", "blacksmith-4vcpu-windows-2025"]
-        default: windows-latest
 
 permissions: {} # no checkout, no token use
 
 jobs:
   machine:
     name: winpool-${{ matrix.slot }}
-    runs-on: ${{ inputs.runner || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min
     concurrency: winpool-${{ matrix.slot }} # one machine per tunnel port
     strategy:
@@ -51,8 +46,6 @@ jobs:
         env:
           SLOT: ${{ matrix.slot }}
           HOURS: ${{ inputs.hours }}
-          # A Blacksmith runner is paid by the minute: it ends once nothing has used its sshd for this long. 0: never.
-          IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}
           CONTROLLER_PUBKEY: ${{ vars.WINPOOL_CONTROLLER_PUBKEY }}
           TUNNEL_KEY: ${{ secrets.WINPOOL_TUNNEL_KEY }}
           TUNNEL_HOST: ${{ secrets.WINPOOL_TUNNEL_HOST }}
@@ -104,20 +97,7 @@ jobs:
 
           $stop = 'C:\winpool-stop' # winpool.sh stop creates it
           $deadline = (Get-Date).AddHours([int]$env:HOURS)
-          $idleMinutes = [int]$env:IDLE_MINUTES
-          $script:seen = Get-Date
-          function Idle { # no login for IDLE_MINUTES and no session open now
-            if ($idleMinutes -le 0) { return $false }
-            if (Get-NetTCPConnection -LocalPort 22 -State Established -ErrorAction SilentlyContinue) { $script:seen = Get-Date; return $false }
-            # A session shorter than the poll is in sshd's log.
-            $login = Get-WinEvent -FilterHashtable @{ LogName = 'OpenSSH/Operational'; StartTime = $script:seen } -ErrorAction SilentlyContinue |
-              Where-Object Message -like '*Accepted publickey*' | Select-Object -First 1 # newest first
-            if ($login -and $login.TimeCreated -gt $script:seen) { $script:seen = $login.TimeCreated }
-            if (((Get-Date) - $script:seen).TotalMinutes -lt $idleMinutes) { return $false }
-            Write-Host "no SSH session for $idleMinutes minutes: ending"
-            return $true
-          }
-          function Running { (Get-Date) -lt $deadline -and -not (Test-Path $stop) -and -not (Idle) }
+          function Running { (Get-Date) -lt $deadline -and -not (Test-Path $stop) }
           try {
             while (Running) {
               $tunnel = Start-Process ssh.exe -NoNewWindow -PassThru -ArgumentList @(
