@@ -725,13 +725,13 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		stale, down = false, nil
 		seen := map[string]bool{}
-		ids, generations, sessions := make([]string, 0, len(observations)), make([]int64, 0, len(observations)), make([]string, 0, len(observations))
+		ids := make([]string, 0, len(observations))
 		for _, o := range observations {
 			if connectorprotocol.ValidateIdentifier(o.RouteID) != nil || connectorprotocol.ValidateIdentifier(o.SessionID) != nil || o.AttachmentGeneration == 0 || seen[o.RouteID] {
 				return ErrInvalid
 			}
 			seen[o.RouteID] = true
-			ids, generations, sessions = append(ids, o.RouteID), append(generations, int64(o.AttachmentGeneration)), append(sessions, o.SessionID)
+			ids = append(ids, o.RouteID)
 		}
 		// Two reads for the whole page instead of two per observation (F21-45): which routes are
 		// endpoint routes, and each carrier's stored state. Writes below stay fenced by their own WHERE.
