@@ -497,7 +497,7 @@ func (b *locoBackend) Start() error {
 // whether the client is allowed and configured, meaning a "meowed"
 // acknowledgment may be sent.
 func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool {
-	if src.IsZero() || discoPub.IsZero() {
+	if src.IsZero() || discoPub.IsLowOrder() {
 		return false
 	}
 	b.mu.Lock()
