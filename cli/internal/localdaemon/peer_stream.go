@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // peerStreamOpenTimeout bounds non-terminal stream setup (exec, SSH, config compare), like Tailscale's 10 s DERP connect
@@ -168,11 +169,11 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 				}
 				return peerTunnel.DialRecording(lifetime, info, request.OperationID, value.RecordingID)
 			case peerconsumer.TerminalDetails:
-				var value tunnel.TerminalDetailsPayload
-				if json.Unmarshal(request.Payload, &value) != nil || len(value.SessionIDs) == 0 {
+				var value terminaldetails.Request
+				if json.Unmarshal(request.Payload, &value) != nil || len(value.SessionIDs)+len(value.Lists) == 0 {
 					return nil, ErrInvalidInventoryConfig
 				}
-				return peerTunnel.DialTerminalDetails(lifetime, info, request.OperationID, value.SessionIDs)
+				return peerTunnel.DialTerminalDetails(lifetime, info, request.OperationID, value)
 			case "ssh":
 				return peerTunnel.DialSSH(lifetime, info, request.OperationID)
 			default:

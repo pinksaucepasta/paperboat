@@ -18979,7 +18979,9 @@
           "operation_id",
           "batch_id",
           "expires_at",
-          "declared_bytes"
+          "declared_bytes",
+          "file_count",
+          "total_bytes"
         ],
         "properties": {
           "destination_machine_id": {
@@ -19003,50 +19005,21 @@
           "batch_id": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 10,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ],
-              "properties": {
-                "basename": {
-                  "type": "string",
-                  "maxLength": 255
-                },
-                "size": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "sha256": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
-                }
-              }
-            }
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "maxLength": 21884,
-            "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+            "maxLength": 21928,
+            "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 10,
-            "description": "Stored sends only: number of files in the sealed list."
+            "description": "Number of files; at most 10 to a teammate."
           },
           "total_bytes": {
             "type": "integer",
             "minimum": 0,
-            "description": "Stored sends only: sum of the plaintext file sizes."
+            "description": "Sum of the file sizes."
           },
           "expires_at": {
             "type": "string",
@@ -19060,6 +19033,20 @@
             "type": "integer",
             "minimum": 0,
             "description": "Prepared batch total; must equal the accepted inbox request's total for team sends."
+          },
+          "sealed_keys": {
+            "type": "object",
+            "maxProperties": 2,
+            "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+            "additionalProperties": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "writer_public": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
           }
         }
       },
@@ -19149,38 +19136,14 @@
           "destination_machine_name": {
             "type": "string"
           },
-          "files": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "basename": {
-                  "type": "string"
-                },
-                "size": {
-                  "type": "integer"
-                },
-                "sha256": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "basename",
-                "size",
-                "sha256"
-              ]
-            },
-            "description": "Plaintext file list of a live request; always empty for a stored request."
-          },
           "sealed_manifest": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery."
+            "description": "The sender-sealed file list; the caller's machine opens it (POST /v1/team-inbox/files). Absent for an own machine."
           },
           "file_count": {
             "type": "integer",
-            "description": "Stored requests only: number of files."
+            "description": "Number of files."
           },
           "decision_generation": {
             "type": "integer"
@@ -19236,11 +19199,11 @@
           "status",
           "source_machine_name",
           "destination_machine_name",
-          "files",
           "decision_generation",
           "expires_at",
           "total_bytes",
-          "committed_bytes"
+          "committed_bytes",
+          "file_count"
         ]
       },
       "TerminalSessionCreated": {
@@ -23448,6 +23411,97 @@
               "target",
               "open_ports"
             ]
+          }
+        }
+      },
+      "FileListGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "lists",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    },
+                    "lists": {
+                      "type": "array",
+                      "description": "The lists this grant opens, to send with it unchanged.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "request_id",
+                          "manifest_digest",
+                          "sealed_manifest",
+                          "sealed_key",
+                          "writer_public"
+                        ],
+                        "properties": {
+                          "request_id": {
+                            "type": "string"
+                          },
+                          "manifest_digest": {
+                            "type": "string"
+                          },
+                          "sealed_manifest": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "sealed_key": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          },
+                          "writer_public": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -41692,8 +41746,8 @@
     "/v1/team-inbox/send-mode": {
       "get": {
         "operationId": "get_team_inbox_send_mode",
-        "summary": "Read whether a send to a machine is stored or live",
-        "description": "Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).",
+        "summary": "Read what a sender needs to seal a send",
+        "description": "Same authorization as POST /v1/team-inbox/requests. own is true for the sender's own machine: that send names only its number of files and total size. For a teammate the sender seals the file list, and its key to each machine in host_keys (the receiving and the sending one).",
         "responses": {
           "200": {
             "description": "Send mode.",
@@ -41709,11 +41763,25 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "stored"
+                        "own",
+                        "stored",
+                        "host_keys"
                       ],
                       "properties": {
-                        "stored": {
+                        "own": {
                           "type": "boolean"
+                        },
+                        "host_keys": {
+                          "type": "object",
+                          "description": "X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size.",
+                          "additionalProperties": {
+                            "type": "string",
+                            "contentEncoding": "base64"
+                          }
+                        },
+                        "stored": {
+                          "type": "boolean",
+                          "description": "The recipient's team keeps the files in its bucket until they are accepted."
                         }
                       }
                     }
@@ -41891,7 +41959,9 @@
                   "source_machine_id",
                   "destination_machine_id",
                   "batch_id",
-                  "expires_at"
+                  "expires_at",
+                  "file_count",
+                  "total_bytes"
                 ],
                 "properties": {
                   "request_id": {
@@ -41909,54 +41979,39 @@
                   "batch_id": {
                     "type": "string"
                   },
-                  "files": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 10,
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "basename",
-                        "size",
-                        "sha256"
-                      ],
-                      "properties": {
-                        "basename": {
-                          "type": "string",
-                          "maxLength": 255
-                        },
-                        "size": {
-                          "type": "integer",
-                          "minimum": 0
-                        },
-                        "sha256": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$"
-                        }
-                      }
-                    }
-                  },
                   "sealed_manifest": {
                     "type": "string",
                     "contentEncoding": "base64",
-                    "maxLength": 21884,
-                    "description": "Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest))."
+                    "maxLength": 21928,
+                    "description": "The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine."
                   },
                   "file_count": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 10,
-                    "description": "Stored sends only: number of files in the sealed list."
+                    "description": "Number of files; at most 10 to a teammate."
                   },
                   "total_bytes": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Stored sends only: sum of the plaintext file sizes."
+                    "description": "Sum of the file sizes."
                   },
                   "expires_at": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "sealed_keys": {
+                    "type": "object",
+                    "maxProperties": 2,
+                    "description": "The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys).",
+                    "additionalProperties": {
+                      "type": "string",
+                      "contentEncoding": "base64"
+                    }
+                  },
+                  "writer_public": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "The Ed25519 key that signed sealed_keys: the sending machine's identity."
                   }
                 }
               }
@@ -71508,6 +71563,82 @@
             }
           }
         }
+      }
+    },
+    "/v1/team-inbox/files": {
+      "post": {
+        "summary": "Authorize asking machines for the file names of sends",
+        "description": "Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "request_ids"
+                ],
+                "properties": {
+                  "request_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_team_inbox_files",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
       }
     }
   }

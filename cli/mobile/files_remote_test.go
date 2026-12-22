@@ -620,7 +620,7 @@ func TestInboxDeleteSignsPerChunkAndARefusedCredentialFailsAlone(t *testing.T) {
 }
 
 const pendingRow = `{"request_id":"req_1","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
-	`"destination_machine_name":"","files":[{"basename":"a.txt","size":3,"sha256":"x"},{"basename":"b.txt","size":4,"sha256":"y"}],` +
+	`"destination_machine_name":"","file_count":2,` +
 	`"status":"pending","decision_generation":7,"expires_at":"2026-12-20T10:00:00Z","total_bytes":7,"committed_bytes":0`
 
 func TestTeamInboxRequestsAndDecide(t *testing.T) {
@@ -658,7 +658,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 	rows := out["requests"].([]any)
 	row := rows[0].(map[string]any)
 	if len(rows) != 1 || row["requestId"] != "req_1" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
-		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 2 {
+		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 0 {
 		t.Fatalf("teamInbox.requests = %v", out)
 	}
 	if got := call(t, c, "teamInbox.decide", `{"requestId":"req_1","decision":"approve","expectedGeneration":7}`); got["requestId"] != "req_1" || !strings.Contains(decided.Load().(string), `"expected_generation":7`) {
@@ -684,7 +684,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 	row := func(id, sender, recipient, status, state, expires, extra string) string {
 		return `{"request_id":"` + id + `","sender_account":"` + sender + `","recipient_account":"` + recipient + `","status":"` + status +
 			`","transfer_state":"` + state + `","expires_at":"` + expires + `","source_machine_name":"laptop","destination_machine_name":"server",` +
-			`"files":[{"basename":"a.txt","size":3,"sha256":"x"},{"basename":"b.txt","size":4,"sha256":"y"}],"total_bytes":7,"committed_bytes":2` + extra + `}`
+			`"file_count":2,"total_bytes":7,"committed_bytes":2` + extra + `}`
 	}
 	rows := []string{
 		row("out", "acct_me", "acct_b", "approved", "sending", future, ""),
@@ -706,7 +706,7 @@ func TestTeamInboxTransfersFollowTheConsolesFilter(t *testing.T) {
 		t.Fatalf("teamInbox.transfers = %v", out)
 	}
 	first, second := transfers[0].(map[string]any), transfers[1].(map[string]any)
-	if first["requestId"] != "out" || first["outgoing"] != true || first["name"] != "a.txt and 1 more" || first["state"] != "sending" ||
+	if first["requestId"] != "out" || first["outgoing"] != true || first["fileCount"] != float64(2) || first["state"] != "sending" ||
 		first["committedBytes"] != float64(2) || first["totalBytes"] != float64(7) || first["sourceMachineName"] != "laptop" || first["destinationMachineName"] != "server" {
 		t.Fatalf("first = %v", first)
 	}

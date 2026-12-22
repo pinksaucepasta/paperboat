@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
@@ -62,25 +60,9 @@ type CreateFileTransferRequest struct {
 	InitiatingUserID     string              `json:"initiating_user_id"`
 	SessionID            string              `json:"session_id,omitempty"`
 	Files                []filetransfer.File `json:"files,omitempty"`
-}
-
-// FileTransferManifestDigest is the canonical approval binding shared with
-// the control plane. Transport-only IDs and ordinals are intentionally absent.
-func FileTransferManifestDigest(files []filetransfer.File) string {
-	projected := make([]struct {
-		Basename string `json:"basename"`
-		Size     int64  `json:"size"`
-		SHA256   string `json:"sha256"`
-	}, len(files))
-	for i, file := range files {
-		projected[i].Basename, projected[i].Size, projected[i].SHA256 = file.Basename, file.Size, file.SHA256
-	}
-	payload, err := json.Marshal(projected)
-	if err != nil {
-		return ""
-	}
-	digest := sha256.Sum256(payload)
-	return hex.EncodeToString(digest[:])
+	// SealedManifest and ManifestKey prove that Files is the list a teammate approved (shared/storedfiles).
+	SealedManifest []byte `json:"sealed_manifest,omitempty"`
+	ManifestKey    []byte `json:"manifest_key,omitempty"`
 }
 
 type createFileTransferResponse struct {

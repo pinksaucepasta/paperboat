@@ -18,14 +18,15 @@ export const machineTicket = (machine_id) => ({
 })
 
 /** `inbox`: the files each machine lists (`{ id, name, size, received_at }`), by machine id. A file reads as `content[id]`, else as zeros.
- *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms. */
+ *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms;
+ *  `sends`: the files (`{ basename, size, sha256 }`) of sends to the account's machines, by request id. */
 export const stubMachines = (context, answers) =>
   context.route("**/terminal/browser-terminal-worker.js*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: `(${worker})(${JSON.stringify(answers)}, ${JSON.stringify(root)})` }),
   )
 
 // Runs in the page's worker: only its arguments are in scope.
-function worker({ inbox = {}, content = {}, terminals = {}, delay = 0 }, root) {
+function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 0 }, root) {
   const machines = new Map()
   let last = 0
   const missing = { error: "inbox_file_not_found", message: "This file is no longer in the Inbox." }
@@ -39,13 +40,14 @@ function worker({ inbox = {}, content = {}, terminals = {}, delay = 0 }, root) {
       setTimeout(() => self.postMessage({ type: "events", callbackID, batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }] } }), 5)
       return { id: connection_id }
     },
-    machineRequest: async ([connection, { action, file_id, session_ids, grant }]) => {
+    machineRequest: async ([connection, { action, file_id, session_ids = [], lists, grant }]) => {
       const machine = machines.get(connection)
       const files = inbox[machine] ?? []
       if (action === "inbox-list") return { result: { items: files, total: files.length } }
       if (action === "terminal-details") {
         if (grant !== `grant ${machine}`) return { error: "not_found_or_forbidden", message: "This grant is not for this machine." }
         await new Promise((resolve) => setTimeout(resolve, delay))
+        if (lists) return { result: { sessions: [], lists: lists.filter((one) => sends[one.request_id]).map(({ request_id }) => ({ request_id, files: sends[request_id] })) } }
         const shown = terminals[machine] ?? {}
         return { result: { sessions: session_ids.filter((id) => shown[id]).map((id) => ({ session_id: id, state: "running", ...shown[id] })) } }
       }

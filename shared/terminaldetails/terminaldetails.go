@@ -41,6 +41,11 @@ func Scopes(people bool) []string {
 	return []string{ScopeRead}
 }
 
+// ValidScopes reports whether scopes are those of one kind of grant.
+func ValidScopes(scopes []string) bool {
+	return slices.Equal(scopes, Scopes(false)) || slices.Equal(scopes, Scopes(true)) || slices.Equal(scopes, []string{ScopeFiles})
+}
+
 // SessionsHash is the grant's request hash: it names exactly the terminals of one request, in its order.
 func SessionsHash(sessions []string) string {
 	list, _ := json.Marshal(sessions) // a list of strings always encodes, and unambiguously
@@ -48,15 +53,18 @@ func SessionsHash(sessions []string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Request asks for the terminals the grant names.
+// Request asks for what the grant names.
 type Request struct {
 	Action     string   `json:"action"`
-	SessionIDs []string `json:"session_ids"`
+	SessionIDs []string `json:"session_ids,omitempty"`
+	// Lists asks for file lists instead of terminals (filelists.go).
+	Lists []SealedList `json:"lists,omitempty"`
 }
 
 // Answer holds the terminals the machine could describe; one it does not have, or that did not answer in time, is absent.
 type Answer struct {
-	Sessions []Session `json:"sessions"`
+	Sessions []Session  `json:"sessions"`
+	Lists    []FileList `json:"lists,omitempty"`
 }
 
 // Of is what the machine said about each of the asked sessions, ready to show: a machine is not trusted to keep its
@@ -108,16 +116,18 @@ type Participant struct {
 	ConnectedAt  time.Time `json:"connected_at"`
 }
 
-// Grant is the server's answer for one machine: ask it for exactly SessionIDs with Credential. The rest is what a native
+// Grant is the server's answer for one machine: ask it for exactly SessionIDs, or Lists, with Credential. The rest is what a native
 // stream to the machine needs; a browser opens its machine channel instead.
 type Grant struct {
-	MachineID         string    `json:"machine_id"`
-	SessionIDs        []string  `json:"session_ids"`
-	Credential        string    `json:"credential"`
-	ExpiresAt         time.Time `json:"expires_at"`
-	EnvironmentID     string    `json:"environment_id"`
-	MachineGeneration int64     `json:"machine_generation"`
-	AccessSessionID   string    `json:"access_session_id"`
+	MachineID  string   `json:"machine_id"`
+	SessionIDs []string `json:"session_ids,omitempty"`
+	// Lists replaces SessionIDs in a grant for file lists.
+	Lists             []SealedList `json:"lists,omitempty"`
+	Credential        string       `json:"credential"`
+	ExpiresAt         time.Time    `json:"expires_at"`
+	EnvironmentID     string       `json:"environment_id"`
+	MachineGeneration int64        `json:"machine_generation"`
+	AccessSessionID   string       `json:"access_session_id"`
 }
 
 // Names reports whether sessions may be asked for with a grant of this request hash.

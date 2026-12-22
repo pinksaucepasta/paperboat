@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
@@ -28,16 +29,29 @@ const (
 // TerminalDetailsDialer opens one machine's answer: LocalPeerTunnel through this computer's daemon, PeerTerminalTunnel in
 // the app.
 type TerminalDetailsDialer interface {
-	DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, sessions []string) (Conn, error)
+	DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, request terminaldetails.Request) (Conn, error)
 }
 
 // ReadTerminalDetails asks the granted machines what their terminals show and who is attached, a few at a time, and
 // returns what they said within the budget, by session.
 func ReadTerminalDetails(ctx context.Context, dialer TerminalDetailsDialer, grants []terminaldetails.Grant) map[string]terminaldetails.Session {
+	return readDetails(ctx, dialer, grants, func(answer terminaldetails.Answer, grant terminaldetails.Grant) map[string]terminaldetails.Session {
+		return answer.Of(grant.SessionIDs)
+	})
+}
+
+// ReadFileLists has the granted machines open file lists, and returns the files by request.
+func ReadFileLists(ctx context.Context, dialer TerminalDetailsDialer, grants []terminaldetails.Grant) map[string][]storedfiles.File {
+	return readDetails(ctx, dialer, grants, func(answer terminaldetails.Answer, grant terminaldetails.Grant) map[string][]storedfiles.File {
+		return answer.FilesOf(grant.Lists)
+	})
+}
+
+func readDetails[T any](ctx context.Context, dialer TerminalDetailsDialer, grants []terminaldetails.Grant, of func(terminaldetails.Answer, terminaldetails.Grant) map[string]T) map[string]T {
 	ctx, cancel := context.WithTimeout(ctx, terminalDetailsBudget)
 	defer cancel()
-	out := map[string]terminaldetails.Session{}
-	answers := make(chan map[string]terminaldetails.Session)
+	out := map[string]T{}
+	answers := make(chan map[string]T)
 	slots := make(chan struct{}, terminalDetailsMachines)
 	var asking sync.WaitGroup
 	for _, machine := range byMachine(grants) {
@@ -54,7 +68,7 @@ func ReadTerminalDetails(ctx context.Context, dialer TerminalDetailsDialer, gran
 					return
 				}
 				select {
-				case answers <- answer:
+				case answers <- of(answer, grant):
 				case <-ctx.Done():
 					return
 				}
@@ -90,33 +104,28 @@ func byMachine(grants []terminaldetails.Grant) [][]terminaldetails.Grant {
 	return out
 }
 
-func readTerminalDetails(ctx context.Context, dialer TerminalDetailsDialer, grant terminaldetails.Grant) (map[string]terminaldetails.Session, error) {
+func readTerminalDetails(ctx context.Context, dialer TerminalDetailsDialer, grant terminaldetails.Grant) (terminaldetails.Answer, error) {
 	info := resolver.ConnectInfo{TargetKind: "machine", MachineID: grant.MachineID, MachineGeneration: uint64(max(grant.MachineGeneration, 0)), Terminal: &resolver.TerminalTarget{EnvironmentID: grant.EnvironmentID,
 		Auth: resolver.AuthTarget{Token: grant.Credential, ExpiresAt: grant.ExpiresAt.UTC().Format(time.RFC3339), ResourceID: grant.AccessSessionID}}}
-	stream, err := dialer.DialTerminalDetails(ctx, info, "op_"+uuid.NewString(), grant.SessionIDs)
+	var answer terminaldetails.Answer
+	stream, err := dialer.DialTerminalDetails(ctx, info, "op_"+uuid.NewString(), terminaldetails.Request{Action: terminaldetails.Action, SessionIDs: grant.SessionIDs, Lists: grant.Lists})
 	if err != nil {
-		return nil, err
+		return answer, err
 	}
 	defer stream.Close()
 	defer context.AfterFunc(ctx, func() { _ = stream.Close() })()
 	raw, err := io.ReadAll(io.LimitReader(stream, maxTerminalDetailsAnswer+1))
 	if err != nil {
-		return nil, err
+		return answer, err
 	}
-	var answer terminaldetails.Answer
 	if len(raw) > maxTerminalDetailsAnswer || json.Unmarshal(raw, &answer) != nil {
-		return nil, errors.New("the machine's terminal details are invalid")
+		return answer, errors.New("the machine's terminal details are invalid")
 	}
-	return answer.Of(grant.SessionIDs), nil
+	return answer, nil
 }
 
-// TerminalDetailsPayload is what the daemon needs to ask one machine; the credential travels beside it.
-type TerminalDetailsPayload struct {
-	SessionIDs []string `json:"session_ids"`
-}
-
-func (t LocalPeerTunnel) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, sessions []string) (Conn, error) {
-	request, err := t.request(info, peerconsumer.TerminalDetails, operationID, TerminalDetailsPayload{sessions})
+func (t LocalPeerTunnel) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, ask terminaldetails.Request) (Conn, error) {
+	request, err := t.request(info, peerconsumer.TerminalDetails, operationID, ask) // the credential travels beside it
 	if err != nil {
 		return nil, err
 	}
@@ -128,10 +137,10 @@ func (t LocalPeerTunnel) DialTerminalDetails(ctx context.Context, info resolver.
 }
 
 // DialTerminalDetails asks the machine and returns its answer as one JSON document.
-func (t *PeerTerminalTunnel) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, sessions []string) (Conn, error) {
+func (t *PeerTerminalTunnel) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, operationID string, ask terminaldetails.Request) (Conn, error) {
 	return t.dial(ctx, info, peerconsumer.TerminalDetails, peerApplication{operationID: operationID, helper: func(ctx context.Context, message helperMessageConnection, _ *resolver.TerminalTarget) (Conn, error) {
 		defer message.Close()
-		payload, err := json.Marshal(terminaldetails.Request{Action: terminaldetails.Action, SessionIDs: sessions})
+		payload, err := json.Marshal(ask)
 		if err != nil {
 			return nil, err
 		}

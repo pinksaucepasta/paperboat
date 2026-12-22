@@ -50,6 +50,8 @@ func startBoundSend(t *testing.T, hang bool) *eventPlatform {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_1":
 			fmt.Fprint(w, `{"data":`+boundMachine+`}`)
+		case r.URL.Path == "/v1/team-inbox/send-mode":
+			fmt.Fprint(w, `{"data":{"own":true}}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/sends/prepare":
 			if hang {
 				// The server notices a closed client only after the body is read; unread, the handler would outlive

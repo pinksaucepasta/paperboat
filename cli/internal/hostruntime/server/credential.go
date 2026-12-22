@@ -252,9 +252,9 @@ func validBrowserMachineClaims(claims auth.Claims) bool {
 	return claims.CredentialClass == machinechannel.CredentialClass && (slices.Equal(claims.Scope, machinechannel.Scopes(false)) || slices.Equal(claims.Scope, machinechannel.Scopes(true))) && validBrowserChannelClaims(claims)
 }
 
-// validTerminalDetailsClaims accepts a grant that names a person, this machine and the terminals of one request.
+// validTerminalDetailsClaims accepts a grant that names a person, this machine and the terminals or file lists of one request.
 func validTerminalDetailsClaims(claims auth.Claims) bool {
-	return claims.CredentialClass == terminaldetails.CredentialClass && (slices.Equal(claims.Scope, terminaldetails.Scopes(false)) || slices.Equal(claims.Scope, terminaldetails.Scopes(true))) &&
+	return claims.CredentialClass == terminaldetails.CredentialClass && terminaldetails.ValidScopes(claims.Scope) &&
 		claims.EnvironmentID != "" && claims.MachineID != "" && claims.UserID != "" && claims.AccountID == claims.UserID && claims.RequestHash != "" && claims.AssignmentID != "" &&
 		claims.SessionID == "" && claims.ExpectedGeneration == 0 && claims.BrowserAttachmentID == ""
 }

@@ -69,6 +69,38 @@ func terminalSessionDetails(service *usermachines.Service) http.HandlerFunc {
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"grants": grants}})
 	}
 }
+
+// teamInboxFiles signs grants to have the caller's own machines open the sealed file lists of these sends
+// (shared/terminaldetails). Like terminalSessionDetails, it is for a person's own client.
+func teamInboxFiles(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		if _, token := auth.APITokenFromContext(r.Context()); token || auth.ScopedToken(r.Context()).Valid {
+			writeError(w, r, http.StatusForbidden, "forbidden", "File names go from your machine to pb, the app or the console only. Use pb on your own computer.")
+			return
+		}
+		var in struct {
+			RequestIDs []string `json:"request_ids"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		if len(in.RequestIDs) == 0 || len(in.RequestIDs) > 200 {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Name 1 to 200 requests.")
+			return
+		}
+		grants, err := service.FileListGrants(r.Context(), account, in.RequestIDs)
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "File names could not be authorized.", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"grants": grants}})
+	}
+}
+
 func terminalSessionSharing(service *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)

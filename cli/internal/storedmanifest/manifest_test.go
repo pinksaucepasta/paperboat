@@ -24,14 +24,14 @@ func TestStoredManifestRoundTripAndRefusals(t *testing.T) {
 	key := bytes.Repeat([]byte{5}, 32)
 	files := manifestFiles(2)
 	sealed, manifest, err := SealManifest("request_1", files, key)
-	if err != nil || manifest != digest(sealed) || bytes.Contains(sealed, []byte("file-0")) || (len(sealed)-28)%1024 != 0 {
+	if err != nil || manifest != digest(sealed) || bytes.Contains(sealed, []byte("file-0")) || (len(sealed)-wire.SealedManifestOverhead)%1024 != 0 {
 		t.Fatalf("seal: %d bytes, %v", len(sealed), err)
 	}
 	largest := manifestFiles(wire.MaxFiles)
 	for i := range largest {
 		largest[i].Basename = strings.Repeat("n", 255)
 	}
-	if large, _, err := SealManifest("request_1", largest, key); err != nil || len(large) > wire.MaxSealedManifestBytes || (len(large)-28)%1024 != 0 {
+	if large, _, err := SealManifest("request_1", largest, key); err != nil || len(large) > wire.MaxSealedManifestBytes || (len(large)-wire.SealedManifestOverhead)%1024 != 0 {
 		t.Fatalf("largest manifest: %d bytes, %v", len(large), err)
 	}
 	opened, err := OpenManifest("request_1", manifest, sealed, key)
@@ -124,5 +124,17 @@ func TestStoredManifestRefusesServerRefusedNames(t *testing.T) {
 		if !errors.Is(openErr, ErrInvalid) || !errors.Is(sealErr, ErrInvalid) {
 			t.Errorf("name %q: open %v, seal %v", name, openErr, sealErr)
 		}
+	}
+}
+
+// The list says which key opens it, so no crafted ciphertext can show two lists under two keys.
+func TestStoredManifestCommitsToItsKey(t *testing.T) {
+	sealed, _, err := SealManifest("request_1", manifestFiles(1), bytes.Repeat([]byte{5}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed[0] ^= 1 // still a valid AES-GCM ciphertext
+	if _, err := OpenManifest("request_1", digest(sealed), sealed, bytes.Repeat([]byte{5}, 32)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a list that names another key opened: %v", err)
 	}
 }

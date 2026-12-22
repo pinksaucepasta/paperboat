@@ -45,7 +45,8 @@ export type MachineRequest = {
   length?: number
   etag?: string
   session_ids?: string[]
-  /** The server's signature that this account may ask about `session_ids` (POST terminal-sessions/details). */
+  lists?: { request_id: string; manifest_digest: string; sealed_manifest: string; sealed_key: string; writer_public: string }[]
+  /** The server's signature that this account may ask about `session_ids` (POST terminal-sessions/details) or `lists` (team-inbox/files). */
   grant?: string
 }
 export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }

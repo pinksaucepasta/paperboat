@@ -493,7 +493,7 @@ func credentialScopesAllowed(class string, scopes, fixed []string) bool {
 		return slices.Equal(scopes, machinechannel.Scopes(false)) || slices.Equal(scopes, machinechannel.Scopes(true))
 	}
 	if class == terminaldetails.CredentialClass {
-		return slices.Equal(scopes, terminaldetails.Scopes(false)) || slices.Equal(scopes, terminaldetails.Scopes(true))
+		return terminaldetails.ValidScopes(scopes)
 	}
 	return slices.Equal(scopes, fixed)
 }
@@ -1532,7 +1532,7 @@ func validRecordingReplay(machine, user, account, workspace, kind, resource, cli
 	return machine != "" && user != "" && account == user && workspace != "" && kind == recording.ResourceKind && recording.ValidRecordingID(resource) && (native || browser)
 }
 
-// validTerminalDetails accepts a grant for one person to ask one machine about the terminals its request hash names.
+// validTerminalDetails accepts a grant for one person to ask one machine about the terminals, or the file lists, its request hash names.
 func validTerminalDetails(machine, user, account, assignment, requestHash string) bool {
 	return machine != "" && user != "" && account == user && assignment != "" && len(requestHash) == 2*sha256.Size
 }

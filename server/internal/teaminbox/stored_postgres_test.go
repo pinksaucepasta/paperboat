@@ -195,8 +195,6 @@ func (f *storedFixture) uploaded() Request {
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
 	live := f.input()
-	live.SealedManifest, live.FileCount, live.TotalBytes = nil, 0, 0
-	live.Files = []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("ab", 32)}}
 	f.s.SetBuckets(nil)
 	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)

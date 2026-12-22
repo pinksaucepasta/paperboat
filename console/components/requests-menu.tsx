@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { AnnouncementLink } from "@/components/announcement-banner"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
-import { decideRequest, displayRequestFiles, type InboxRequest } from "@/lib/files"
+import { decideRequest, type InboxRequest } from "@/lib/files"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import {
@@ -198,7 +198,7 @@ function FileRequest({ request, workspace }: { request: InboxRequest; workspace:
       toast.success(reply === "accept" ? "Accepted" : "Declined")
     },
   })
-  const size = formatBytes(displayRequestFiles(request).totalBytes)
+  const size = formatBytes(request.total_bytes)
   return (
     <div className={rowClass}>
       <div className="flex min-w-0 flex-col gap-0.5">

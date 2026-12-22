@@ -783,6 +783,17 @@ class FakeCore implements Core {
     return serverTransfers;
   }
 
+  Map<String, FileNames> fileNames = {};
+
+  @override
+  Future<Map<String, FileNames>> teamFiles(List<String> ids) async {
+    calls.add('teamInbox.files ${ids.join(',')}');
+    return {
+      for (final id in ids)
+        if (fileNames[id] case final files?) id: files,
+    };
+  }
+
   @override
   Future<TransferMode> transferMode() async => mode;
 

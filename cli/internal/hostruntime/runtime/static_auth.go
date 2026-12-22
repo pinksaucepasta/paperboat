@@ -115,7 +115,7 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.MaxLifetime = recording.TicketLifetime
 	case terminaldetails.Capability:
 		base.CredentialClass = terminaldetails.CredentialClass
-		base.AnyScopes = [][]string{terminaldetails.Scopes(false), terminaldetails.Scopes(true)}
+		base.AnyScopes = [][]string{terminaldetails.Scopes(false), terminaldetails.Scopes(true), {terminaldetails.ScopeFiles}}
 		base.MaxLifetime = terminaldetails.GrantLifetime
 	case "terminal.v1":
 		base.CredentialClass = r.terminalCredentialClass()

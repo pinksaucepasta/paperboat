@@ -371,6 +371,9 @@ is read into the browser and uploaded.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
+A request holds its file list sealed, with the number of files and their size: the row reads "3 files" at once, then the machine that
+receives (or sent) them opens the list and names them over the encrypted channel (`POST /v1/team-inbox/files` signs the question).
+A stored request names them only on the receiving machine, and here while ENV is unlocked.
 
 ## Access and Recipes (file editors)
 

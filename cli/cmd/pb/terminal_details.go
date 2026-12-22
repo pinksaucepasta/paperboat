@@ -14,22 +14,28 @@ import (
 // readTerminalDetails asks the machines what these sessions show, through this computer's daemon. Paperboat's servers
 // only sign the question. Without an answer (no daemon, a machine away) a list shows the sessions without it.
 func readTerminalDetails(ctx context.Context, client *api.Client, sessions []string) map[string]terminaldetails.Session {
-	if len(sessions) == 0 {
-		return nil
-	}
-	paths, err := hostDependenciesOf(ctx).daemonPaths()
-	if err != nil {
-		return nil
-	}
-	local, err := localapi.NewClient(paths.SocketPath, time.Duration(config.PeerConnectTimeoutMilliseconds)*time.Millisecond)
-	if err != nil {
+	local := localPeerTunnel(ctx)
+	if len(sessions) == 0 || local.Client == nil {
 		return nil
 	}
 	grants, err := client.TerminalDetailGrants(ctx, sessions)
 	if err != nil {
 		return nil
 	}
-	return tunnel.ReadTerminalDetails(ctx, tunnel.LocalPeerTunnel{Client: local}, grants)
+	return tunnel.ReadTerminalDetails(ctx, local, grants)
+}
+
+// localPeerTunnel reaches machines through this computer's daemon; it has no Client when there is none to use.
+func localPeerTunnel(ctx context.Context) tunnel.LocalPeerTunnel {
+	paths, err := hostDependenciesOf(ctx).daemonPaths()
+	if err != nil {
+		return tunnel.LocalPeerTunnel{}
+	}
+	local, err := localapi.NewClient(paths.SocketPath, time.Duration(config.PeerConnectTimeoutMilliseconds)*time.Millisecond)
+	if err != nil {
+		return tunnel.LocalPeerTunnel{}
+	}
+	return tunnel.LocalPeerTunnel{Client: local}
 }
 
 // describeSessions adds what the machine says about its open sessions.

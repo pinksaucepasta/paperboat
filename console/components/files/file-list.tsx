@@ -9,7 +9,6 @@ import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine 
 import {
   decideRequest,
   deleteInboxFile,
-  displayRequestFiles,
   fileKeys,
   inboxQuery,
   requestsQuery,
@@ -401,13 +400,12 @@ function RequestRow({ request }: { request: InboxRequest }) {
     },
     onError: (error) => errorToast("Couldn’t answer the request", error),
   })
-  const { totalBytes } = displayRequestFiles(request)
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(totalBytes)} to {destination} · expires{" "}
+          A teammate wants to send {formatBytes(request.total_bytes)} to {destination} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

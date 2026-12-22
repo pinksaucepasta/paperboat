@@ -25,7 +25,7 @@ func TestInboxHistoryAndPendingReceiptSurviveMachineDeletion(t *testing.T) {
 	}
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'sending-host','linux','amd64','/workspace','offline','released'),($3,$4,$3,'receiving-host','linux','amd64','/workspace','offline','released')`, source, sender, destination, recipient)
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, recipient)
-	exec(`INSERT INTO team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,manifest,status,decision_kind,policy_generation,expires_at) VALUES($1,$1,$2,$3,$4,$5,$6,$1,repeat('a',64),'[{"basename":"fixture","size":1}]','completed','manual',1,now()+interval '1 hour')`, request, team, sender, recipient, source, destination)
+	exec(`INSERT INTO team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_manifest,file_count,total_bytes,status,decision_kind,policy_generation,expires_at) VALUES($1,$1,$2,$3,$4,$5,$6,$1,repeat('a',64),decode(repeat('ab',64),'hex'),1,1,'completed','manual',1,now()+interval '1 hour')`, request, team, sender, recipient, source, destination)
 	exec(`INSERT INTO team_inbox_receipt_outbox(request_id,recipient_account) VALUES($1,$2)`, request, recipient)
 	exec(`UPDATE user_machines SET alias='renamed-host' WHERE id=$1`, source)
 	exec(`DELETE FROM user_machines WHERE id IN ($1,$2)`, source, destination)

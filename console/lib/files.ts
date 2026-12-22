@@ -6,7 +6,8 @@ import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { inboxDownload } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { machines } from "@/lib/terminal/machine-channel"
+import { clean } from "@/lib/terminal/details"
+import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
 
 /*
@@ -25,19 +26,78 @@ export type InboxListing = { total: number; items: InboxFile[] }
 export type InboxRequest = Schemas["TeamInboxRequest"]
 
 /** What a request row says about its files. */
-export type RequestFiles = { title: string; more: number; totalBytes: number; encrypted: boolean }
+export type RequestFiles = { title: string; more: number; encrypted: boolean }
+
+/** A request's files, as the machine or vault that holds the key to their sealed list names them. */
+export type NamedFile = { basename: string; size: number; sha256: string }
+
+/** The single place a request's files become words. Paperboat has only their number and size; `opened` is the list. */
+export function displayRequestFiles(request: InboxRequest, opened: NamedFile[] = []): RequestFiles {
+  const [first, ...rest] = opened
+  const count = request.file_count
+  if (first) return { title: first.basename, more: rest.length, encrypted: false }
+  const title = request.stored ? (count > 1 ? `${count} encrypted files` : "Encrypted file") : `${count} ${count === 1 ? "file" : "files"}`
+  return { title, more: 0, encrypted: request.stored }
+}
+
+/** Whether an opened list is the one the server was told of. */
+const matches = (request: InboxRequest, files: NamedFile[]) =>
+  files.length === request.file_count && files.reduce((sum, file) => sum + file.size, 0) === request.total_bytes
+
+type FileListGrant = Data<"/v1/team-inbox/files", "post">["grants"][number]
 
 /**
- * The single place a request's files become words. Stored requests carry no plaintext names, so they read
- * "Encrypted file(s)"; the unlock phase returns the decrypted names here instead.
+ * The file names of live requests: this account's machine that receives (or sent) them opens each list and answers over
+ * the page's encrypted channel. A request whose machine does not answer is left out.
  */
-export function displayRequestFiles(request: InboxRequest, opened?: InboxRequest["files"]): RequestFiles {
-  const files = request.files?.length ? request.files : (opened ?? [])
-  const [first, ...rest] = files
-  if (first) return { title: first.basename, more: rest.length, totalBytes: files.reduce((sum, f) => sum + f.size, 0), encrypted: false }
-  const count = request.file_count ?? 1
-  const title = count > 1 ? `${count} encrypted files` : "Encrypted file"
-  return { title, more: 0, totalBytes: request.total_bytes ?? 0, encrypted: true }
+export async function liveNames(
+  requests: InboxRequest[],
+  workspace: string,
+  steps: { grants: (ids: string[]) => Promise<FileListGrant[]>; request: MachineChannels["request"] } = {
+    grants: async (request_ids) =>
+      (
+        await api<{ grants: FileListGrant[] }>("team-inbox/files", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ request_ids }),
+        })
+      ).grants,
+    request: machines.request,
+  },
+): Promise<Record<string, NamedFile[]>> {
+  const grants = await steps.grants(requests.map((request) => request.request_id))
+  const answers = await Promise.all(
+    grants.map((grant) =>
+      steps
+        .request<{ lists?: { request_id: string; files: NamedFile[] }[] }>(grant.machine_id, workspace, {
+          action: "terminal-details",
+          lists: grant.lists,
+          grant: grant.credential,
+        })
+        .catch(() => undefined),
+    ),
+  )
+  const named: Record<string, NamedFile[]> = {}
+  for (const { request_id, files } of answers.flatMap((answer) => answer?.lists ?? [])) {
+    const request = requests.find((one) => one.request_id === request_id)
+    if (request && matches(request, files)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
+  }
+  return named
+}
+
+let asked: InboxRequest[] = []
+let answer: Promise<Record<string, NamedFile[]>> | undefined
+
+/** One request's names (`null`: its machine did not answer). The rows of a list ask one by one and share one question. */
+export function liveNamesOf(request: InboxRequest, workspace: string): Promise<NamedFile[] | null> {
+  asked.push(request)
+  answer ??= new Promise((resolve) => setTimeout(resolve)).then(() => {
+    const requests = asked
+    asked = []
+    answer = undefined
+    return liveNames(requests, workspace)
+  })
+  return answer.then((names) => names[request.request_id] ?? null)
 }
 
 /** `GET /v1/team-inbox/manifest-grants`: this account's grant per stored request (Km sealed to its ENV vault), with the
@@ -49,7 +109,7 @@ const storedNameSteps = {
   grants: async (ids: string[]) =>
     (await api<{ grants: ManifestGrant[] }>(`team-inbox/manifest-grants?${ids.map((id) => `request_id=${encodeURIComponent(id)}`).join("&")}`)).grants,
   open: async (manifests: StoredManifest[]) =>
-    (await vaultCrypto<{ names: Record<string, InboxRequest["files"]> }>({ action: "stored-names", stored_manifests: manifests })).names,
+    (await vaultCrypto<{ names: Record<string, NamedFile[]> }>({ action: "stored-names", stored_manifests: manifests })).names,
 }
 
 /**
@@ -57,8 +117,8 @@ const storedNameSteps = {
  * manifest key, never the content key), checks the source machine's signature and the digest, and decrypts the list.
  * A request without a grant, or whose list does not match the server's count and size, is left out and stays encrypted.
  */
-export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, InboxRequest["files"]>> {
-  const sealed = new Map(requests.filter((r) => r.sealed_manifest && !r.files?.length).map((r) => [r.request_id, r]))
+export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, NamedFile[]>> {
+  const sealed = new Map(requests.filter((r) => r.stored && r.sealed_manifest).map((r) => [r.request_id, r]))
   if (sealed.size === 0) return {}
   const manifests = (await steps.grants([...sealed.keys()])).flatMap((grant) => {
     const request = sealed.get(grant.request_id)
@@ -71,7 +131,7 @@ export async function storedNames(requests: InboxRequest[], steps = storedNameSt
   return Object.fromEntries(
     Object.entries(names).filter(([id, files]) => {
       const request = sealed.get(id)
-      return request && files.length === request.file_count && files.reduce((sum, f) => sum + f.size, 0) === request.total_bytes
+      return request && matches(request, files)
     }),
   )
 }

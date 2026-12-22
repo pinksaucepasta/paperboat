@@ -22,7 +22,7 @@ export type TerminalDetails = {
 export type Told = Record<string, TerminalDetails | null>
 
 /** Programs choose these texts: no control or text-direction characters, and a bounded length. */
-const clean = (value: unknown, max: number) =>
+export const clean = (value: unknown, max: number) =>
   typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("") : ""
 
 export function detailsOf(answer: Record<string, unknown>): TerminalDetails {

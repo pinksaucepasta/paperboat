@@ -1,4 +1,4 @@
-// The Terminals list against scripts/pages-stub.mjs (its header says how to start the stub and the console), with the
+// The Terminals list, and the file names of a teammate's send, against scripts/pages-stub.mjs (its header says how to start the stub and the console), with the
 // machines answered by scripts/machine-stub.mjs: rows show at once from the server, what each terminal shows and whether
 // it is in use come from the machines over the encrypted channel, nothing moves when they arrive, and the server is
 // never sent and never sends any of it.
@@ -27,7 +27,11 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   const context = await browser.newContext(options)
   context.setDefaultTimeout(15_000)
   await context.addCookies(Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })))
-  await stubMachines(context, { terminals, delay: 700 })
+  await stubMachines(context, { terminals, sends: { request_1: [{ basename: "plan.pdf", size: 1000, sha256: "a" }, { basename: "salaries.xlsx", size: 1048, sha256: "b" }] }, delay: 700 })
+  const answer = (path, data) => context.route(path, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) }))
+  const sealed = { request_id: "request_1", manifest_digest: "d", sealed_manifest: "c2VhbGVk" }
+  await answer("**/api/v1/team-inbox/requests?*", { requests: [{ ...sealed, stored: false, stored_uploaded: false, team_id: "team_1", sender_account: "usr_2", recipient_account: "usr_1", source_machine_id: "m9", source_machine_name: "bens-laptop", destination_machine_id: "m1", destination_machine_name: "build", batch_id: "b", file_count: 2, total_bytes: 2048, committed_bytes: 0, status: "pending", decision_generation: 1, expires_at: new Date(Date.now() + 600_000).toISOString() }], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } })
+  await answer("**/api/v1/team-inbox/files*", { grants: [{ machine_id: "m1", lists: [{ ...sealed, sealed_key: "a2V5", writer_public: "dw==" }], credential: "grant m1", expires_at: new Date(Date.now() + 60_000).toISOString(), environment_id: "env_1", machine_generation: 1, access_session_id: "access_1" }] })
   const page = await context.newPage()
   const traffic = []
   page.on("request", (request) => request.url().includes("/api/v1/") && traffic.push(`${request.url()} ${request.postData() ?? ""}`))
@@ -52,6 +56,18 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   if (out) await page.screenshot({ path: `${out}/${name}-after.png` })
   const heard = secrets.filter((secret) => traffic.some((one) => one.includes(secret)))
   check(`${name}: the server neither got nor sent any of it`, heard.length === 0, heard.join(", "))
+
+  // A teammate's send: the server has the number of files and their size, the receiving machine names them.
+  traffic.length = 0
+  await page.goto(`${origin}/files`)
+  const request = page.locator("div.py-3", { hasText: "A teammate wants to send" }).first()
+  await request.getByText("2 files").waitFor()
+  const height = (await request.boundingBox()).height
+  if (out) await page.screenshot({ path: `${out}/${name}-send-before.png` })
+  await request.getByText("plan.pdf").waitFor()
+  check(`${name}: the row of a send keeps its height when the machine names the files`, (await request.boundingBox()).height === height && /plan\.pdf and 1 more/.test(await request.innerText()))
+  if (out) await page.screenshot({ path: `${out}/${name}-send-after.png` })
+  check(`${name}: the server never had the file names`, !traffic.some((one) => /plan\.pdf|salaries\.xlsx/.test(one)))
   await context.close()
 }
 await browser.close()

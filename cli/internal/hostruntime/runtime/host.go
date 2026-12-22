@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,7 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -50,6 +53,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -345,6 +349,10 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, err
 		}
 	}
+	var openFileLists func(context.Context, []terminaldetails.SealedList) ([]terminaldetails.FileList, error)
+	if stored, ok := storedControl.(*storedFileControl); ok {
+		openFileLists = stored.openFileLists
+	}
 	var recordingControl *recordingcontrol.Controller
 	var recordingDecisions server.RecordingControl
 	if dependencies.RecordingControl != nil {
@@ -366,7 +374,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, Grants: dependencies.Authorizer,
+		InboxPath: config.InboxPath, Grants: dependencies.Authorizer, OpenFileLists: openFileLists,
 	})
 	if err != nil {
 		return nil, err
@@ -1156,7 +1164,16 @@ func transferCreateAllowed(machineID string, authorization server.Authorization,
 		request.SourceMachineID == authorization.SourceMachineID && request.InitiatingUserID == authorization.UserID &&
 		(request.DestinationMachineID == machineID || request.SessionID != "" && authorization.SessionID == request.SessionID) &&
 		(authorization.DeliveryClientID == "" || request.DestinationMachineID == authorization.DeliveryClientID) &&
-		(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && authorization.RequestHash == server.FileTransferManifestDigest(request.Files))
+		(authorization.RequestHash == "" || authorization.RequestID != "" && authorization.IdempotencyKey == request.BatchID && approvedFiles(authorization, request))
+}
+
+// approvedFiles reports whether the batch is exactly the sealed list the recipient approved: the credential names the
+// list by its digest, and the sender hands over the key that opens it.
+func approvedFiles(authorization server.Authorization, request server.CreateFileTransferRequest) bool {
+	approved, err := storedmanifest.OpenManifestWithKey(authorization.RequestID, authorization.RequestHash, request.SealedManifest, request.ManifestKey)
+	return err == nil && slices.EqualFunc(approved, request.Files, func(one storedfiles.File, file filetransfer.File) bool {
+		return one.Basename == file.Basename && one.Size == file.Size && one.SHA256 == file.SHA256
+	})
 }
 
 // deliveryClient is who collects a batch held here: nobody for this machine's own Inbox, the app the credential

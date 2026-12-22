@@ -103,9 +103,8 @@ func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	return rows
 }
 
-// terminalsDetails is what the machines of listed terminals say about them, read from each over the app's encrypted
-// stream; Paperboat's servers only sign the question. The list shows its rows first and asks this for the rest.
-func (c *Core) terminalsDetails(a arguments) (any, error) {
+// idList is the rows of one list an app asks more about.
+func idList(a arguments) ([]string, error) {
 	raw, _ := a["ids"].([]any)
 	ids := make([]string, 0, len(raw))
 	for _, value := range raw {
@@ -114,7 +113,17 @@ func (c *Core) terminalsDetails(a arguments) (any, error) {
 		}
 	}
 	if len(ids) == 0 || len(ids) != len(raw) || len(ids) > maxListLimit {
-		return nil, failure("invalid_request", "Those terminals are not allowed. Update the app.", nil)
+		return nil, failure("invalid_request", "That list is not allowed. Update the app.", nil)
+	}
+	return ids, nil
+}
+
+// terminalsDetails is what the machines of listed terminals say about them, read from each over the app's encrypted
+// stream; Paperboat's servers only sign the question. The list shows its rows first and asks this for the rest.
+func (c *Core) terminalsDetails(a arguments) (any, error) {
+	ids, err := idList(a)
+	if err != nil {
+		return nil, err
 	}
 	s, err := c.currentSession()
 	if err != nil {

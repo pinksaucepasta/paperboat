@@ -4223,8 +4223,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read whether a send to a machine is stored or live
-         * @description Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).
+         * Read what a sender needs to seal a send
+         * @description Same authorization as POST /v1/team-inbox/requests. own is true for the sender's own machine: that send names only its number of files and total size. For a teammate the sender seals the file list, and its key to each machine in host_keys (the receiving and the sending one).
          */
         get: operations["get_team_inbox_send_mode"];
         put?: never;
@@ -10204,6 +10204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize asking machines for the file names of sends
+         * @description Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.
+         */
+        post: operations["post_v1_team_inbox_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -15230,23 +15250,24 @@ export interface components {
             /** @description Idempotency key: a byte-identical retry returns the same request. */
             operation_id: string;
             batch_id: string;
-            files?: {
-                basename: string;
-                size: number;
-                sha256: string;
-            }[];
-            /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+            /** @description The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine. */
             sealed_manifest?: string;
-            /** @description Stored sends only: number of files in the sealed list. */
-            file_count?: number;
-            /** @description Stored sends only: sum of the plaintext file sizes. */
-            total_bytes?: number;
+            /** @description Number of files; at most 10 to a teammate. */
+            file_count: number;
+            /** @description Sum of the file sizes. */
+            total_bytes: number;
             /** Format: date-time */
             expires_at: string;
             /** @description automatic or unlimited; empty reads the sender's account preference. */
             transfer_mode?: string;
             /** @description Prepared batch total; must equal the accepted inbox request's total for team sends. */
             declared_bytes: number;
+            /** @description The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys). */
+            sealed_keys?: {
+                [key: string]: string;
+            };
+            /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
+            writer_public?: string;
         };
         SendPrepareResult: {
             request: components["schemas"]["TeamInboxRequest"];
@@ -15272,16 +15293,10 @@ export interface components {
             status: string;
             source_machine_name: string;
             destination_machine_name: string;
-            /** @description Plaintext file list of a live request; always empty for a stored request. */
-            files: {
-                basename: string;
-                size: number;
-                sha256: string;
-            }[];
-            /** @description Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery. */
+            /** @description The sender-sealed file list; the caller's machine opens it (POST /v1/team-inbox/files). Absent for an own machine. */
             sealed_manifest?: string;
-            /** @description Stored requests only: number of files. */
-            file_count?: number;
+            /** @description Number of files. */
+            file_count: number;
             decision_generation: number;
             /** Format: date-time */
             expires_at: string;
@@ -16528,6 +16543,27 @@ export interface components {
                 target: string;
                 open_ports: number[];
                 error?: string;
+            };
+        };
+        FileListGrantsResponse: {
+            data: {
+                grants: {
+                    machine_id: string;
+                    credential: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    environment_id: string;
+                    machine_generation: number;
+                    access_session_id: string;
+                    /** @description The lists this grant opens, to send with it unchanged. */
+                    lists: {
+                        request_id: string;
+                        manifest_digest: string;
+                        sealed_manifest: string;
+                        sealed_key: string;
+                        writer_public: string;
+                    }[];
+                }[];
             };
         };
     };
@@ -25933,6 +25969,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            own: boolean;
+                            /** @description X25519 host keys by machine id. A machine without one is absent; its owner then sees the number of files and their size. */
+                            host_keys: {
+                                [key: string]: string;
+                            };
+                            /** @description The recipient's team keeps the files in its bucket until they are accepted. */
                             stored: boolean;
                         };
                     };
@@ -25996,19 +26038,20 @@ export interface operations {
                     source_machine_id: string;
                     destination_machine_id: string;
                     batch_id: string;
-                    files?: {
-                        basename: string;
-                        size: number;
-                        sha256: string;
-                    }[];
-                    /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+                    /** @description The sender-sealed file list, for a teammate's machine: key commitment(32) || nonce(12) || AES-256-GCM (std base64). The server never sees file names, sizes or hashes; manifest_digest is hex(sha256(sealed_manifest)). Absent for an own machine. */
                     sealed_manifest?: string;
-                    /** @description Stored sends only: number of files in the sealed list. */
-                    file_count?: number;
-                    /** @description Stored sends only: sum of the plaintext file sizes. */
-                    total_bytes?: number;
+                    /** @description Number of files; at most 10 to a teammate. */
+                    file_count: number;
+                    /** @description Sum of the file sizes. */
+                    total_bytes: number;
                     /** Format: date-time */
                     expires_at: string;
+                    /** @description The list's key sealed to the receiving and the sending machine, by machine id (send-mode host_keys). */
+                    sealed_keys?: {
+                        [key: string]: string;
+                    };
+                    /** @description The Ed25519 key that signed sealed_keys: the sending machine's identity. */
+                    writer_public?: string;
                 };
             };
         };
@@ -41451,6 +41494,38 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    post_v1_team_inbox_files: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description One or more grants per machine. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileListGrantsResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
 }

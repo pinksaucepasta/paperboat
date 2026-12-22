@@ -526,6 +526,17 @@ class ChannelCore implements Core {
   ];
 
   @override
+  Future<Map<String, FileNames>> teamFiles(List<String> ids) async => {
+    for (final MapEntry(:key, :value) in asJson(
+      (await _call('teamInbox.files', {'ids': ids}))['files'],
+    ).entries)
+      key: [
+        for (final f in asJsonList(value))
+          (name: asText(f['name']) ?? '', size: asInt(f['size'], -1)),
+      ],
+  };
+
+  @override
   Future<TransferMode> transferMode() async =>
       _mode(await _call('files.transferMode'));
 

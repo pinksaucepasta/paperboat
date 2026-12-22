@@ -244,6 +244,7 @@ func (c *Core) methods() map[string]handler {
 		"teamInbox.requests":     c.teamInboxRequests,
 		"teamInbox.decide":       c.teamInboxDecide,
 		"teamInbox.transfers":    c.teamInboxTransfers,
+		"teamInbox.files":        c.teamInboxFiles,
 		"files.transferMode":     c.filesTransferMode,
 		"files.setTransferMode":  c.filesSetTransferMode,
 		"vpn.state":              func(arguments) (any, error) { return c.vpnState(), nil },

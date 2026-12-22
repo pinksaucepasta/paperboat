@@ -147,12 +147,12 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !ok {
 			return
 		}
-		stored, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), r.URL.Query().Get("destination_machine_id"))
+		mode, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), r.URL.Query().Get("destination_machine_id"))
 		if err != nil {
 			teamInboxError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"stored": stored}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: mode})
 	})))
 	mux.Handle("POST /v1/team-inbox/requests", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
@@ -161,21 +161,22 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		limitEnvironmentJSON(w, r, teaminbox.MaximumRequestBytes)
 		var in struct {
-			RequestID            string           `json:"request_id"`
-			OperationID          string           `json:"operation_id"`
-			SourceMachineID      string           `json:"source_machine_id"`
-			DestinationMachineID string           `json:"destination_machine_id"`
-			BatchID              string           `json:"batch_id"`
-			Files                []teaminbox.File `json:"files"`
-			SealedManifest       []byte           `json:"sealed_manifest"`
-			FileCount            int              `json:"file_count"`
-			TotalBytes           int64            `json:"total_bytes"`
-			ExpiresAt            time.Time        `json:"expires_at"`
+			RequestID            string            `json:"request_id"`
+			OperationID          string            `json:"operation_id"`
+			SourceMachineID      string            `json:"source_machine_id"`
+			DestinationMachineID string            `json:"destination_machine_id"`
+			BatchID              string            `json:"batch_id"`
+			SealedManifest       []byte            `json:"sealed_manifest"`
+			SealedKeys           map[string][]byte `json:"sealed_keys"`
+			WriterPublic         []byte            `json:"writer_public"`
+			FileCount            int               `json:"file_count"`
+			TotalBytes           int64             `json:"total_bytes"`
+			ExpiresAt            time.Time         `json:"expires_at"`
 		}
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, Files: in.Files, SealedManifest: in.SealedManifest, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
+		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, SealedManifest: in.SealedManifest, SealedKeys: in.SealedKeys, WriterPublic: in.WriterPublic, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
 		if err != nil {
 			teamInboxError(w, r, err)
 			return

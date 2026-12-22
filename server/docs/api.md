@@ -216,7 +216,8 @@ Lists hold what the server knows: name, machine, state and sharing. What a termi
 foreground program, size) and who is attached only its machine says, and only to the viewer, end-to-end encrypted.
 `POST /v1/terminal-sessions/details` with `{ "session_ids": [...] }` signs one-minute grants for the caller's own
 client to ask; pb and the app ask over a native stream, the console over its machine channel. API tokens and cloud MCP
-clients get no grants.
+clients get no grants. `POST /v1/team-inbox/files` with `{ "request_ids": [...] }` does the same for the file names of
+sends: a request holds only the sealed list, the number of files and their size.
 
 - `GET /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session.
 - `PUT /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session
@@ -276,7 +277,8 @@ descriptor. The `operation_id` idempotency key makes byte-identical retries
 return the same request. It needs the descriptor's `machines:connect` bearer
 scope and is refused for recipe sessions, like the inbox route it folds. A scoped
 API token may send from the machine it signed in on to its creator's own machines
-its scope gives `files` on, never to a teammate; error codes are the inbox and descriptor routes' own codes,
+its scope gives `files` on, never to a teammate. A send to a teammate carries its file list sealed (`sealed_manifest`,
+`sealed_keys`), one to an own machine only `file_count` and `total_bytes`; error codes are the inbox and descriptor routes' own codes,
 except that an offline destination answers `409 machine_offline` (the send's
 offline grace waits on it) and the SDK limit answers `429 sdk_limit_reached`.
 

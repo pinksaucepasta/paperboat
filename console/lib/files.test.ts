@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
-import { displayRequestFiles, pickHost, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, liveNames, pickHost, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
+import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
 const item = (id: string, name: string): InboxFile => ({ id, name, size: 1, received_at: "2026-11-11T00:00:00Z" })
 const file = { name: "report.html", size: 100 } as File
@@ -72,38 +73,46 @@ test("a share dialog pinned to a machine never hosts on another", () => {
   expect(pickHost(hosts, (host) => host === "gone", false)).toBe("canary-a")
 })
 
-const request = (extra: Partial<InboxRequest>) => ({ files: [], total_bytes: 0, ...extra }) as unknown as InboxRequest
+const request = (extra: Partial<InboxRequest>) => ({ stored: false, total_bytes: 0, ...extra }) as unknown as InboxRequest
 
-test("a live request shows its first name, how many more, and the sum of the file sizes", () => {
+test("a request shows its number of files until a machine names them", () => {
   const files = [
     { basename: "a.txt", size: 10, sha256: "x" },
     { basename: "b.txt", size: 20, sha256: "y" },
   ]
-  expect(displayRequestFiles(request({ files }))).toEqual({ title: "a.txt", more: 1, totalBytes: 30, encrypted: false })
+  expect(displayRequestFiles(request({ file_count: 2 }))).toEqual({ title: "2 files", more: 0, encrypted: false })
+  expect(displayRequestFiles(request({ file_count: 2 }), files)).toEqual({ title: "a.txt", more: 1, encrypted: false })
 })
 
-test("a stored request has no names: one file reads 'Encrypted file', several say how many, size is total_bytes", () => {
-  expect(displayRequestFiles(request({ file_count: 1, total_bytes: 2048 }))).toEqual({
-    title: "Encrypted file",
-    more: 0,
-    totalBytes: 2048,
-    encrypted: true,
+test("a stored request has no names: one file reads 'Encrypted file', several say how many", () => {
+  expect(displayRequestFiles(request({ stored: true, file_count: 1 }))).toEqual({ title: "Encrypted file", more: 0, encrypted: true })
+  expect(displayRequestFiles(request({ stored: true, file_count: 3 }))).toEqual({ title: "3 encrypted files", more: 0, encrypted: true })
+})
+
+test("a person's machine names live requests; a list that is not the one the server was told of is dropped", async () => {
+  const rows = [request({ request_id: "r1", file_count: 1, total_bytes: 10 }), request({ request_id: "r2", file_count: 2, total_bytes: 10 }), request({ request_id: "r3", file_count: 1, total_bytes: 1 })]
+  const lists = rows.map(({ request_id }) => ({ request_id, manifest_digest: "d", sealed_manifest: "c2VhbGVk", sealed_key: "a2V5", writer_public: "dw==" }))
+  const grant = (machine_id: string, from: typeof lists) => ({ machine_id, lists: from, credential: `signed ${machine_id}`, expires_at: "", environment_id: "e", machine_generation: 1, access_session_id: "s" })
+  const asked: unknown[] = []
+  const names = await liveNames(rows, "personal", {
+    grants: async (ids) => (asked.push(ids), [grant("m1", lists.slice(0, 2)), grant("m2", lists.slice(2))]),
+    request: (async (machine: string, _workspace: string, ask: unknown) => {
+      asked.push(ask)
+      if (machine === "m2") throw new Error("offline")
+      return { lists: ["r1", "r2", "foreign"].map((request_id) => ({ request_id, files: [{ basename: "a\u202etxt.exe", size: 10, sha256: "x" }] })) }
+    }) as MachineChannels["request"],
   })
-  expect(displayRequestFiles(request({ file_count: 3, total_bytes: 9000, sealed_manifest: "AAAA" }))).toEqual({
-    title: "3 encrypted files",
-    more: 0,
-    totalBytes: 9000,
-    encrypted: true,
-  })
+  expect(asked.slice(0, 2)).toEqual([["r1", "r2", "r3"], { action: "terminal-details", lists: lists.slice(0, 2), grant: "signed m1" }])
+  expect(names).toEqual({ r1: [{ basename: "atxt.exe", size: 10, sha256: "x" }] })
 })
 
 test("an unlocked vault names a stored request only through this account's grant and the server's count and size", async () => {
   const named = [{ basename: "plan.pdf", size: 2048, sha256: "aa" }]
   const rows = [
-    request({ request_id: "stored_granted", file_count: 1, total_bytes: 2048, sealed_manifest: "c2VhbGVk", manifest_digest: "d1" }),
-    request({ request_id: "stored_no_grant", file_count: 1, total_bytes: 10, sealed_manifest: "c2VhbGVk", manifest_digest: "d2" }),
-    request({ request_id: "stored_wrong_size", file_count: 1, total_bytes: 99, sealed_manifest: "c2VhbGVk", manifest_digest: "d3" }),
-    request({ request_id: "live", files: [{ basename: "a.txt", size: 1, sha256: "x" }] }),
+    request({ stored: true, request_id: "stored_granted", file_count: 1, total_bytes: 2048, sealed_manifest: "c2VhbGVk", manifest_digest: "d1" }),
+    request({ stored: true, request_id: "stored_no_grant", file_count: 1, total_bytes: 10, sealed_manifest: "c2VhbGVk", manifest_digest: "d2" }),
+    request({ stored: true, request_id: "stored_wrong_size", file_count: 1, total_bytes: 99, sealed_manifest: "c2VhbGVk", manifest_digest: "d3" }),
+    request({ request_id: "live", file_count: 1, sealed_manifest: "c2VhbGVk" }),
   ]
   const asked: string[][] = []
   const opened: unknown[] = []
@@ -123,7 +132,7 @@ test("an unlocked vault names a stored request only through this account's grant
     { request_id: "stored_wrong_size", manifest_digest: "d3", sealed_manifest: "c2VhbGVk", grant: "Z3JhbnQ=", writer_public: "d3JpdGVy" },
   ])
   expect(names).toEqual({ stored_granted: named })
-  expect(displayRequestFiles(rows[0], names.stored_granted)).toEqual({ title: "plan.pdf", more: 0, totalBytes: 2048, encrypted: false })
+  expect(displayRequestFiles(rows[0], names.stored_granted)).toEqual({ title: "plan.pdf", more: 0, encrypted: false })
   expect(displayRequestFiles(rows[1], names.stored_no_grant).encrypted).toBe(true)
   expect(await storedNames([rows[3]], { grants: async () => { throw new Error("asked for a live row") }, open: async () => ({}) })).toEqual({})
 })

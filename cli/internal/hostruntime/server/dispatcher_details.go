@@ -30,7 +30,7 @@ func (d *Dispatcher) nativeTerminalDetails(ctx context.Context, authorization Au
 	if authorization.ControlPlane {
 		return failure("not_found_or_forbidden")
 	}
-	return d.terminalDetails(ctx, authorization, request.SessionIDs)
+	return d.answerDetails(ctx, authorization, request.SessionIDs, request.Lists)
 }
 
 // grantedTerminalDetails answers a browser on its machine channel; the request carries the grant, which must be the
@@ -50,15 +50,56 @@ func (d *Dispatcher) grantedTerminalDetails(ctx context.Context, channel Authori
 	if err != nil || channel.UserID == "" || grant.UserID != channel.UserID {
 		return failure("not_found_or_forbidden")
 	}
-	return d.terminalDetails(ctx, grant, request.SessionIDs)
+	return d.answerDetails(ctx, grant, request.SessionIDs, request.Lists)
 }
 
-// terminalDetails says what the terminals the grant names show now, and with ScopePeople who is attached.
-func (d *Dispatcher) terminalDetails(ctx context.Context, grant Authorization, ids []string) operation.Outcome {
+// answerDetails answers a grant for terminals or for file lists, whichever the machine still offers.
+func (d *Dispatcher) answerDetails(ctx context.Context, grant Authorization, ids []string, lists []terminaldetails.SealedList) operation.Outcome {
 	claims, ok := grant.Value.(auth.Claims)
-	if !ok || !validTerminalDetailsClaims(claims) || !terminaldetails.Names(claims.RequestHash, ids) {
+	if !ok || !validTerminalDetailsClaims(claims) {
 		return failure("not_found_or_forbidden")
 	}
+	if slices.Equal(claims.Scope, []string{terminaldetails.ScopeFiles}) {
+		if len(ids) > 0 || !terminaldetails.NamesLists(claims.RequestHash, lists) {
+			return failure("not_found_or_forbidden")
+		}
+		return d.fileLists(ctx, lists)
+	}
+	if len(lists) > 0 || !terminaldetails.Names(claims.RequestHash, ids) {
+		return failure("not_found_or_forbidden")
+	}
+	if !d.capabilityEnabled("terminal.v1") {
+		return failure("capability_disabled")
+	}
+	return d.terminalDetails(ctx, ids, slices.Contains(claims.Scope, terminaldetails.ScopePeople))
+}
+
+// fileLists opens the sealed file lists of sends to or from this machine.
+func (d *Dispatcher) fileLists(ctx context.Context, lists []terminaldetails.SealedList) operation.Outcome {
+	if d.config.OpenFileLists == nil || !d.capabilityEnabled("file-transfer.v1") {
+		return failure("capability_disabled")
+	}
+	opened, err := d.config.OpenFileLists(ctx, lists)
+	if err != nil {
+		return failure("unavailable")
+	}
+	return result(terminaldetails.Answer{Sessions: []terminaldetails.Session{}, Lists: within(opened)})
+}
+
+// within is the leading part of answers that fits a control frame.
+func within[T any](answers []T) []T {
+	size := 0
+	for i, one := range answers {
+		encoded, err := json.Marshal(one)
+		if size += len(encoded) + 1; err != nil || size > terminalDetailsBytes {
+			return answers[:i]
+		}
+	}
+	return answers
+}
+
+// terminalDetails says what the terminals show now, and with people who is attached.
+func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people bool) operation.Outcome {
 	ctx, cancel := context.WithTimeout(ctx, terminalDetailsWait)
 	defer cancel()
 	type answer struct {
@@ -79,27 +120,19 @@ collect:
 		select {
 		case found := <-answers:
 			if found.err == nil {
-				described[found.index] = terminalDetailsOf(found.snapshot, slices.Contains(claims.Scope, terminaldetails.ScopePeople))
+				described[found.index] = terminalDetailsOf(found.snapshot, people)
 			}
 		case <-ctx.Done():
 			break collect
 		}
 	}
-	size, out := 0, terminaldetails.Answer{Sessions: []terminaldetails.Session{}}
+	sessions := []terminaldetails.Session{}
 	for _, one := range described {
-		if one == nil {
-			continue
+		if one != nil {
+			sessions = append(sessions, *one)
 		}
-		encoded, err := json.Marshal(one)
-		if err != nil {
-			return failure("unavailable")
-		}
-		if size += len(encoded) + 1; size > terminalDetailsBytes {
-			break
-		}
-		out.Sessions = append(out.Sessions, *one)
 	}
-	return result(out)
+	return result(terminaldetails.Answer{Sessions: within(sessions)})
 }
 
 func terminalDetailsOf(snapshot session.Snapshot, people bool) *terminaldetails.Session {

@@ -1,7 +1,6 @@
 package teaminbox
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
-	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -133,13 +131,8 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 		if err = validateStored(r.FileCount, r.TotalBytes, in, recipients); err != nil {
 			return err
 		}
-		var public string
-		if err = tx.QueryRow(ctx, `SELECT public_identity_key FROM user_machines WHERE id=$1 AND revoked_at IS NULL AND deleted_at IS NULL`, r.SourceMachineID).Scan(&public); err != nil {
+		if err := sourceWriterTx(ctx, tx, r.SourceMachineID, in.WriterPublic); err != nil {
 			return err
-		}
-		decoded, err := base64url.Decode(public)
-		if err != nil || !bytes.Equal(decoded, in.WriterPublic) {
-			return ErrForbidden
 		}
 		raw, err := json.Marshal(in)
 		if err != nil || len(raw) > wire.MaxMetadataBytes {

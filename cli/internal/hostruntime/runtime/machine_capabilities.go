@@ -142,8 +142,10 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 	desired := c.desired
 	c.mu.RUnlock()
 	switch capability {
-	case "terminal.v1", terminaldetails.Capability:
+	case "terminal.v1":
 		return desired.Terminal
+	case terminaldetails.Capability: // terminals' details or file lists; the answer asks for the one
+		return desired.Terminal || desired.Files
 	case "exec.v1":
 		return desired.Exec
 	case "ssh.v1":

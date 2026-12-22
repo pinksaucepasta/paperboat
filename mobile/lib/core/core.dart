@@ -192,6 +192,10 @@ abstract class Core {
   /// [approve] false declines. Throws `conflict` when the request changed meanwhile.
   Future<void> teamDecide(String requestId, bool approve, int generation);
   Future<List<ServerTransfer>> teamTransfers();
+
+  /// The file names of listed requests and transfers, by id, from the user's own machines. One whose machine did not
+  /// answer is absent.
+  Future<Map<String, FileNames>> teamFiles(List<String> ids);
   Future<TransferMode> transferMode();
   Future<TransferMode> setTransferMode(TransferMode mode);
 

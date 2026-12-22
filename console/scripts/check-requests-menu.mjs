@@ -21,7 +21,7 @@ const fileRequest = (index) => ({
   stored: index <= 2, stored_uploaded: index <= 2, batch_id: `batch-${index}`, manifest_digest: "digest", total_bytes: 2048,
   committed_bytes: index <= 2 ? 2048 : 0, request_id: `req-${index}`, team_id: "stubteam", sender_account: "acct-other", recipient_account: "me",
   source_machine_id: "src", source_machine_name: "laptop", destination_machine_id: "dst", destination_machine_name: "build box",
-  files: [{ basename: `file-${index}.txt`, size: 2048, sha256: "x" }], status: "pending", decision_generation: 1,
+  file_count: index, status: "pending", decision_generation: 1,
   expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 })
 const invitation = () => ({
@@ -109,12 +109,12 @@ log(
 const pop = page.locator("[data-slot=popover-content]")
 const rows = () => pop.getByRole("button", { name: "Accept" }).count()
 log((await rows()) === 10, "Files page 1 lists 10 requests", String(await rows()))
-log(await pop.getByText("file-1.txt").isVisible(), "a stored (offline) request is listed like the others")
+log(await pop.getByText("Encrypted file", { exact: true }).isVisible(), "a stored (offline) request is listed like the others")
 log(await pop.getByText("1–10 of 13").isVisible(), "pager reads 1–10 of 13")
 await pop.getByRole("button", { name: "Next" }).click()
 // the pager text turns over at once while the rows still show the previous page (placeholderData): wait for the row
-await pop.getByText("file-11.txt").waitFor({ timeout: 10000 }).catch(() => {})
-log((await rows()) === 3 && (await pop.getByText("file-11.txt").isVisible()), "Next shows requests 11–13")
+await pop.getByText("11 files").waitFor({ timeout: 10000 }).catch(() => {})
+log((await rows()) === 3 && (await pop.getByText("11 files").isVisible()), "Next shows requests 11–13")
 
 await pop.getByRole("button", { name: "Accept" }).first().click()
 await page.getByText("Accepted").waitFor({ timeout: 10000 }).catch(() => {})

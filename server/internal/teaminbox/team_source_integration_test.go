@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -61,9 +60,12 @@ func TestPostgresMemberSendsBetweenTeamOwnedMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, _ := New(store, config.Default().Access.FileTransfer)
-	files := []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("b", 64)}}
 	send := func(sender, id string) (Request, error) {
-		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		var list []byte // only a send to a teammate carries one
+		if sender != owner {
+			list = sealedList()
+		}
+		return service.Create(ctx, RequestInput{RequestID: "tir_" + id + "_" + suffix, OperationID: "op_" + id + "_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + id + "_" + suffix, SealedManifest: list, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	}
 	// The enroller of both team machines (the case) sends between them without an approval step.
 	request, err := send(owner, "enroller")

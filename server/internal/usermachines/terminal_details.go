@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -74,16 +75,68 @@ func (s *Service) TerminalDetailGrants(ctx context.Context, viewer TerminalViewe
 				return nil, err
 			}
 		}
-		now := s.now().UTC().Truncate(time.Second)
-		expires := now.Add(terminaldetails.GrantLifetime)
-		token, err := admission.Sign(s.controlSigner, mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-machine", Subject: viewer.AccountID, JTI: newID("token"), IssuedAt: now, ExpiresAt: expires,
-			CredentialClass: terminaldetails.CredentialClass, Scopes: terminaldetails.Scopes(one.people), EnvironmentID: one.machine.EnvironmentID, MachineID: one.machine.MachineID,
-			UserID: viewer.AccountID, AccountID: viewer.AccountID, AssignmentID: access, RequestHash: terminaldetails.SessionsHash(one.ids)})
+		grant, err := s.signDetails(viewer.AccountID, terminaldetails.Grant{MachineID: one.machine.MachineID, SessionIDs: one.ids,
+			EnvironmentID: one.machine.EnvironmentID, MachineGeneration: one.machine.MachineGeneration, AccessSessionID: access}, terminaldetails.Scopes(one.people), terminaldetails.SessionsHash(one.ids))
 		if err != nil {
 			return nil, err
 		}
-		grants = append(grants, terminaldetails.Grant{MachineID: one.machine.MachineID, SessionIDs: one.ids, Credential: token, ExpiresAt: expires,
-			EnvironmentID: one.machine.EnvironmentID, MachineGeneration: one.machine.MachineGeneration, AccessSessionID: access})
+		grants = append(grants, grant)
+	}
+	return grants, nil
+}
+
+func (s *Service) signDetails(account string, grant terminaldetails.Grant, scopes []string, hash string) (terminaldetails.Grant, error) {
+	now := s.now().UTC().Truncate(time.Second)
+	grant.ExpiresAt = now.Add(terminaldetails.GrantLifetime)
+	token, err := admission.Sign(s.controlSigner, mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-machine", Subject: account, JTI: newID("token"), IssuedAt: now, ExpiresAt: grant.ExpiresAt,
+		CredentialClass: terminaldetails.CredentialClass, Scopes: scopes, EnvironmentID: grant.EnvironmentID, MachineID: grant.MachineID,
+		UserID: account, AccountID: account, AssignmentID: grant.AccessSessionID, RequestHash: hash})
+	grant.Credential = token
+	return grant, err
+}
+
+// FileListGrants lets a person's own client have their machines open the sealed file lists of sends to or from them:
+// the receiving machine for the recipient, the sending one for the sender. A request that is not the person's, or whose
+// machine is offline or got no key, is left out. The names never come here.
+func (s *Service) FileListGrants(ctx context.Context, account string, requests []string) ([]terminaldetails.Grant, error) {
+	grants := []terminaldetails.Grant{}
+	if s.controlSigner == nil {
+		return grants, nil
+	}
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,m.environment_id,m.installation_generation,r.request_id,r.manifest_digest,r.sealed_manifest,decode(r.sealed_keys->>m.id,'base64'),r.writer_public
+ FROM paperboat.team_inbox_requests r JOIN paperboat.user_machines m ON m.id=CASE WHEN r.recipient_account=$1 THEN r.destination_machine_id ELSE r.source_machine_id END
+ WHERE r.request_id=ANY($2) AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id
+  AND m.user_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online
+ ORDER BY m.id,r.created_at DESC,r.request_id`, account, requests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	size := 0
+	for rows.Next() {
+		var machine terminaldetails.Grant
+		var list terminaldetails.SealedList
+		if err := rows.Scan(&machine.MachineID, &machine.EnvironmentID, &machine.MachineGeneration, &list.RequestID, &list.ManifestDigest, &list.SealedManifest, &list.SealedKey, &list.WriterPublic); err != nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(list)
+		if err != nil {
+			return nil, err
+		}
+		last := len(grants) - 1
+		if last < 0 || grants[last].MachineID != machine.MachineID || len(grants[last].Lists) == terminaldetails.MaxSessions || size+len(encoded) > terminaldetails.MaxListsBytes {
+			grants, last, size = append(grants, machine), last+1, 0
+		}
+		grants[last].Lists, size = append(grants[last].Lists, list), size+len(encoded)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range grants {
+		grants[i].AccessSessionID = newID("session")
+		if grants[i], err = s.signDetails(account, grants[i], []string{terminaldetails.ScopeFiles}, terminaldetails.ListsHash(grants[i].Lists)); err != nil {
+			return nil, err
+		}
 	}
 	return grants, nil
 }

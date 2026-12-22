@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
@@ -19,7 +20,7 @@ type detailsDialer struct {
 	dial              func(ctx context.Context, machine string) error
 }
 
-func (d *detailsDialer) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, _ string, sessions []string) (Conn, error) {
+func (d *detailsDialer) DialTerminalDetails(ctx context.Context, info resolver.ConnectInfo, _ string, request terminaldetails.Request) (Conn, error) {
 	d.dials.Add(1)
 	now := d.open.Add(1)
 	defer d.open.Add(-1)
@@ -29,7 +30,10 @@ func (d *detailsDialer) DialTerminalDetails(ctx context.Context, info resolver.C
 		return nil, err
 	}
 	var answer terminaldetails.Answer
-	for _, id := range append(sessions, "not_asked") {
+	for _, list := range append(request.Lists, terminaldetails.SealedList{RequestID: "not_asked"}) {
+		answer.Lists = append(answer.Lists, terminaldetails.FileList{RequestID: list.RequestID, Files: []storedfiles.File{{Basename: "on " + info.MachineID}}})
+	}
+	for _, id := range append(request.SessionIDs, "not_asked") {
 		answer.Sessions = append(answer.Sessions, terminaldetails.Session{SessionID: id, State: "running", Title: "on " + info.MachineID})
 	}
 	raw, err := json.Marshal(answer)
@@ -76,4 +80,15 @@ func TestReadTerminalDetailsIsBounded(t *testing.T) {
 		}
 		synctest.Wait()
 	})
+}
+
+func TestReadFileListsReturnsOnlyTheAskedRequests(t *testing.T) {
+	dialer := &detailsDialer{dial: func(context.Context, string) error { return nil }}
+	lists := ReadFileLists(t.Context(), dialer, []terminaldetails.Grant{
+		{MachineID: "m0", Lists: []terminaldetails.SealedList{{RequestID: "r0"}}},
+		{MachineID: "m1", Lists: []terminaldetails.SealedList{{RequestID: "r1"}, {RequestID: "r2"}}},
+	})
+	if len(lists) != 3 || len(lists["r0"]) != 1 || lists["r0"][0].Basename != "on m0" || lists["r2"][0].Basename != "on m1" {
+		t.Fatalf("lists = %v", lists)
+	}
 }
