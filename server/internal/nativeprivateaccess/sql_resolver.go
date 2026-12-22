@@ -25,16 +25,19 @@ func NewSQLResolver(database *db.DB) (*SQLResolver, error) {
 	return &SQLResolver{database: database.SQL(), now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
-// ResolveNativePrivate authorizes an explicit machine service independently
+// ResolveNativePrivate authorizes an explicit machine service, published LAN service or exit target independently
 // of terminal sessions, using current owner/team policy and runtime state.
 func (r *SQLResolver) ResolveNativePrivate(ctx context.Context, in Request) (Target, error) {
-	if r == nil || r.database == nil || ctx == nil || in.AccountID == "" || in.UserID != in.AccountID || in.CLIClientSessionID == "" || in.ResourceKind != "machine_service" || in.Protocol != "tcp" {
+	if r == nil || r.database == nil || ctx == nil || in.AccountID == "" || in.UserID != in.AccountID || in.CLIClientSessionID == "" || !validRequest(in) || in.Protocol != "tcp" {
 		return Target{}, ErrInvalid
 	}
 	if token, ok := auth.SDKSessionFromContext(ctx); ok {
 		if err := planlimits.AllowSDKRequest(in.UserID, token, "descriptors"); err != nil {
 			return Target{}, err
 		}
+	}
+	if in.ResourceKind != "machine_service" {
+		return r.resolveNetwork(ctx, in)
 	}
 	return r.resolveMachineService(ctx, in)
 }

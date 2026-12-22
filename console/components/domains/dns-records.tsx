@@ -72,7 +72,7 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 
 /**
  * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
- * under: the longest one), so the status is the list's. Without an entry it says to add the domain there.
+ * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
  */
 export function BindingDns({ hostname }: { hostname: string }) {
   const workspace = useWorkspace()
@@ -84,15 +84,15 @@ export function BindingDns({ hostname }: { hostname: string }) {
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
   return (
     <Link
-      href="/network/addresses#domains"
+      href="/network/domains#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
-      className="rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+      className="shrink-0 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
       {entry ? (
         <DnsHealth health={entry.dns_health} />
       ) : (
         <span data-dns-not-added className="text-muted-foreground underline-offset-2 hover:underline">
-          Not added — add it on the Network page
+          Add to domains
         </span>
       )}
     </Link>
@@ -103,7 +103,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing")
-    return "Not in DNS yet. Names still work through your other records, but without this one as a backup."
+    return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
   const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))

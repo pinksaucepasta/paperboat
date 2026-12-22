@@ -6,6 +6,7 @@ package dbsqlc
 
 import (
 	"database/sql"
+	"net"
 	"net/netip"
 	"time"
 
@@ -595,6 +596,9 @@ type CLIClientSession struct {
 	ApiTokenID         sql.NullString
 	RecipeID           sql.NullString
 	InstallationHash   sql.NullString
+	AppModel           sql.NullString
+	AppOsVersion       sql.NullString
+	AppVersion         sql.NullString
 }
 
 type CLIRefreshToken struct {
@@ -1837,6 +1841,7 @@ type LiveUserMachine struct {
 	ReporterCapabilityVersion      sql.NullInt32
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
+	ExitNodeOffered                bool
 }
 
 type MachineControlRenewal struct {
@@ -1882,6 +1887,24 @@ type MachineFrontDesk struct {
 	UpdatedAt time.Time
 }
 
+type MachineLanDiscovery struct {
+	MachineID   string
+	RequestedAt time.Time
+	RequestedBy string
+	Warm        bool
+	State       string
+	Error       string
+	FinishedAt  sql.NullTime
+	Items       []byte
+}
+
+type MachineLanWake struct {
+	ServiceID   string
+	MachineID   string
+	RequestedBy string
+	RequestedAt time.Time
+}
+
 type MachineNodeLatency struct {
 	MachineID  string
 	NodeID     string
@@ -1891,15 +1914,21 @@ type MachineNodeLatency struct {
 }
 
 type MachinePortName struct {
-	ID             string
-	Scope          string
-	Name           string
-	Port           int32
-	MachineID      sql.NullString
-	OwnerAccountID sql.NullString
-	OwnerTeamID    sql.NullString
-	CreatedBy      string
-	CreatedAt      time.Time
+	ID                    string
+	Scope                 string
+	Name                  string
+	Port                  sql.NullInt32
+	MachineID             sql.NullString
+	OwnerAccountID        sql.NullString
+	OwnerTeamID           sql.NullString
+	CreatedBy             string
+	CreatedAt             time.Time
+	Kind                  string
+	Target                sql.NullString
+	Ports                 sql.NullString
+	Address               *netip.Addr
+	Mac                   net.HardwareAddr
+	PortsCheckRequestedAt sql.NullTime
 }
 
 type MachineServiceDiscoveryPolicy struct {
@@ -1964,6 +1993,16 @@ type MachineSshTarget struct {
 	ReconciliationVersion int64
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+}
+
+type MachineSubnetHost struct {
+	ServiceID             string
+	Ip                    netip.Addr
+	Address               netip.Addr
+	Ports                 sql.NullString
+	PortsCheckRequestedAt sql.NullTime
+	Name                  string
+	LastSeen              time.Time
 }
 
 type MachineTopicGeneration struct {
@@ -2757,6 +2796,11 @@ type SelfhostUpdateRequest struct {
 	SupportReference string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+type ServiceAddressCounter struct {
+	Workspace string
+	Last      int32
 }
 
 type Session struct {
@@ -3594,6 +3638,7 @@ type UserMachine struct {
 	ReporterCapabilityVersion      sql.NullInt32
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
+	ExitNodeOffered                bool
 }
 
 type UserMachineAccessSession struct {
@@ -3919,15 +3964,19 @@ type WorkspacePolicyGroup struct {
 }
 
 type WorkspacePolicyRule struct {
-	PolicyID    int64
-	Rule        int32
-	Deny        bool
-	SubjectKind string
-	SubjectID   string
-	TargetKind  string
-	TargetID    string
-	Action      string
-	Ports       pgtype.Range[pgtype.Int4]
+	PolicyID       int64
+	Rule           int32
+	Deny           bool
+	SubjectKind    string
+	SubjectID      string
+	TargetKind     string
+	TargetID       string
+	Action         string
+	Ports          pgtype.Range[pgtype.Int4]
+	ServiceMachine sql.NullString
+	ServiceKind    sql.NullString
+	ServiceTarget  sql.NullString
+	ServicePort    sql.NullInt32
 }
 
 type WorkspacePolicyTag struct {

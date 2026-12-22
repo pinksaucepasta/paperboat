@@ -23,7 +23,7 @@ import (
 func teamCobraCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "team",
-		Short: "Manage teams and explicit resource permissions",
+		Short: "Manage teams, members and permissions",
 		Long:  "Manage teams and explicit resource permissions. Owners appoint admins, transfer ownership, delete teams and reset ENV. Admins manage ordinary members and grants; ENV rotation requires authorized keys. Owners must transfer ownership before leaving. Removal ends team access and adopted defaults; independently granted Git access and previously received files or secrets remain. Team deletion revokes team-owned machines and preserves personal resources.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) != 0 {
@@ -72,7 +72,7 @@ func teamReadCommand(action string) *cobra.Command {
 	}
 	short := "List teams"
 	if action == "get" {
-		short = "Show one team and its current generation"
+		short = "Show one team: members, machines and permissions"
 	}
 	c := &cobra.Command{Use: use, Short: short, Args: commandArgs(args), RunE: func(c *cobra.Command, values []string) error {
 		client, err := backendForCommand(c)
@@ -98,12 +98,7 @@ func teamReadCommand(action string) *cobra.Command {
 		if jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(teams)
 		}
-		for _, team := range teams {
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%d\n", team.TeamID, team.OwnerAccount, team.Generation); err != nil {
-				return err
-			}
-		}
-		return nil
+		return writeTeamList(c.OutOrStdout(), teams)
 	}}
 	c.Flags().Bool("json", false, "print canonical JSON")
 	return c
@@ -262,16 +257,16 @@ func waitForPaidTeam(c *cobra.Command, client *api.Client, team string, timeout 
 
 func teamInviteCommand() *cobra.Command {
 	c := &cobra.Command{Use: "invite <team> <email>", Short: "Invite a member by email, including before signup", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		email := strings.TrimSpace(args[1])
 		address, emailErr := mail.ParseAddress(email)
 		if !validTeamCLIIdentifier(args[0]) || emailErr != nil || address.Address != email {
 			return localArgumentError("use an exact team ID and a valid email address")
 		}
 		client, err := backendForCommand(c)
+		if err != nil {
+			return err
+		}
+		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {
 			return err
 		}
@@ -340,14 +335,14 @@ func teamDeclineCommand() *cobra.Command {
 
 func teamCancelInviteCommand() *cobra.Command {
 	c := &cobra.Command{Use: "cancel-invite <team> <invitation>", Short: "Cancel an outstanding invitation", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		if !validTeamCLIIdentifier(args[0]) || !validTeamCLIIdentifier(args[1]) {
 			return localArgumentError("team and invitation must be valid identifiers")
 		}
 		client, err := backendForCommand(c)
+		if err != nil {
+			return err
+		}
+		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {
 			return err
 		}
@@ -384,16 +379,10 @@ func teamMutationCommand(action string) *cobra.Command {
 		"delete":   "Delete a team",
 	}[action]
 	c := &cobra.Command{Use: use, Short: short, Args: commandArgs(cobra.ExactArgs(exact)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
+		if !validTeamCLIIdentifier(args[0]) || len(args) > 1 && !validTeamAccount(args[1]) {
+			return localArgumentError("name the team by its ID and the member by email address or account ID")
 		}
-		for _, v := range args {
-			if !validTeamCLIIdentifier(v) {
-				return localArgumentError("team, account, and role values must be valid identifiers")
-			}
-		}
-		in := api.TeamMutationRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, Action: action}
+		in := api.TeamMutationRequest{OperationID: newIdempotencyKey(), Action: action}
 		if action == "role" {
 			if !slices.Contains([]string{"admin", "billing", "auditor", "member"}, args[2]) {
 				return localArgumentError("role must be admin, billing, auditor or member")
@@ -413,12 +402,21 @@ func teamMutationCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if in.ExpectedGeneration, err = currentTeamGeneration(c, client, args[0]); err != nil {
+			return err
+		}
+		if in.AccountID, err = teamAccountID(c.Context(), client, args[0], in.AccountID); err != nil {
+			return err
+		}
 		team, err := client.MutateTeam(c.Context(), args[0], in)
 		if err != nil {
 			return err
 		}
-		j, _ := c.Flags().GetBool("json")
-		return writeTeamOutput(c, j, team)
+		if j, _ := c.Flags().GetBool("json"); j {
+			return writeTeamOutput(c, j, team)
+		}
+		_, err = fmt.Fprintln(c.OutOrStdout(), teamMutationMessage(action, args))
+		return err
 	}}
 	teamGenerationFlag(c)
 	if action == "delete" {
@@ -428,26 +426,43 @@ func teamMutationCommand(action string) *cobra.Command {
 	return c
 }
 
+// teamMutationMessage says what a team change did.
+func teamMutationMessage(action string, args []string) string {
+	switch action {
+	case "role":
+		return fmt.Sprintf("%s is now %s in %s.", args[1], args[2], args[0])
+	case "remove":
+		return fmt.Sprintf("%s is no longer in %s.", args[1], args[0])
+	case "transfer":
+		return fmt.Sprintf("%s now owns %s.", args[1], args[0])
+	case "leave":
+		return "You left " + args[0] + "."
+	}
+	return "Deleted " + args[0] + "."
+}
+
 func teamGrantCommand() *cobra.Command {
 	c := &cobra.Command{Use: "grant <team> <account> <env|preview|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		active, _ := c.Flags().GetBool("active")
 		if err := validateTeamResource(args[2], args[4]); err != nil {
 			return err
 		}
-		for _, v := range args[:4] {
-			if !validTeamCLIIdentifier(v) {
-				return localArgumentError("team, account, kind, and resource must be valid identifiers")
-			}
+		if !validTeamCLIIdentifier(args[0]) || !validTeamAccount(args[1]) || !validTeamCLIIdentifier(args[3]) {
+			return localArgumentError("name the team and resource by ID and the member by email address or account ID")
 		}
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
 		}
-		team, err := client.GrantTeamResource(c.Context(), args[0], api.TeamGrantRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, AccountID: args[1], ResourceKind: args[2], ResourceID: args[3], Permission: args[4], Active: active})
+		generation, err := currentTeamGeneration(c, client, args[0])
+		if err != nil {
+			return err
+		}
+		account, err := teamAccountID(c.Context(), client, args[0], args[1])
+		if err != nil {
+			return err
+		}
+		team, err := client.GrantTeamResource(c.Context(), args[0], api.TeamGrantRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, AccountID: account, ResourceKind: args[2], ResourceID: args[3], Permission: args[4], Active: active})
 		if err != nil {
 			return err
 		}
@@ -462,10 +477,6 @@ func teamGrantCommand() *cobra.Command {
 
 func teamAttachCommand() *cobra.Command {
 	c := &cobra.Command{Use: "attach <team> <preview|tunnel> <resource>", Short: "Attach or detach an explicitly selected personal resource", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		if args[1] != "preview" && args[1] != "tunnel" {
 			return localArgumentError("only preview or tunnel resources may be attached")
 		}
@@ -476,6 +487,10 @@ func teamAttachCommand() *cobra.Command {
 		}
 		active, _ := c.Flags().GetBool("active")
 		client, err := backendForCommand(c)
+		if err != nil {
+			return err
+		}
+		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {
 			return err
 		}
@@ -493,15 +508,42 @@ func teamAttachCommand() *cobra.Command {
 }
 
 func teamGenerationFlag(c *cobra.Command) {
-	c.Flags().Uint64("generation", 0, "expected current team generation")
+	c.Flags().Uint64("generation", 0, "refuse the change unless this is the team's current generation (default: the current one)")
 }
-func requiredTeamGeneration(c *cobra.Command) (uint64, error) {
-	g, _ := c.Flags().GetUint64("generation")
-	if g == 0 {
-		return 0, localArgumentError("--generation must be the current positive team generation")
+
+// currentTeamGeneration is --generation when given (scripts that must not overwrite a change they have not seen), else
+// the team's generation now.
+func currentTeamGeneration(c *cobra.Command, client *api.Client, team string) (uint64, error) {
+	if generation, _ := c.Flags().GetUint64("generation"); generation != 0 {
+		return generation, nil
 	}
-	return g, nil
+	current, err := client.GetTeam(c.Context(), team)
+	return current.Generation, err
 }
+
+// validTeamAccount accepts how a member may be named: account ID or email address.
+func validTeamAccount(value string) bool {
+	address, err := mail.ParseAddress(value)
+	return validTeamCLIIdentifier(value) || err == nil && address.Address == value
+}
+
+// teamAccountID turns a member's email address into the account ID the API takes; an ID passes through.
+func teamAccountID(ctx context.Context, client *api.Client, team, value string) (string, error) {
+	if !strings.Contains(value, "@") {
+		return value, nil
+	}
+	members, err := client.ListTeamMembers(ctx, team)
+	if err != nil {
+		return "", err
+	}
+	for _, member := range members {
+		if member.Active && strings.EqualFold(member.Email, value) {
+			return member.AccountID, nil
+		}
+	}
+	return "", localArgumentError(value + " is not a member of " + team + "; see `pb team get " + team + "`")
+}
+
 func validTeamCLIIdentifier(s string) bool {
 	if len(s) == 0 || len(s) > 256 {
 		return false
@@ -528,89 +570,6 @@ func validateTeamResource(kind, permission string) error {
 	}
 	return localArgumentError("permission must be read/write for env or use/manage/inspect/replay for preview/tunnel")
 }
-func writeTeamOutput(c *cobra.Command, jsonOutput bool, team api.Team) error {
-	if jsonOutput {
-		return json.NewEncoder(c.OutOrStdout()).Encode(team)
-	}
-	_, err := fmt.Fprintf(c.OutOrStdout(), "TEAM\t%s\tOWNER\t%s\tGENERATION\t%d\n", team.TeamID, team.OwnerAccount, team.Generation)
-	if err != nil {
-		return err
-	}
-	if team.Name != "" {
-		if _, err = fmt.Fprintf(c.OutOrStdout(), "NAME\t%s\n", team.Name); err != nil {
-			return err
-		}
-	}
-	state := "active"
-	if team.Deleted {
-		state = "deleted"
-	} else if team.Suspended {
-		state = "suspended"
-	}
-	if _, err = fmt.Fprintf(c.OutOrStdout(), "STATE\t%s\n", state); err != nil {
-		return err
-	}
-	if err = writeTeamPermissions(c, team); err != nil {
-		return err
-	}
-	if team.ENVStatus != "" {
-		if _, err = fmt.Fprintf(c.OutOrStdout(), "ENV\t%s\n", team.ENVStatus); err != nil {
-			return err
-		}
-	}
-	for _, machine := range team.Machines {
-		owner := machine.OwnerAccount
-		ownership := "personal"
-		if machine.OwnerTeamID != "" {
-			owner = machine.OwnerTeamID
-			ownership = "team"
-		}
-		if _, err = fmt.Fprintf(c.OutOrStdout(), "MACHINE\t%s\t%s\tOWNER\t%s:%s\tSTATE\t%s\tONLINE\t%t\tSHARED\t%t\n", machine.MachineID, machine.Alias, ownership, owner, machine.State, machine.Online, machine.Active); err != nil {
-			return err
-		}
-	}
-	for _, grant := range team.MachineGrants {
-		if !grant.Active {
-			continue
-		}
-		subject := grant.AccountID
-		if grant.Audience == "all_members" {
-			subject = "all members"
-		}
-		if _, err = fmt.Fprintf(c.OutOrStdout(), "MACHINE GRANT\t%s\t%s\t%s\n", grant.MachineID, subject, strings.Join(grant.Capabilities, ",")); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeTeamPermissions(c *cobra.Command, team api.Team) error {
-	// A team write answers with the member count and only the caller's row; pb team get pages every member.
-	if len(team.Members) < team.MemberCount {
-		if _, err := fmt.Fprintf(c.OutOrStdout(), "MEMBERS\t%d\t(pb team get %s lists them)\n", team.MemberCount, team.TeamID); err != nil {
-			return err
-		}
-		team.Members = nil
-	}
-	for _, member := range team.Members {
-		if !member.Active {
-			continue
-		}
-		if _, err := fmt.Fprintf(c.OutOrStdout(), "MEMBER\t%s\t%s\n", member.AccountID, member.Role); err != nil {
-			return err
-		}
-	}
-	for _, grant := range team.Grants {
-		if !grant.Active {
-			continue
-		}
-		if _, err := fmt.Fprintf(c.OutOrStdout(), "RESOURCE GRANT\t%s\t%s\t%s\t%s\n", grant.ResourceKind, grant.ResourceID, grant.AccountID, grant.Permission); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func teamInvitationsCommand() *cobra.Command {
 	command := &cobra.Command{Use: "invitations [team]", Short: "Discover pending invitations received by you or administered for a team", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		team := ""
@@ -642,12 +601,7 @@ func teamInvitationsCommand() *cobra.Command {
 			_, err = fmt.Fprintln(command.OutOrStdout(), "No pending invitations.")
 			return err
 		}
-		for _, item := range items {
-			if _, err = fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s\n", item.InvitationID, item.TeamID, teamInvitationRecipient(item), teamInvitationState(item), item.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")); err != nil {
-				return err
-			}
-		}
-		return nil
+		return writeTeamInvitations(command.OutOrStdout(), items)
 	}}
 	command.Flags().Bool("json", false, "print canonical JSON")
 	command.Flags().String("q", "", "filter by email or ID")

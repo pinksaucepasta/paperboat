@@ -60,7 +60,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -233,6 +232,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
+	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))
 	if nativeDispatch == nil {
 		authorizationRefresh = append(authorizationRefresh, newPeerEnrollmentRuntimeService(peerEnrollment, 2*time.Second))
 	}
@@ -308,13 +308,15 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		}
 		sender.updater = updaterClient
 		// The response of this POST carries the policies the server sets (machine services, transfer, capabilities, availability,
-		// recording): their topics send an observation at once, otherwise it is a 5-minute heartbeat plus a send on change.
+		// recording): their topics (config, recording_policy) send an observation at once, otherwise it is a 4-minute heartbeat
+		// plus a send on change.
 		ownerStoppedFile, goodbyeFile := environ(OwnerStoppedFileEnv), environ(GoodbyeFileEnv)
 		runtimeObservation = &runtimeObservationService{sender: sender, interval: 10 * time.Second, heartbeat: runtimeObservationHeartbeat, timeout: 10 * time.Second,
 			ownerStopped: func() bool {
 				return ownerStoppedFile != "" && hostdproto.OwnerStoppedAt(ownerStoppedFile) || goodbyeFile != "" && hostdproto.OwnerStoppedAt(goodbyeFile)
 			},
-			wake: machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicMachineServices, machineevents.TopicRecordingPolicy).Changed()}
+			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy).Changed(),
+			servicesWake: machineEvents.Subscribe(machineevents.TopicMachineServices).Changed()}
 	}
 	workspaceRoot := environ("PAPERBOAT_WORKSPACE_ROOT")
 	if strings.TrimSpace(workspaceRoot) == "" {
@@ -389,7 +391,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	var engineTunnels *runtimeattachment.EngineTunnels
 	{
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicPrivateRoutes, machineevents.TopicTunnels).Changed()})
+		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
+		// only this machine's edges, previews and tunnels.
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed()})
 		if attachErr != nil {
 			return nil, attachErr
 		}
@@ -409,7 +413,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
 	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
-	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService)
+	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, lazyBootID, machineRegistration.InstallationGeneration)
+	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService, lanAccess.validate)
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
 	// turning it off also ends the connections that run (both dispatch paths use these validators).
 	for index, validator := range nativePrivateValidators {
@@ -418,7 +423,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: productionNativePrivateDial, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {
@@ -426,9 +431,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dispatchConfig.Authorize = (&productionNativePeerService{config: productionNativePeerConfig{controlURL: controlURL.String(), transport: transport, identity: managedSSHIdentity, authorizer: authorizer, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP)}}).inspectorNetworkAuthorizer()
 		dispatchConfig.Current = productionNativeCurrent(nativePrivateValidators...)
 		dispatchConfig.CaptureStore = inspectorStore
-		dispatchConfig.DialPrivate = func(ctx context.Context, binding nativeprivate.Binding) (net.Conn, error) {
-			return productionNativePrivateDial(ctx, "tcp", binding.TargetAddress)
-		}
+		dispatchConfig.DialPrivate = lanAccess.Dial
 		dependencies.NativeDispatch = &dispatchConfig
 	}
 	usageControl := clientapi.New(controlURL.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 15 * time.Second})
@@ -438,6 +441,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	dependencies.FileTransfers = revocationRefresh.held.Store
 	dependencies.StoredFiles = productionStoredFiles(controlURL, runtimeConfig.StateRoot, transport, managedSSHIdentity, machineRegistration, operationID, machineEvents)
 	dependencies.RecordingControl = productionRecordingControl(controlURL, runtimeConfig.StateRoot, transport, renewingTokens, operationID, machineEvents, offlineAudit)
 	if len(ownerDependencies) != 0 {

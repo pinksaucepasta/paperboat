@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402  (the CircleCI statuses of a commit)
+import ci_second_account  # noqa: E402  (the jobs of a run GitHub had no machine for)
 
 REF = "refs/ci-green"
 VERSION = "1"  # bump to drop every recorded result (a change of how a key is made)
@@ -108,7 +109,7 @@ GROUPS = {
     "admin": (("admin",), ["admin"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), shards("e2e", 5)),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),
@@ -319,8 +320,9 @@ def green_groups(states):
 def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git):
     """Record the groups that are fully green on `sha` under the keys the jobs looked up (a group without a key is not recorded)."""
     states = {name.removeprefix(ci_gate.PREFIX + ": "): v for name, v in ci_gate.circle_jobs(repo, sha, fetch).items()}
-    for page in ci_gate.pages(fetch(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")):
-        states.update({j["name"]: j.get("conclusion") for j in page.get("jobs", [])})
+    jobs = ci_second_account.run_jobs(repo, run_id, fetch)
+    states.update({j["name"]: j.get("conclusion") for j in jobs})
+    states.update(ci_second_account.passed(repo, sha, jobs, fetch))
     recorded, failed = [], []
     for group in green_groups(states):
         if group not in keys or donor(group, keys[group], run):

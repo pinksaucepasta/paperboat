@@ -1,17 +1,19 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/tailscale/hujson"
 )
 
 // RewriteFunc rewrites the references of a policy file: every string in src, dst, tags,
-// groups and tests is passed to fn, which returns its replacement and whether to keep it. A
+// groups and tests is passed to fn, which returns its replacement and whether to keep it; deny says that a deny rule holds
+// it. A
 // dropped list entry is deleted; a rule left with no src or dst, and a test whose src or dst
 // was dropped, is deleted too, so a name that comes back later never inherits access.
 // Comments and layout are kept. changed is false when fn changed nothing.
-func RewriteFunc(src []byte, fn func(string) (string, bool)) (out []byte, changed bool, err error) {
+func RewriteFunc(src []byte, fn func(ref string, deny bool) (string, bool)) (out []byte, changed bool, err error) {
 	v, err := hujson.Parse(src)
 	if err != nil {
 		return nil, false, err
@@ -36,7 +38,9 @@ func RewriteFunc(src []byte, fn func(string) (string, bool)) (out []byte, change
 }
 
 type rewriter struct {
-	fn      func(string) (string, bool)
+	fn      func(string, bool) (string, bool)
+	rules   bool // inside "rules"
+	deny    bool // inside a deny rule
 	dropped map[*hujson.Object]bool
 	changed bool
 }
@@ -53,7 +57,7 @@ func (r *rewriter) apply(v *hujson.Value) bool {
 	if !ok || l.Kind() != '"' {
 		return true
 	}
-	to, keep := r.fn(l.String())
+	to, keep := r.fn(l.String(), r.deny)
 	if !keep {
 		r.changed = true
 		return false
@@ -74,8 +78,12 @@ func (r *rewriter) value(v *hujson.Value, refs bool) bool {
 			return r.apply(v)
 		}
 	case *hujson.Object:
+		outer := *r
+		defer func() { r.rules, r.deny = outer.rules, outer.deny }()
+		r.deny = r.rules && slices.ContainsFunc(x.Members, func(m hujson.ObjectMember) bool { return literal(m.Name) == "deny" })
 		for i := range x.Members {
 			name := literal(x.Members[i].Name)
+			r.rules = outer.rules || name == "rules"
 			inner := refs && name != "note" && name != "$schema" && name != "allow" && name != "deny" && name != "ports" && name != "repository" && name != "branch"
 			if !r.value(&x.Members[i].Value, inner) {
 				if r.dropped == nil {
@@ -141,11 +149,12 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 }
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
-// user:<email> → user:#<account> and preview:/tunnel:<name> → preview:/tunnel:#<id>. Names that do not resolve are left as they are (Validate
-// reports them). Stored files survive renames and alias collisions unchanged.
+// user:<email> → user:#<account>, preview:/tunnel:<name> → preview:/tunnel:#<id>, service:<machine>/<name> →
+// service:#<id> and service:<machine>/* → service:#<machine id>/*. Names that do not resolve are left as they are
+// (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
-	out, _, err := RewriteFunc(src, func(s string) (string, bool) {
+	out, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
 		if name, ok := strings.CutPrefix(s, "machine:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
 			if m, code := x.machine(name); code == "" {
 				return "machine:#" + m.ID, true
@@ -159,16 +168,25 @@ func Internalize(src []byte, inv Inventory) ([]byte, error) {
 		if r, ok := x.resources[s]; ok {
 			return r.Kind + ":#" + r.ID, true
 		}
+		if name, ok := strings.CutPrefix(s, "service:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
+			if machine, all := strings.CutSuffix(name, "/*"); all {
+				if m, code := x.machine(machine); code == "" {
+					return "service:#" + m.ID + "/*", true
+				}
+			} else if t, ok := x.target(s); ok {
+				return "service:#" + t.ID, true
+			}
+		}
 		return s, true
 	})
 	return out, err
 }
 
 // Externalize renders a stored file with current names, dropping references to machines,
-// members, previews and tunnels no longer in the workspace.
+// members, previews, tunnels and services no longer in the workspace; a deny keeps a service that is gone (Service.Gone).
 func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
-	out, _, err := RewriteFunc(src, func(s string) (string, bool) {
+	out, _, err := RewriteFunc(src, func(s string, deny bool) (string, bool) {
 		if id, ok := strings.CutPrefix(s, "machine:#"); ok {
 			m, ok := x.byMachineID[id]
 			return "machine:" + x.machineName(m), ok
@@ -181,7 +199,28 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 			_, ok := x.resourceIDs[kind+":"+id]
 			return x.targetLabel(Target{Kind: kind, ID: id}), ok
 		}
+		if id, ok := strings.CutPrefix(s, "service:#"); ok {
+			if machine, all := strings.CutSuffix(id, "/*"); all {
+				m, ok := x.byMachineID[machine]
+				return "service:" + x.machineName(m) + "/*", ok
+			}
+			svc, ok := x.serviceIDs[id]
+			return x.targetLabel(Target{Kind: "service", ID: id}), ok && (deny || !svc.Gone)
+		}
 		return s, true
 	})
 	return out, err
+}
+
+// LosesDeny reports whether a deny of a stored file names a service inv no longer knows, which Externalize would drop.
+func LosesDeny(src []byte, inv Inventory) bool {
+	x, lost := newIndex(inv), false
+	_, _, _ = RewriteFunc(src, func(s string, deny bool) (string, bool) {
+		if id, ok := strings.CutPrefix(s, "service:#"); ok && deny && !strings.HasSuffix(id, "/*") {
+			_, known := x.serviceIDs[id]
+			lost = lost || !known
+		}
+		return s, true
+	})
+	return lost
 }

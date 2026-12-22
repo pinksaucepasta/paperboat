@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 var (
@@ -100,14 +102,10 @@ func AliasHost(alias, domain string) (string, error) {
 	return alias + "." + domain, nil
 }
 
-// ParseAliasHost accepts exactly one alias label beneath the canonical suffix.
-func ParseAliasHost(host, domain string) (string, error) {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if ValidateAliasDomain(domain) != nil || !strings.HasSuffix(host, "."+domain) {
-		return "", ErrSSHAliasInvalid
-	}
-	alias := strings.TrimSuffix(host, "."+domain)
-	if !validAliasLabel(alias) {
+// ParseAliasHost accepts exactly one alias label beneath any of the endings.
+func ParseAliasHost(host string, endings sshnames.Endings) (string, error) {
+	alias, ok := endings.Cut(host)
+	if !ok || !validAliasLabel(alias) {
 		return "", ErrSSHAliasInvalid
 	}
 	return alias, nil

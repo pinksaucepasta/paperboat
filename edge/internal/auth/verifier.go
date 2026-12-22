@@ -136,6 +136,8 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"inbox:read"}
 	case "inbox_delete":
 		wantScopes = []string{"inbox:delete"}
+	case "inbox_hold":
+		wantScopes = []string{"inbox:hold"}
 	case "preview_launch":
 		if parsed.OwnerSessionKind != "local_lease" && parsed.OwnerSessionKind != "foreground" && parsed.OwnerSessionKind != "lazy_runtime" {
 			return admission.Claims{}, invalid()

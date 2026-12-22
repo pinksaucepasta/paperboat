@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -21,7 +22,9 @@ import (
 // other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
 // resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
 type resolverDNS struct {
-	core *Core
+	core      *Core
+	exitTakes func(name string) (takes, carried bool) // the exit node resolves this name (exit.go)
+	exitNames *exitNames
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time
@@ -108,7 +111,18 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	name := strings.ToLower(strings.TrimSuffix(question.Name.String(), "."))
 	domain := d.core.inventory.localDomain()
 	if domain == "" || (name != domain && !strings.HasSuffix(name, "."+domain)) {
-		return d.forward(ctx, query, header, question, network)
+		takes, carried := false, false
+		if d.exitTakes != nil {
+			takes, carried = d.exitTakes(name)
+		}
+		if !takes {
+			return d.forward(ctx, query, header, question, network)
+		}
+		if !carried || question.Type != dnsmessage.TypeA && question.Type != dnsmessage.TypeALL {
+			return reply(header, &question, dnsmessage.RCodeSuccess, "", nil) // reached over IPv4, by name
+		}
+		addr := d.exitNames.address(name)
+		return reply(header, &question, dnsmessage.RCodeSuccess, "", &addr)
 	}
 	addr, found := d.lookup(ctx, strings.TrimSuffix(strings.TrimSuffix(name, domain), "."))
 	if !found {
@@ -120,10 +134,17 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	return reply(header, &question, dnsmessage.RCodeSuccess, domain, &addr)
 }
 
-// lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, "<x>.<alias>" the gateway.
+// lookup maps the labels left of the domain: "" is the gateway, "<alias>" the machine, a published LAN host its own
+// address, any other "<x>.<alias>" the gateway.
 func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bool) {
 	if labels == "" {
 		return vpnGateway, true
+	}
+	if addr, ok := d.core.inventory.lanNamed(labels + "." + d.core.inventory.localDomain()); ok {
+		return addr, true
+	}
+	if ip, machine, ok := lanaddr.CutHostLabels(labels); ok {
+		return d.core.useSubnetHost(ctx, ip, machine)
 	}
 	alias, deeper := labels, false
 	if i := strings.LastIndexByte(labels, '.'); i >= 0 {

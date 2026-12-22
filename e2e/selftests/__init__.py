@@ -1,9 +1,8 @@
 import os
 import tempfile
 
-# A Blacksmith VM costs money: no selftest may reach the real runner tool through this path. A test that exercises it
-# points this at its own fake.
-os.environ['E2E_BLACKSMITH_TOOL'] = '/nonexistent/selftests-never-take-a-paid-runner'
+# The boards of the fakes list linuxpool hosts.
+os.environ.setdefault('E2E_LINUX_POOL', 'linuxpool')
 
 # The Linux host queue of the real runs on this machine is not the selftests'.
 os.environ['E2E_HOST_BUDGET'] = os.path.join(tempfile.mkdtemp(prefix='e2e-selftest-budget-'), 'linux-budget.json')

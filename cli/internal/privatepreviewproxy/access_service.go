@@ -27,6 +27,10 @@ type AccessServiceConfig struct {
 	Configurator PACConfigurator
 	// PollInterval bounds discovery latency for newly created private routes.
 	PollInterval time.Duration
+	// NoDesktop reports a configurator error that means there is no desktop setting to configure yet (a Linux
+	// host whose user has not logged in to a desktop). The proxy then serves anyway (ssh and explicit proxy
+	// users need no PAC) and installing is retried at the polling cadence, without reporting. Optional.
+	NoDesktop func(error) bool
 }
 
 // AccessService owns the local CONNECT listener and its system PAC setting as
@@ -42,6 +46,7 @@ type AccessService struct {
 	cancel    context.CancelFunc
 	done      chan struct{}
 	pacURL    string
+	handed    bool // another hostd took over: the system setting is its own now
 }
 
 func NewAccessService(config AccessServiceConfig) (*AccessService, error) {
@@ -81,9 +86,7 @@ func (s *AccessService) Start(ctx context.Context) error {
 	if s.running || s.proxy != nil {
 		return ErrAccessProxyInvalid
 	}
-	if err := s.config.Configurator.Recover(ctx); err != nil {
-		return &ConfiguratorError{Err: err}
-	}
+	noDesktop := func(err error) bool { return s.config.NoDesktop != nil && s.config.NoDesktop(err) }
 	runContext, cancel := context.WithCancel(ctx)
 	proxy, err := StartAccessProxy(ctx, s.config.Proxy)
 	if err != nil {
@@ -93,6 +96,17 @@ func (s *AccessService) Start(ctx context.Context) error {
 	discoveryContext, discoveryCancel := context.WithTimeout(runContext, 15*time.Second)
 	pacURL, err := proxy.publishPAC(discoveryContext, "")
 	discoveryCancel()
+	discoveryFailed := err != nil
+	// Recovery comes after the listener and the routes, right before the install: after a crash or an update browsers
+	// are then without the setting only for a moment.
+	recoverFirst := false
+	if recoverErr := s.config.Configurator.Recover(ctx); recoverErr != nil {
+		if !noDesktop(recoverErr) {
+			cancel()
+			return errors.Join(&ConfiguratorError{Err: recoverErr}, proxy.Close())
+		}
+		recoverFirst = true
+	}
 	if err != nil {
 		// Discovery is an availability dependency, not permission to publish an
 		// invented empty route set. Keep the listener unpublished and retry below.
@@ -102,16 +116,21 @@ func (s *AccessService) Start(ctx context.Context) error {
 			return errors.Join(err, ctx.Err(), context.Cause(ctx), proxy.Close())
 		}
 		observePrivateAccessAttempt(runContext, err)
+	} else if recoverFirst {
+		pacURL = ""
 	} else if err := s.config.Configurator.Install(ctx, pacURL); err != nil {
-		cancel()
-		return errors.Join(&ConfiguratorError{Err: err}, proxy.Close())
+		if !noDesktop(err) {
+			cancel()
+			return errors.Join(&ConfiguratorError{Err: err}, proxy.Close())
+		}
+		pacURL, recoverFirst = "", true
 	}
 	s.proxy = proxy
 	s.running = true
 	s.cancel = cancel
 	s.done = make(chan struct{})
 	s.pacURL = pacURL
-	go s.monitor(runContext, proxy, s.done, pacURL == "")
+	go s.monitor(runContext, proxy, s.done, discoveryFailed, recoverFirst)
 	return nil
 }
 
@@ -137,7 +156,36 @@ func (s *AccessService) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.proxy = nil
+	if s.handed {
+		return proxy.Close()
+	}
 	return errors.Join(s.config.Configurator.Remove(ctx), proxy.Close())
+}
+
+// StopAccepting is the first step of a drain: the hostd that takes over needs the port and owns the system setting from
+// now on. Streams that are open go on until Shutdown.
+func (s *AccessService) StopAccepting(ctx context.Context) error {
+	if s == nil || ctx == nil {
+		return ErrAccessProxyInvalid
+	}
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	s.mu.Lock()
+	if !s.running || s.proxy == nil || s.handed {
+		s.mu.Unlock()
+		return nil
+	}
+	proxy, done := s.proxy, s.done
+	s.handed = true
+	s.cancel()
+	s.mu.Unlock()
+	<-done
+	var err error
+	// macOS: this hostd's own registration with the machine guard, beside the new one's.
+	if own, ok := s.config.Configurator.(interface{ Release(context.Context) error }); ok {
+		err = own.Release(ctx)
+	}
+	return errors.Join(err, proxy.StopAccepting())
 }
 
 func (s *AccessService) PACURL() (string, bool) {
@@ -152,14 +200,14 @@ func (s *AccessService) PACURL() (string, bool) {
 	return s.pacURL, true
 }
 
-func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done chan struct{}, failureEpisode bool) {
+func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done chan struct{}, failureEpisode, recoverInstall bool) {
 	defer safego.Report()
 	defer close(done)
 	timer := time.NewTimer(s.config.PollInterval)
 	defer timer.Stop()
 	var pending string
-	recoverInstall := false
 	delay := s.config.PollInterval
+	due := time.Now().Add(delay)
 	for {
 		select {
 		case <-ctx.Done():
@@ -168,6 +216,11 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		// Only the server is asked less often after failures: an exit node chosen or turned off here is not kept waiting.
+		if time.Now().Before(due) && !proxy.exitChanged(ctx) {
+			timer.Reset(s.config.PollInterval)
+			continue
 		}
 		attempt, cancel := context.WithTimeout(ctx, 15*time.Second)
 		s.mu.Lock()
@@ -201,7 +254,9 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 			}
 		}
 		if err != nil {
-			if !failureEpisode {
+			if s.config.NoDesktop != nil && s.config.NoDesktop(err) {
+				recoverInstall = true // retried quietly until a desktop session appears
+			} else if !failureEpisode {
 				observePrivateAccessAttempt(ctx, err)
 				failureEpisode = true
 			}
@@ -218,7 +273,8 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		// A failing poll backs off (a revoked or signed-out machine would otherwise ask the
 		// server every few seconds forever); the first success returns to the normal cadence.
 		delay = nextPollDelay(delay, s.config.PollInterval, err != nil)
-		timer.Reset(delay)
+		due = time.Now().Add(delay)
+		timer.Reset(s.config.PollInterval)
 	}
 }
 

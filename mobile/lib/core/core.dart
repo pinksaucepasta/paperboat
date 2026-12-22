@@ -46,6 +46,14 @@ abstract class Core {
   /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
   Future<void> setDeviceType(String machineId, String deviceType);
 
+  /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
+  Future<void> wakeService(String serviceId);
+
+  Future<ExitNodes> exitNodes();
+
+  /// Sends every app's internet traffic through [machineId], or '' for none.
+  Future<VpnState> setExitNode(String machineId);
+
   /// Whether the app is on screen: the core's account long poll (the `data.changed` events) runs only then.
   Future<void> setForeground(bool foreground);
 
@@ -131,8 +139,8 @@ abstract class Core {
   Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
-  /// Copies a received file to the device's shared storage (Downloads) and returns the name it was saved under.
-  Future<String> inboxSave(String id);
+  /// Copies a received file out of the app ([saveFolder]); returns the name it was saved under and the folder.
+  Future<SavedFile> inboxSave(String id);
 
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});

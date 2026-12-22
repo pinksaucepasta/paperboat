@@ -106,7 +106,7 @@ class ExtraKeysEditorScreen extends StatelessWidget {
                         child: Padding(
                           padding: EdgeInsets.all(Space.x6),
                           child: Text(
-                            'No keys. The row keeps Paste and the keyboard button.',
+                            'No keys. Copy, Paste and the keyboard button are at the top of the terminal.',
                           ),
                         ),
                       )

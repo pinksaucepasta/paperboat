@@ -41,7 +41,7 @@ step() { printf '\n=== %s ===\n' "$*"; df -h / "$HOME" 2>/dev/null | awk 'NR>1 &
 check() { "$@" || failed=1; }
 in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
 
-install_go() { # exactly .go-version's Go on every runner: CircleCI's image and Blacksmith's macOS images ship another one (tools/go-ensure.sh)
+install_go() { # exactly .go-version's Go on every runner: CircleCI's image ships another one (tools/go-ensure.sh)
   local gobin; gobin=$("$root/tools/go-ensure.sh") || exit 1
   export PATH=$gobin:$PATH GOTOOLCHAIN=local
   go version
@@ -283,6 +283,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_pr_checks.py
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
+  check python3 -m unittest discover -s tools -p test_ci_second_account.py
   check python3 -m unittest discover -s tools -p test_ci_changes.py
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
@@ -331,9 +332,11 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
-  else
+  elif [[ $RUN == *update-matrix* ]]; then
     # An e2e shard (tools/ci-shard-circle.py e2e): its matrix cells must have run; a -run that matches nothing is green but empty.
     grep -qE -- '--- (PASS|FAIL|SKIP): TestE2ECore/update-matrix/' /tmp/core.log || { echo "e2e shard ran no update-matrix cells for -run $RUN"; failed=1; }
+  else
+    grep -q -- '^--- PASS: ' /tmp/core.log || { echo "no end-to-end test passed for -run $RUN"; failed=1; }
   fi
 }
 

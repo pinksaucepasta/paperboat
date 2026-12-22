@@ -20,9 +20,9 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 		}
 	}
 	accounts := ruleSubjects(c, x, groups, pointer(p, "src"), r.Src)
-	family, targets := ruleTargets(c, x, tags, pointer(p, "dst"), r.Dst)
-	actions := ruleActions(c, x.inv.Team, family, pointer(p, field), list)
-	ports := rulePorts(c, p, actions, r.Ports, denies)
+	family, targets := ruleTargets(c, x, tags, pointer(p, "dst"), r.Dst, denies)
+	actions := ruleActions(c, x.inv.Team, family, pointer(p, field), list, denies)
+	ports := rulePorts(c, p, family, actions, r.Ports, denies)
 	if len(c.errs) > before {
 		return
 	}
@@ -36,14 +36,11 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 	}
 }
 
-// rulePorts checks a rule's ports. Without ports, an allow covers 80, 443 and 1024 and above (as
-// automatic private access does) and a deny covers every port.
-func rulePorts(c *collector, p string, actions []string, ports []PortRange, deny bool) []PortRange {
+// rulePorts checks a rule's ports. Without ports, an allow on machines covers 80, 443 and 1024 and above (as
+// automatic private access does); an allow on services and a deny cover every port.
+func rulePorts(c *collector, p, family string, actions []string, ports []PortRange, deny bool) []PortRange {
 	if ports == nil {
-		if deny {
-			return allPorts
-		}
-		return slices.Clone(DefaultPrivatePorts)
+		return defaultPorts(family, deny)
 	}
 	if !slices.Equal(actions, []string{ActionPrivateAccess}) {
 		c.add(pointer(p, "ports"), "ports_need_private_access", "ports apply only when the actions are exactly [\"private_access\"]")
@@ -52,6 +49,13 @@ func rulePorts(c *collector, p string, actions []string, ports []PortRange, deny
 		c.add(pointer(p, "ports"), "empty", "\"ports\" must list at least one port; leave it out for the default")
 	}
 	return mergePorts(ports)
+}
+
+func defaultPorts(family string, deny bool) []PortRange {
+	if deny || family == "service" {
+		return allPorts
+	}
+	return slices.Clone(DefaultPrivatePorts)
 }
 
 func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, src []string) []string {
@@ -100,8 +104,8 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 	return out
 }
 
-// ruleTargets returns the rule's family ("machine", "resource" or "env") and its targets.
-func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst []string) (string, []Target) {
+// ruleTargets returns the rule's family ("machine", "resource", "service" or "env") and its targets.
+func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst []string, deny bool) (string, []Target) {
 	family := ""
 	seen := map[Target]bool{}
 	var out []Target
@@ -142,6 +146,25 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 			} else {
 				c.add(ep, "unknown_"+kind, "%s %q is not in this workspace", kind, name)
 			}
+		case "service":
+			f = "service"
+			ss, machine, code := x.services(name)
+			switch code {
+			case "":
+				for _, s := range ss {
+					if s.Gone && !deny {
+						c.add(ep, "unknown_service", "%q is not published; publish it, then name the service", e)
+						continue
+					}
+					add(Target{Kind: "service", ID: s.ID})
+				}
+			case "invalid_target":
+				c.add(ep, code, "a service target is service:<machine>/<name>, service:<machine>/* or service:*")
+			case "unknown_service":
+				c.add(ep, code, "machine %q publishes no service %q", machine, name[len(machine)+1:])
+			default:
+				machineError(c, ep, x, machine)
+			}
 		case "env":
 			f = "env"
 			if !x.inv.Team {
@@ -152,20 +175,21 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 				add(Target{Kind: "env", ID: x.inv.TeamID})
 			}
 		default:
-			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team", e)
+			c.add(ep, "invalid_target", "%q is not a target; use machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name> or env:team", e)
 			continue
 		}
 		if family == "" {
 			family = f
 		} else if f != family {
-			c.add(ep, "mixed_targets", "one rule's dst must be all machines/tags, all previews/tunnels, or env:team; split it into two rules")
+			c.add(ep, "mixed_targets", "one rule's dst must be all machines/tags, all previews/tunnels, all services, or env:team; split it into two rules")
 		}
 	}
 	return family, out
 }
 
-func ruleActions(c *collector, team bool, family, p string, allow []string) []string {
-	valid := map[string][]string{"machine": slices.Concat(MachineActions, RecordingActions), "resource": ResourceActions, "env": ENVActions}[family]
+func ruleActions(c *collector, team bool, family, p string, allow []string, deny bool) []string {
+	valid := map[string][]string{"machine": slices.Concat(MachineActions, RecordingActions, NetworkActions), "resource": ResourceActions,
+		"service": ServiceActions, "env": ENVActions}[family]
 	var out []string
 	for i, a := range allow {
 		ep := pointer(p, i)
@@ -174,6 +198,10 @@ func ruleActions(c *collector, team bool, family, p string, allow []string) []st
 			out = append(out, MachineActions...)
 		case slices.Contains(RecordingActions, a) && family == "machine" && !team:
 			c.add(ep, "team_only", "%q exists only in a team workspace", a)
+		case a == ActionPublishService && family == "machine" && !deny:
+			c.add(ep, "deny_only", "machine managers may publish services already; a rule can only deny publish_service")
+		case a == ActionExitNode && family == "machine" && deny:
+			c.add(ep, "allow_only", "exit_node is allowed by rules only; leave a member out of the allow rule instead")
 		case slices.Contains(valid, a):
 			out = append(out, a)
 		case family == "":
@@ -181,7 +209,7 @@ func ruleActions(c *collector, team bool, family, p string, allow []string) []st
 		case knownAction(a) || a == "*":
 			c.add(ep, "action_not_for_target", "%q does not apply to these targets; they allow: %s", a, strings.Join(valid, ", "))
 		default:
-			c.add(ep, "unknown_action", "unknown action %q; actions are %s", a, strings.Join(slices.Concat(MachineActions, RecordingActions, ENVActions), ", "))
+			c.add(ep, "unknown_action", "unknown action %q; actions are %s", a, strings.Join(slices.Concat(MachineActions, RecordingActions, NetworkActions, ENVActions), ", "))
 		}
 	}
 	slices.Sort(out)
@@ -189,7 +217,7 @@ func ruleActions(c *collector, team bool, family, p string, allow []string) []st
 }
 
 func knownAction(a string) bool {
-	return slices.Contains(MachineActions, a) || slices.Contains(RecordingActions, a) || slices.Contains(ENVActions, a)
+	return slices.Contains(MachineActions, a) || slices.Contains(RecordingActions, a) || slices.Contains(NetworkActions, a) || slices.Contains(ENVActions, a)
 }
 
 // Roles are the role:<name> subjects. Roles give admin rights only; machine use comes from rules.

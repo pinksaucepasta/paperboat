@@ -62,6 +62,18 @@ func TestMachineAuthorizationHoldsAPITokensToTheirScope(t *testing.T) {
 	check("tok_scoped_"+s, ci, "terminal", auth.ErrOutsideTokenScope)
 	check("tok_scoped_"+s, laptop, "exec", auth.ErrOutsideTokenScope)
 	check("tok_free_"+s, laptop, "terminal", nil)
+	// The Inbox is the machine's files, so its reads are held to the scope too.
+	inbox := func(tok, machine string, want error) {
+		t.Helper()
+		if err := New(store, nil, Policy{}, nil).CanManageInbox(auth.WithAPIToken(ctx, tok), user, machine); !errors.Is(err, want) {
+			t.Errorf("token=%q inbox of %s: %v, want %v", tok, machine, err, want)
+		}
+	}
+	inbox("tok_free_"+s, laptop, nil)
+	inbox("tok_scoped_"+s, ci, auth.ErrOutsideTokenScope)
+	exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,1,'tag','tag:ci','files',int4range(1,65536))`, "tok_scoped_"+s)
+	inbox("tok_scoped_"+s, ci, nil)
+	inbox("tok_scoped_"+s, laptop, auth.ErrOutsideTokenScope)
 	// Moving the tag moves the scope; revoking the token covers nothing.
 	exec(`UPDATE paperboat.workspace_policy_tags SET machine_id=$2 WHERE machine_id=$1`, ci, laptop)
 	check("tok_scoped_"+s, laptop, "exec", nil)

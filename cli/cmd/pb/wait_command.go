@@ -28,11 +28,11 @@ func waitCommand() *cobra.Command {
 		RunE: func(command *cobra.Command, args []string) error {
 			condition, _ := command.Flags().GetString("for")
 			if condition != "runtime" && condition != "transport" && condition != "ssh" {
-				return invocationError(errors.New("--for must be runtime, transport, or ssh"))
+				return localArgumentError("--for must be runtime, transport, or ssh")
 			}
 			timeout, _ := command.Flags().GetDuration("timeout")
 			if timeout <= 0 || timeout > 24*time.Hour {
-				return invocationError(errors.New("--timeout must be greater than zero and no more than 24h"))
+				return localArgumentError("--timeout must be greater than zero and no more than 24h")
 			}
 			client, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
@@ -42,7 +42,7 @@ func waitCommand() *cobra.Command {
 			defer cancel()
 			// Presence changes no longer wake every daemon of the account; while waiting, ask our own daemon.
 			go localwait.KeepInventoryFresh(waitCtx, client.RefreshInventory, localwait.InventoryRefreshEvery, localwait.InventoryRefreshMaximum)
-			result, err := waitForTarget(waitCtx, command, client, snapshot, args[0], condition)
+			result, err := waitForTarget(waitCtx, command, client, snapshot, bareMachineName(waitCtx, nil, args[0]), condition)
 			if err != nil {
 				return fmt.Errorf("wait for local Paperboat status: %w", err)
 			}

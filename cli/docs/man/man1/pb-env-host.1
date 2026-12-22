@@ -2,7 +2,7 @@
 .TH "PB-ENV-HOST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-host - Inspect automatic workspace ENV delivery
+pb-env-host - Check whether a machine has received its variables
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-host - Inspect automatic workspace ENV delivery
 
 
 .SH DESCRIPTION
-Inspect automatic workspace ENV delivery
+Check whether a machine has received its variables
 
 .PP
-Inspect automatic encrypted ENV delivery for the active workspace. Personal globals apply to your devices with device overrides; Team globals have private member and device overrides. Delivery does not require selecting names or provisioning a host.
+Machines receive variables by themselves. Use show when a value you set does not appear on one.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 With --json, this command group lists its available commands.

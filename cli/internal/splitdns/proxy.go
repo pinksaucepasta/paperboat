@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -159,9 +160,9 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 		denied[host] = true
 	}
 	machines := make(map[string][]string)
-	for host := range routes {
-		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" {
-			continue // a top-level name is no machine's service
+	for host, route := range routes {
+		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" || route.ServiceID != "" {
+			continue // a top-level name is no machine's service; a LAN service is no port of its machine
 		}
 		_, base, _ := strings.Cut(host, ".")
 		machines[base] = append(machines[base], host)
@@ -172,14 +173,14 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	return routes, denied, machines, nil
 }
 
-type routeMachineKey struct{}
+type matchedRouteKey struct{}
 
-// RouteMachine is the machine of the route a proxied request matched. DialContext dials that machine, never the one
+// MatchedRoute is the route a proxied request matched. DialContext dials its machine or service, never the one
 // an address leads to at dial time: routes and the caller's own state change independently, and a dial that looked the
 // address up again could carry a request to the machine the address leads to after the change.
-func RouteMachine(ctx context.Context) (string, bool) {
-	machine, ok := ctx.Value(routeMachineKey{}).(string)
-	return machine, ok && machine != ""
+func MatchedRoute(ctx context.Context) (BrowserRoute, bool) {
+	route, ok := ctx.Value(matchedRouteKey{}).(BrowserRoute)
+	return route, ok && route.MachineID != ""
 }
 
 func newPlainTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
@@ -356,7 +357,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	targetIP, targetPort := route.Address, route.Port
 	reference := supportref.New()
-	r = r.WithContext(context.WithValue(supportref.WithContext(r.Context(), reference), routeMachineKey{}, route.MachineID))
+	r = r.WithContext(context.WithValue(supportref.WithContext(r.Context(), reference), matchedRouteKey{}, route))
 	w.Header().Set(supportref.Header, reference)
 
 	targetURL := &url.URL{Scheme: "http", Host: net.JoinHostPort(targetIP.String(), strconv.Itoa(targetPort))}
@@ -404,6 +405,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// The error's own stage (grant, peer connect, target connect) wins over the gateway one, for the message too.
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayUpstream, "", err)
 		w.Header().Set(supportref.Header, fault.SupportReference)
+		if refusal := (*lanroute.Refusal)(nil); errors.As(err, &refusal) { // a LAN service: which reason, and what to do
+			WriteError(w, http.StatusBadGateway, refusal.Title(), refusal.Message, true)
+			return
+		}
 		WriteError(w, http.StatusBadGateway, "This app isn't responding", gatewayFailureMessage(fault.Stage), true)
 	}
 

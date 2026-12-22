@@ -514,7 +514,7 @@ func validProtectedBindAddress(address, cidr string) bool {
 	}
 	number, _ := strconv.Atoi(port)
 	// Port 0 is the guard's own free-port bind behind its redirect (portRedirects).
-	return validAddressInCIDR(host, cidr) || host == splitdns.BrowserGatewayIP && (number == 0 || gatewayPortAllowed(number))
+	return validAddressInCIDR(host, cidr) || validServiceAddressText(host) || host == splitdns.BrowserGatewayIP && (number == 0 || gatewayPortAllowed(number))
 }
 
 // gatewayPortAllowed is the set of ports the browser gateway address may serve: 80 and 443 for the web
@@ -572,12 +572,13 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err != nil && !gateway {
 			return nil, err
 		}
-		if !gateway && (!validName(in.Hostname, domain) || !validAddressInCIDR(in.IP, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
+		service := validServiceName(in.Hostname, domain) // a published LAN service: a /17 address, its browser alias may exist
+		if !gateway && (!validLeaseName(in.Hostname, in.IP, domain, g.cfg.LoopbackCIDR) || in.Port < 1 || in.Port > 65535) {
 			return nil, errors.New("invalid protected machine listener")
 		}
 
 		for other, aliases := range g.aliases {
-			if _, exists := aliases[in.Hostname]; exists && g.sameNamespace(other, uid) {
+			if _, exists := aliases[in.Hostname]; exists && !service && g.sameNamespace(other, uid) {
 				return nil, errors.New("machine name conflicts with an active browser alias")
 			}
 		}
@@ -659,7 +660,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "preview_pac":
 		return nil, g.setPreviewPAC(conn, in.PAC)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines {
+		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
 			return nil, errors.New("too many machine names")
 		}
 		domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
@@ -671,7 +672,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if (!validName(name, domain) && !validSubdomainName(name, domain)) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR) {
+			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {

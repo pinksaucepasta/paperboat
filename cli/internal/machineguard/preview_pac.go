@@ -3,8 +3,13 @@ package machineguard
 import (
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
 // Private-preview PAC (macOS system proxy). The guard, not a user's daemon, owns the system-wide auto-proxy
@@ -29,9 +34,15 @@ func PreviewPACURL() string {
 
 // setPreviewPAC records conn's PAC; an empty body withdraws it. Called under g.mu.
 func (g *guardServer) setPreviewPAC(conn controlConn, body string) error {
+	uid := g.connections[conn]
 	if body == "" {
 		delete(g.previewPAC, conn)
-		return nil
+		for other := range g.previewPAC { // a hostd that hands over withdraws after its successor registered
+			if g.connections[other] == uid {
+				return nil
+			}
+		}
+		return g.keepPreviewPAC(uid, "")
 	}
 	if len(body) > maxPreviewPACBody || strings.ContainsRune(body, 0) || !strings.Contains(body, "FindProxyForURL") {
 		return errors.New("invalid private preview PAC")
@@ -40,10 +51,38 @@ func (g *guardServer) setPreviewPAC(conn controlConn, body string) error {
 		g.previewPAC = map[controlConn]string{}
 	}
 	g.previewPAC[conn] = body
-	return nil
+	return g.keepPreviewPAC(uid, body)
 }
 
-// previewPACFor is the PAC of uid's daemon connection, or directPAC.
+// keptPAC is the file a user's PAC is kept in: until their hostd withdraws it, a restart of the guard or of hostd must
+// not send their browser direct past an exit node.
+func (g *guardServer) keptPAC(uid string) string {
+	return filepath.Join(g.cfg.StateDir, "preview-pac-"+uid)
+}
+
+func (g *guardServer) keepPreviewPAC(uid, body string) error {
+	if g.cfg.StateDir == "" || uid == "" {
+		return nil
+	}
+	path := g.keptPAC(uid)
+	if body == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if known, err := os.ReadFile(path); err == nil && string(known) == body {
+		return nil
+	}
+	return atomicfile.Write(path, []byte(body), atomicfile.CurrentOwnerOptions(0o600))
+}
+
+// proxyAddress is a user's proxy in their PAC.
+var proxyAddress = regexp.MustCompile(`PROXY 127\.0\.0\.1:[0-9]+`)
+
+// previewPACFor is the PAC of uid's daemon connection, else the one kept for uid, or directPAC. While that daemon is away
+// its proxy's port is free for any user of the computer to take: the kept PAC names the guard's own port instead, which
+// proxies nothing, so the browser is refused.
 func (g *guardServer) previewPACFor(uid uint32) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -51,6 +90,11 @@ func (g *guardServer) previewPACFor(uid uint32) string {
 	for conn, body := range g.previewPAC {
 		if g.connections[conn] == want {
 			return body
+		}
+	}
+	if g.cfg.StateDir != "" {
+		if body, err := os.ReadFile(g.keptPAC(want)); err == nil && len(body) <= maxPreviewPACBody {
+			return proxyAddress.ReplaceAllString(string(body), "PROXY 127.0.0.1:"+strconv.Itoa(PreviewPACPort))
 		}
 	}
 	return directPAC

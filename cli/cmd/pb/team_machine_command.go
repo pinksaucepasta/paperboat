@@ -35,10 +35,6 @@ func teamMachineCommand() *cobra.Command {
 func teamMachineActionCommand(action string) *cobra.Command {
 	descriptions := map[string]string{"share": "Share your personal machine with a team; grants are separate. A team that approves new machines holds it until an owner or admin accepts it", "unshare": "Withdraw the team's grants while retaining personal ownership", "transfer-to-team": "Explicitly transfer your enrollment to team ownership", "transfer-to-personal": "Return a team-owned machine to the personal account that enrolled it", "remove": "Revoke a team-owned machine without personal takeover"}
 	c := &cobra.Command{Use: action + " <team> <machine-id>", Short: descriptions[action], Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		if !validTeamCLIIdentifier(args[0]) || !validTeamCLIIdentifier(args[1]) {
 			return localArgumentError("team and machine must be valid identifiers")
 		}
@@ -50,6 +46,10 @@ func teamMachineActionCommand(action string) *cobra.Command {
 			}
 		}
 		client, err := backendForCommand(c)
+		if err != nil {
+			return err
+		}
+		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {
 			return err
 		}
@@ -81,10 +81,6 @@ func hasConfirmation(action string) bool {
 }
 func teamMachineGrantCommand() *cobra.Command {
 	c := &cobra.Command{Use: "grant <team> <machine-id>", Short: "Set all-member or selected-member machine capabilities", Long: "Set the complete capability list for one all-member or selected-member grant. Effective access is the union of both grants. Use --active=false to revoke this grant. Team roles alone do not grant machine use.", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
-		generation, err := requiredTeamGeneration(c)
-		if err != nil {
-			return err
-		}
 		all, _ := c.Flags().GetBool("all-members")
 		member, _ := c.Flags().GetString("member")
 		caps, _ := c.Flags().GetStringSlice("capability")
@@ -95,10 +91,10 @@ func teamMachineGrantCommand() *cobra.Command {
 		if all == (member != "") {
 			return localArgumentError("choose exactly one of --all-members or --member ACCOUNT")
 		}
-		if member != "" && !validTeamCLIIdentifier(member) {
-			return localArgumentError("member must be an account identifier")
+		if member != "" && !validTeamAccount(member) {
+			return localArgumentError("name the member by email address or account ID")
 		}
-		if err = validateMachineGrantCapabilities(caps); err != nil {
+		if err := validateMachineGrantCapabilities(caps); err != nil {
 			return err
 		}
 		audience := "selected_member"
@@ -107,6 +103,13 @@ func teamMachineGrantCommand() *cobra.Command {
 		}
 		client, err := backendForCommand(c)
 		if err != nil {
+			return err
+		}
+		generation, err := currentTeamGeneration(c, client, args[0])
+		if err != nil {
+			return err
+		}
+		if member, err = teamAccountID(c.Context(), client, args[0], member); err != nil {
 			return err
 		}
 		out, err := client.GrantTeamMachine(c.Context(), args[0], api.TeamMachineGrantRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, MachineID: args[1], Audience: audience, AccountID: member, Capabilities: caps, Active: active})
@@ -118,7 +121,7 @@ func teamMachineGrantCommand() *cobra.Command {
 	}}
 	teamGenerationFlag(c)
 	c.Flags().Bool("all-members", false, "grant every current and future accepted team member")
-	c.Flags().String("member", "", "grant only this accepted member account")
+	c.Flags().String("member", "", "grant only this member (email address or account ID)")
 	c.Flags().StringSlice("capability", nil, "exact capabilities: "+strings.Join(teamMachineCapabilities, ","))
 	c.Flags().Bool("active", true, "set false to revoke this grant")
 	c.Flags().Bool("json", false, "print canonical JSON")
@@ -157,13 +160,9 @@ func teamMachineDecisionCommand(action string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		generation, _ := c.Flags().GetUint64("generation")
-		if generation == 0 {
-			current, err := client.GetTeam(c.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			generation = current.Generation
+		generation, err := currentTeamGeneration(c, client, args[0])
+		if err != nil {
+			return err
 		}
 		out, err := client.MutateTeamMachine(c.Context(), args[0], api.TeamMachineRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, MachineID: args[1], Action: action})
 		if err != nil {
@@ -177,7 +176,7 @@ func teamMachineDecisionCommand(action string) *cobra.Command {
 		_, err = fmt.Fprintf(c.OutOrStdout(), "%s machine %s for team %s.\n", verb, args[1], args[0])
 		return err
 	}}
-	c.Flags().Uint64("generation", 0, "expected current team generation (default: the current one)")
+	teamGenerationFlag(c)
 	c.Flags().Bool("json", false, "print canonical JSON")
 	return c
 }

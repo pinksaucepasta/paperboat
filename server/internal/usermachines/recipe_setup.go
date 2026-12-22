@@ -68,7 +68,7 @@ func refuseRecipeNewMachineTx(ctx context.Context) error {
 // attachRecipeMachineTx makes a machine set up by a recipe session the recipe's (PLAN F26 section
 // 6), in the setup transaction: counted against max_machines, shared into a team recipe's team,
 // tagged with the recipe's tags, given its machine_lifetime deadline, and bound to the session so
-// the reach never limits the machine's own pb.
+// the reach never limits the machine's own pb. The machine itself publishes the recipe's services.
 func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
 	recipeID, ok := auth.RecipeFromContext(ctx)
 	if !ok {

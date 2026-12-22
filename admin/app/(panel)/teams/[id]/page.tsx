@@ -8,8 +8,9 @@ import { ErrorBlock } from "@/components/error-block"
 import { MachinesOf } from "@/components/machines-of"
 import { TeamActions } from "@/components/account-actions"
 import { PlanGrant } from "@/components/plan-grant"
+import { AuditLink, RecordLink, userHref } from "@/components/links"
 import { BanState } from "@/components/ban-state"
-import { Copyable, StatusBadge } from "@/components/filters"
+import { Copyable, StatusBadge } from "@/components/values"
 import { Facts, ObjectTitle, Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
@@ -17,9 +18,9 @@ import { useApiQuery, type Data } from "@/lib/api"
 type Team = Data<"/v1/admin/teams/{team_id}">
 
 const userLink = (id: string) => (
-  <Link className="font-mono text-xs underline-offset-2 hover:underline" href={`/users/${encodeURIComponent(id)}`}>
+  <RecordLink mono href={userHref(id)}>
     {id}
-  </Link>
+  </RecordLink>
 )
 
 export default function TeamPage({ params }: { params: Promise<{ id: string }> }) {
@@ -46,7 +47,7 @@ function TeamView({ id }: { id: string }) {
         </div>
       ) : (
         <>
-          <ObjectTitle detail={<BanState banned={t.suspended} state="active" reason={t.ban_reason} />}>{t.id}</ObjectTitle>
+          <ObjectTitle detail={<><BanState banned={t.suspended} state="active" reason={t.ban_reason} /><AuditLink id={t.id} /></>}>{t.id}</ObjectTitle>
           <Facts
             rows={[
               ["Team id", <Copyable key="i" value={t.id} />],

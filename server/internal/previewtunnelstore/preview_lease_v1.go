@@ -1307,6 +1307,16 @@ func (s *Store) NavigationGatedPreviews(ctx context.Context, ids []string) (map[
 	return out, rows.Err()
 }
 
+// AttachedTeams lists the teams the owner attached this preview to.
+func (s *Store) AttachedTeams(ctx context.Context, owner, previewID string) ([]string, error) {
+	rows, err := s.db.Pool().Query(ctx, `SELECT b.team_id FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
+ WHERE b.resource_kind='preview' AND b.resource_id=$2 AND b.owner_account=$1 AND b.active ORDER BY b.team_id`, owner, previewID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // CurrentPreviewRoutes exposes only the active carrier route owned by each preview (preview id -> its account),
 // in one query for a page; previews without one are absent.
 func (s *Store) CurrentPreviewRoutes(ctx context.Context, previews map[string]string) (map[string]string, error) {

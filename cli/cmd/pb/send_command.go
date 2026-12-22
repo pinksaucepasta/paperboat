@@ -29,10 +29,18 @@ import (
 
 func sendCommand() *cobra.Command {
 	command := &cobra.Command{
-		Use:   "send <path>... --to <machine>",
+		Use:   "send [path...] [--to <machine>]",
 		Short: "Send files or folders to a machine's Paperboat Inbox",
-		Args:  commandArgs(cobra.MinimumNArgs(1)),
-		RunE:  runSendCommand,
+		Args: commandArgs(func(command *cobra.Command, args []string) error {
+			if len(args) == 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
+				return nil
+			}
+			if len(args) == 0 {
+				return localArgumentError("pb send needs a file or folder." + commandExample(command))
+			}
+			return nil
+		}),
+		RunE: runSendCommand,
 	}
 	command.Flags().String("to", "", "destination machine name or ID")
 	command.Flags().String("session", "", "terminal session ID for destination context")
@@ -44,6 +52,9 @@ func sendCommand() *cobra.Command {
 }
 
 func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
+	if len(paths) == 0 {
+		return sendFromScreen(cobraCommand)
+	}
 	jsonOutput, _ := cobraCommand.Flags().GetBool("json")
 	destinationRef, _ := cobraCommand.Flags().GetString("to")
 	sessionID, _ := cobraCommand.Flags().GetString("session")
@@ -113,12 +124,16 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				}
 				index, promptErr := chooseIndex(cobraCommand.Context(), "Choose a transfer destination", "Eligible machines for this session", len(eligible), func(index int) selector.Item {
 					machine := eligible[index]
-					return selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(cobraCommand.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machineStatusSearch(machine)}
+					return selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(cobraCommand.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID})}
 				})
 				if promptErr != nil {
 					return promptErr
 				}
 				destination = eligible[index]
+			}
+		} else if !jsonOutput && hostDependenciesOf(ctx.Context).isTerminal() {
+			if destination, err = chooseReceiver(cobraCommand); err != nil {
+				return err
 			}
 		} else {
 			return localArgumentError("Name the receiving machine with --to <machine> (or set a default with `pb send destination set <machine>`).")

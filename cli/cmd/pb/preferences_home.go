@@ -123,7 +123,7 @@ func runPreferenceFavorite(c *cobra.Command, name string) error {
 	if interactiveStreaming(resolution.Arguments) {
 		return executeInteractiveCommand(c, args)
 	}
-	return runHomeResult(c, args)
+	return runConfirmingHomeResult(c, args) // a shortcut may name a command that asks first
 }
 
 func personalizedMachineCompletion(c *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

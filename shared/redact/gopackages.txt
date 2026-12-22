@@ -22,6 +22,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/bugreport
 github.com/pinksaucepasta/paperboat/cli/internal/buildinfo
 github.com/pinksaucepasta/paperboat/cli/internal/causetext
 github.com/pinksaucepasta/paperboat/cli/internal/cliout
+github.com/pinksaucepasta/paperboat/cli/internal/clip
 github.com/pinksaucepasta/paperboat/cli/internal/command
 github.com/pinksaucepasta/paperboat/cli/internal/commandhint
 github.com/pinksaucepasta/paperboat/cli/internal/config
@@ -33,11 +34,13 @@ github.com/pinksaucepasta/paperboat/cli/internal/diagnostics
 github.com/pinksaucepasta/paperboat/cli/internal/diskspace
 github.com/pinksaucepasta/paperboat/cli/internal/dnsfile
 github.com/pinksaucepasta/paperboat/cli/internal/doctor
+github.com/pinksaucepasta/paperboat/cli/internal/dotenv
 github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary
 github.com/pinksaucepasta/paperboat/cli/internal/envhook
 github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee
 github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager
 github.com/pinksaucepasta/paperboat/cli/internal/errorreport
+github.com/pinksaucepasta/paperboat/cli/internal/exitnode
 github.com/pinksaucepasta/paperboat/cli/internal/externalhttp
 github.com/pinksaucepasta/paperboat/cli/internal/fileindex
 github.com/pinksaucepasta/paperboat/cli/internal/filelock
@@ -117,6 +120,8 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry
 github.com/pinksaucepasta/paperboat/cli/internal/inbox
 github.com/pinksaucepasta/paperboat/cli/internal/inspector
+github.com/pinksaucepasta/paperboat/cli/internal/lanroute
+github.com/pinksaucepasta/paperboat/cli/internal/lanscan
 github.com/pinksaucepasta/paperboat/cli/internal/liveconnections
 github.com/pinksaucepasta/paperboat/cli/internal/loadsim
 github.com/pinksaucepasta/paperboat/cli/internal/localapi
@@ -378,6 +383,7 @@ github.com/pinksaucepasta/paperboat/shared/httpaccess
 github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/jwks
+github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
@@ -415,6 +421,7 @@ github.com/pinksaucepasta/paperboat/shared/schemagen
 github.com/pinksaucepasta/paperboat/shared/serverclock
 github.com/pinksaucepasta/paperboat/shared/serverenv
 github.com/pinksaucepasta/paperboat/shared/sessionname
+github.com/pinksaucepasta/paperboat/shared/sshnames
 github.com/pinksaucepasta/paperboat/shared/storedfiles
 github.com/pinksaucepasta/paperboat/shared/strictjson
 github.com/pinksaucepasta/paperboat/shared/supportref

@@ -2,7 +2,7 @@
 .TH "PB-ENV-INIT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-init - Create a password-protected ENV vault
+pb-env-init - Set up variables: choose the password that encrypts them
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-init - Create a password-protected ENV vault
 
 
 .SH DESCRIPTION
-Create a password-protected ENV vault
+Set up variables: choose the password that encrypts them
 
 .PP
-Create password-protected local key custody for this account. Read the password from a private file or stdin; --recovery-file saves a newly generated recovery code to a new file. Already registered owned hosts receive an empty encrypted delivery without authorizing new names.
+Choose a password; it encrypts your variables and never leaves this computer. Without a recovery code a forgotten password means the variables are lost, so pass --recovery-file to save one in a new file.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 JSON output is supported with --json.
@@ -32,11 +32,11 @@ JSON output is supported with --json.
 
 .PP
 \fB--password-file\fP=""
-	read the raw master password from an absolute owner-only file
+	read the raw environment password from an absolute owner-only file
 
 .PP
 \fB--password-stdin\fP[=false]
-	read the raw master password from non-interactive stdin
+	read the raw environment password from non-interactive stdin
 
 .PP
 \fB--recovery-file\fP=""

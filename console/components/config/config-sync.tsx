@@ -24,10 +24,11 @@ import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
 import { SyncActions } from "@/components/config/sync-actions"
-import { SearchField, useListScope } from "@/components/list-toolbar"
+import { ListToolbar, useListScope } from "@/components/list-toolbar"
 import { Detail } from "@/components/machine-overview"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
+import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -64,6 +65,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const idlePage = idleAt.q === q ? idleAt.page : 1 // a new search starts at page 1
   const idle = useApiQuery({
     ...configStatusQuery({ q, state: "disabled", page: idlePage }),
+    refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
     enabled: !scope,
   })
   const conflicts = useApiQuery({ ...configStatusQuery({ state: "conflict" }), enabled: !scope })
@@ -72,6 +74,10 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     `config:${scope ?? ""}:${q}:${pages.page}`,
     status.data ? environments.length : undefined,
   )
+
+  // Remembered, so the notice above the list and the line below it are there before the answer is.
+  const lastConflicts = useLastCount("config-conflicts", conflicts.data?.total)
+  const lastIdle = useLastCount("config-idle", idle.data && !q ? idle.data.total : undefined)
 
   if (status.isPending && scope) return <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
@@ -85,9 +91,6 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   }
   return (
     <div className="flex flex-col gap-10">
-      {(personal || teamAdmin) && <GitHubConnection />}
-      {personal && <ConfigRepositories />}
-      <TeamConfigDefaults />
       {status.isPending || status.data.total || q || idle.data?.total ? (
         <AllMachines
           loading={status.isPending}
@@ -96,12 +99,12 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           total={status.data?.total ?? 0}
           page={pages.page}
           go={pages.go}
-          conflicted={conflicts.data?.total ?? 0}
+          conflicted={conflicts.data?.total ?? lastConflicts ?? 0}
           search={search}
           setSearch={setSearch}
           idle={{
             environments: idle.data?.items ?? [],
-            total: idle.data?.total ?? 0,
+            total: idle.data?.total ?? lastIdle ?? 0,
             page: idlePage,
             go: (page) => setIdleAt({ q, page }),
           }}
@@ -109,6 +112,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
+      <TeamConfigDefaults />
+      {personal && <ConfigRepositories />}
+      {(personal || teamAdmin) && <GitHubConnection />}
     </div>
   )
 }
@@ -127,6 +133,7 @@ function NotSetUp({ name }: { name?: string }) {
       </EmptyHeader>
       <EmptyContent className="w-full max-w-sm">
         <CommandBlock command="pb config sync init" />
+        <SchemaHelp file="config-sync" />
       </EmptyContent>
     </Empty>
   )
@@ -166,7 +173,9 @@ function AllMachines(props: {
           </div>
         </div>
       )}
-      <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
+        <SchemaHelp file="config-sync" />
+      </ListToolbar>
       {loading || total > 0 || search ? (
         <MachineTable
           loading={loading}
@@ -220,12 +229,12 @@ function MachineTable(props: {
     <>
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="w-[20%]" />
+          <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
-          <col className="hidden w-[18%] lg:table-column" />
+          <col className="hidden w-[17%] lg:table-column" />
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[8%] sm:table-column" />
-          <col className="w-[22%]" />
+          <col className="w-[45%] sm:w-[20%]" />
           <col className="hidden w-[14%] sm:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -244,7 +253,7 @@ function MachineTable(props: {
             <TableRowsSkeleton
               rows={props.lastRows}
               columns={[
-                { bar: "w-28" },
+                { bar: "w-28", second: "w-20 md:hidden" },
                 { className: "hidden md:table-cell", bar: "w-40" },
                 { className: "hidden lg:table-cell", bar: "w-20" },
                 { className: "hidden xl:table-cell", bar: "w-16" },
@@ -268,6 +277,11 @@ function MachineTable(props: {
                   >
                     {environment.alias}
                   </Link>
+                  {environment.repository_name && (
+                    <span className="mt-1 block truncate text-xs text-muted-foreground md:hidden">
+                      {environment.repository_name}
+                    </span>
+                  )}
                 </td>
                 <td className="hidden truncate text-muted-foreground md:table-cell">{environment.repository_name}</td>
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
@@ -396,7 +410,6 @@ function PolicyRule({ machineId, workspace, source }: { machineId: string; works
           <CommandBlock command="pb config sync apply" />
         </>
       )}
-      {rule.state === "connected" && <p className="text-sm text-muted-foreground">The repository is connected.</p>}
     </section>
   )
 }

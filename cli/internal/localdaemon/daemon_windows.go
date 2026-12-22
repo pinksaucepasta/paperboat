@@ -133,7 +133,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 					sshMachines = withSharedSSHMachines(machines, config.SharedSSHMachines())
 				}
 				observeSSHRefresh(managedSSH.refresh(sshCtx, sshMachines))
-				publishSSHDomain(store, managedSSH.domain())
+				publishSSHNames(store, managedSSH.names())
 				cancelSSH()
 			}
 			if config.WarmPeerMetadata == nil {
@@ -185,6 +185,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		InspectorRequests:    inspectorBroker(config.InspectorRequest),
 		RecordingControl:     RecordingControl,
 		RelayInventory:       config.RelayInventory,
+		LAN:                  config.LAN,
 		WorkerOpenSSH:        config.WorkerOpenSSH,
 		HostFileTransfers:    config.HostFileTransfers,
 		UpdateGate:           config.UpdateGate,

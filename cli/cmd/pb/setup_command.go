@@ -295,7 +295,7 @@ func setupCommand() *cobra.Command {
 			sshPortValue := uint(0)
 			sshPortValue, err = command.Flags().GetUint("ssh-port")
 			if err != nil || sshPortValue == 0 || sshPortValue > 65535 {
-				return invocationError(errors.New("--ssh-port must be between 1 and 65535"))
+				return localArgumentError("--ssh-port must be between 1 and 65535")
 			}
 
 			account, err := user.Current()
@@ -600,7 +600,7 @@ func exportSetupRecoveryKey(command *cobra.Command) error {
 	}
 	output = strings.TrimSpace(output)
 	if !filepath.IsAbs(output) {
-		return invocationError(errors.New("--recovery-output must be an absolute path"))
+		return localArgumentError("--recovery-output must be an absolute path")
 	}
 	ctx := actionContext(command, nil)
 	_, store, profile, err := e2eeClient(ctx)

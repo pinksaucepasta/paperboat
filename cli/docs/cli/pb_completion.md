@@ -34,7 +34,7 @@ pb completion [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb completion bash](pb_completion_bash.md)	 - Generate the autocompletion script for bash
 * [pb completion fish](pb_completion_fish.md)	 - Generate the autocompletion script for fish
 * [pb completion powershell](pb_completion_powershell.md)	 - Generate the autocompletion script for powershell

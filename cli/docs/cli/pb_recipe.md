@@ -34,7 +34,7 @@ pb recipe [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb recipe create](pb_recipe_create.md)	 - Create a recipe from a file and print its token once
 * [pb recipe list](pb_recipe_list.md)	 - List the workspace's recipes
 * [pb recipe revoke](pb_recipe_revoke.md)	 - Revoke a recipe and remove its machines

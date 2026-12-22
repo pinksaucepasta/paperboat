@@ -59,7 +59,7 @@ pb config customize [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb config customize explain](pb_config_customize_explain.md)	 - Show command expansion without executing it
 * [pb config customize import](pb_config_customize_import.md)	 - Validate and replace local preferences from a JSON file
 * [pb config customize path](pb_config_customize_path.md)	 - Print the local preference file path

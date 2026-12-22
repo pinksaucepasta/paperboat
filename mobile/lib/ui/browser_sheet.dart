@@ -11,6 +11,7 @@ import '../widgets/sheets.dart';
 import '../widgets/tap_row.dart';
 import 'ca_tutorial_screen.dart';
 import 'format.dart';
+import 'open_url.dart';
 import 'vpn_card.dart';
 
 /// "Open in browser": one row per published port, each opening a full URL (https once this device's certificate
@@ -93,7 +94,7 @@ class _BrowserSheet extends StatelessWidget {
                     Space.x3,
                   ),
                   child: ReasonCard(
-                    icon: Icons.cable,
+                    icon: Icons.vpn_lock_outlined,
                     title: 'The VPN is off',
                     fix: 'Turn it on to open machines in the browser.',
                     action: Align(
@@ -119,6 +120,13 @@ class _BrowserSheet extends StatelessWidget {
                     icon: Icons.public,
                     title: '${machine.alias} has no published ports',
                     fix: 'Publish a port in the console to open it here.',
+                    action: Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                        onPressed: () => openConsole(context, '/network'),
+                        child: const Text('Open console'),
+                      ),
+                    ),
                   ),
                 )
               else
@@ -126,6 +134,7 @@ class _BrowserSheet extends StatelessWidget {
                   _ServiceRow(
                     service: s,
                     enabled: vpnOn,
+                    url: browserUrl(s.host, certInstalled: installed),
                     onTap: () => _open(context, s, installed),
                   ),
               // With the VPN off nothing opens, so the scheme and the Chrome notes would only be noise.
@@ -180,11 +189,13 @@ class _ServiceRow extends StatelessWidget {
   const _ServiceRow({
     required this.service,
     required this.enabled,
+    required this.url,
     required this.onTap,
   });
 
   final MachineService service;
   final bool enabled;
+  final String url;
   final VoidCallback onTap;
 
   @override
@@ -193,9 +204,14 @@ class _ServiceRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final ink = enabled ? cs.onSurface : cs.onSurfaceVariant;
     return Opacity(
-      opacity: enabled ? 1 : 0.5,
+      opacity: enabled ? 1 : 0.6,
       child: TapRow(
         onTap: enabled ? onTap : null,
+        trailing: IconButton(
+          tooltip: 'Copy the address of port ${service.port}',
+          onPressed: () => copyText(context, url, 'address'),
+          icon: const Icon(Icons.content_copy, size: 20),
+        ),
         child: Row(
           children: [
             Container(

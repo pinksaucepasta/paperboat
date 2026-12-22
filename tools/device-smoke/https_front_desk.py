@@ -23,11 +23,11 @@ import time
 import uuid
 from pathlib import Path
 
-import port_names
+import service_names
 import winhost
 import winorigin
 from install_lifecycle import registration
-from port_names import BINARY, command_result, fetch, pb, pb_ok, version
+from service_names import BINARY, command_result, fetch, pb, pb_ok, version
 
 HOLDER = r'''
 import http.server, ssl, sys, threading

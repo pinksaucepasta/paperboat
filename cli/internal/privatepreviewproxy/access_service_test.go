@@ -4,12 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +16,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type accessConfiguratorStub struct {
@@ -564,5 +568,150 @@ func TestFailedPrivateAccessPollsBackOffAndRecover(t *testing.T) {
 	}
 	if got := nextPollDelay(time.Minute, base, false); got != base {
 		t.Fatalf("a success returned to %v, want %v", got, base)
+	}
+}
+
+// A Linux host whose user has no desktop session yet: the proxy serves anyway (ssh and explicit proxy users need
+// no PAC), and installing is retried, after a recovery, until the session appears.
+func TestAccessServiceServesWithoutADesktopAndInstallsWhenOneAppears(t *testing.T) {
+	noDesktop := errors.New("no desktop session")
+	configurator := &accessConfiguratorStub{recoverErr: noDesktop, installErr: noDesktop}
+	service, err := NewAccessService(AccessServiceConfig{
+		Proxy: AccessProxyConfig{Source: &accessTestSource{}}, Configurator: configurator, PollInterval: 10 * time.Millisecond,
+		NoDesktop: func(err error) bool { return errors.Is(err, noDesktop) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := service.Start(ctx); err != nil {
+		t.Fatalf("start error = %v", err)
+	}
+	if _, ok := service.PACURL(); ok {
+		t.Fatal("PAC reported installed without a desktop")
+	}
+	service.mu.Lock()
+	proxy := service.proxy
+	service.mu.Unlock()
+	if response, err := http.Get(proxy.PACURL); err != nil {
+		t.Fatalf("proxy not serving: %v", err)
+	} else {
+		_ = response.Body.Close()
+	}
+	configurator.mu.Lock()
+	configurator.recoverErr, configurator.installErr = nil, nil
+	configurator.mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if pacURL, ok := service.PACURL(); ok {
+			calls := configurator.snapshot()
+			if calls[len(calls)-2] != "recover" || calls[len(calls)-1] != "install:"+pacURL {
+				t.Fatalf("install was not preceded by a recovery: %v", calls)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("PAC never installed: %v", configurator.snapshot())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := service.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A proxy that starts while neither the daemon nor the server answers still keeps browsers on the exit node chosen
+// before: they are sent here and refused. Turning the exit node off is remembered as well.
+func TestAccessServiceKeepsTheExitRuleAcrossARestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "proxy-address")
+	start := func(source AccessSource, lan LANSource) (*AccessService, *accessConfiguratorStub) {
+		t.Helper()
+		configurator := &accessConfiguratorStub{}
+		service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source, LAN: lan, AddressFile: file}, Configurator: configurator, PollInterval: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return service, configurator
+	}
+	stop := func(service *AccessService) {
+		t.Helper()
+		if err := service.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, _ := start(&accessTestSource{}, &lanTestSource{routes: lanroute.Routes{Exit: "  return proxy;\n"}})
+	stop(service)
+
+	down := &lanTestSource{err: errors.New("daemon starting")}
+	service, configurator := start(&accessTestSource{snapshot: ErrAccessTemporarilyUnavailable}, down)
+	url, ok := service.PACURL()
+	if !ok || !strings.Contains(readServicePAC(t, url), "return proxy;") {
+		t.Fatalf("browsers go direct while the exit node cannot be asked: %q %v", url, ok)
+	}
+	if got := configurator.snapshot(); !reflect.DeepEqual(got, []string{"recover", "install:" + url}) {
+		t.Fatalf("system setting: %v", got)
+	}
+	stop(service)
+
+	// A server that never answers, and a kept rule that cannot be read.
+	rule := exitRulePath(file)
+	if err := errors.Join(os.Remove(rule), os.Mkdir(rule, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	service, _ = start(&hangingSource{}, down)
+	if url, ok := service.PACURL(); !ok || !strings.Contains(readServicePAC(t, url), "return proxy;") {
+		t.Fatalf("browsers go direct while the server hangs: %q %v", url, ok)
+	}
+	stop(service)
+	if err := os.Remove(rule); err != nil {
+		t.Fatal(err)
+	}
+
+	service, _ = start(&accessTestSource{}, &lanTestSource{})
+	stop(service)
+	service, _ = start(&accessTestSource{snapshot: ErrAccessTemporarilyUnavailable}, down)
+	if url, ok := service.PACURL(); ok {
+		t.Fatalf("an exit node that was turned off came back: %s", readServicePAC(t, url))
+	}
+	stop(service)
+}
+
+// hangingSource is a server that takes a request and never answers.
+type hangingSource struct{ accessTestSource }
+
+func (*hangingSource) Snapshot(ctx context.Context) ([]AccessRoute, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// While the server fails its polls back off to a minute; choosing an exit node must not wait for the next one.
+func TestAccessServicePublishesANewExitDuringTheBackoff(t *testing.T) {
+	source, lan := &accessTestSource{}, &lanTestSource{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source, LAN: lan}, Configurator: &accessConfiguratorStub{}, PollInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	source.mu.Lock()
+	source.snapshot = ErrAccessTemporarilyUnavailable
+	source.mu.Unlock()
+	time.Sleep(1400 * time.Millisecond) // the next poll is now a second away
+	lan.mu.Lock()
+	lan.routes = lanroute.Routes{Exit: "  return proxy; // exit\n"}
+	lan.mu.Unlock()
+	for deadline := time.Now().Add(800 * time.Millisecond); ; time.Sleep(5 * time.Millisecond) {
+		if url, ok := service.PACURL(); ok && strings.Contains(readServicePAC(t, url), "// exit") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the exit node waits for the server's next poll")
+		}
 	}
 }

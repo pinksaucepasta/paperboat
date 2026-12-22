@@ -293,6 +293,27 @@ class FakeCore implements Core {
   Object? deviceTypeError;
 
   @override
+  Future<void> wakeService(String serviceId) async =>
+      calls.add('service.wake $serviceId');
+
+  ExitNodes exits = const ExitNodes([]);
+
+  @override
+  Future<ExitNodes> exitNodes() async => exits;
+
+  @override
+  Future<VpnState> setExitNode(String machineId) async {
+    calls.add('exit.set $machineId');
+    final chosen = exits.machines.where((m) => m.id == machineId).firstOrNull;
+    return VpnState(
+      VpnPhase.on,
+      exit: chosen == null
+          ? null
+          : ExitNode(id: chosen.id, alias: chosen.alias, state: 'active'),
+    );
+  }
+
+  @override
   Future<void> setDeviceType(String machineId, String deviceType) async {
     calls.add('machine.setDeviceType $machineId $deviceType');
     final error = deviceTypeError;
@@ -526,9 +547,9 @@ class FakeCore implements Core {
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
 
   @override
-  Future<String> inboxSave(String id) async {
+  Future<SavedFile> inboxSave(String id) async {
     calls.add('inbox.save $id');
-    return 'saved-$id';
+    return (name: 'saved-$id', folder: 'Downloads/Paperboat');
   }
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
@@ -674,8 +695,14 @@ class FakeCore implements Core {
   Future<void> openSecuritySettings() async =>
       calls.add('settings.openSecurity');
 
+  /// Thrown by `browser.open` while set (a TV has no browser).
+  Object? browserError;
+
   @override
-  Future<void> openBrowser(String url) async => calls.add('browser.open $url');
+  Future<void> openBrowser(String url) async {
+    calls.add('browser.open $url');
+    if (browserError case final Object e) throw e;
+  }
 
   @override
   Future<List<LocalFile>> sharePending() async => const [];

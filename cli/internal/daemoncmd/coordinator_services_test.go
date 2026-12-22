@@ -1,0 +1,106 @@
+package daemoncmd
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
+)
+
+// A published LAN host service gets one listener per known port at one claimed address and its
+// <service>.<machine>.<domain> name; a connection is forwarded with DialService to (service, port); a
+// service with no ports yet listens nowhere; withdrawing the service closes its listeners.
+func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
+	names := &coordinatorNameClient{}
+	dialed := make(chan string, 4)
+	var moved map[string]string
+	coordinator, err := NewCoordinator(CoordinatorConfig{
+		AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
+		DialMachine:   func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not a machine") },
+		ServicesMoved: func(now map[string]string) { moved = now },
+		DialService: func(_ context.Context, service string, port uint16) (net.Conn, error) {
+			dialed <- service + ":" + strconv.Itoa(int(port))
+			return nil, errors.New("dial recorded")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinator.ctx = t.Context()
+	peer := &daemonrpc.PeerUpdate{PeerId: "m_home", Alias: "Home", AssignedIp: "127.100.1.22", Approved: true, Online: true, Services: []daemonrpc.ServiceUpdate{
+		{ID: "svc_nas", Name: "nas", Address: "127.100.130.7", Ports: "22,445"},
+		{ID: "svc_cam", Name: "cam", Address: "127.100.1.9", Ports: "554"},  // not a /17 address: the guard picks one (the fake echoes)
+		{ID: "svc_new", Name: "new", Address: "127.100.130.8", Ports: ""},   // no ports yet
+		{ID: "svc_bad", Name: "bad", Ports: "all"},                          // not a known port list
+		{ID: "svc_num", Name: "123", Address: "127.100.130.9", Ports: "22"}, // a port, not a name: left out alone
+		{ID: "svc_und", Name: "my_db", Address: "127.100.130.10", Ports: "22"},
+	}}
+	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
+		t.Fatal(err)
+	}
+	names.mu.Lock()
+	acquires := names.acquires
+	nas, cam := names.names["nas.home."+testBrowserDomain], names.names["cam.home."+testBrowserDomain]
+	_, empty := names.names["new.home."+testBrowserDomain]
+	address := names.addresses[445]
+	names.mu.Unlock()
+	// nas 22 and 445, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
+	if acquires != 3 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
+		t.Fatalf("acquires=%d names nas=%v cam=%v new=%v", acquires, nas, cam, empty)
+	}
+	if len(moved) != 1 || moved["svc_cam"] != "127.100.128.0" {
+		t.Fatalf("moved = %v, want only cam, at the address it is served on", moved)
+	}
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	select {
+	case got := <-dialed:
+		if got != "svc_nas:445" {
+			t.Fatalf("dialed %s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the service connection was not forwarded")
+	}
+	peer.Services = nil
+	if err := coordinator.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
+		t.Fatal(err)
+	}
+	coordinator.mu.Lock()
+	left := len(coordinator.routes)
+	coordinator.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d routes left after the services were withdrawn", left)
+	}
+	if _, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+		t.Fatal("a withdrawn service still listens")
+	}
+}
+
+// The server's canonical port list is the only form read; "all" and any other spelling are refused, and a wide range
+// listens on its lowest ports only.
+func TestParsePorts(t *testing.T) {
+	for value, want := range map[string][]int{"": nil, "22": {22}, "22,80,8000-8002": {22, 80, 8000, 8001, 8002}, "1-3,65535": {1, 2, 3, 65535}} {
+		set, err := parsePorts(value)
+		if err != nil || !slices.Equal(set.ports(100), want) {
+			t.Errorf("%q: %v %v", value, set.ports(100), err)
+		}
+	}
+	for _, value := range []string{"all", "0", "65536", "80,22", "22,22", "22,23", "22-22", "30-20", " 22", "022", "22,", ",22", "a", "22-", "1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65"} {
+		if _, err := parsePorts(value); err == nil {
+			t.Errorf("%q accepted", value)
+		}
+	}
+	wide, _ := parsePorts("1000-9000")
+	if got := wide.ports(maxServicePorts); len(got) != maxServicePorts || got[0] != 1000 {
+		t.Fatalf("wide range: %d ports from %d", len(got), got[0])
+	}
+}

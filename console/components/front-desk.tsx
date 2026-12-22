@@ -3,8 +3,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, type Machine } from "@/lib/api"
-import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/port-names"
+import { frontDeskQuery, saveFrontDesk, validPort, type FrontDesk as Desk } from "@/lib/services"
 import { Choice } from "@/components/choice"
+import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,8 +18,13 @@ const schemes = [
   { value: "https", label: "https" },
 ]
 
+/** What the setting is for, beside its label. */
+export const FrontDeskTip = () => (
+  <InfoTip label="About the front desk">Names that match no service open this port.</InfoTip>
+)
+
 /**
- * The Details' "Front desk" value: where a name that matches no port name goes on this machine (a reverse proxy such as
+ * The Details' "Front desk" value: where a name that matches no service goes on this machine (a reverse proxy such as
  * Traefik or Caddy). Those who manage the machine change it; others see it.
  */
 export function FrontDesk() {
@@ -26,15 +32,14 @@ export function FrontDesk() {
   const loading = useMachineLoading()
   const desk = useApiQuery({ ...frontDeskQuery(machine.id), enabled: !loading })
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 py-1">
+    <div className="flex min-w-0 flex-col py-1">
       {desk.isError ? (
         <span className="text-destructive">Couldn’t load the front desk.</span>
       ) : desk.data ? (
         <Editor key={`${desk.data.port}-${desk.data.scheme}`} machine={machine} current={desk.data} />
       ) : (
-        <Skeleton className="my-1 h-8 w-48" />
+        <Skeleton className="h-8 w-48" />
       )}
-      <span className="text-xs text-muted-foreground">Addresses that match no name go here.</span>
     </div>
   )
 }
@@ -60,7 +65,7 @@ function Editor({ machine, current }: { machine: Machine; current: Desk }) {
     )
   return (
     <form
-      className="flex items-center gap-2"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1"
       onSubmit={(event) => {
         event.preventDefault()
         if (dirty && validPort(port)) save.mutate()

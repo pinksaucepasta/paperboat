@@ -1,6 +1,6 @@
 ## pb inbox
 
-Manage the Paperboat Inbox
+See files sent to you and answer requests
 
 ### Synopsis
 
@@ -42,7 +42,7 @@ pb inbox [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb inbox approve](pb_inbox_approve.md)	 - Approve an exact team file request
 * [pb inbox decline](pb_inbox_decline.md)	 - Decline an exact team file request
 * [pb inbox path](pb_inbox_path.md)	 - Show this machine's Inbox directory

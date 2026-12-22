@@ -1,0 +1,48 @@
+.nh
+.TH "PB-EXIT-OFF" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-exit-off - Stop sending browser traffic through an exit node
+
+
+.SH SYNOPSIS
+\fBpb exit off [flags]\fP
+
+
+.SH DESCRIPTION
+Stop using the exit node on this computer: within a few seconds the local proxy stops
+sending anything to it, and web browsing goes back to your own network.
+Running it when no exit node is in use changes nothing and still succeeds.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for off
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb-exit(1)\fP

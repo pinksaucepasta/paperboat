@@ -19,7 +19,9 @@ type vaultScopeTarget struct {
 	kind    string
 	owner   string
 	machine string
-	label   string
+	label   string // who the value is for, in a sentence: "all your machines"
+	// machineName is the machine's name, when it is set for one.
+	machineName string
 }
 
 type vaultScopeMetadata struct {
@@ -35,7 +37,7 @@ type vaultScopeMetadata struct {
 func addVaultScopeCommands(root *cobra.Command) {
 	rotate := &cobra.Command{
 		Use:   "rotate",
-		Short: "Rotate personal ENV scope keys while preserving values",
+		Short: "Replace your encryption key; your variables stay",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
@@ -48,12 +50,12 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err := refreshENVLayers(command, manager, true); err != nil {
 				return err
 			}
-			return writeVaultMutationResult(command, map[string]any{"scope": "personal", "rotated": true}, "Rotated personal encrypted ENV scope keys.")
+			return writeVaultMutationResult(command, map[string]any{"scope": "personal", "rotated": true}, "Replaced your encryption key. Your variables and password stay.")
 		},
 	}
 	cancel := &cobra.Command{
 		Use:   "cancel",
-		Short: "Cancel an uncommitted personal ENV key rotation",
+		Short: "Cancel an unfinished key replacement",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
@@ -63,12 +65,12 @@ func addVaultScopeCommands(root *cobra.Command) {
 			confirmation, _ := command.Flags().GetString("confirm")
 			expected := "CANCEL ENV ROTATE " + manager.AccountID
 			if confirmation != expected {
-				return invocationError(errors.New("rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`"))
+				return localArgumentError("rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`")
 			}
 			if err := manager.AbortPersonalRotation(command.Context()); err != nil {
 				return safeEnvironmentVariableCommandError(command.Context(), err)
 			}
-			return writeVaultMutationResult(command, map[string]any{"scope": "personal", "rotation_canceled": true}, "Canceled the personal encrypted ENV key rotation.")
+			return writeVaultMutationResult(command, map[string]any{"scope": "personal", "rotation_canceled": true}, "Canceled the unfinished key replacement.")
 		},
 	}
 	cancel.Flags().String("confirm", "", "exact confirmation phrase: CANCEL ENV ROTATE <account_id>")
@@ -79,7 +81,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 
 	team := &cobra.Command{
 		Use:   "team",
-		Short: "Manage encrypted ENV team scopes",
+		Short: "Share a team's variables: give members the key, replace it, start over",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) != 0 {
 				return localArgumentError("unknown ENV team action; run `pb env team --help` to list supported actions")
@@ -90,7 +92,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 	}
 	create := &cobra.Command{
 		Use:   "create <team>",
-		Short: "Create an encrypted ENV team scope",
+		Short: "Turn on shared variables for a team (its owner, once)",
 		Args:  commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			return runVaultTeamCreate(command, args[0])
@@ -98,7 +100,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 	}
 	grant := &cobra.Command{
 		Use:   "grant <team> <account>",
-		Short: "Grant an account access to an encrypted ENV team scope",
+		Short: "Give a member the team's key, so they can use its variables",
 		Args:  commandArgs(cobra.ExactArgs(2)),
 		RunE: func(command *cobra.Command, args []string) error {
 			return runVaultTeamGrant(command, args[0], args[1])
@@ -106,7 +108,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 	}
 	teamRotate := &cobra.Command{
 		Use:   "rotate <team>",
-		Short: "Rotate an encrypted ENV team key while preserving its values",
+		Short: "Replace the team's key; its variables stay",
 		Args:  commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			return runVaultTeamRotate(command, args[0])
@@ -115,7 +117,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 	teamRotate.Flags().String("confirm", "", "exact confirmation phrase: ROTATE ENV TEAM <team>")
 	revoke := &cobra.Command{
 		Use:   "revoke <team>",
-		Short: "Rotate an ENV team scope and revoke selected members",
+		Short: "Replace the team's key and leave some members out",
 		Args:  commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			remove, _ := command.Flags().GetStringArray("remove")
@@ -129,13 +131,13 @@ func addVaultScopeCommands(root *cobra.Command) {
 	revoke.Flags().String("confirm", "", "exact confirmation phrase for this destructive rotation")
 	reset := &cobra.Command{
 		Use:   "reset <team>",
-		Short: "Discard all values and replace an encrypted ENV team key",
+		Short: "Delete every team variable and start again with a new key",
 		Args:  commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			teamID := args[0]
 			confirmation, _ := command.Flags().GetString("confirm")
 			if !vaultCommandIdentifier(teamID) || confirmation != "RESET ENV TEAM "+teamID {
-				return invocationError(errors.New("team reset requires --confirm `RESET ENV TEAM <team>`"))
+				return localArgumentError("team reset requires --confirm `RESET ENV TEAM <team>`")
 			}
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 			if err != nil {
@@ -147,7 +149,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err := refreshENVLayers(command, manager, true); err != nil {
 				return err
 			}
-			return writeVaultMutationResult(command, map[string]any{"team": teamID, "reset": true}, fmt.Sprintf("Reset encrypted ENV team %s; previous values were discarded.", teamID))
+			return writeVaultMutationResult(command, map[string]any{"team": teamID, "reset": true}, fmt.Sprintf("Deleted every variable of team %s and made a new key.", teamID))
 		},
 	}
 	reset.Flags().String("confirm", "", "exact confirmation phrase: RESET ENV TEAM <team>")
@@ -157,10 +159,10 @@ func addVaultScopeCommands(root *cobra.Command) {
 	team.AddCommand(create, grant, teamRotate, revoke, reset)
 	root.AddCommand(team)
 
-	grants := &cobra.Command{Use: "grants", Short: "Reconcile encrypted ENV team grants", Args: commandArgs(cobra.NoArgs)}
+	grants := &cobra.Command{Use: "grants", Short: "Accept team keys other members gave you", Args: commandArgs(cobra.NoArgs)}
 	syncGrants := &cobra.Command{
 		Use:   "sync",
-		Short: "Accept pending team grants into this account's encrypted vault",
+		Short: "Accept team keys now (pb env unlock does it too)",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			manager, err := envDependenciesOf(command.Context()).passwordVault(command)
@@ -173,15 +175,15 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err := refreshENVLayers(command, manager, true); err != nil {
 				return err
 			}
-			return writeVaultMutationResult(command, map[string]any{"grants_synchronized": true}, "ENV team grants synchronized into encrypted vault custody.")
+			return writeVaultMutationResult(command, map[string]any{"grants_synchronized": true}, "Team keys accepted.")
 		},
 	}
 	syncGrants.Flags().Bool("json", false, "print JSON")
 	grants.AddCommand(syncGrants)
 	root.AddCommand(grants)
 
-	host := &cobra.Command{Use: "host", Short: "Inspect automatic workspace ENV delivery", Args: commandArgs(cobra.NoArgs)}
-	show := &cobra.Command{Use: "show", Short: "Show published ENV delivery and observed application on a host", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	host := &cobra.Command{Use: "host", Short: "Check whether a machine has received its variables", Args: commandArgs(cobra.NoArgs)}
+	show := &cobra.Command{Use: "show", Short: "Show whether a machine has received its variables", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		requested, _ := command.Flags().GetString("machine")
 		return runVaultHostShow(command, requested)
 	}}
@@ -195,40 +197,51 @@ func setEnvironmentVariableForScope(command *cobra.Command, team, requestedMachi
 	if err := environmentVariableNameError(name); err != nil {
 		return err
 	}
-	if err := validateVaultScopeFlags(team, requestedMachine); err != nil {
+	target, err := setEnvironmentVariables(command, team, requestedMachine, func() (map[string][]byte, error) {
+		value, err := readEnvironmentVariableValueFile(command, valueStdin, valueFile)
+		return map[string][]byte{name: value}, err
+	})
+	if err != nil || jsonOutputRequested(command) {
 		return err
+	}
+	_, err = fmt.Fprintf(command.OutOrStdout(), "Set %s for %s.\n", name, target.label)
+	return err
+}
+
+// setEnvironmentVariables sets the names read returns in one place, all or none, and says which place. The values are
+// read (or asked for) once the place is known to exist, and cleared afterwards.
+func setEnvironmentVariables(command *cobra.Command, team, requestedMachine string, read func() (map[string][]byte, error)) (vaultScopeTarget, error) {
+	if err := validateVaultScopeFlags(team, requestedMachine); err != nil {
+		return vaultScopeTarget{}, err
 	}
 	client, err := envDependenciesOf(command.Context()).backendForCommand(command)
 	if err != nil {
-		return err
+		return vaultScopeTarget{}, err
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
-		return err
+		return vaultScopeTarget{}, err
 	}
 	target, err := vaultScopeTargetForCommand(command, client, manager.AccountID, team, requestedMachine)
 	if err != nil {
-		return err
+		return target, err
 	}
-	value, err := readEnvironmentVariableValueFile(command, valueStdin, valueFile)
+	values, err := read()
 	if err != nil {
-		return err
+		return target, err
 	}
-	defer clear(value)
+	defer func() {
+		for _, value := range values {
+			clear(value)
+		}
+	}()
 	if manager.WindowsNames, err = scopeReachesWindows(command.Context(), client, target); err != nil {
-		return err
+		return target, err
 	}
-	if err := manager.SetScopeVariable(command.Context(), target.kind, target.owner, target.machine, name, value); err != nil {
-		return safeEnvironmentVariableCommandError(command.Context(), err)
+	if err := manager.SetScopeVariables(command.Context(), target.kind, target.owner, target.machine, values); err != nil {
+		return target, safeEnvironmentVariableCommandError(command.Context(), err)
 	}
-	if err := refreshENVRecordScope(command, manager, target.kind, target.owner, target.machine); err != nil {
-		return err
-	}
-	if jsonOutputRequested(command) {
-		return nil
-	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), "Set %s in %s (encrypted vault scope).\n", name, target.label)
-	return err
+	return target, refreshENVRecordScope(command, manager, target.kind, target.owner, target.machine)
 }
 
 func unsetEnvironmentVariableForScope(command *cobra.Command, team, requestedMachine, name string) error {
@@ -250,7 +263,7 @@ func unsetEnvironmentVariableForScope(command *cobra.Command, team, requestedMac
 	if err != nil {
 		return err
 	}
-	if err := confirmMutation(command, "env-unset:"+target.kind+":"+target.owner+":"+target.machine+":"+name, fmt.Sprintf("Remove ENV name %s from %s? New processes will no longer receive it; other names remain.", name, target.label)); err != nil {
+	if err := confirmMutation(command, "env-unset:"+target.kind+":"+target.owner+":"+target.machine+":"+name, fmt.Sprintf("Remove %s set for %s? New commands and terminals stop getting this value.", name, target.label)); err != nil {
 		return err
 	}
 	if err := manager.RemoveScopeVariable(command.Context(), target.kind, target.owner, target.machine, name); err != nil {
@@ -262,7 +275,7 @@ func unsetEnvironmentVariableForScope(command *cobra.Command, team, requestedMac
 	if jsonOutputRequested(command) {
 		return nil
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), "Unset %s from %s (encrypted vault scope).\n", name, target.label)
+	_, err = fmt.Fprintf(command.OutOrStdout(), "Unset %s for %s.\n", name, target.label)
 	return err
 }
 
@@ -278,10 +291,10 @@ func vaultScopeTargetForCommand(command *cobra.Command, client *api.Client, acco
 	}
 	if team != "" {
 		if !vaultCommandIdentifier(team) {
-			return vaultScopeTarget{}, invocationError(errors.New("team must be a valid account identifier"))
+			return vaultScopeTarget{}, localArgumentError("team must be a valid account identifier")
 		}
 		if workspace != team {
-			return vaultScopeTarget{}, fmt.Errorf("ENV team %q is outside the active workspace; run `pb switch %s` or use `--workspace %s`", team, team, team)
+			return vaultScopeTarget{}, fmt.Errorf("team %q is not the active workspace; run `pb switch %s` or use `--workspace %s`", team, team, team)
 		}
 		return vaultScopeTarget{kind: "team", owner: team, label: "team " + team}, nil
 	}
@@ -294,24 +307,17 @@ func vaultScopeTargetForCommand(command *cobra.Command, client *api.Client, acco
 		if err != nil {
 			return vaultScopeTarget{}, err
 		}
-		return vaultScopeTarget{kind: "personal", owner: accountID, machine: target.machineID, label: workspace + " device " + environmentVariableScopeLabel(target)}, nil
-	}
-	target, err := environmentVariableTargetForCommand(command, client, requestedMachine)
-	if err != nil {
-		return vaultScopeTarget{}, err
-	}
-	if workspace != "personal" {
-		label := "team " + workspace
-		if target.machineID != "" {
-			label += " machine " + environmentVariableScopeLabel(target)
+		machineLabel := firstNonEmpty(target.machineName, target.machineID) + " only"
+		if workspace != "personal" {
+			machineLabel += ", in team " + workspace
 		}
-		return vaultScopeTarget{kind: "personal", owner: accountID, machine: target.machineID, label: "member global in " + workspace}, nil
+		return vaultScopeTarget{kind: "personal", owner: accountID, machine: target.machineID, label: machineLabel, machineName: target.machineName}, nil
 	}
-	label := "personal"
-	if target.machineID != "" {
-		label = "personal machine " + environmentVariableScopeLabel(target)
+	label := "all your machines"
+	if workspace != "personal" {
+		label += " in team " + workspace
 	}
-	return vaultScopeTarget{kind: "personal", owner: accountID, machine: target.machineID, label: label}, nil
+	return vaultScopeTarget{kind: "personal", owner: accountID, label: label}, nil
 }
 
 // scopeReachesWindows reports whether the scope is delivered to a Windows
@@ -346,7 +352,7 @@ func scopeReachesWindows(ctx context.Context, client *api.Client, target vaultSc
 
 func validateVaultScopeFlags(team, requestedMachine string) error {
 	if strings.TrimSpace(team) != "" && strings.TrimSpace(requestedMachine) != "" {
-		return invocationError(errors.New("--team cannot be combined with --machine"))
+		return localArgumentError("--team cannot be combined with --machine")
 	}
 	return nil
 }
@@ -364,32 +370,6 @@ func vaultCommandIdentifier(value string) bool {
 		}
 	}
 	return true
-}
-
-func listEnvironmentVariablesForScope(command *cobra.Command, team, requestedMachine string, jsonOutput bool) error {
-	if err := validateVaultScopeFlags(team, requestedMachine); err != nil {
-		return err
-	}
-	client, err := envDependenciesOf(command.Context()).backendForCommand(command)
-	if err != nil {
-		return err
-	}
-	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
-	if err != nil {
-		return err
-	}
-	target, err := vaultScopeTargetForCommand(command, client, manager.AccountID, team, requestedMachine)
-	if err != nil {
-		return err
-	}
-	metadata, err := readVaultScopeMetadata(command.Context(), manager, target)
-	if err != nil {
-		return withNamesHint(safeEnvironmentVariableCommandError(command.Context(), err))
-	}
-	if jsonOutput {
-		return writeVaultScopeMetadataJSON(command.OutOrStdout(), metadata)
-	}
-	return writeVaultScopeMetadataTable(command.OutOrStdout(), metadata, target.label)
 }
 
 func readVaultScopeMetadata(ctx context.Context, manager environmentmanager.PasswordVault, target vaultScopeTarget) (vaultScopeMetadata, error) {
@@ -423,22 +403,9 @@ func readVaultScopeMetadata(ctx context.Context, manager environmentmanager.Pass
 	return metadata, nil
 }
 
-func writeVaultScopeMetadataTable(output io.Writer, metadata vaultScopeMetadata, label string) error {
-	if _, err := fmt.Fprintf(output, "SCOPE\t%s\tKEY_EPOCH\t%d\tREVISION\t%d\n", label, metadata.KeyEpoch, metadata.Revision); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(output, "NAME\tCONFIGURED"); err != nil {
-		return err
-	}
-	for _, name := range metadata.Names {
-		if _, err := fmt.Fprintf(output, "%s\tyes\n", name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeVaultScopeMetadataJSON(output io.Writer, metadata vaultScopeMetadata) error {
+// writeVaultScopeMetadataJSON is `pb env list --json`: names, key_epoch and revision are the selected place's own;
+// variables is the list the text form shows.
+func writeVaultScopeMetadataJSON(output io.Writer, metadata vaultScopeMetadata, variables []environmentVariableEntry) error {
 	return json.NewEncoder(output).Encode(map[string]any{
 		"schema_version": "1.0",
 		"ok":             true,
@@ -450,7 +417,9 @@ func writeVaultScopeMetadataJSON(output io.Writer, metadata vaultScopeMetadata) 
 			Revision   uint64   `json:"revision"`
 			DocumentID string   `json:"document_id,omitempty"`
 			Names      []string `json:"names"`
-		}{metadata.OwnerKind, metadata.OwnerID, metadata.MachineID, metadata.KeyEpoch, metadata.Revision, metadata.DocumentID, metadata.Names},
+
+			Variables []environmentVariableEntry `json:"variables"`
+		}{metadata.OwnerKind, metadata.OwnerID, metadata.MachineID, metadata.KeyEpoch, metadata.Revision, metadata.DocumentID, metadata.Names, variables},
 	})
 }
 
@@ -464,7 +433,7 @@ func writeVaultMutationResult(command *cobra.Command, data any, message string) 
 
 func vaultTeamInitializationMembership(team api.Team, account string) (uint64, error) {
 	if team.Deleted || team.OwnerAccount != account {
-		return 0, errors.New("shared Team ENV is not initialized; the accepted Team owner must initialize it with pb env team create " + team.TeamID + "; private member and device scopes remain available")
+		return 0, errors.New("team variables are not turned on; the team's owner does it once with pb env team create " + team.TeamID + ". You can still set variables for your own machines")
 	}
 	for _, member := range team.Members {
 		if member.AccountID == account && member.Active && member.Role == "owner" && member.MembershipGeneration > 0 {
@@ -476,7 +445,7 @@ func vaultTeamInitializationMembership(team api.Team, account string) (uint64, e
 
 func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -506,12 +475,12 @@ func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 	if err := manager.CreateTeamAt(command.Context(), teamID, expectedGeneration, membershipGeneration); err != nil {
 		return safeEnvironmentVariableCommandError(command.Context(), err)
 	}
-	return writeVaultMutationResult(command, map[string]any{"team": teamID, "created": true}, "Created encrypted ENV team "+teamID+".")
+	return writeVaultMutationResult(command, map[string]any{"team": teamID, "created": true}, "Team variables are on for "+teamID+". Give members the key with pb env team grant "+teamID+" <account>.")
 }
 
 func runVaultTeamGrant(command *cobra.Command, teamID, accountID string) error {
 	if !vaultCommandIdentifier(teamID) || !vaultCommandIdentifier(accountID) {
-		return invocationError(errors.New("team and account must be valid account identifiers"))
+		return localArgumentError("team and account must be valid account identifiers")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -520,16 +489,16 @@ func runVaultTeamGrant(command *cobra.Command, teamID, accountID string) error {
 	if err := manager.GrantTeam(command.Context(), teamID, accountID); err != nil {
 		return safeEnvironmentVariableCommandError(command.Context(), err)
 	}
-	return writeVaultMutationResult(command, map[string]any{"team": teamID, "account": accountID, "granted": true}, fmt.Sprintf("Granted account %s access to encrypted ENV team %s.", accountID, teamID))
+	return writeVaultMutationResult(command, map[string]any{"team": teamID, "account": accountID, "granted": true}, fmt.Sprintf("Gave %s the key to team %s's variables.", accountID, teamID))
 }
 
 func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	confirmation, _ := command.Flags().GetString("confirm")
 	if confirmation != "ROTATE ENV TEAM "+teamID {
-		return invocationError(errors.New("team rotation requires --confirm `ROTATE ENV TEAM <team>`"))
+		return localArgumentError("team rotation requires --confirm `ROTATE ENV TEAM <team>`")
 	}
 	manager, err := envDependenciesOf(command.Context()).passwordVault(command)
 	if err != nil {
@@ -541,29 +510,29 @@ func runVaultTeamRotate(command *cobra.Command, teamID string) error {
 	if err := refreshENVLayers(command, manager, true); err != nil {
 		return err
 	}
-	return writeVaultMutationResult(command, map[string]any{"team": teamID, "rotated": true, "values_preserved": true}, fmt.Sprintf("Rotated encrypted ENV team %s while preserving values.", teamID))
+	return writeVaultMutationResult(command, map[string]any{"team": teamID, "rotated": true, "values_preserved": true}, fmt.Sprintf("Replaced team %s's key. Its variables stay.", teamID))
 }
 
 func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, totalLoss bool, confirmation string) error {
 	if !vaultCommandIdentifier(teamID) {
-		return invocationError(errors.New("team must be a valid account identifier"))
+		return localArgumentError("team must be a valid account identifier")
 	}
 	if totalLoss {
 		if len(remove) != 0 || confirmation != "RESET ENV TEAM "+teamID {
-			return invocationError(errors.New("--total-loss requires --confirm `RESET ENV TEAM <team>` and no --remove flags"))
+			return localArgumentError("--total-loss requires --confirm `RESET ENV TEAM <team>` and no --remove flags")
 		}
 	} else {
 		if confirmation != "ROTATE ENV TEAM "+teamID {
-			return invocationError(errors.New("team revoke requires --confirm `ROTATE ENV TEAM <team>`"))
+			return localArgumentError("team revoke requires --confirm `ROTATE ENV TEAM <team>`")
 		}
 	}
 	seen := make(map[string]struct{}, len(remove))
 	for _, accountID := range remove {
 		if !vaultCommandIdentifier(accountID) {
-			return invocationError(errors.New("removed accounts must be valid account identifiers"))
+			return localArgumentError("removed accounts must be valid account identifiers")
 		}
 		if _, ok := seen[accountID]; ok {
-			return invocationError(errors.New("an account may be removed only once"))
+			return localArgumentError("an account may be removed only once")
 		}
 		seen[accountID] = struct{}{}
 	}
@@ -577,5 +546,5 @@ func runVaultTeamRevoke(command *cobra.Command, teamID string, remove []string, 
 	if err := refreshENVLayers(command, manager, true); err != nil {
 		return err
 	}
-	return writeVaultMutationResult(command, map[string]any{"team": teamID, "rotated": true, "removed_accounts": remove, "values_discarded": totalLoss}, fmt.Sprintf("Rotated encrypted ENV team %s.", teamID))
+	return writeVaultMutationResult(command, map[string]any{"team": teamID, "rotated": true, "removed_accounts": remove, "values_discarded": totalLoss}, fmt.Sprintf("Replaced team %s's key.", teamID))
 }

@@ -24,7 +24,7 @@ pb team machine approve <team> <machine-id> [flags]
 ### Options
 
 ```
-      --generation uint   expected current team generation (default: the current one)
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for approve
       --json              print canonical JSON
 ```

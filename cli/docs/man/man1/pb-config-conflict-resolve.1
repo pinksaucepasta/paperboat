@@ -6,7 +6,7 @@ pb-config-conflict-resolve - Choose the machine or repository version
 
 
 .SH SYNOPSIS
-\fBpb config conflict resolve <environment> <path> [flags]\fP
+\fBpb config conflict resolve <machine> <path> [flags]\fP
 
 
 .SH DESCRIPTION
@@ -50,6 +50,13 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb config conflict resolve homelab .zshrc --keep machine
+  pb config conflict resolve homelab .zshrc --keep repository
+.EE
 
 
 .SH SEE ALSO

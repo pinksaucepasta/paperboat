@@ -128,11 +128,11 @@ func (m textModel) render() string {
 	title := styles.title.Render(promptLine(m.options.Title, width))
 	lines := []string{title}
 	if !selector.Compact(m.options.Context) {
-		lines = append(lines, styles.help.Render(promptLine(m.options.Description, width)))
+		lines = append(lines, promptText(styles.help, m.options.Description, width)...)
 	}
 	lines = append(lines, "", promptInputView(input.View(), width))
 	if m.err != nil {
-		lines = append(lines, "", styles.err.Render(promptLine("  "+m.err.Error(), width)))
+		lines = append(append(lines, ""), promptText(styles.err, m.err.Error(), width)...)
 	}
 	lines = append(lines, "", styles.help.Render(promptLine(promptFooter(m.options.Context, width, "continue", "cancel"), width)))
 	return strings.Join(lines, "\n")

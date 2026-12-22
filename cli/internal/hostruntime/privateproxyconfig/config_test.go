@@ -29,6 +29,7 @@ func (f *fakeAdapter) Snapshot(context.Context) (json.RawMessage, error) {
 	defer f.mu.Unlock()
 	return json.Marshal(f.state)
 }
+func (f *fakeAdapter) Other(json.RawMessage) (bool, error) { return false, nil }
 func (f *fakeAdapter) Install(_ context.Context, _ json.RawMessage, pac string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

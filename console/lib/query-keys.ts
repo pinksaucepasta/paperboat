@@ -17,9 +17,9 @@ export const queryKeys = {
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],
   inboxRequests: (workspace: string) => ["team-inbox", workspace],
-  /** A workspace's API tokens, all or one `state`; without `state` it is the prefix of every state (to invalidate). */
-  apiTokens: (workspace: string, state?: "active" | "ended") =>
-    state ? (["api-tokens", workspace, state] as const) : (["api-tokens", workspace] as const),
+  /** A workspace's API tokens of one `state`, searched by `q`; without `state` it is the prefix of every list (to invalidate). */
+  apiTokens: (workspace: string, state?: "active" | "ended", q = "") =>
+    state ? (["api-tokens", workspace, state, q] as const) : (["api-tokens", workspace] as const),
   /** A workspace's recipes (the list), or one recipe by name; `["recipes", workspace]` is the prefix of both. */
   recipes: (workspace: string, name?: string) =>
     name ? (["recipes", workspace, name] as const) : (["recipes", workspace] as const),
@@ -32,6 +32,16 @@ export const queryKeys = {
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
+  /** A signed-in phone, by its app id. */
+  app: (id: string) => ["machines", "app", id] as const,
+  /** One page of a workspace's services (or of one machine's); `["services"]` is the prefix of every list and host. */
+  services: (workspace: string, machineId: string | undefined, q: string, page: number) =>
+    ["services", workspace, "list", machineId ?? "all", q, page] as const,
+  /** What a machine's last scan found on its network. */
+  discovered: (machineId: string) => ["discovered", machineId] as const,
+  workspaceDomains: (workspace: string) => ["workspace-domains", workspace] as const,
+  /** Your own regions; `scope` is "account:" or "team:<id>" (lib/network.ts scopeOf). */
+  regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
   /** One page of Terminals (yours across workspaces): open or closed, search, page, machine. */

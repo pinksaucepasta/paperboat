@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"slices"
 	"sort"
 	"strings"
 )
@@ -16,8 +15,8 @@ type Row struct {
 	Deny        bool        `json:"deny"`
 	SubjectKind string      `json:"subject_kind"` // all, role, account or group
 	SubjectID   string      `json:"subject_id"`   // "", owner/admin/member, account ID, group name
-	TargetKind  string      `json:"target_kind"`  // all_machines, machine, tag, preview, tunnel or env
-	TargetID    string      `json:"target_id"`    // "", machine ID, tag name, resource ID, team ID
+	TargetKind  string      `json:"target_kind"`  // all_machines, machine, tag, preview, tunnel, service, machine_services, all_services or env
+	TargetID    string      `json:"target_id"`    // "", machine ID, tag name, resource ID, service ID, team ID
 	Action      string      `json:"action"`
 	Ports       []PortRange `json:"ports"` // private_access only; other actions every port
 }
@@ -45,11 +44,13 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 			actions = append(actions, a)
 		}
 	}
-	ports := slices.Clone(DefaultPrivatePorts)
+	family := ""
+	if len(r.Dst) > 0 && strings.HasPrefix(r.Dst[0], "service:") {
+		family = "service" // one rule names one family (compileRule)
+	}
+	ports := defaultPorts(family, deny)
 	if r.Ports != nil {
 		ports = mergePorts(r.Ports)
-	} else if deny {
-		ports = allPorts
 	}
 	var out []Row
 	for _, s := range r.Src {
@@ -89,6 +90,11 @@ func symbolicTarget(x *index, d string) (string, string) {
 		return "all_machines", ""
 	case strings.HasPrefix(d, "tag:"):
 		return "tag", d
+	case d == "service:*":
+		return "all_services", ""
+	case strings.HasPrefix(d, "service:") && strings.HasSuffix(d, "/*"):
+		m, _ := x.machine(strings.TrimSuffix(strings.TrimPrefix(d, "service:"), "/*"))
+		return "machine_services", m.ID
 	}
 	t, _ := x.target(d)
 	return t.Kind, t.ID

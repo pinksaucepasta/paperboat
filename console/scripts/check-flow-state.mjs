@@ -173,36 +173,29 @@ await visitTwo(["Machines"])
 await side("Machines")
 pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0, `${await dlgCount()} visible`)
 
-// 2) Create API token wizard.
+// 2) Create API token form.
+const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
-    "api-token-wizard", "/settings/api-tokens/new", "API tokens", way,
+    "api-token-form", "/settings/api-tokens/new", "API tokens", way,
     async () => {
-      const b = page.getByRole("button", { name: "Full access", exact: false }).filter({ visible: true })
-      if ((await b.count()) === 0) return false
-      await b.first().click()
-      await sleep(1000)
+      if ((await access(/^Custom/).count()) === 0) return false
+      await access(/^Custom/).first().check()
       return true
     },
     async () => {
       await page.locator("#token-name").filter({ visible: true }).fill("flowtoken")
+      await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).first().click()
       await sleep(500)
-      const c = page.getByRole("button", { name: "Continue to summary", exact: true }).filter({ visible: true })
-      if ((await c.count()) === 0 || (await c.first().isDisabled())) return false
-      await c.first().click()
-      await sleep(1000)
-      return (await page.getByRole("heading", { name: "Summary", exact: true }).filter({ visible: true }).count()) > 0
+      return (await page.getByRole("checkbox", { name: "Terminal", exact: true, checked: true }).filter({ visible: true }).count()) > 0
     },
     async () => {
-      const start = page.getByRole("button", { name: "Full access", exact: false }).filter({ visible: true })
-      const summary = page.getByRole("heading", { name: "Summary", exact: true }).filter({ visible: true })
-      if ((await start.count()) === 0) return { ok: false, detail: "wizard not back at step 1" }
-      if ((await summary.count()) > 0) return { ok: false, detail: "stale Summary step visible" }
+      if ((await access(/^Custom/).count()) === 0) return { ok: false, detail: "the form is not shown" }
+      if (await access(/^Custom/).first().isChecked()) return { ok: false, detail: "the Custom choice survived" }
+      if ((await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).count()) > 0) return { ok: false, detail: "stale permissions visible" }
       return { ok: true }
     },
     async () => {
-      await page.getByRole("button", { name: "Full access", exact: false }).filter({ visible: true }).first().click()
-      await sleep(1000)
       const v = await page.locator("#token-name").filter({ visible: true }).inputValue().catch(() => "MISSING")
       return v === "" ? { ok: true } : { ok: false, detail: `name draft survived: "${v}"` }
     },
@@ -329,15 +322,15 @@ for (const way of ["back", "forward"]) {
   }
 }
 
-// 10) Add domain dialog on /network/addresses (Network's Addresses tab; the sidebar lands on Regions, so the way home picks the tab).
+// 10) Add domain dialog on /network/domains (Network's Domains tab; the sidebar lands on Services, so the way home picks the tab).
 for (const way of ["back", "forward", "esc", "close"])
-  await dialogRound("add-domain", "/network/addresses", "Network", way, "Add domain", "Add a domain", async () => {
+  await dialogRound("add-domain", "/network/domains", "Network", way, "Add domain", "Add a domain", async () => {
     const box = dlg("Add a domain").locator("input").filter({ visible: true })
     if ((await box.count()) > 0) await box.first().fill("flow.example.test")
     await sleep(500)
   }, null, null, async () => {
     await side("Network")
-    await page.getByRole("link", { name: "Addresses", exact: true }).filter({ visible: true }).first().click({ timeout: 12000 })
+    await page.getByRole("link", { name: "Domains", exact: true }).filter({ visible: true }).first().click({ timeout: 12000 })
     await sleep(1500)
   })
 

@@ -1,10 +1,10 @@
 ## pb config
 
-Inspect the local CLI config
+Change settings, shortcuts and config sync
 
 ### Synopsis
 
-Inspect the local CLI config
+Change settings, shortcuts and config sync
 
 Show local configuration and synchronization commands. Use show for effective values, path for the active file, and status for repository synchronization. Interactive terminals open local config controls.
 
@@ -32,7 +32,7 @@ pb config [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb config approve](pb_config_approve.md)	 - Approve the currently reviewed pull revision
 * [pb config conflict](pb_config_conflict.md)	 - Inspect and resolve configuration conflicts
 * [pb config customize](pb_config_customize.md)	 - Customize local shortcuts, command defaults, and TUI appearance

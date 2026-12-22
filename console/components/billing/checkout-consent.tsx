@@ -11,7 +11,16 @@ import { clientConfigQuery, useApiQuery } from "@/lib/api"
  * The server owns the wording and its version (client configuration `purchase_consent`); `terms` is the version
  * the buyer ticked, sent with the purchase, or null while unticked.
  */
-export function CheckoutConsent({ terms, onChange }: { terms: string | null; onChange: (terms: string | null) => void }) {
+export function CheckoutConsent({
+  terms,
+  onChange,
+  asked = false,
+}: {
+  terms: string | null
+  onChange: (terms: string | null) => void
+  /** Buy was pressed without the tick: point at it. */
+  asked?: boolean
+}) {
   const config = useApiQuery(clientConfigQuery)
   const consent = config.data?.purchase_consent
   // A version ticked before the wording changed is no longer what the buyer read.
@@ -24,9 +33,17 @@ export function CheckoutConsent({ terms, onChange }: { terms: string | null; onC
         className="mt-0.5"
         disabled={!consent}
         checked={terms !== null}
+        aria-invalid={asked && terms === null}
         onCheckedChange={(on) => onChange(on && consent ? consent.version : null)}
       />
-      <span>{consent?.text ?? (config.isError ? "The terms could not be loaded. Reload the page to buy." : "Loading the terms…")}</span>
+      <span>
+        {asked && terms === null && consent && (
+          <span role="alert" className="block text-destructive">
+            Tick this to continue.
+          </span>
+        )}
+        {consent?.text ?? (config.isError ? "The terms could not be loaded. Reload the page to buy." : "Loading the terms…")}
+      </span>
     </label>
   )
 }

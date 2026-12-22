@@ -52,7 +52,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	domain, err := managedSSHDomain(command.Context(), client)
+	names, err := managedSSHNames(command.Context(), client)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := managedssh.ValidateInstalledOpenSSHConfig(home, uint32(os.Geteuid()), agentSocket, domain); err != nil {
+	if err := managedssh.ValidateInstalledOpenSSHConfig(home, uint32(os.Geteuid()), agentSocket, names); err != nil {
 		if unsafePath := (*managedssh.UnsafeSSHPathError)(nil); errors.As(err, &unsafePath) {
 			return err // its own message names the folder and the fix
 		}
@@ -79,7 +79,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 		return err
 	}
 	defer done()
-	host, err := managedssh.AliasHost(machine.Alias, domain)
+	host, err := managedssh.AliasHost(machine.Alias, names.Canonical())
 	if err != nil {
 		return err
 	}

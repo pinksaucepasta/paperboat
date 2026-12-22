@@ -27,18 +27,25 @@ export function IpRules({ kind, id }: { kind: "tunnel" | "preview"; id: string }
   if (!query.data)
     return (
       <Section title="IP rules">
-        <div className="flex flex-col gap-4 pt-3">
-          {["Allow", "Deny"].map((label) => (
-            <Field key={label} className="gap-1.5">
-              <FieldLabel>{label}</FieldLabel>
-              <Skeleton className="h-8 w-full" />
-            </Field>
-          ))}
+        <div className="flex h-12 items-center border-b border-divider">
+          <Skeleton className="h-4 w-48" />
         </div>
       </Section>
     )
   // A saved list remounts the form, so its draft starts from what the server holds.
   return <RulesForm key={JSON.stringify(query.data)} kind={kind} id={id} saved={query.data} />
+}
+
+/** The rules in one line, for the closed section. */
+export function rulesSummary({ allow, deny }: Rules): string {
+  const list = (entries: string[]) =>
+    entries.length > 3 ? `${entries.slice(0, 2).join(", ")} and ${entries.length - 2} more` : entries.join(", ")
+  return [
+    allow?.length ? `Only ${list(allow)}` : "Any address",
+    deny?.length ? `${allow?.length ? "never" : "except"} ${list(deny)}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ")
 }
 
 function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string; saved: Rules }) {
@@ -47,6 +54,7 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
     allow: saved.allow ?? [],
     deny: saved.deny ?? [],
   })
+  const [editing, setEditing] = useShellState("tunnels/ip-rules.tsx:editing", false)
   const dirty = JSON.stringify(draft) !== JSON.stringify({ allow: saved.allow ?? [], deny: saved.deny ?? [] })
   const save = useMutation({
     mutationFn: () => saveIpRules(kind, id, draft),
@@ -55,6 +63,19 @@ function RulesForm({ kind, id, saved }: { kind: "tunnel" | "preview"; id: string
       toast.success("IP rules saved")
     },
   })
+  if (!editing)
+    return (
+      <Section
+        title="IP rules"
+        action={
+          <Button size="lg" variant="secondary" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        }
+      >
+        <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground">{rulesSummary(saved)}</p>
+      </Section>
+    )
   return (
     <Section
       title="IP rules"

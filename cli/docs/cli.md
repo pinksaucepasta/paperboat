@@ -48,13 +48,15 @@ free disk space, then retry `pb update`. Partial page writes are repaired on ret
 
 ## Interactive use
 
-Run `pb` in a terminal for the home screen. Type to filter, move with arrow keys,
-select with Enter, and return with Escape. Every command in this reference also runs
-directly from the shell. Nested actions retain explicit
+Run `pb` in a terminal for home: running sessions and machines first, then everything else.
+Type to filter, move with arrow keys, select with Enter, list a row's actions with Tab, share
+a port with Ctrl+S, send files with Ctrl+T, see every key with `?`, and return with Escape.
+Every command in this reference also runs directly from the shell. Nested actions retain explicit
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
-`pb preview` without a target opens guided setup. `pb preview 3000` starts a
+`pb preview` without a target opens the Share a port screen: the ports in use here and your
+links, new links private unless you change it. `pb preview 3000` starts a
 foreground preview console in a terminal. Its default keys are `o` to open the
 URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
 to stop. Background handoff requires a matching updated daemon and preserves the
@@ -81,9 +83,16 @@ reporting success. These commands apply to the installed user's active config;
 check its path with `pb config path`. Applying an alternate `--config` file is
 rejected because the installed helper reads the active config. Use `pb config local-access show` to inspect the effective domain.
 
-Readable names for ports are set with `pb port name set <name> <port> --machine <m>`
-(or `--all-machines`, or `--top-level --machine <m>` for `<name>.<domain>`). They are
-stored on the server and work on every computer of everyone allowed the port.
+Readable names for ports are Services: `pb service publish <machine> <port> --name <name>`
+(add `--scope all-machines`, or `--scope top-level` for `<name>.<domain>`). They are stored
+on the server and work on every computer of everyone allowed the port; a new service is
+reachable only by its publisher until a policy rule allows others.
+
+The same command publishes a host on a machine's local network (`pb service publish <machine>
+<ip|host>`; it finds the common ports of the host, and `pb service ports add|remove <service> <port>...` changes them) or a whole network (`<cidr>`). `pb discover <machine>` lists what the
+machine sees and prints a ready publish command for each device; `pb wake <service>` sends a
+Wake-on-LAN packet; `pb service ls`, `rename` and `unpublish` manage them; `pb exit offer <machine>`
+offers a machine as an exit node for web browsing and apps that use the system proxy.
 
 ### Machine names and ports
 

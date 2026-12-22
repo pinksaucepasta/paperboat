@@ -2,6 +2,7 @@ package httptransport
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,12 +58,16 @@ func TestParseScutilProxyOnlyOurOwnPACIsIgnored(t *testing.T) {
 	if got := parseScutilProxy(agent); !got.PACOnly || got.PACURL != "http://127.0.0.1:8899/proxy.pac" {
 		t.Fatalf("another loopback PAC dropped: %+v", got)
 	}
+	local := dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17392/proxy-" + strings.Repeat("0a", 32) + ".pac\n")
+	if got := parseScutilProxy(local); got.PACOnly {
+		t.Fatalf("hostd's own PAC treated as unsupported PAC: %+v", got)
+	}
 	remote := dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.example.test/proxy.pac\n")
 	if got := parseScutilProxy(remote); !got.PACOnly {
 		t.Fatalf("remote PAC not reported: %+v", got)
 	}
 	// Only the exact guard URL is ours: a company agent may serve its PAC on the same port.
-	for _, pac := range []string{"http://127.0.0.1:17391/company.pac", "http://user@127.0.0.1:17391/proxy.pac", "http://127.0.0.1:17391/proxy.pac?x=1", "http://127.0.0.1:17391/proxy.pac#x"} {
+	for _, pac := range []string{"http://127.0.0.1:17391/company.pac", "http://user@127.0.0.1:17391/proxy.pac", "http://127.0.0.1:17391/proxy.pac?x=1", "http://127.0.0.1:17391/proxy.pac#x", "http://127.0.0.1:17392/proxy-0a.pac", "http://192.0.2.1:17392/proxy-" + strings.Repeat("0a", 32) + ".pac"} {
 		if got := parseScutilProxy(dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : " + pac + "\n")); !got.PACOnly || got.PACURL != pac {
 			t.Fatalf("%s treated as ours: %+v", pac, got)
 		}

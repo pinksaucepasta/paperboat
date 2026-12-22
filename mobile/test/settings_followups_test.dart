@@ -14,20 +14,21 @@ Future<void> openSettingsAt(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('Settings links the terminal settings next to the text size', (
-    tester,
-  ) async {
-    await pumpApp(tester, FakeCore());
-    await openSettingsAt(tester, 'Terminal settings');
-    expect(find.text('Terminal text size'), findsOneWidget);
-    expect(
-      find.text('Theme, bell, volume keys and extra keys'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Terminal settings'));
-    await settle(tester);
-    expect(find.byType(TerminalSettingsScreen), findsOneWidget);
-  });
+  testWidgets(
+    'Settings links the terminal settings, the text size among them',
+    (tester) async {
+      await pumpApp(tester, FakeCore());
+      await openSettingsAt(tester, 'Terminal settings');
+      expect(
+        find.text('Text size, theme, bell, volume keys and extra keys'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Terminal settings'));
+      await settle(tester);
+      expect(find.byType(TerminalSettingsScreen), findsOneWidget);
+      expect(find.text('Text size'), findsOneWidget);
+    },
+  );
 
   testWidgets('the error reports switch is on, saved and handed to the core', (
     tester,

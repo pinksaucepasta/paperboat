@@ -1134,13 +1134,13 @@ func helperAccessPath(path string) bool {
 }
 
 // credentialAllowsHelperPath keeps each credential class on its own capability path; the Inbox paths
-// also depend on the method (list and read are GETs, delete is a DELETE).
+// also depend on the method (list and read are GETs, delete is a DELETE, holding a file for an app is a POST).
 func credentialAllowsHelperPath(class, method, path string) bool {
 	switch {
 	case path == "/v1/inbox-files":
 		return class == "inbox_list" && method == http.MethodGet
 	case strings.HasPrefix(path, "/v1/inbox-files/"):
-		return class == "inbox_read" && method == http.MethodGet || class == "inbox_delete" && method == http.MethodDelete
+		return class == "inbox_read" && method == http.MethodGet || class == "inbox_delete" && method == http.MethodDelete || class == "inbox_hold" && method == http.MethodPost
 	case path == "/v1/runtime":
 		return class == "terminal_operation"
 	case path == "/v1/browser-terminal":

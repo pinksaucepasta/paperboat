@@ -79,8 +79,8 @@ func (s *Service) readPage(ctx context.Context, account, team string, fn func(co
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SSOGuardTx(ctx, tx, team, account) })
 }
 
-// Members pages the team's member rows by account id.
-func (s *Service) Members(ctx context.Context, account, team, cursor string, limit int) (Page[Member], error) {
+// Members pages the team's member rows by account id; q keeps those whose name or email contains it.
+func (s *Service) Members(ctx context.Context, account, team, q, cursor string, limit int) (Page[Member], error) {
 	out := Page[Member]{Items: []Member{}}
 	limit, err := pageLimit(limit)
 	if err != nil {
@@ -95,11 +95,11 @@ func (s *Service) Members(ctx context.Context, account, team, cursor string, lim
 		after = key[0]
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members WHERE team_id=$1`, team).Scan(&out.Total); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($2='' OR position(lower($2) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0)`, team, q).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=t.owner_account THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt
- FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1)
+ FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND ($4='' OR position(lower($4) in lower(coalesce(u.display_name,'')||' '||u.primary_email))>0) AND m.account_id>$2 ORDER BY m.account_id LIMIT $3`, team, after, limit+1, q)
 		if err != nil {
 			return err
 		}

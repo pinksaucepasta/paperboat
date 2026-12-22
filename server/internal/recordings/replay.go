@@ -22,8 +22,11 @@ type Filter struct {
 	MachineID string
 	SessionID string
 	Kind      string // recording.KindTerminal, recording.KindExec or "" for both
-	Limit     int
-	Offset    int
+	Q         string // the machine, session or recording id contains it
+	// WithoutCommands leaves the sealed command lines out (and so writes no recording_commands_listed event).
+	WithoutCommands bool
+	Limit           int
+	Offset          int
 }
 
 const maxListLimit = 200
@@ -57,13 +60,14 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			machines = viewable
 		}
 		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))
- AND ($5 = '' OR kind = $5)`
-		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind}
+ AND ($5 = '' OR kind = $5)
+ AND ($6 = '' OR position(lower($6) in lower(machine_name||' '||session_id||' '||id))>0)`
+		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind, f.Q}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
- FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $6 OFFSET $7`, append(args, f.Limit, f.Offset)...)
+ FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $7 OFFSET $8`, append(args, f.Limit, f.Offset)...)
 		if err != nil {
 			return err
 		}
@@ -75,7 +79,7 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			}
 			// Owners and admins list every recording but open a command only where they may replay (authorizeTx).
 			// A deleted recording is replayable only from its archive (authorizeTx), so is its command.
-			if !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
+			if f.WithoutCommands || !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
 				r.CommandSealed = nil
 			}
 			out.Recordings = append(out.Recordings, r)

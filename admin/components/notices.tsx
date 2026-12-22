@@ -4,13 +4,17 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { AudiencePicker } from "@/components/announcements"
+import { DataTable } from "@/components/data-table"
+import { ListToolbar } from "@/components/list-toolbar"
+import { Mono } from "@/components/values"
 import { SelectField, TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useDebounced } from "@/hooks/use-debounced"
-import { operatorAction, type Data } from "@/lib/api"
+import { operatorAction, useOperator, type Data } from "@/lib/api"
+import { useCursorList } from "@/lib/paging"
 
 export type Notice = Data<"/v1/admin/notices">["notices"][number]
 
@@ -120,5 +124,41 @@ export function NoticeDialog() {
         )}
       </div>
     </ActionDialog>
+  )
+}
+
+const kindLabel: Record<string, string> = { price_increase: "Price increase", terms_change: "Terms change", subprocessor: "New subprocessor", breach: "Data breach" }
+const none = {}
+
+/** Emails to customers that the legal pages promise. */
+export function NoticeList() {
+  const admin = useOperator()?.role === "admin"
+  const list = useCursorList<Data<"/v1/admin/notices">>("/v1/admin/notices", none)
+  return (
+    <div className="flex flex-col gap-3">
+      {admin && (
+        <ListToolbar>
+          <NoticeDialog />
+        </ListToolbar>
+      )}
+      <DataTable
+        what="notices"
+        list={list}
+        rows={(d) => d.notices}
+        rowKey={(n) => n.id!}
+        empty="No notices sent."
+        columns={[
+          { header: "Notice", cell: (n) => (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{n.subject}</span>
+              <span className="text-xs text-muted-foreground">{kindLabel[n.kind] ?? n.kind}{n.late ? " · sent late" : ""}</span>
+            </span>
+          ) },
+          { header: "Audience", className: "hidden md:table-cell", cell: (n) => <Mono>{n.audience_value ? `${n.audience_kind}: ${n.audience_value}` : n.audience_kind}</Mono> },
+          { header: "Recipients", cell: (n) => <span className="tabular-nums">{n.recipients}</span> },
+          { header: "Sent", className: "hidden md:table-cell", cell: (n) => (n.created_at ? <Time iso={n.created_at} /> : null) },
+        ]}
+      />
+    </div>
   )
 }

@@ -129,13 +129,13 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	calls := map[string]int{}
 	answer := map[string]error{}
 	lifetime := 30 * time.Second
-	authorize := func(binding nativeprivate.Binding) func(context.Context) (time.Time, error) {
-		return func(context.Context) (time.Time, error) {
+	authorize := func(binding nativeprivate.Binding) func(context.Context) (nativePrivateAuthority, error) {
+		return func(context.Context) (nativePrivateAuthority, error) {
 			time.Sleep(20 * time.Millisecond) // concurrent callers overlap this lookup
 			mu.Lock()
 			defer mu.Unlock()
 			calls[binding.UserID]++
-			return serverclock.Now().Add(lifetime), answer[binding.UserID]
+			return nativePrivateAuthority{ExpiresAt: serverclock.Now().Add(lifetime)}, answer[binding.UserID]
 		}
 	}
 	callsOf := func(user string) int { mu.Lock(); defer mu.Unlock(); return calls[user] }
@@ -145,14 +145,14 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := grants.check(context.Background(), a, authorize(a)); err != nil {
+			if _, err := grants.check(context.Background(), a, authorize(a)); err != nil {
 				t.Error(err)
 			}
 		}()
 	}
 	wg.Wait()
 	for range 20 {
-		if err := grants.check(context.Background(), a, authorize(a)); err != nil {
+		if _, err := grants.check(context.Background(), a, authorize(a)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -162,11 +162,11 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	// Another actor on the same target is another binding.
 	b := a
 	b.UserID = "user_b"
-	if err := grants.check(context.Background(), b, authorize(b)); err != nil || callsOf("user_b") != 1 {
+	if _, err := grants.check(context.Background(), b, authorize(b)); err != nil || callsOf("user_b") != 1 {
 		t.Fatal("a different binding reused another actor's grant", err, callsOf("user_b"))
 	}
 	grants.mu.Lock()
-	kept := serverclock.Until(grants.until[keyOf(b)])
+	kept := serverclock.Until(grants.until[keyOf(b)].ExpiresAt)
 	grants.mu.Unlock()
 	if kept <= 0 || kept > machineServiceGrantFreshness {
 		t.Fatal("grant kept outside its freshness bound", kept)
@@ -176,10 +176,10 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	answer["user_a"] = admission.ErrRevoked
 	mu.Unlock()
 	changed <- struct{}{}
-	if err := grants.check(context.Background(), a, authorize(a)); !errors.Is(err, admission.ErrRevoked) || callsOf("user_a") != 2 {
+	if _, err := grants.check(context.Background(), a, authorize(a)); !errors.Is(err, admission.ErrRevoked) || callsOf("user_a") != 2 {
 		t.Fatal("a machine event did not drop the remembered grant", err, callsOf("user_a"))
 	}
-	if err := grants.check(context.Background(), a, authorize(a)); !errors.Is(err, admission.ErrRevoked) || callsOf("user_a") != 3 {
+	if _, err := grants.check(context.Background(), a, authorize(a)); !errors.Is(err, admission.ErrRevoked) || callsOf("user_a") != 3 {
 		t.Fatal("a denial was remembered", err, callsOf("user_a"))
 	}
 	// A grant is reused no longer than the server's own expiry.
@@ -188,9 +188,9 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	mu.Unlock()
 	c := a
 	c.UserID = "user_c"
-	_ = grants.check(context.Background(), c, authorize(c))
+	_, _ = grants.check(context.Background(), c, authorize(c))
 	time.Sleep(80 * time.Millisecond)
-	_ = grants.check(context.Background(), c, authorize(c))
+	_, _ = grants.check(context.Background(), c, authorize(c))
 	if callsOf("user_c") != 2 {
 		t.Fatal("a grant outlived the server's expiry", callsOf("user_c"))
 	}
@@ -199,10 +199,10 @@ func TestMachineServiceGrantsCoalescePerExactBinding(t *testing.T) {
 	d.UserID = "user_d"
 	leaving, leave := context.WithCancel(context.Background())
 	leave()
-	if err := grants.check(leaving, d, authorize(d)); !errors.Is(err, context.Canceled) {
+	if _, err := grants.check(leaving, d, authorize(d)); !errors.Is(err, context.Canceled) {
 		t.Fatal("a cancelled caller waited", err)
 	}
-	if err := grants.check(context.Background(), d, authorize(d)); err != nil || callsOf("user_d") != 1 {
+	if _, err := grants.check(context.Background(), d, authorize(d)); err != nil || callsOf("user_d") != 1 {
 		t.Fatal("the remaining caller did not share the running lookup", err, callsOf("user_d"))
 	}
 }

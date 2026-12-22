@@ -83,6 +83,7 @@ type Core struct {
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
 	privateDNS string
+	exitState  string // the exit node's state last told to the app (exit.go)
 	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
 	// 0 for none) and its interface: when either moves, terminals reconnect (NetworkChanged). lastNetwork is the last
 	// non-zero handle: another one is another network, so the peer engines rebind even behind the same interface.
@@ -97,6 +98,8 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// device is what the app runs on (SetDevice), reported to the server with each session opened.
+	device atomic.Pointer[api.AppDevice]
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
@@ -156,6 +159,12 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	return c, nil
 }
 
+// SetDevice says what the app runs on ("Google Pixel 6a", "16", "1.4.0"): the console shows it on the device's page.
+// Called once, right after New.
+func (c *Core) SetDevice(model, osVersion, appVersion string) {
+	c.device.Store(&api.AppDevice{Model: model, OSVersion: osVersion, AppVersion: appVersion})
+}
+
 // Call runs one JSON method of the contract and returns its JSON result. Errors are JSON {"code","message"} so the
 // Kotlin side can hand Dart a stable code and a sentence it shows as is (shown: the failed step and a reference).
 func (c *Core) Call(method, argsJSON string) (string, error) {
@@ -201,6 +210,10 @@ func (c *Core) methods() map[string]handler {
 		"reporting.set":         c.reportingSet,
 		"machines.list":         c.listMachines,
 		"machine.setDeviceType": c.setDeviceType,
+		"service.wake":          c.wakeService,
+		"exit.list":             c.exitList, // exit.go
+		"exit.set":              c.exitSet,
+		"vpn.routes":            c.vpnRoutes,
 		"workspaces.list":       c.workspacesList,
 		"workspace.set":         c.workspaceSet,
 		"app.foreground":        c.appForeground, // account_events.go

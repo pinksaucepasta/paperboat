@@ -5,6 +5,21 @@ import { cn } from "@/lib/utils"
 import type { Machine } from "@/lib/api"
 import { useTimeFormat } from "@/lib/use-time-format"
 
+/** A machine in a picker or the palette: name and dot on the left (a long name truncates), its address on the right. */
+export function MachineOptionLabel({ machine }: { machine: Machine }) {
+  return (
+    <>
+      <span className="flex min-w-0 flex-1 items-center gap-2" title={machine.alias}>
+        <span className="truncate-x trim-cap">{machine.alias}</span>
+        <StatusDot online={machine.online} />
+      </span>
+      {machine.assigned_ip && (
+        <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">{machine.assigned_ip}</span>
+      )}
+    </>
+  )
+}
+
 /** Green when online, amber when `warn` (partly working), grey otherwise. */
 export function StatusDot({ online, warn, className }: { online: boolean; warn?: boolean; className?: string }) {
   return (

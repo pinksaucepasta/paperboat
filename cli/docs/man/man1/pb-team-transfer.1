@@ -11,8 +11,8 @@ pb-team-transfer - Transfer team ownership
 
 .SH DESCRIPTION
 Transfer team ownership to another member's account. Only an owner can transfer ownership.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 .PP
 JSON output is supported with --json.
@@ -20,7 +20,7 @@ JSON output is supported with --json.
 
 .SH OPTIONS
 \fB--generation\fP=0
-	expected current team generation
+	refuse the change unless this is the team's current generation (default: the current one)
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
@@ -50,7 +50,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb team transfer acme ana --generation 9
+  pb team transfer acme ana@example.test
 .EE
 
 

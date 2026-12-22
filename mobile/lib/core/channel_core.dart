@@ -134,6 +134,18 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<void> wakeService(String serviceId) =>
+      _call('service.wake', {'serviceId': serviceId});
+
+  @override
+  Future<ExitNodes> exitNodes() async =>
+      ExitNodes.fromJson(await _call('exit.list'));
+
+  @override
+  Future<VpnState> setExitNode(String machineId) async =>
+      VpnState.fromJson(await _call('exit.set', {'machineId': machineId}));
+
+  @override
   Future<MachineList?> cachedMachines() =>
       _readKept('machines', MachineList.fromJson);
 
@@ -339,8 +351,13 @@ class ChannelCore implements Core {
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override
-  Future<String> inboxSave(String id) async =>
-      asText((await _call('inbox.save', {'id': id}))['name']) ?? '';
+  Future<SavedFile> inboxSave(String id) async {
+    final reply = await _call('inbox.save', {'id': id});
+    return (
+      name: asText(reply['name']) ?? '',
+      folder: asText(reply['folder']) ?? 'Downloads',
+    );
+  }
 
   @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>

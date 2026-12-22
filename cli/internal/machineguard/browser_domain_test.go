@@ -42,7 +42,11 @@ func TestNamedBrowserAliasesRequireExactNumericTarget(t *testing.T) {
 	if got := browserAliasTarget(aliases, named, domain); got != numeric {
 		t.Fatal("named route did not resolve its numeric registration")
 	}
-	for _, target := range []string{splitdns.BrowserGatewayHostname, "3000.laptop." + domain, "8989.other." + domain, "8989.laptop.local.example.test", named, "second.laptop." + domain} {
+	aliases[named] = splitdns.BrowserGatewayHostname // a published LAN service
+	if got := browserAliasTarget(aliases, named, domain); got != named {
+		t.Fatalf("a published service's name resolved to %q", got)
+	}
+	for _, target := range []string{"gateway." + domain, "3000.laptop." + domain, "8989.other." + domain, "8989.laptop.local.example.test", named, "second.laptop." + domain} {
 		aliases[named] = target
 		aliases["second.laptop."+domain] = numeric
 		if browserAliasTarget(aliases, named, domain) != "" {

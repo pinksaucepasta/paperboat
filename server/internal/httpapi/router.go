@@ -254,6 +254,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
 		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))
 		if opts.MintKeys != nil {
@@ -703,9 +704,21 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/machines/{machine_id}/private-access-policy", userMachineAuth("machines:read", machineServicePolicy(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/private-access-policy", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineServicePolicy(opts.MachineServices))))
 				mux.Handle("GET /v1/machine-services", userMachineAuth("machines:read", machineServiceList(opts.MachineServices)))
-				mux.Handle("GET /v1/port-names", userMachineAuth("machines:read", portNames(opts.MachineServices)))
-				mux.Handle("POST /v1/port-names", userMachineAuth("machines:connect", requireCSRF(opts.Auth, portNames(opts.MachineServices))))
-				mux.Handle("DELETE /v1/port-names/{name_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, portNames(opts.MachineServices))))
+				mux.Handle("GET /v1/services", userMachineAuth("machines:read", services(opts.MachineServices)))
+				mux.Handle("POST /v1/services", userMachineAuth("machines:connect", requireCSRF(opts.Auth, services(opts.MachineServices))))
+				mux.Handle("PATCH /v1/services/{service_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceItem(opts.MachineServices))))
+				mux.Handle("DELETE /v1/services/{service_id}", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceItem(opts.MachineServices))))
+				mux.Handle("GET /v1/services/{service_id}/hosts", userMachineAuth("machines:read", serviceHosts(opts.MachineServices)))
+				mux.Handle("POST /v1/services/{service_id}/hosts", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceHosts(opts.MachineServices))))
+				mux.Handle("POST /v1/services/{service_id}/wake", userMachineAuth("machines:connect", requireCSRF(opts.Auth, serviceWake(opts.MachineServices))))
+				mux.Handle("POST /v1/machines/{machine_id}/discover", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineDiscover(opts.MachineServices))))
+				mux.Handle("GET /v1/machines/{machine_id}/discovered", userMachineAuth("machines:read", machineDiscovered(opts.MachineServices)))
+				mux.Handle("GET /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:read", machineExitNode(opts.MachineServices)))
+				mux.Handle("PUT /v1/machines/{machine_id}/exit-node", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineExitNode(opts.MachineServices))))
+				if opts.RuntimeIdentity != nil {
+					mux.HandleFunc("GET /v1/runtime-lan-requests", runtimeLANRequests(opts.RuntimeIdentity, opts.MachineServices))
+					mux.HandleFunc("POST /v1/runtime-discoveries", runtimeDiscoveries(opts.RuntimeIdentity, opts.MachineServices))
+				}
 				mux.Handle("GET /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:read", machineFrontDesk(opts.MachineServices)))
 				mux.Handle("PUT /v1/machines/{machine_id}/front-desk", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineFrontDesk(opts.MachineServices))))
 				if opts.NativePrivateAccess != nil {
@@ -1053,6 +1066,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.Recipes != nil {
 		registerRecipeRoutes(mux, opts.Recipes, accountRead, func(next http.Handler) http.Handler { return requireCSRF(opts.Auth, next) }, opts.DeviceAuth)
+	}
+	if opts.Auth != nil && opts.Workspaces != nil {
+		mux.Handle("GET /v1/search", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, search(opts))))
 	}
 	if opts.Favorites != nil {
 		mux.Handle("GET /v1/favorites", accountRead(favoritesList(opts.Favorites)))

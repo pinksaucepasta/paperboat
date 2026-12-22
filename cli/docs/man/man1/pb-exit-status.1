@@ -1,0 +1,48 @@
+.nh
+.TH "PB-EXIT-STATUS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-exit-status - Show whether traffic goes through an exit node
+
+
+.SH SYNOPSIS
+\fBpb exit status [flags]\fP
+
+
+.SH DESCRIPTION
+Show the exit node this computer uses, what goes through it and what does not. While the
+exit node is offline, or you may no longer use it, web browsing is blocked instead of going
+out through your own network. The status also prints the SOCKS5 address for other apps.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for status
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb-exit(1)\fP

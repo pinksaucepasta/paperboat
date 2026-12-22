@@ -30,11 +30,11 @@ func localAccessConfigCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "local-access",
 		Short: "Configure the local browser domain",
-		Long:  "Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Port names and a machine's front desk are stored on the server and set with `pb port name set` and `pb port front-desk`.",
+		Long:  "Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Service names and a machine's front desk are stored on the server and set with `pb service publish` and `pb port front-desk`.",
 	}
 	domain := localAccessDomainCommand()
 
-	show := &cobra.Command{Use: "show", Short: "Show the local browser domain", Long: "Show the browser domain this computer uses for private browser addresses. This is a read-only view: it does not change trust, machine permissions, active routes, port names or running services.", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+	show := &cobra.Command{Use: "show", Short: "Show the local browser domain", Long: "Show the browser domain this computer uses for private browser addresses. This is a read-only view: it does not change trust, machine permissions, active routes, port names or running services.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		cfg, err := loadLocalAccessConfig(command)
 		if err != nil {
 			return err
@@ -52,7 +52,7 @@ func localAccessDomainCommand() *cobra.Command {
 		Short: "Set the local browser domain",
 		Long:  "Choose the DNS domain used for this user's local browser URLs. Changing the domain provisions local trust through the normal privileged installation path and updates the daemon before this command reports success.",
 	}
-	domainSet := &cobra.Command{Use: "set <domain>", Short: "Set and apply the local browser domain", Long: "Set the browser domain for this local installation. Paperboat validates its DNS scope, provisions the matching local trust, updates the running helper, and persists the setting only through the standard apply workflow.", Args: cobra.ExactArgs(1), RunE: func(command *cobra.Command, args []string) error {
+	domainSet := &cobra.Command{Use: "set <domain>", Short: "Set and apply the local browser domain", Long: "Set the browser domain for this local installation. Paperboat validates its DNS scope, provisions the matching local trust, updates the running helper, and persists the setting only through the standard apply workflow.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		cfg, err := loadLocalAccessConfig(command)
 		if err != nil {
 			return err
@@ -64,7 +64,7 @@ func localAccessDomainCommand() *cobra.Command {
 		return applyLocalAccessChange(command, cfg, domain, "domain-set", "")
 	}}
 	domainSet.Flags().Bool("json", false, "print JSON")
-	domainReset := &cobra.Command{Use: "reset", Short: "Restore the default local browser domain", Long: "Restore the domain of your Paperboat server (recorded when Paperboat was installed) and apply the change. The helper and trust state are reconciled before success is printed.", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+	domainReset := &cobra.Command{Use: "reset", Short: "Restore the default local browser domain", Long: "Restore the domain of your Paperboat server (recorded when Paperboat was installed) and apply the change. The helper and trust state are reconciled before success is printed.", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		cfg, err := loadLocalAccessConfig(command)
 		if err != nil {
 			return err

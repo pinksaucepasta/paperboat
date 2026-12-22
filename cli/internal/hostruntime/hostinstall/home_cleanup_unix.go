@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -58,6 +59,11 @@ func CleanUserHome() error {
 	}
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
+	}
+	proxyCtx, cancelProxy := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelProxy()
+	if err := privateproxyconfig.Restore(proxyCtx, statedir.RuntimeDir()); err != nil { // macOS: the guard's purge does it
+		result = errors.Join(result, fmt.Errorf("desktop proxy setting (put it back in your desktop's network settings): %w", err))
 	}
 	// After the writers stopped (Uninstall stops every process first) and after the two steps above, which take them.
 	locksCtx, cancelLocks := context.WithTimeout(context.Background(), 5*time.Second)

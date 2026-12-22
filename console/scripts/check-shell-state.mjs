@@ -102,10 +102,10 @@ async function appUp() {
 }
 
 // ---- the cases: [name, path, what to enter on the shell, what the server page must still show, workspace, what the shell must show once entered] ---------
-// The view toggles are toggle buttons, not radios (components/list-toolbar.tsx ViewToggle); a loaded
+// Views are tabs (components/page-tabs.tsx); a loaded
 // count joins the name ("Ended 0"), so match the label at the start.
-const checked = (page, name) => page.getByRole("button", { name: new RegExp(`^${name}`) }).first()
-const pressed = async (page, name) => (await checked(page, name).getAttribute("aria-pressed")) === "true"
+const checked = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).first()
+const pressed = async (page, name) => (await checked(page, name).getAttribute("aria-selected")) === "true"
 const menu = (p) => p.getByRole("menu")
 const clearSearch = async (p) => (await p.getByRole("button", { name: "Clear search" }).count()) > 0
 // How to tell the shell from the server page: every page under (console)/, machine tabs included,
@@ -126,7 +126,7 @@ const cases = [
     "/logs",
     async (p) => {
       if (await menu(p).count()) return
-      await p.locator(".shell-delay").getByRole("button", { name: "All areas" }).click()
+      await p.locator(".shell-delay").getByRole("button", { name: "Filter" }).click()
       // The popup renders after the click returns: wait, or the retry below would click again and close it.
       await menu(p).waitFor({ timeout: 2000 }).catch(() => {})
     },
@@ -171,12 +171,12 @@ const cases = [
     "Command palette: open with its text",
     "/tunnels",
     async (p) => {
-      if (!(await p.getByPlaceholder("Search pages and machines").count())) await p.keyboard.press("Control+k")
-      if (await p.getByPlaceholder("Search pages and machines").count()) await p.getByPlaceholder("Search pages and machines").fill("netw")
+      if (!(await p.getByPlaceholder("Search or run a command").count())) await p.keyboard.press("Control+k")
+      if (await p.getByPlaceholder("Search or run a command").count()) await p.getByPlaceholder("Search or run a command").fill("netw")
     },
-    async (p) => (await p.getByPlaceholder("Search pages and machines").count()) > 0 && (await p.getByPlaceholder("Search pages and machines").inputValue()) === "netw",
+    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
     undefined,
-    async (p) => (await p.getByPlaceholder("Search pages and machines").count()) > 0 && (await p.getByPlaceholder("Search pages and machines").inputValue()) === "netw",
+    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
   [
     "Machine page: the Ended view and search text on its previews tab",

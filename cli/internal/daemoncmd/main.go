@@ -28,6 +28,7 @@ import (
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -356,6 +357,11 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	if accessErr != nil {
 		return accessErr
 	}
+	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
+	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
+	lan := lanroute.NewRouter(access.DialLAN)
+	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
+	coordinatorConfig.ServicesMoved = lan.SetMoved
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
@@ -366,6 +372,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
+		coordinatorConfig.DialService = lan.OpenService
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}
@@ -485,6 +492,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				return ended
 			},
 			Paths: paths, Source: source, ManagedSSH: managedConfig, IssuePeerStream: source.IssuePeerStream,
+			LAN:      lan,
 			OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 			SharedSSHMachines: teamShared.sshMachines,
 			ReconcileMachines: func(ctx context.Context, machines []api.UserMachine) error {

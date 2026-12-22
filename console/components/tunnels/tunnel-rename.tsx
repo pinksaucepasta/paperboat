@@ -61,7 +61,7 @@ export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
         size="icon-sm"
         aria-label="Rename"
         onClick={() => setEditing(true)}
-        className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100"
+        className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 pointer-coarse:opacity-100 focus-visible:opacity-100"
       >
         <PencilSimpleIcon className="size-4" />
       </Button>

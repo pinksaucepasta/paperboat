@@ -103,7 +103,7 @@ const limits = [
 
 const front = [
   { lines: ["$ pb port front-desk homelab 443 https"], note: "Names that match no port go to the proxy on port 443 over HTTPS. The default is port 80 over http." },
-  { lines: ["$ pb port name set grafana 3000 --machine homelab"], note: `A name that matches a port goes straight there: https://grafana.homelab.${localDomain}.` },
+  { lines: ["$ pb service publish homelab 3000 --name grafana"], note: `A name that matches a port goes straight there: https://grafana.homelab.${localDomain}.` },
 ]
 ---
 

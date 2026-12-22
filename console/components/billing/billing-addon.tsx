@@ -30,7 +30,7 @@ function blocked(billing: BillingWorkspace, date: (iso: string) => string): stri
   if (!billing.can_manage) return "Only the owner and billing admins can change the add-on."
   if (billing.state !== "active" && billing.state !== "trialing")
     return "The add-on can be changed while the plan is active."
-  if (billing.cancel_at_period_end) return "The plan ends at the end of this period, so the add-on can't be changed."
+  if (billing.cancel_at_period_end) return "The plan ends at the end of this period, so the add-on can’t be changed."
   if (billing.scheduled_seats != null && billing.scheduled_seats_at)
     return `A seat reduction takes effect on ${date(billing.scheduled_seats_at)}. Change the add-on after that.`
 }

@@ -3,13 +3,23 @@
 package privateproxyconfig
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 )
 
 func NewPlatformManager(stateRoot string) (*Manager, error) {
-	return New(filepath.Join(stateRoot, "private-access", "system-proxy.json"), NewLinuxAdapter(ExecRunner{}, os.Getenv))
+	return New(JournalPath(stateRoot), NewLinuxAdapter(ExecRunner{}, os.Getenv))
+}
+
+// BrowserProxy reads what this user's desktop proxy setting does now.
+func BrowserProxy(ctx context.Context) (Browser, error) {
+	return adapterBrowser(ctx, NewLinuxAdapter(ExecRunner{}, os.Getenv), func(raw json.RawMessage) (bool, error) {
+		var state linuxState
+		err := json.Unmarshal(raw, &state)
+		return state.Mode == "'auto'", err
+	})
 }
 
 func validateProxyJournal(_ *os.File, info os.FileInfo) error {
