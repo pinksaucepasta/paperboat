@@ -97,3 +97,39 @@ func TestQueryObservationPostgres(t *testing.T) {
 		t.Fatalf("query observer missed pool/sql/failure: %v", outcomes)
 	}
 }
+
+// A caller that gives up mid-transaction costs its own connection only: the rollback on that closed connection used to be
+// read as a lost server and emptied the pool, so every other session planned and prepared everything again.
+func TestCanceledTransactionKeepsTheOtherConnectionsOnPostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
+	}
+	if err := ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const warm = 4
+	if err := store.WarmPool(t.Context(), warm); err != nil {
+		t.Fatal(err)
+	}
+	opened := store.pool.Stat().NewConnsCount()
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := store.InTx(ctx, func(ctx context.Context, tx *Tx) error {
+		_, err := tx.Exec(ctx, `SELECT pg_sleep(30)`)
+		return err
+	}); err == nil {
+		t.Fatal("the transaction must fail with its caller")
+	}
+	if err := store.WarmPool(t.Context(), warm); err != nil {
+		t.Fatal(err)
+	}
+	if again := store.pool.Stat().NewConnsCount() - opened; again > 1 {
+		t.Fatalf("one canceled transaction made the pool open %d connections, want at most its own", again)
+	}
+}

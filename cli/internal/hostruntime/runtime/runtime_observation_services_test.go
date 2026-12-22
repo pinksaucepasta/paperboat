@@ -133,6 +133,35 @@ func TestRuntimeObservationIsSentAtOnceWhenAPolicyEventWakesIt(t *testing.T) {
 	}
 }
 
+// Another machine's port change moves the whole account's machine_services topic: it sends an observation only from a
+// machine whose own ports were refused at the sharing limit, not from every machine of the account.
+func TestRuntimeObservationIgnoresOtherMachinesPortsUnlessRefused(t *testing.T) {
+	transport := &policyObservationTransport{}
+	service, stop := quietObservationService(t, transport, nil)
+	stop()
+	servicesWake := make(chan struct{})
+	service.servicesWake = servicesWake
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	before := transport.calls.Load()
+	servicesWake <- struct{}{}
+	servicesWake <- struct{}{} // accepted only once the loop is done with the first
+	if sent := transport.calls.Load() - before; sent != 0 {
+		t.Fatalf("another machine's port change sent %d observations", sent)
+	}
+	service.sender.noteMachineServicesLimit("refused at the limit")
+	servicesWake <- struct{}{}
+	deadline := time.Now().Add(2 * time.Second)
+	for transport.calls.Load() == before {
+		if time.Now().After(deadline) {
+			t.Fatal("a refused machine did not observe again when another machine's ports changed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // switchingPolicyTransport answers the first observation with automatic discovery off and every later one with it on.
 type switchingPolicyTransport struct{ calls atomic.Int32 }
 
