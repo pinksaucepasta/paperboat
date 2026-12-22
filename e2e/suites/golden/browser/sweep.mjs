@@ -60,16 +60,15 @@ export const NOT_SWEPT = {
 const poll = (path, every, source, pages = [], n = 1) => ({ path: `/api/v1/${path}`, every, source, pages, n })
 const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"] // machine picker
 export const POLLS = [
-  poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
-  poll("team-invitations", 30, "lib/requests.ts", "all"),
-  poll("teams/:id", 30, "lib/requests.ts", "all"),
-  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
-  poll("machines", 30, "lib/api.ts", machineTabs), // names only: a machine's own page reads that machine
-  poll("machines", 3, "lib/machine-list.ts", ["/"]),
-  poll("machines", 30, "components/machine-table.tsx", ["/"]), // the count of the tab not shown
-  poll("machines/summary", 15, "lib/api.ts", ["/"]),
+  poll("team-inbox/requests", 60, "lib/requests.ts", "all"),
+  poll("team-invitations", 60, "lib/requests.ts", "all"),
+  poll("teams/:id", 60, "lib/requests.ts", "all"),
+  // Presence: 3 s only while it matters and the server does not tell of changes (HELD); 10 s later, 60 s while it does.
+  poll("machines", 3, "lib/presence.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/presence.ts", ["/"]),
+  poll("machines/summary", 60, "lib/api.ts", ["/"]),
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
-  poll("machines/:id", 3, "lib/api.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
+  poll("machines/:id", 3, "lib/presence.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
   poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
   poll("tunnels", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
@@ -95,15 +94,18 @@ export const POLLS = [
   poll("machines/:id/inbox", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
   poll("team-inbox/requests", 30, "lib/files.ts", ["/files", "/machines/<machine>/files"]),
   poll("terminal-sessions", 15, "lib/terminal/queries.ts", ["/terminals", "/machines/<machine>/terminals"], 3), // page + open and closed counts
-  poll("terminal-sessions/:id/sharing", 4, "lib/terminal/queries.ts", ["/terminals/[id]"]),
-  poll("terminal-sessions/:id/browser-session", 4, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
+  poll("terminal-sessions/details", 15, "lib/terminal/details.ts", ["/terminals", "/machines/<machine>/terminals"]), // while one is open
+  poll("terminal-sessions/:id/sharing", 60, "lib/terminal/queries.ts", ["/terminals/[id]"]),
+  poll("terminal-sessions/:id/browser-session", 60, "components/terminal/terminal-join.tsx", ["/terminal/[id]"]),
   poll("machine-enrollments/:id", 2, "lib/enrollment.ts", []), // the Add machine dialog
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect", "/tunnels/[id]/inspect"]),
 ]
-// timers that make no HTTP request
-export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts"]
+// timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel
+export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts", "components/files/request-files.tsx"]
+// Requests the server holds until something changes (lib/presence-live.ts), at most `seconds`: one after the other, not a poll.
+export const HELD = { "/api/v1/machines/events": 25 }
 
 const keyOf = shape
 
@@ -115,7 +117,8 @@ export function judgeIdle(counted, route, seconds) {
   for (const [path, count] of counted) merged.set(keyOf(path), (merged.get(keyOf(path)) ?? 0) + count)
   for (const [key, count] of merged) {
     const polls = here.filter((entry) => entry.path === key)
-    const allowed = LOAD_FETCHES + polls.reduce((sum, entry) => sum + entry.n * Math.floor(seconds / entry.every), 0)
+    const held = HELD[key] ? Math.ceil(seconds / HELD[key]) : 0
+    const allowed = LOAD_FETCHES + held + polls.reduce((sum, entry) => sum + entry.n * Math.floor(seconds / entry.every), 0)
     if (count > allowed) problems.push(`${key} was requested ${count} times in ${Math.round(seconds)}s, at most ${allowed} (${polls.length ? `polled every ${polls.map((entry) => entry.every).join("s and every ")}s` : "not a poll"}) on ${route}`)
   }
   return problems

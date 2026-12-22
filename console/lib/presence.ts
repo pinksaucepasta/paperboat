@@ -5,12 +5,11 @@ type Seen = { id: string; online: boolean; update?: { state: string } | null }
 
 type Answered = { queryKey: readonly unknown[]; state: { data?: unknown } }
 
-const second = 1_000
-const often = 3 * second
-const seldom = 10 * second
-const safety = 60 * second
+const often = 3_000
+const seldom = 10_000
+const safety = 60_000
 /** How long presence is read often after something that makes it matter. */
-const attention = 30 * second
+const attention = 30_000
 
 /** The states of an update under way. */
 export const updating = new Set(["checking", "downloading", "staged", "activating"])

@@ -167,7 +167,7 @@ class Polls(unittest.TestCase):
         self.assertEqual(sorted(listed - set(refetch_files())), [], 'sweep.mjs names a file with no poll')
 
     def test_each_table_interval_is_in_its_source(self):
-        constants = {'MACHINE_PRESENCE_POLL_MS': 3000, 'participantsPollMs': 4000}  # intervals the source names, not spells
+        constants = {'terminalRefreshMs': 60000}  # intervals the source names, not spells
         for poll in node('s.POLLS'):
             text = (CONSOLE / poll['source']).read_text(encoding='utf-8')
             wanted = poll['every'] * 1000
@@ -198,6 +198,10 @@ class Judgement(unittest.TestCase):
 
     def test_a_poll_faster_than_documented_fails_though_below_the_shared_limit(self):
         self.assertTrue(self.judge([['/api/v1/machines', 40]], seconds=40))
+
+    def test_a_held_request_is_asked_again_only_when_it_ends(self):
+        self.assertEqual(self.judge([['/api/v1/machines/events', 3]], seconds=40), [])
+        self.assertTrue(self.judge([['/api/v1/machines/events', 12]], seconds=40))
 
     def test_per_id_paths_add_up_by_shape(self):
         problems = self.judge([[f'/api/v1/machines/{i}{i}{i}{i}', 2] for i in range(1, 4)], seconds=40)
