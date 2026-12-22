@@ -2,6 +2,7 @@
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import { footerColumns, legalLinks } from "../nav"
 import Portal from "./Portal.astro"
+import StatusLine from "./StatusLine.astro"
 import { linkTarget, socials } from "../site"
 ---
 
@@ -28,6 +29,7 @@ import { linkTarget, socials } from "../site"
           ))
         }
       </ul>
+      <StatusLine />
     </div>
     {
       footerColumns.map((column) => (

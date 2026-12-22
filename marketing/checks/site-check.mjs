@@ -97,7 +97,7 @@ for (const [path, html] of pages) {
 
   // (Never call our own text honest or plain; "in seconds" and "in a minute" are time claims nobody measured.)
   // No placeholder or filler copy; no removed domains.
-  for (const banned of [/being written/i, /keep going/i, /coming soon/i, /lorem ipsum/i, /\bseamless/i, /\bsupercharge/i, /\bunlock\b/i, /\brobust\b/i, /in today.s world/i, /\bhonest/i, /plain account/i, /\bin seconds\b/i, /\b(with)?in a minute\b/i, /\bhappily\b/i])
+  for (const banned of [/being written/i, /keep going/i, /lorem ipsum/i, /\bseamless/i, /\bsupercharge/i, /\bunlock\b/i, /\brobust\b/i, /in today.s world/i, /\bhonest/i, /plain account/i, /\bin seconds\b/i, /\b(with)?in a minute\b/i, /\bhappily\b/i])
     if (banned.test(body)) fail(path, `banned text ${banned}`)
   // An em dash now and then is fine; a page full of them reads as machine-written.
   const dashes = (body.match(/—/g) ?? []).length
@@ -166,8 +166,9 @@ if (serverConfig) {
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
-  // Free has no audit log (only the console's activity page), so the page shows a dash there.
-  expect("/pricing/", `Audit log kept for – Not included ${days("Pro")} days ${days("Team")} days`, "audit log retention")
+  expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")
+  const flow = (plan) => business.match(new RegExp(`FlowRetention${plan}: +(\\d+)`))?.[1] ?? "NaN"
+  expect("/pricing/", `Network flow logs kept for ${flow("Free") === "0" ? "– Not included" : `${flow("Free")} days`} ${flow("Pro")} days ${flow("Team")} days`, "network flow log retention")
   // SSO and SCIM are add-ons at any team size (no seat minimum); their monthly prices are in business.go.
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")

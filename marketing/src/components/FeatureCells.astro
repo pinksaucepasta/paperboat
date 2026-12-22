@@ -1,7 +1,8 @@
 ---
 import Icon from "./Icon.astro"
-/** Every feature as one cell of a hairline grid, tagged by what it is for, then the free-plan cell. */
+/** Every feature as one cell of a hairline grid, then the install cell. */
 import Install from "./Install.astro"
+import Upcoming from "./Upcoming.astro"
 import { features } from "../features"
 
 // In the order people reach for them; the line is the short one this grid has room for.
@@ -21,11 +22,10 @@ const cells: [string, string][] = [
   ["recordings", "Record a terminal or pb exec session and play it back later."],
   ["self-hosting", "Run your own relay and tunnel server."],
 ]
-const tags = { "Work on your machines": ["WORK", "work"], "Put things online": ["ONLINE", "online"], "Set up and share": ["SETUP", "setup"] } as const
 const items = cells.map(([slug, line]) => {
   const feature = features.find((item) => item.slug === slug)
   if (!feature) throw new Error(`FeatureCells: no feature ${slug}`)
-  return { ...feature, line, tag: tags[feature.group] }
+  return { ...feature, line }
 })
 ---
 
@@ -33,7 +33,6 @@ const items = cells.map(([slug, line]) => {
   {
     items.map((item) => (
       <a class="cell" href={`/features/${item.slug}/`}>
-        <span class={`tag d-mono ${item.tag[1]}`}>{item.tag[0]}</span>
         <b>{item.name}</b>
         <span class="line">{item.line}</span>
       </a>
@@ -42,13 +41,14 @@ const items = cells.map(([slug, line]) => {
   <div class="free">
     <div class="free-top">
       <div>
-        <b>Every feature, free for personal use.</b>
-        <p>$0 forever. No card needed. Nothing ever cut off.</p>
+        <b>One command installs all of it.</b>
+        <p>No card needed.</p>
       </div>
       <a href="/pricing/">See pricing <Icon name="arrow-right" class="link-arrow" /></a>
     </div>
     <Install tone="dark" />
   </div>
+  <Upcoming />
 </div>
 
 <style>
@@ -75,25 +75,7 @@ const items = cells.map(([slug, line]) => {
     background: #fbfbfa;
   }
 
-  .tag {
-    font-size: var(--text-tiny);
-    letter-spacing: 0.05em;
-  }
-
-  .work {
-    color: var(--cobalt);
-  }
-
-  .online {
-    color: #b45309;
-  }
-
-  .setup {
-    color: #127a45;
-  }
-
   .cell b {
-    margin-top: 18px;
     font-weight: 600;
     color: var(--ink);
   }

@@ -25,7 +25,7 @@ const sources = {
 export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
-  tagline: "Public links like ngrok, plus terminals, SSH and files on the same machines.",
+  tagline: "Terminals, SSH and files on the machines behind your public links.",
   description: "Paperboat vs ngrok: previews, tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
   verdict:
     "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus previews and tunnels, and the two run side by side.",

@@ -88,6 +88,8 @@ for (const { name: view, ...device } of views)
       await dialog.getByRole("button", { name: "Done" }).click()
 
       await page.goto(`${origin}/previews`)
+      await page.getByText("quiet-lake-07").first().waitFor()
+      pass(`${at}: a preview with no time limit ends when stopped, not at its renewed lease`, (await page.getByText("When stopped").count()) > 0)
       await page.getByRole("button", { name: "New preview" }).first().click()
       await dialog.locator("#preview-port").waitFor()
       await shot("preview-new")

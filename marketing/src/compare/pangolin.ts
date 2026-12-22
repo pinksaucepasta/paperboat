@@ -38,7 +38,7 @@ export const pangolin: Product = {
     "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and previews), and the two run side by side.",
   pickThem: [
     "You want web apps, SSH, RDP and VNC to open in a browser, behind SSO and access rules.",
-    "You need iOS and Android apps, or role-based access for contractors and customers.",
+    "You need an iOS app, or role-based access for contractors and customers.",
     "You are replacing a VPN or a jump host with per-resource access for an organization.",
   ],
   pickUs: [
@@ -81,7 +81,7 @@ export const pangolin: Product = {
     {
       label: "Single sign-on and audit log",
       them: { text: "OIDC SSO and audit logging from Cloud Team", source: sources.pricing },
-      us: "SAML, OIDC and SCIM as Team add-ons; audit log on Pro and Team",
+      us: "SAML, OIDC and SCIM as Team add-ons; audit log on every plan",
     },
     {
       label: "Self-hosting",
@@ -91,7 +91,7 @@ export const pangolin: Product = {
     {
       label: "Platforms",
       them: { text: "Windows, macOS, Linux, iOS and Android", source: sources.platforms },
-      us: "Linux, macOS and Windows",
+      us: "Linux, macOS and Windows; an early Android app",
     },
     {
       label: "Pricing",
@@ -133,7 +133,7 @@ export const pangolin: Product = {
     },
     {
       title: "Mobile apps",
-      body: "Pangolin has iOS, iPadOS and Android apps next to its desktop clients.",
+      body: "Pangolin has iOS, iPadOS and Android apps next to its desktop clients. Paperboat's Android app is early, and it has no iOS app yet.",
       source: sources.platforms,
     },
     {
@@ -226,7 +226,7 @@ export const pangolin: Product = {
     },
     {
       q: "How do the free plans compare?",
-      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free has every personal feature, with 5 GB a month of hosted bandwidth.",
+      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free is one person with 100 machines, 10 previews and tunnels at once, and 5 GB a month of hosted bandwidth.",
     },
   ],
 }

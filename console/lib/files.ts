@@ -5,7 +5,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { api, apiAction, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { resourceId, type OperationOrResource } from "@/lib/tunnels"
+import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
 
 /*
  * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
@@ -143,7 +143,7 @@ export async function readInboxFile(machine: { id: string; alias: string }, file
 export const shareInboxFile = async (
   machineId: string,
   fileId: string,
-  input: { access: "public" | "private"; hours: number; workspace: string },
+  input: { access: Preview["access_mode"]; hours: number; workspace: string },
 ) =>
   resourceId(
     await post<OperationOrResource>(`${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`, {
@@ -163,7 +163,7 @@ export const decideRequest = (request: InboxRequest, decision: "approve" | "decl
  * other. Answers the new preview's ID. `steps` are the three calls, so a test can stand in for them.
  */
 export function shareNewFile(
-  input: { machine: { id: string }; workspace: string; file: File; access: "public" | "private"; hours: number },
+  input: { machine: { id: string }; workspace: string; file: File; access: Preview["access_mode"]; hours: number },
   onProgress: (fraction: number) => void,
   steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFile },
 ): { done: Promise<string>; cancel: () => void } {
