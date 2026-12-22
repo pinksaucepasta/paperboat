@@ -157,6 +157,10 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 		return Decision{Reason: "denied_by_rule"}
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
+	if r := c.x.resourceIDs[t.Kind+":"+t.ID]; r.MadeFrom != "" {
+		from := Target{Kind: "preview", ID: r.MadeFrom}
+		allows, denies = append(allows, c.matching(c.Allows, account, from, action)...), append(denies, c.matching(c.Denies, account, from, action)...)
+	}
 	if action == ActionPrivateAccess {
 		denies = append(denies, c.sameTargetDenies(account, t, port)...)
 	}

@@ -54,6 +54,8 @@ type Resource struct {
 	Name      string
 	MachineID string
 	Owner     string
+	// MadeFrom is the ID of the preview a tunnel was made permanent from: rules that name that preview apply to the tunnel.
+	MadeFrom string
 }
 
 // Service is a published service: a name on a machine for one of its ports (kind port) or for a LAN host or range
