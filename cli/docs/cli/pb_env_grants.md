@@ -34,6 +34,6 @@ pb env grants [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 * [pb env grants sync](pb_env_grants_sync.md)	 - Accept pending team grants into this account's encrypted vault
 

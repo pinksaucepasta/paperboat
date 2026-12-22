@@ -20,7 +20,7 @@ func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
 	ctx := supportref.WithContext(context.Background(), reference)
 	input := textinput.New()
 	input.SetValue("api")
-	m := chooserModel{options: Options{Context: ctx, Subtitle: "Sessions"}, input: input, choices: NewModel([]Item{{ID: "a", Title: "one", Search: "api"}, {ID: "b", Title: "two", Search: "api"}}, 8)}
+	m := chooserModel{options: Options{Context: ctx, Subtitle: "Sessions"}, input: input, choices: NewModel([]Item{{ID: "a", Title: "one", Search: "api"}, {ID: "b", Title: "two", Search: "api"}}, 8), width: 80, height: 24}
 	m.choices.SetFilter("api")
 	m.choices.Move(1)
 	updated, _ := m.Update(choicesRefreshed{items: []Item{{ID: "b", Title: "two", Description: "✳ Working", Search: "api"}, {ID: "a", Title: "one", Search: "api"}}})
@@ -31,7 +31,7 @@ func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
 	}
 	updated, _ = m.Update(choicesRefreshed{err: errors.Join(errors.New("PRIVATE unavailable"), syscall.EIO)})
 	m = updated.(chooserModel)
-	if !strings.Contains(m.options.Subtitle, "showing last observation") {
+	if !strings.Contains(m.render(), "showing the last known state") {
 		t.Fatal("failed refresh presented stale metadata as current")
 	}
 	if len(faults) != 1 || faults[0].Errno != int(syscall.EIO) || faults[0].SupportReference != reference {
@@ -49,7 +49,7 @@ func TestLiveChoicesPreserveSelectionAndFilter(t *testing.T) {
 	updated, _ = m.Update(choicesRefreshed{items: []Item{{ID: "b", Title: "two", Description: "\x1b[2Jbad\nvalue", Search: "api"}}})
 	m = updated.(chooserModel)
 	selected, _ = m.choices.Selected()
-	if strings.ContainsAny(selected.Description, "\x1b\n") || strings.Contains(m.options.Subtitle, "refresh failed") {
+	if strings.ContainsAny(selected.Description, "\x1b\n") || strings.Contains(m.render(), "last known state") {
 		t.Fatal("refreshed text unsafe or error not cleared")
 	}
 	panicCause := errors.New("PRIVATE refresh panic")

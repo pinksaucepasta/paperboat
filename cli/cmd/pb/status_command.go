@@ -15,7 +15,7 @@ import (
 func statusCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "status [machine]",
-		Short: "Show local Paperboat machine status",
+		Short: "Show whether this computer or a machine is online",
 		Args:  commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			client, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)

@@ -380,7 +380,7 @@ func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 	doc.TUI.Density = "compact"
 	model.ctx = preferences.WithContext(context.Background(), doc)
 	compact := model.content()
-	if !strings.Contains(compact, "Visibility") || strings.Contains(compact, "\n\n") {
+	if !strings.Contains(compact, "Open to") || strings.Contains(compact, "\n\n") {
 		t.Fatal("default panels or compact density not applied")
 	}
 }

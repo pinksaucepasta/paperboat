@@ -35,5 +35,5 @@ pb config unassign <environment> [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 

@@ -97,7 +97,7 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	}
 	selection, err := workspaceDependenciesOf(command.Context()).choose(selector.Options{
 		Context: command.Context(), Title: "Switch workspace", Subtitle: "Resource discovery and new operations use this workspace",
-		Items: items, Empty: "No workspaces are available", Footer: "↑/↓ move  enter switch  esc cancel",
+		Items: items, Empty: "No workspaces are available", Select: "switch", Selected: selectedWorkspace,
 		Stdin: os.Stdin, Output: command.ErrOrStderr(),
 	})
 	if err != nil {

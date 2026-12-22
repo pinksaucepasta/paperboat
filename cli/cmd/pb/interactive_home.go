@@ -3,14 +3,12 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
@@ -22,17 +20,25 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// homeItems are the parts of home in their default order; Settings can reorder and hide them. "sessions" and
+// "machines" stand for the rows homeRows lists there. A new area is one row here, its ID in preferences' homeIDs, and
+// its screen in runHomeAction; what it does to one machine is a row of machineMenu.
 func homeItems() []selector.Item {
+	const group = "More"
 	return []selector.Item{
-		{ID: "machines", Title: "Machines", Description: "Connect, open a terminal, send files"},
-		{ID: "sessions", Title: "Terminal sessions", Description: "Reattach or share a running session"},
-		{ID: "previews", Title: "Share a local app", Description: "Preview or tunnel a port"},
-		{ID: "environment-variables", Title: "Environment variables", Description: "Encrypted variables for your machines"},
-		{ID: "inbox", Title: "Team Inbox", Description: "Files teammates want to send you"},
-		{ID: "team", Title: "Teams", Description: "Members and invitations"},
-		{ID: "send", Title: "File transfers", Description: "Files you sent: status and cancel"},
-		{ID: "settings", Title: "Settings", Description: "Account, workspace, appearance, sync"},
-		{ID: "doctor", Title: "Diagnostics", Description: "Check setup and connection"},
+		{ID: "sessions", Title: "Running sessions"},
+		{ID: "machines", Title: "Machines"},
+		{ID: "previews", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
+		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
+		{ID: "services", Group: group, Title: "Services", Description: "Hosts and subnets on your machines' networks", Search: "nas printer lan network publish discover wake 127.100"},
+		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Browse through one of your machines", Search: "proxy socks internet"},
+		{ID: "all-sessions", Group: group, Title: "All sessions", Description: "Closed ones and those shared with you too", Search: "terminal"},
+		{ID: "environment-variables", Group: group, Title: "Environment variables", Description: "Encrypted, delivered to your machines", Search: "env secret"},
+		{ID: "transfers", Group: group, Title: "Sent files", Description: "What arrived; cancel what has not", Search: "transfer status"},
+		{ID: "inbox", Group: group, Title: "Team Inbox", Description: "Files teammates want to send you"},
+		{ID: "team", Group: group, Title: "Teams", Description: "Members and invitations"},
+		{ID: "doctor", Group: group, Title: "Diagnostics", Description: "What is wrong and how to fix it", Search: "doctor status problem broken"},
+		{ID: "settings", Group: group, Title: "Settings", Description: "Account, workspace, appearance, sync", Search: "login logout theme keys shortcuts"},
 	}
 }
 
@@ -58,321 +64,23 @@ func interactiveArgs(parent *cobra.Command, args []string) []string {
 	return append(result, args...)
 }
 
-func actionHomePreviewLaunch(command *cobra.Command) error {
-	target, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Share a local app", Description: "Local port, HTTP URL, or absolute Unix socket path", Placeholder: "3000", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error { _, err := parsePreviewTarget(value); return err }})
-	if err != nil {
-		return err
-	}
-	access, err := chooseHomeAction(command, "Who can open it?", []selector.Item{
-		{ID: "private", Title: "Private", Description: "Only you, signed in"},
-		{ID: "team", Title: "Team", Description: "Teammates you grant access"},
-		{ID: "public", Title: "Public", Description: "Anyone with the link; HTTPS ends at the Paperboat edge"},
-	})
-	if err != nil {
-		return err
-	}
-	mode, err := chooseHomeAction(command, "How long should it run?", []selector.Item{
-		{ID: "foreground", Title: "Until I close this terminal", Description: "Live view with stop and background keys"},
-		{ID: "background", Title: "In the background (expires)", Description: "Runs up to 24 h; not restored after a reboot"},
-		{ID: "durable", Title: "Permanent tunnel", Description: "A named address that survives restarts"},
-	})
-	if err != nil {
-		return err
-	}
-	args := []string{"preview", target}
-	if mode.ID == "background" {
-		ttl, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Preview lifetime", Description: "A positive duration up to 24h", Initial: "30m", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
-			duration, err := time.ParseDuration(value)
-			if err != nil || duration <= 0 || duration > previewMaximumTTL {
-				return errors.New("enter a duration greater than zero and no longer than 24h")
-			}
-			return nil
-		}})
-		if err != nil {
-			return err
-		}
-		args = append(args, "--background", "--ttl", ttl)
-	}
-	if mode.ID == "durable" {
-		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Tunnel name", Description: "A stable name for this app", Placeholder: "my-app", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
-			if !validTunnelCLIName(value, 63) {
-				return errors.New("use 1–63 letters, numbers, dots, underscores, or hyphens; start with a letter or number")
-			}
-			return nil
-		}})
-		if err != nil {
-			return err
-		}
-		parsed, _ := parsePreviewTarget(target)
-		args = []string{"tunnel", "create", name, "--from", formatPreviewTarget(parsed)}
-	}
-	if access.ID != "public" {
-		args = append(args, "--"+access.ID)
-	}
-	if mode.ID == "foreground" {
-		return executeInteractiveCommand(command, args)
-	}
-	return runHomeResult(command, args)
-}
-
-func actionHomePreviews(command *cobra.Command) error {
-	for {
-		choice, err := chooseHomeAction(command, "Share a local app", []selector.Item{
-			{ID: "new", Title: "Share a local app", Description: "Pick a port, who can open it and for how long", Action: true},
-			{ID: "previews", Title: "Running previews", Description: "Links, time left, stop"},
-			{ID: "tunnels", Title: "Tunnels", Description: "Permanent addresses: status, routes, domains"},
-		})
-		if err != nil {
-			return err
-		}
-		switch choice.ID {
-		case "new":
-			err = actionHomePreviewLaunch(command)
-		case "previews":
-			err = actionHomePreviewList(command)
-		case "tunnels":
-			err = actionHomeTunnelList(command)
-		}
-		if interactiveCanceled(err) {
-			continue
-		}
-		if err != nil {
-			if err = showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-func actionHomePreviewList(command *cobra.Command) error {
-	client, err := previewDependenciesOf(command).client(command)
-	if err != nil {
-		return err
-	}
-	cursor := ""
-	history := []string{}
-	filters := url.Values{}
-	for {
-		var page api.PreviewLeasePage
-		err := homeLoading(command, "Running previews", "Loading previews", func(ctx context.Context) error {
-			var err error
-			page, err = client.ListPreviewLeasesFiltered(ctx, cursor, 50, filters)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		items := make([]selector.Item, 0, len(page.Items)+2)
-		for _, lease := range page.Items {
-			items = append(items, selector.Item{ID: lease.ID, Title: lease.Endpoint, Description: preferenceDetails(command.Context(), "previews", map[string]string{"state": lease.State, "access": lease.AccessMode, "id": lease.ID})})
-		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		items = append(items, selector.Item{ID: "filter", Title: "Filter inventory", Description: "Name, state and owner", Action: true})
-		if len(history) > 0 {
-			items = append(items, selector.Item{ID: "previous", Title: "Previous page", Action: true})
-		}
-		if page.NextCursor != "" {
-			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
-		}
-		choice, err := chooseHomeAction(command, "Running previews", items)
-		if err != nil {
-			return err
-		}
-		if choice.ID == "filter" {
-			updated, err := promptInventoryFilters(command, filters)
-			if interactiveCanceled(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			filters = updated
-			cursor = ""
-			history = nil
-			continue
-		}
-		if choice.ID == "previous" {
-			cursor = history[len(history)-1]
-			history = history[:len(history)-1]
-			continue
-		}
-		if choice.ID == "refresh" {
-			cursor = ""
-			history = nil
-			continue
-		}
-		if choice.ID == "next" {
-			if page.NextCursor == cursor || slicesContainCursor(history, page.NextCursor) {
-				return errors.New("inventory pagination did not advance")
-			}
-			history = append(history, cursor)
-			cursor = page.NextCursor
-			continue
-		}
-		action, err := chooseHomeAction(command, "Preview "+choice.Title, []selector.Item{{ID: "status", Title: "Details", Description: "Current readiness, URL, target, and expiry"}, {ID: "stop", Title: "Stop preview", Description: "End this temporary preview"}})
-		if interactiveCanceled(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if action.ID == "stop" {
-			yes, err := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: "Stop this preview?", Description: choice.Title, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-			if err != nil {
-				return err
-			}
-			if !yes {
-				continue
-			}
-		}
-		err = runHomeResult(command, []string{"preview", action.ID, choice.ID})
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
-}
-
 // tunnelHomeActions lists one tunnel's actions; Pause or Resume follows its state.
 func tunnelHomeActions(paused bool) []selector.Item {
-	toggle := selector.Item{ID: "pause", Title: "Pause", Description: "Stop new traffic; keep its settings"}
-	if paused {
-		toggle = selector.Item{ID: "resume", Title: "Resume", Description: "Serve its routes again"}
-	}
 	return []selector.Item{
 		{ID: "status", Title: "Status", Description: "Health, address and settings"},
 		{ID: "route", Title: "Routes", Description: "Where traffic goes"},
 		{ID: "domain", Title: "Domains", Description: "Hostnames, DNS and certificates"},
 		{ID: "logs", Title: "Activity", Description: "Recent tunnel events"},
-		toggle,
+		tunnelToggleItem(paused),
 		{ID: "delete", Title: "Delete tunnel", Description: "Remove it; your DNS records stay"},
 	}
 }
 
-func actionHomeTunnelList(command *cobra.Command) error {
-	client, err := tunnelDependenciesOf(command.Context()).client(command)
-	if err != nil {
-		return err
+func tunnelToggleItem(paused bool) selector.Item {
+	if paused {
+		return selector.Item{ID: "resume", Title: "Resume", Description: "Serve its routes again"}
 	}
-	cursor := ""
-	history := []string{}
-	filters := url.Values{}
-	for {
-		var page api.TunnelPage
-		err := homeLoading(command, "Tunnels", "Loading tunnels", func(ctx context.Context) error {
-			var err error
-			page, err = client.ListTunnelsV1Filtered(ctx, cursor, 50, filters)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		items := make([]selector.Item, 0, len(page.Items)+3)
-		for _, tunnel := range page.Items {
-			items = append(items, selector.Item{ID: tunnel.ID, Title: tunnel.Name, Description: preferenceDetails(command.Context(), "tunnels", map[string]string{"state": tunnel.DesiredState, "access": tunnel.AccessMode, "endpoint": tunnel.StableEndpoint})})
-		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		items = append(items, selector.Item{ID: "filter", Title: "Filter inventory", Description: "Name, state and owner", Action: true})
-		if len(history) > 0 {
-			items = append(items, selector.Item{ID: "previous", Title: "Previous page", Action: true})
-		}
-		if page.NextCursor != "" {
-			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
-		}
-		choice, err := chooseHomeAction(command, "Tunnels", items)
-		if err != nil {
-			return err
-		}
-		if choice.ID == "filter" {
-			updated, err := promptInventoryFilters(command, filters)
-			if interactiveCanceled(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			filters = updated
-			cursor = ""
-			history = nil
-			continue
-		}
-		if choice.ID == "previous" {
-			cursor = history[len(history)-1]
-			history = history[:len(history)-1]
-			continue
-		}
-		if choice.ID == "refresh" {
-			cursor = ""
-			history = nil
-			continue
-		}
-		if choice.ID == "next" {
-			if page.NextCursor == cursor || slicesContainCursor(history, page.NextCursor) {
-				return errors.New("inventory pagination did not advance")
-			}
-			history = append(history, cursor)
-			cursor = page.NextCursor
-			continue
-		}
-		paused := slices.ContainsFunc(page.Items, func(tunnel api.Tunnel) bool { return tunnel.ID == choice.ID && tunnel.DesiredState == "paused" })
-		for {
-			action, err := chooseHomeAction(command, choice.Title, tunnelHomeActions(paused))
-			if interactiveCanceled(err) {
-				break
-			}
-			if err != nil {
-				return err
-			}
-			args := []string{"tunnel", action.ID, choice.ID}
-			run := runHomeResult
-			switch action.ID {
-			case "status":
-				run = func(parent *cobra.Command, _ []string) error {
-					return runHomeResults(parent, "Tunnel "+choice.Title, []string{"tunnel", "show", choice.ID}, []string{"tunnel", "status", choice.ID})
-				}
-			case "route", "domain":
-				if err := actionHomeTunnelInventory(command, client, choice.ID, action.ID); !interactiveCanceled(err) {
-					return err
-				}
-				continue
-			case "delete":
-				// The CLI asks, naming the tunnel and what is removed.
-				args = append(args, "--wait")
-				run = runConfirmingHomeResult
-			case "pause", "resume":
-				args = append(args, "--wait")
-				yes, confirmErr := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action.ID[:1]) + action.ID[1:] + " tunnel " + choice.Title + "?", Description: action.Description, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-				if confirmErr != nil {
-					if interactiveCanceled(confirmErr) {
-						continue
-					}
-					return confirmErr
-				}
-				if !yes {
-					continue
-				}
-			}
-			err = run(command, args)
-			if err == nil && (action.ID == "pause" || action.ID == "resume") {
-				paused = action.ID == "pause"
-			}
-			if err != nil {
-				if errors.Is(err, selector.ErrInterrupted) {
-					return err
-				}
-				if !interactiveCanceled(err) {
-					if err := showHomeFailure(command, err); err != nil {
-						return err
-					}
-				}
-				continue
-			}
-			if action.ID == "delete" {
-				break
-			}
-		}
-	}
+	return selector.Item{ID: "pause", Title: "Pause", Description: "Stop new traffic; keep its settings"}
 }
 
 // The catalog is derived from Cobra, so newly shipped commands are discoverable
@@ -490,21 +198,43 @@ func runHomeResults(parent *cobra.Command, title string, commands ...[]string) e
 	return nil
 }
 
+// runHomeCapture runs one pb command and returns what it printed. It runs behind the menu's loading screen
+// with no input, so it can never wait for an answer nobody sees; only a command run by
+// runConfirmingHomeResult keeps the terminal, to ask its question there.
 func runHomeCapture(parent *cobra.Command, args []string) (string, error) {
 	output := &homeOutput{}
-	child := homeDependenciesOf(parent.Context()).newRoot()
-	child.SetIn(parent.InOrStdin())
-	child.SetOut(output)
-	child.SetErr(parent.ErrOrStderr())
-	resolved, ctx, err := preparePreferences(child, interactiveArgs(parent, args), parent.Context())
-	if err != nil {
-		return "", err
+	run := func(ctx context.Context, input io.Reader, diagnostics io.Writer) error {
+		child := homeDependenciesOf(ctx).newRoot()
+		child.SetIn(input)
+		child.SetOut(output)
+		child.SetErr(diagnostics)
+		resolved, childCtx, err := preparePreferences(child, interactiveArgs(parent, args), ctx)
+		if err != nil {
+			return err
+		}
+		child.SetArgs(resolved)
+		return child.ExecuteContext(childCtx)
 	}
-	child.SetArgs(resolved)
-	restore := selector.SuspendScreen(parent.ErrOrStderr())
-	err = child.ExecuteContext(ctx)
-	restore()
+	var err error
+	if parent.Context().Value(homeInteractiveConfirmation{}) == true {
+		restore := selector.SuspendScreen(parent.ErrOrStderr())
+		err = run(parent.Context(), parent.InOrStdin(), parent.ErrOrStderr())
+		restore()
+	} else {
+		err = homeLoading(parent, "Paperboat", homeProgress(args), func(ctx context.Context) error { return run(ctx, strings.NewReader(""), io.Discard) })
+	}
 	return strings.TrimSpace(output.String()), err
+}
+
+// homeProgress names what a command run from a menu is doing, when it takes long enough to show.
+func homeProgress(args []string) string {
+	if args[0] == "preview" && !slices.Contains([]string{"stop", "status"}, args[1]) || args[0] == "tunnel" && args[1] == "create" {
+		return "Making the link"
+	}
+	if args[0] == "discover" {
+		return "Looking for hosts on its network"
+	}
+	return "Working"
 }
 
 // homeNotice reports a successful command's output as a one-line notice for the next
@@ -530,7 +260,7 @@ func showHomeFailure(command *cobra.Command, err error) error {
 	if homeFailureAlreadyDisplayed(err) {
 		return nil
 	}
-	if displayErr := showHomeText(command, "Action needs attention", homeFailureMessage(command, err)+"\n\nYour menu is still available. Go back to adjust the input or retry."); displayErr != nil {
+	if displayErr := showHomeText(command, "That didn't work", homeFailureMessage(command, err)); displayErr != nil {
 		return errors.Join(err, displayErr)
 	}
 	observeHomeFailure(command, err)
@@ -543,6 +273,8 @@ type homeTextModel struct {
 	view           viewport.Model
 	width, height  int
 	interrupted    bool
+	notice         string
+	copy           func(string) string // puts text on the clipboard and says so
 }
 
 func (m homeTextModel) Init() tea.Cmd { return selector.RequestBackground() }
@@ -569,6 +301,10 @@ func (m homeTextModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.view.ScrollDown(1)
 			return m, nil
 		}
+		if msg.String() == "c" && m.copy != nil {
+			m.notice = m.copy(m.content)
+			return m, nil
+		}
 		if msg.String() == "ctrl+c" {
 			m.interrupted = true
 			return m, tea.Quit
@@ -590,7 +326,11 @@ func (m homeTextModel) View() tea.View { return selector.NewView(m.ctx, m.render
 func (m homeTextModel) render() string {
 	title := selector.TitleStyle(m.ctx).Render(ansi.Truncate(m.title, m.width, "…"))
 	leave, scroll, page := m.bindings()
-	rendered := title + "\n\n" + m.view.View() + "\n" + ansi.Truncate(selector.Footer(m.width, scroll, page, leave), m.width, "…")
+	footer := selector.Footer(m.width, scroll, page, selector.Hint("c", "copy", "c"), leave)
+	if m.notice != "" {
+		footer = m.notice
+	}
+	rendered := title + "\n\n" + m.view.View() + "\n" + ansi.Truncate(footer, m.width, "…")
 	lines := strings.Split(rendered, "\n")
 	return strings.Join(lines[:min(len(lines), max(1, m.height))], "\n")
 }
@@ -613,7 +353,12 @@ func renderHomeText(command *cobra.Command, title, content string) error {
 	view := viewport.New(viewport.WithWidth(80), viewport.WithHeight(20))
 	view.SetContent(ansi.Hardwrap(content, 80, true))
 	options := append(selector.ProgramOptions(os.Stdin, command.ErrOrStderr()), tea.WithContext(command.Context()))
-	result, err := tea.NewProgram(homeTextModel{ctx: command.Context(), title: title, content: content, view: view, width: 80, height: 24}, options...).Run()
+	result, err := tea.NewProgram(homeTextModel{ctx: command.Context(), title: title, content: content, view: view, width: 80, height: 24, copy: func(text string) string {
+		if homeDependenciesOf(command.Context()).copy(command.ErrOrStderr(), text) {
+			return "Copied."
+		}
+		return "Sent to your terminal's clipboard."
+	}}, options...).Run()
 	if err != nil {
 		return homeProgramFailure(command.Context(), err)
 	}
@@ -632,7 +377,8 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 		items := []selector.Item{}
 		details := map[string]string{}
 		next := ""
-		err := homeLoading(command, "Tunnel "+kind, "Loading "+kind, func(ctx context.Context) error {
+		title := map[string]string{"route": "Routes", "domain": "Domains"}[kind]
+		err := homeLoading(command, title, "Loading "+strings.ToLower(title), func(ctx context.Context) error {
 			switch kind {
 			case "route":
 				page, err := client.ListTunnelRoutesV1(ctx, tunnelID, cursor, 100)
@@ -669,7 +415,7 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 		if next != "" {
 			items = append(items, selector.Item{ID: "next", Title: "Next page", Action: true})
 		}
-		choice, err := chooseHomeAction(command, "Tunnel "+kind, items)
+		choice, err := chooseHomeAction(command, title, items)
 		if err != nil {
 			return err
 		}
@@ -690,157 +436,6 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 			if err := showHomeText(command, choice.Title, details[choice.ID]); err != nil {
 				return err
 			}
-		}
-	}
-}
-
-func actionHomeTeams(command *cobra.Command) error {
-	client, err := homeDependenciesOf(command.Context()).backend(command)
-	if err != nil {
-		return err
-	}
-	for {
-		var teams []api.Team
-		var received []api.TeamInvitation
-		if err := homeLoading(command, "Teams", "Loading teams", func(ctx context.Context) (err error) {
-			if teams, err = client.ListTeams(ctx); err == nil {
-				received, err = client.TeamInvitations(ctx, "")
-			}
-			return err
-		}); err != nil {
-			return err
-		}
-		items := teamHomeItems(teams, len(received))
-		choice, err := homeDependenciesOf(command.Context()).chooseItem(selector.Options{Context: command.Context(), Title: "Teams", Items: items, Empty: "You are not in a team yet.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
-		if err != nil {
-			return err
-		}
-		if choice.ID == "invitations" {
-			err = actionHomeInvitations(command, "", false)
-		} else {
-			index := slices.IndexFunc(teams, func(team api.Team) bool { return team.TeamID == choice.ID })
-			err = actionHomeTeam(command, teams[index])
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-// teamHomeItems lists your teams, then received invitations when there are any.
-func teamHomeItems(teams []api.Team, invitations int) []selector.Item {
-	items := make([]selector.Item, 0, len(teams)+1)
-	for _, team := range teams {
-		items = append(items, selector.Item{ID: team.TeamID, Title: firstNonEmpty(team.Name, team.TeamID), Description: fmt.Sprintf("%s · %d members", firstNonEmpty(team.MyRole, "member"), team.MemberCount)})
-	}
-	if invitations > 0 {
-		items = append(items, selector.Item{ID: "invitations", Title: fmt.Sprintf("Invitations (%d)", invitations), Description: "Teams that invited you", Action: true})
-	}
-	return items
-}
-
-func actionHomeTeam(command *cobra.Command, team api.Team) error {
-	teamID, name := team.TeamID, firstNonEmpty(team.Name, team.TeamID)
-	for {
-		action, err := chooseHomeAction(command, name, []selector.Item{
-			{ID: "members", Title: "Members", Description: "Who is in the team and their roles"},
-			{ID: "invite", Title: "Invite", Description: "Invite someone by email"},
-			{ID: "sent", Title: "Sent invitations", Description: "Review or cancel invitations"},
-			{ID: "leave", Title: "Leave team", Description: "Remove yourself from this team"},
-		})
-		if err != nil {
-			return err
-		}
-		switch action.ID {
-		case "members":
-			err = runHomeResult(command, []string{"team", "get", teamID})
-		case "invite":
-			var email string
-			email, err = homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Invite to " + name, Description: "Email address", Placeholder: "name@example.test", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()}) // pb team invite validates it
-			if err == nil {
-				err = runHomeResult(command, []string{"team", "invite", teamID, strings.TrimSpace(email)})
-			}
-		case "sent":
-			err = actionHomeInvitations(command, teamID, true)
-		case "leave":
-			if err = runConfirmingHomeResult(command, []string{"team", "leave", teamID, "--generation", fmt.Sprint(team.Generation)}); err == nil {
-				return nil
-			}
-		}
-		if errors.Is(err, selector.ErrInterrupted) {
-			return err
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-func actionHomeInvitations(command *cobra.Command, team string, sent bool) error {
-	client, err := homeDependenciesOf(command.Context()).backend(command)
-	if err != nil {
-		return err
-	}
-	for {
-		var invitations []api.TeamInvitation
-		if err := homeLoading(command, "Invitations", "Loading invitations", func(loadCtx context.Context) error {
-			var listErr error
-			invitations, listErr = client.TeamInvitations(loadCtx, team)
-			return listErr
-		}); err != nil {
-			return err
-		}
-		items := []selector.Item{}
-		byID := map[string]api.TeamInvitation{}
-		for _, item := range invitations {
-			items = append(items, selector.Item{ID: item.InvitationID, Title: item.TeamID, Description: item.AccountID + " · expires " + relativeTimestamp(item.ExpiresAt)})
-			byID[item.InvitationID] = item
-		}
-		title := "Invitations"
-		if sent {
-			title = "Sent invitations"
-		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		choice, err := chooseHomeAction(command, title, items)
-		if err != nil {
-			return err
-		}
-		if choice.ID == "refresh" {
-			continue
-		}
-		item := byID[choice.ID]
-		var action string
-		var args []string
-		if sent {
-			action = "cancel"
-			args = []string{"team", "cancel-invite", item.TeamID, item.InvitationID}
-		} else {
-			choice, err := chooseHomeAction(command, "Invitation to "+item.TeamID, []selector.Item{{ID: "accept", Title: "Accept", Description: "Join this team"}, {ID: "decline", Title: "Decline"}})
-			if interactiveCanceled(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			action = choice.ID
-			args = []string{"team", action, item.InvitationID}
-		}
-		yes, err := homeDependenciesOf(command.Context()).confirm(prompt.ConfirmOptions{Title: strings.ToUpper(action[:1]) + action[1:] + " invitation?", Description: item.TeamID + " · " + item.AccountID, Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr()})
-		if interactiveCanceled(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !yes {
-			continue
-		}
-		if err := runHomeResult(command, args); err != nil {
-			return err
 		}
 	}
 }

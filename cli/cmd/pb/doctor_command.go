@@ -194,7 +194,7 @@ const (
 func doctorCommandV1() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "doctor [machine]",
-		Short: "Check Paperboat connectivity and readiness",
+		Short: "Find out what is wrong and repair it",
 		Args:  commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			if supportref.FromContext(command.Context()) == "" {

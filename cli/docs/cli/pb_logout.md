@@ -1,10 +1,10 @@
 ## pb logout
 
-Revoke and remove the active client session
+Sign out on this computer
 
 ### Synopsis
 
-Revoke and remove the active client session
+Sign out on this computer
 
 Revoke and remove the current CLI client session. This top-level command has the same account effect as pb auth logout and reports any pending server revocation.
 
@@ -32,5 +32,5 @@ pb logout [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 

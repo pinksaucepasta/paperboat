@@ -1,37 +1,30 @@
-      ▄█▄       Paperboat
-  ▄▄▝▀▀▀▀▀▘▄▄   Version dev
-   ▀███████▀    Not signed in
+Paperboat dev · Not signed in · Personal workspace
 
-[1;34mWhat do you want to do?[m
+ [2mRunning sessions[m
+ [1;34m│[m [1;34mdeploy[m                   [34mbuild · 1m ago[m
+   backup                   [2mnas · machine offline[m
 
- [1;34m│[m [1;34mMachines[m
-   [34mConnect, open a terminal, send files[m
+ [2mMachines[m
+   build                    [2mOnline · Linux[m
+   nas                      [2mOffline · Linux[m
+   laptop (this computer)   [2mOnline · Linux[m
+   [1;34m+ Add machine[m            [2mConnect another computer[m
 
-   Terminal sessions
-   [2mReattach or share a running session[m
-
-   Share a local app
-   [2mPreview or tunnel a port[m
-
-   Environment variables
-   [2mEncrypted variables for your machines[m
-
-   Team Inbox
-   [2mFiles teammates want to send you[m
-
-   Teams
-   [2mMembers and invitations[m
-
-   File transfers
-   [2mFiles you sent: status and cancel[m
-
-   Settings
-   [2mAccount, workspace, appearance, sync[m
-
-   Diagnostics
-   [2mCheck setup and connection[m
+ [2mMore[m
+   Share a port             [2mGet a link to an app on this computer[m
+   Send files               [2mTo one of your machines[m
+   Services                 [2mHosts and subnets on your machines' networks[m
+   Exit node                [2mBrowse through one of your machines[m
+   All sessions             [2mClosed ones and those shared with you too[m
+   Environment variables    [2mEncrypted, delivered to your machines[m
+   Sent files               [2mWhat arrived; cancel what has not[m
+   Team Inbox (1)           [2mFiles teammates want to send you[m
+   Teams                    [2mMembers and invitations[m
+   Diagnostics              [2mWhat is wrong and how to fix it[m
+   Settings                 [2mAccount, workspace, appearance, sync[m
 
 
 
- Filter  [7m [m                                                                      
-[2m↑/↓ move  Enter select  type filter  Esc back  Ctrl+C interrupt[m
+
+ Filter  [37m[m[7;37mt[m[38;5;240mype to filter[m[38;5;240m                                                      [m   
+[2mEnter open  Tab actions  Ctrl+S share port  Ctrl+T send files  ? keys  Esc quit[m

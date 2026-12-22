@@ -34,5 +34,5 @@ pb session join <session-id> [flags]
 
 ### SEE ALSO
 
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 

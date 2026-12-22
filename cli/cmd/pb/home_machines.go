@@ -1,104 +1,61 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/fileindex"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/spf13/cobra"
 )
 
-func actionEnvironmentsList(command *cobra.Command) error {
-	client, err := backendForCommand(command)
-	if err != nil {
-		return err
-	}
-	machines, err := client.ListUserMachinesFiltered(command.Context(), inventoryFilters(command))
-	if err != nil {
-		return friendlyCommandError(err)
-	}
-	currentMachineID, _ := configuredMachineID()
-	sortMachinesForDisplay(machines, nil, currentMachineID)
-	items := make([]selector.Item, 0, len(machines))
-	for _, machine := range machines {
-		items = append(items, selector.Item{ID: machine.ID, Title: machineDisplayTitle(machine, currentMachineID), Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.ID + " " + machine.WorkspaceRoot + " " + machineStatusSearch(machine)})
-	}
-	_, err = selector.Choose(selector.Options{Title: "Machines", Subtitle: "Computers available to this account", Items: items, Empty: "No machines yet", Footer: "↑/↓ inspect  type to filter  esc back", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-	return err
+// actionHomeMachines is the menu of every machine, as `pb machine` and `pb environments` open it.
+func actionHomeMachines(command *cobra.Command) error {
+	return machinesMenu(command, homeDataFor(command))
 }
 
-func actionHomeOwnedSessions(command *cobra.Command) error {
-	client, err := backendForCommand(command)
-	if err != nil {
-		return err
-	}
-	usePrefetch := true
+func machinesMenu(command *cobra.Command, home *homeData) error {
+	selected := ""
 	for {
-		var favorites favoriteSet
-		var sessions []machineSession
-		var listErr error
-		loaded := false
-		if usePrefetch {
-			usePrefetch = false
-			if prefetch := homePrefetchFor(command); prefetch != nil && prefetch.sessionsClaimed.CompareAndSwap(false, true) {
-				work := func(ctx context.Context) error {
-					var loadErr error
-					favorites, loadErr = prefetch.favorites.await(ctx)
-					if loadErr == nil {
-						sessions, loadErr = prefetch.sessions.await(ctx)
-					}
-					return loadErr
-				}
-				listErr = runPrefetchedHomeLoad(command, "Terminal sessions", "Loading sessions", prefetch.favorites.ready() && prefetch.sessions.ready(), work)
-				loaded = listErr == nil && prefetch.favorites.fresh() && prefetch.sessions.fresh()
-			}
+		view, err := waitForHome(command, home, "Machines")
+		if err != nil {
+			return friendlyCommandError(err)
 		}
-		if !loaded {
-			listErr = homeLoading(command, "Terminal sessions", "Loading sessions", func(ctx context.Context) error {
-				var err error
-				favorites, err = loadFavorites(ctx, client)
-				if err != nil {
-					return err
-				}
-				sessions, err = listMachineSessions(ctx, client)
-				return err
-			})
+		ctx := command.Context()
+		rows := func() []selector.Item {
+			return append(machineItems(ctx, home.snapshot()), selector.Item{ID: "add-machine", Title: "+ Add machine", Description: "Connect another computer", Search: "new pair enroll", Action: true})
 		}
-		if listErr != nil {
-			return friendlyCommandError(listErr)
+		subtitle := "Enter opens a terminal"
+		if len(view.machines) == 0 {
+			subtitle = "No machines yet. Add this or another computer."
 		}
-		selected, selectErr := selectMachineSession(command, sessions, favorites, true)
-		if errors.Is(selectErr, errOpenSharedSessions) {
-			if err := actionHomeSharedSessions(command); !interactiveCanceled(err) {
-				if err := showHomeFailure(command, err); err != nil {
-					return err
-				}
-			}
-			continue
+		selection, err := homeDependenciesOf(ctx).menu(selector.Options{
+			Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: "Machines", Subtitle: subtitle, Items: rows(), Selected: selected, Select: "connect",
+			Refresh: func(refreshCtx context.Context) ([]selector.Item, error) {
+				err := home.refresh(refreshCtx)
+				return rows(), err
+			},
+			RefreshEvery: homeRefreshEvery,
+			Keys:         []selector.Key{{Key: "tab", Action: "actions", Desc: "actions"}, {Key: "ctrl+t", Action: "send", Desc: "send files"}, {Key: "ctrl+f", Action: "pin", Desc: "pin"}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
+		})
+		if err != nil {
+			return err
 		}
-		if errors.Is(selectErr, errFavoriteToggle) {
-			if favoriteErr := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
-				return setFavorite(ctx, client, "session", machineSessionFavoriteID(selected), !favorites.IsFavorite("session", machineSessionFavoriteID(selected)))
-			}); favoriteErr != nil {
-				return favoriteErr
-			}
-			continue
+		selected = selection.Item.ID
+		if err = runHomeSelection(command, home, selection); errors.Is(err, selector.ErrInterrupted) {
+			return err
 		}
-		if selectErr != nil {
-			return selectErr
-		}
-		if err := actionHomeSessionActions(command, selected.target, selected.session); err != nil && !interactiveCanceled(err) {
+		if err != nil && !interactiveCanceled(err) {
 			if err := showHomeFailure(command, err); err != nil {
 				return err
 			}
@@ -106,17 +63,136 @@ func actionHomeOwnedSessions(command *cobra.Command) error {
 	}
 }
 
+// chooseTerminalMachine asks which machine to connect to and returns its ID.
+func chooseTerminalMachine(command *cobra.Command, title string) (string, error) {
+	view, err := waitForHome(command, homeDataFor(command), title)
+	if err != nil {
+		return "", friendlyCommandError(err)
+	}
+	view.machines = terminalHostMachines(view.machines)
+	choice, err := homeDependenciesOf(command.Context()).menu(selector.Options{Context: command.Context(), Title: title, Items: machineItems(command.Context(), view), Empty: "No machine is online with its terminal on. See pb ls, or add one with pb machine add.", Select: "connect", Stdin: os.Stdin, Output: command.ErrOrStderr()})
+	return strings.TrimPrefix(choice.Item.ID, "machine:"), err
+}
+
+// waitForHome shows the loading screen only while the first load runs.
+func waitForHome(command *cobra.Command, home *homeData, title string) (homeView, error) {
+	return homeLoad(command, title, "Loading machines", home.wait)
+}
+
+// openMachine opens a terminal on a machine that can give one, and its menu otherwise or when asked.
+func openMachine(command *cobra.Command, home *homeData, machine api.UserMachine, actions bool) error {
+	defer home.expire()
+	if !actions && machine.Online && machine.ID != home.snapshot().currentMachine && terminalHostError(machine) == nil {
+		return executeInteractiveCommand(command, []string{"connect", machine.ID, "new"})
+	}
+	client, err := home.backend()
+	if err != nil {
+		return err
+	}
+	return machineMenu(command, client, machine)
+}
+
+func actionHomeSessions(command *cobra.Command) error {
+	home := homeDataFor(command)
+	view, err := waitForHome(command, home, "Sessions")
+	if err != nil {
+		return friendlyCommandError(err)
+	}
+	client, err := home.backend()
+	if err != nil {
+		return err
+	}
+	return sessionsMenu(command, client, "Sessions", "Your sessions on every machine, newest first", true, func(ctx context.Context) ([]machineSession, error) {
+		return listMachineSessionsForMachines(ctx, client, view.machines)
+	})
+}
+
+// sessionsMenu lists sessions from one source: Enter goes back to a session, Tab opens its actions.
+func sessionsMenu(command *cobra.Command, client *api.Client, title, subtitle string, withShared bool, load func(context.Context) ([]machineSession, error)) error {
+	for {
+		var favorites favoriteSet
+		sessions, err := homeLoad(command, title, "Loading sessions", func(ctx context.Context) (sessions []machineSession, err error) {
+			var group sync.WaitGroup
+			var favoritesErr error
+			group.Go(func() { favorites, favoritesErr = loadFavorites(ctx, client) })
+			sessions, err = load(ctx)
+			group.Wait()
+			return sessions, cmp.Or(err, favoritesErr)
+		})
+		if err != nil {
+			return friendlyCommandError(err)
+		}
+		selection, err := homeDependenciesOf(command.Context()).menu(sessionsMenuOptions(command, title, subtitle, withShared, sessions, favorites, load))
+		if err != nil {
+			return err
+		}
+		if err = runSessionSelection(command, client, sessions, favorites, selection); errors.Is(err, selector.ErrInterrupted) {
+			return err
+		}
+		if err != nil && !interactiveCanceled(err) {
+			if err := showHomeFailure(command, err); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func sessionsMenuOptions(command *cobra.Command, title, subtitle string, withShared bool, sessions []machineSession, favorites favoriteSet, load func(context.Context) ([]machineSession, error)) selector.Options {
+	rows := func(sessions []machineSession) []selector.Item {
+		sessions = slices.Clone(sessions)
+		slices.SortStableFunc(sessions, func(a, b machineSession) int {
+			return cmp.Or(compareFavorites(a.session.State == "running", b.session.State == "running"),
+				compareFavorites(favorites.IsFavorite("session", machineSessionFavoriteID(a)), favorites.IsFavorite("session", machineSessionFavoriteID(b))))
+		})
+		items := make([]selector.Item, 0, len(sessions)+1)
+		for _, entry := range sessions {
+			items = append(items, machineSessionIdentificationItem(command.Context(), entry, favorites))
+		}
+		if withShared {
+			items = append(items, sharedWithMeItem)
+		}
+		return items
+	}
+	return selector.Options{
+		Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: title, Subtitle: subtitle, Items: rows(sessions), Select: "resume",
+		Empty: "No sessions yet. Open a terminal on a machine to start one.",
+		Refresh: func(ctx context.Context) ([]selector.Item, error) {
+			fresh, err := load(ctx)
+			return rows(fresh), err
+		},
+		RefreshEvery: homeServerEvery,
+		Keys:         []selector.Key{{Key: "tab", Action: "actions", Desc: "actions"}, {Key: "ctrl+f", Action: "pin", Desc: "pin"}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}},
+	}
+}
+
+func runSessionSelection(command *cobra.Command, client *api.Client, sessions []machineSession, favorites favoriteSet, selection selector.Result) error {
+	if selection.Item.ID == sharedWithMeItem.ID {
+		return actionHomeSharedSessions(command)
+	}
+	index := slices.IndexFunc(sessions, func(entry machineSession) bool { return machineSessionFavoriteID(entry) == selection.Item.ID })
+	if selection.Action == "refresh" || index < 0 { // the menu reloads; a row that came with a refresh is there the next time
+		return nil
+	}
+	entry := sessions[index]
+	id := machineSessionFavoriteID(entry)
+	switch {
+	case selection.Action == "pin":
+		return homeLoading(command, "Pin", "Saving", func(ctx context.Context) error {
+			return setFavorite(ctx, client, "session", id, !favorites.IsFavorite("session", id))
+		})
+	case selection.Action == "actions" || entry.session.State == "closed":
+		return actionHomeSessionActions(command, entry.target, entry.session)
+	}
+	return attachSession(command, entry)
+}
+
+func attachSession(command *cobra.Command, entry machineSession) error {
+	return executeInteractiveCommand(command, []string{"session", "attach", entry.target.id, entry.session.ID})
+}
+
 type machineSession struct {
 	target  environmentTarget
 	session api.TerminalSession
-}
-
-func listMachineSessions(ctx context.Context, client *api.Client) ([]machineSession, error) {
-	machines, err := client.ListUserMachines(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return listMachineSessionsForMachines(ctx, client, machines)
 }
 
 // listMachineSessionsForMachines lists the caller's sessions on the given terminal hosts with one
@@ -142,16 +218,23 @@ func listMachineSessionsForMachines(ctx context.Context, client *api.Client, mac
 		if !listed {
 			continue
 		}
-		sessions = append(sessions, machineSession{target: target, session: api.TerminalSession{
-			ID: item.ID, Name: item.Name, Title: item.Title, Machine: item.Machine, StartedIn: item.StartedIn,
-			State: item.State, IsDefault: item.IsDefault, LastActiveAt: item.LastActiveAt,
-			CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
-		}})
+		sessions = append(sessions, catalogSession(item, target))
 	}
-	slices.SortStableFunc(sessions, func(a, b machineSession) int {
-		return b.activity().Compare(a.activity())
-	})
+	sortSessionsByActivity(sessions)
 	return sessions, nil
+}
+
+func catalogSession(item api.SharedTerminalSession, target environmentTarget) machineSession {
+	return machineSession{target: target, session: api.TerminalSession{
+		ID: item.ID, Name: item.Name, Title: item.Title, Machine: item.Machine, StartedIn: item.StartedIn,
+		CurrentDirectory: item.CurrentDirectory, ForegroundProcess: item.ForegroundProcess,
+		State: item.State, IsDefault: item.IsDefault, LastActiveAt: item.LastActiveAt,
+		CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+	}}
+}
+
+func sortSessionsByActivity(sessions []machineSession) {
+	slices.SortStableFunc(sessions, func(a, b machineSession) int { return b.activity().Compare(a.activity()) })
 }
 
 func (s machineSession) activity() time.Time {
@@ -167,207 +250,74 @@ func (s machineSession) activity() time.Time {
 // sharedWithMeItem ends the all-sessions list: sessions teammates shared with you.
 var sharedWithMeItem = selector.Item{ID: "shared-with-me", Title: "Shared with me", Description: "Sessions teammates shared with you", Action: true}
 
-// errOpenSharedSessions reports that the Shared with me row was chosen.
-var errOpenSharedSessions = errors.New("open shared sessions")
-
-func selectMachineSession(command *cobra.Command, sessions []machineSession, favorites favoriteSet, withShared bool) (machineSession, error) {
-	slices.SortStableFunc(sessions, func(a, b machineSession) int {
-		return compareFavorites(favorites.IsFavorite("session", machineSessionFavoriteID(a)), favorites.IsFavorite("session", machineSessionFavoriteID(b)))
-	})
-	items := make([]selector.Item, 0, len(sessions))
-	byID := make(map[string]machineSession, len(sessions))
-	for _, entry := range sessions {
-		item := machineSessionIdentificationItem(command.Context(), entry, favorites)
-		items = append(items, item)
-		byID[item.ID] = entry
-	}
-	if withShared {
-		items = append(items, sharedWithMeItem)
-	}
-	client, clientErr := backendForCommand(command)
-	if clientErr != nil {
-		return machineSession{}, clientErr
-	}
-	refresh := func(ctx context.Context) ([]selector.Item, error) {
-		fresh, err := refreshSessionIdentification(ctx, client, sessions)
-		if err != nil {
-			return nil, err
-		}
-		updated := make([]selector.Item, 0, len(fresh))
-		for _, entry := range fresh {
-			key := entry.target.id + ":" + entry.session.ID
-			if _, ok := byID[key]; !ok {
-				continue
-			}
-			updated = append(updated, machineSessionIdentificationItem(command.Context(), entry, favorites))
-		}
-		if withShared {
-			updated = append(updated, sharedWithMeItem)
-		}
-		return updated, nil
-	}
-	selected, err := selector.ChooseWithAction(selector.Options{Context: command.Context(), Refresh: refresh, Title: "Terminal sessions", Subtitle: "Your sessions on every machine, newest first", Items: items, Empty: "No sessions yet. Open a terminal from Machines to start one.", Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Output: os.Stderr})
-	entry := byID[selected.Item.ID]
-	if err == nil && selected.Item.ID == sharedWithMeItem.ID {
-		return entry, errOpenSharedSessions
-	}
-	if err == nil && selected.Action == "favorite" {
-		err = errFavoriteToggle
-	}
-	return entry, err
-}
-
 func machineSessionFavoriteID(entry machineSession) string {
 	return entry.target.id + ":" + entry.session.ID
 }
 
-func actionHomeMachines(command *cobra.Command) error {
-	client, err := backendForCommand(command)
-	if err != nil {
-		return err
-	}
-	usePrefetch := true
+// machineMenu is everything one machine can do.
+func machineMenu(command *cobra.Command, client *api.Client, machine api.UserMachine) error {
 	for {
-		var favorites favoriteSet
-		var machines []api.UserMachine
-		var err error
-		loaded := false
-		if usePrefetch {
-			usePrefetch = false
-			if prefetch := homePrefetchFor(command); prefetch != nil && prefetch.machinesClaimed.CompareAndSwap(false, true) {
-				work := func(ctx context.Context) error {
-					var loadErr error
-					favorites, loadErr = prefetch.favorites.await(ctx)
-					if loadErr == nil {
-						machines, loadErr = prefetch.machines.await(ctx)
-					}
-					return loadErr
-				}
-				err = runPrefetchedHomeLoad(command, "Machines", "Loading machines", prefetch.favorites.ready() && prefetch.machines.ready(), work)
-				loaded = err == nil && prefetch.favorites.fresh() && prefetch.machines.fresh()
-			}
-		}
-		if !loaded {
-			err = homeLoading(command, "Machines", "Loading machines", func(ctx context.Context) error {
-				var loadErr error
-				favorites, loadErr = loadFavorites(ctx, client)
-				if loadErr != nil {
-					return loadErr
-				}
-				machines, loadErr = client.ListUserMachines(ctx)
-				return loadErr
-			})
+		action, err := chooseMachineHomeAction(command, machine)
+		if errors.Is(err, selector.ErrCanceled) {
+			return nil
 		}
 		if err != nil {
-			return friendlyCommandError(err)
+			return err
 		}
-		currentMachineID, _ := configuredMachineID()
-		sortMachinesForDisplay(machines, favorites, currentMachineID)
-		items := make([]selector.Item, 0, len(machines)+1)
-		byID := make(map[string]api.UserMachine, len(machines))
-		for _, machine := range machines {
-			if machine.ID != currentMachineID {
-				continue
-			}
-			favorite := favorites.IsFavorite("machine", machine.ID)
-			items = append(items, selector.Item{ID: machine.ID, Title: machineDisplayTitle(machine, currentMachineID), Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.WorkspaceRoot + " " + machineStatusSearch(machine) + " this machine favorite starred", Favorite: favorite})
-			byID[machine.ID] = machine
+		err = runMachineAction(command, client, &machine, action.ID)
+		if errors.Is(err, selector.ErrInterrupted) {
+			return err
 		}
-		for _, machine := range machines {
-			if machine.ID == currentMachineID {
-				continue
-			}
-			favorite := favorites.IsFavorite("machine", machine.ID)
-			items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(command.Context(), "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: machine.WorkspaceRoot + " " + machineStatusSearch(machine) + " favorite starred", Favorite: favorite})
-			byID[machine.ID] = machine
-		}
-		items = append(items, selector.Item{ID: "add", Title: "+ Add machine", Description: "Set up another computer", Search: "new pair enroll", Action: true})
-		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Machines", Subtitle: machinesSubtitle(len(machines)), Items: items, Footer: "↑/↓ move  enter open  ctrl+f favorite  esc back", Actions: map[string]string{"ctrl+f": "favorite"}, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-		if selectErr != nil {
-			return selectErr
-		}
-		choice := selection.Item
-		if choice.ID == "add" && selection.Action == "favorite" {
-			continue
-		}
-		if choice.ID == "add" {
-			if addErr := executeInteractiveCommand(command, []string{"machine", "add"}); addErr != nil {
-				if interactiveCanceled(addErr) {
-					continue
-				}
-				return addErr
-			}
-			continue
-		}
-		machine := byID[choice.ID]
-		if selection.Action == "favorite" {
-			if favoriteErr := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
-				return setFavorite(ctx, client, "machine", machine.ID, !favorites.IsFavorite("machine", machine.ID))
-			}); favoriteErr != nil {
-				return favoriteErr
-			}
-			continue
-		}
-		for {
-			action, actionErr := chooseMachineHomeAction(command, machine)
-			if errors.Is(actionErr, selector.ErrCanceled) {
-				break
-			}
-			if actionErr != nil {
-				return actionErr
-			}
-			var runErr error
-			switch action.ID {
-			case "terminal":
-				runErr = executeInteractiveCommand(command, []string{"connect", machine.ID, "new"})
-			case "sessions":
-				runErr = actionHomeMachineSessions(command, client, machine)
-				if interactiveCanceled(runErr) {
-					runErr = nil
-				}
-			case "environment-variables":
-				runErr = runEnvironmentVariableScopeTUI(command, client, environmentVariableTarget{machineID: machine.ID, machineName: machine.Alias})
-			case "send":
-				runErr = actionHomeSendToMachine(command, machine)
-			case "rename":
-				name, readErr := prompt.Text(prompt.TextOptions{Title: "Rename machine", Description: machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
-					if strings.TrimSpace(value) == "" {
-						return errors.New("enter a name")
-					}
-					return nil
-				}})
-				if readErr != nil {
-					runErr = readErr
-					break
-				}
-				runErr = runHomeResult(command, []string{"machine", "rename", machine.ID, name})
-				if runErr == nil {
-					machine.Alias = machinename.Sanitize(name) // the name the server stores
-				}
-			case "allow-sleep":
-				if runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "allow-sleep"}); runErr == nil {
-					machine.Availability.DesiredMode = "allow_sleep"
-				}
-			case "keep-awake":
-				if runErr = runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", "keep-awake"}); runErr == nil {
-					machine.Availability.DesiredMode = "keep_awake"
-				}
-			default:
-				runErr = errors.New("unknown machine action")
-			}
-			if interactiveCanceled(runErr) {
-				continue
-			}
-			if runErr != nil {
-				if errors.Is(runErr, selector.ErrInterrupted) {
-					return runErr
-				}
-				if err := showHomeFailure(command, runErr); err != nil {
-					return err
-				}
+		if err != nil && !interactiveCanceled(err) {
+			if err := showHomeFailure(command, err); err != nil {
+				return err
 			}
 		}
 	}
+}
+
+func runMachineAction(command *cobra.Command, client *api.Client, machine *api.UserMachine, action string) error {
+	switch action {
+	case "terminal":
+		return executeInteractiveCommand(command, []string{"connect", machine.ID, "new"})
+	case "sessions":
+		target := environmentTarget{kind: environmentUserMachine, id: machine.ID, name: machine.Alias}
+		return sessionsMenu(command, client, "Sessions on "+machine.Alias, "Newest first", false, func(ctx context.Context) ([]machineSession, error) {
+			records, err := listStoredTerminalSessionsForTarget(ctx, client, target)
+			sessions := make([]machineSession, 0, len(records))
+			for _, session := range records {
+				sessions = append(sessions, machineSession{target: target, session: session})
+			}
+			return sessions, err
+		})
+	case "environment-variables":
+		return runEnvironmentVariableScopeTUI(command, client, environmentVariableTarget{machineID: machine.ID, machineName: machine.Alias})
+	case "send":
+		return actionHomeSendToMachine(command, *machine)
+	case "publish":
+		return actionPublish(command, machine)
+	case "rename":
+		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Rename " + machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
+			if strings.TrimSpace(value) == "" {
+				return errors.New("enter a name")
+			}
+			return nil
+		}})
+		if err != nil {
+			return err
+		}
+		if err = runHomeResult(command, []string{"machine", "rename", machine.ID, name}); err == nil {
+			machine.Alias = machinename.Sanitize(name) // the name the server stores
+		}
+		return err
+	case "allow-sleep", "keep-awake":
+		err := runHomeResult(command, []string{"machine", "availability", machine.ID, "--mode", action})
+		if err == nil {
+			machine.Availability.DesiredMode = strings.ReplaceAll(action, "-", "_")
+		}
+		return err
+	}
+	return errors.New("unknown machine action")
 }
 
 func machineHomeActions(machine api.UserMachine) []selector.Item {
@@ -386,6 +336,9 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
+	if machine.CanManage && machine.Online {
+		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
+	}
 	// One toggle row: selecting it switches to the other mode.
 	if machine.Availability.DesiredMode == "keep_awake" {
 		actions = append(actions, selector.Item{ID: "allow-sleep", Title: "Stay awake: on", Description: "Select to let it sleep normally"})
@@ -396,15 +349,20 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 }
 
 func chooseMachineHomeAction(command *cobra.Command, machine api.UserMachine) (selector.Item, error) {
-	return selector.Choose(selector.Options{Title: machine.Alias, Subtitle: machineStatusSummary(machine), Items: machineHomeActions(machine), Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+	subtitle := machineStatusSummary(machine)
+	if platform := platformLabel(machine.Platform); platform != "" {
+		subtitle += " · " + platform
+	}
+	return chooseHomeActionIn(command, machine.Alias, subtitle, machineHomeActions(machine))
 }
 
+// machineStatusSummary also names what is allowed on a machine someone else manages.
 func machineStatusSummary(machine api.UserMachine) string {
-	return machineAvailabilityLabel(machine) + "  ·  " + machineCapabilityLabel(machine)
-}
-
-func machineStatusSearch(machine api.UserMachine) string {
-	return strings.Join([]string{machineAvailabilityLabel(machine), machineCapabilityLabel(machine)}, " ")
+	if machine.CanManage {
+		return machineAvailabilityLabel(machine)
+	}
+	allowed := firstNonEmpty(strings.ReplaceAll(strings.Join(machine.Permissions, ", "), "_", " "), "nothing")
+	return machineAvailabilityLabel(machine) + " · you may use: " + allowed
 }
 
 func machineAvailabilityLabel(machine api.UserMachine) string {
@@ -432,106 +390,11 @@ func machineListState(machine api.UserMachine) string {
 	return state
 }
 
-func machineCapabilityLabel(machine api.UserMachine) string {
-	return fmt.Sprintf("%d services allowed", len(machine.Permissions))
-}
-
-func machinesSubtitle(count int) string {
-	if count == 0 {
-		return "No machines yet. Choose Add machine to pair this or another computer."
-	}
-	return "Paired computers"
-}
-
 func machineDisplayTitle(machine api.UserMachine, currentMachineID string) string {
 	if machine.ID == currentMachineID {
 		return machine.Alias + " (this computer)"
 	}
 	return machine.Alias
-}
-
-func sortMachinesForDisplay(machines []api.UserMachine, favorites favoriteSet, currentMachineID string) {
-	slices.SortStableFunc(machines, func(a, b api.UserMachine) int {
-		aCurrent, bCurrent := a.ID == currentMachineID, b.ID == currentMachineID
-		if aCurrent != bCurrent {
-			if aCurrent {
-				return 1
-			}
-			return -1
-		}
-		return compareFavorites(favorites.IsFavorite("machine", a.ID), favorites.IsFavorite("machine", b.ID))
-	})
-}
-
-func actionHomeSendToMachine(command *cobra.Command, machine api.UserMachine) error {
-	var candidates []string
-	searchRoot, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	cachePath, err := fileindex.CachePath()
-	if err != nil {
-		return err
-	}
-	loadIndex := func(ctx context.Context) error {
-		var refreshErr error
-		candidates, refreshErr = fileindex.Current(ctx, searchRoot, cachePath)
-		return refreshErr
-	}
-	// A previously written index is sufficient to populate the picker
-	// immediately. Refresh it in the background so opening Send Files never
-	// blocks on a full profile walk (notably Windows' large AppData tree).
-	if cached, cacheOK := fileindex.Load(searchRoot, cachePath); cacheOK {
-		candidates = cached
-		fileindex.RefreshInBackground(command.Context(), searchRoot, cachePath)
-	} else if fileindex.RefreshReady(cachePath) {
-		err = loadIndex(command.Context())
-	} else {
-		err = homeLoading(command, "Send files", "Refreshing files", loadIndex)
-	}
-	if err != nil {
-		return err
-	}
-	defer fileindex.RefreshInBackground(command.Context(), searchRoot, cachePath)
-	items := make([]selector.Item, 0, len(candidates)+1)
-	for _, path := range candidates {
-		info, statErr := os.Stat(path)
-		if statErr != nil {
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		display := path
-		if relative, relativeErr := filepath.Rel(searchRoot, path); relativeErr == nil {
-			display = filepath.Join("~", relative)
-		}
-		items = append(items, selector.Item{ID: path, Title: display, Description: "File"})
-	}
-	selection, err := selector.ChooseWithAction(selector.Options{Title: "Send files to " + machine.Alias, Subtitle: "Type to fuzzy-search files in your home folder", Items: items, Empty: "Start typing to search", RequireFilter: true, Footer: "type to search  enter send  ctrl+p paste or drop paths  esc back", Actions: map[string]string{"ctrl+p": "paths"}, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-	if err != nil {
-		return err
-	}
-	if selection.Action != "paths" {
-		return executeInteractiveCommand(command, []string{"send", selection.Item.ID, "--to", machine.ID})
-	}
-	value, err := prompt.Text(prompt.TextOptions{Title: "Send files to " + machine.Alias, Description: "Drag files here or paste one or more file or folder paths", Placeholder: "/path/to/file", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
-		_, parseErr := droppedFilePaths(value)
-		return parseErr
-	}})
-	if errors.Is(err, prompt.ErrCanceled) {
-		return selector.ErrCanceled
-	}
-	if err != nil {
-		return err
-	}
-	paths, err := droppedFilePaths(value)
-	if err != nil {
-		return err
-	}
-	arguments := append([]string{"send"}, paths...)
-	arguments = append(arguments, "--to", machine.ID)
-	return executeInteractiveCommand(command, arguments)
 }
 
 func droppedFilePaths(value string) ([]string, error) {
@@ -569,49 +432,4 @@ func homeLoad[T any](command *cobra.Command, title, detail string, work func(con
 	var value T
 	err := homeLoading(command, title, detail, func(ctx context.Context) (err error) { value, err = work(ctx); return err })
 	return value, err
-}
-
-func runPrefetchedHomeLoad(command *cobra.Command, title, detail string, ready bool, work func(context.Context) error) error {
-	if ready {
-		return work(command.Context())
-	}
-	return homeLoading(command, title, detail, work)
-}
-
-func actionHomeMachineSessions(command *cobra.Command, client *api.Client, machine api.UserMachine) error {
-	target := environmentTarget{kind: environmentUserMachine, id: machine.ID, name: machine.Alias}
-	for {
-		records, err := homeLoad(command, "Sessions", "Loading sessions", func(ctx context.Context) ([]api.TerminalSession, error) {
-			return listTerminalSessionsForTarget(ctx, client, target)
-		})
-		if err != nil {
-			return friendlyCommandError(err)
-		}
-		favorites, err := homeLoad(command, "Sessions", "Loading favorites", func(ctx context.Context) (favoriteSet, error) { return loadFavorites(ctx, client) })
-		if err != nil {
-			return err
-		}
-		sessions := make([]machineSession, 0, len(records))
-		for _, session := range records {
-			sessions = append(sessions, machineSession{target: target, session: session})
-		}
-		selected, err := selectMachineSession(command, sessions, favorites, false)
-		if errors.Is(err, errFavoriteToggle) {
-			id := machineSessionFavoriteID(selected)
-			if err := homeLoading(command, "Favorites", "Saving favorite", func(ctx context.Context) error {
-				return setFavorite(ctx, client, "session", id, !favorites.IsFavorite("session", id))
-			}); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := actionHomeSessionActions(command, target, selected.session); err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
-	}
 }

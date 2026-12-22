@@ -34,6 +34,6 @@ pb env rotate [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 * [pb env rotate cancel](pb_env_rotate_cancel.md)	 - Cancel an uncommitted personal ENV key rotation
 

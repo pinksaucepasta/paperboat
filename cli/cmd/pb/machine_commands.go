@@ -19,7 +19,7 @@ import (
 )
 
 func userMachineCobraCommand() *cobra.Command {
-	machine := &cobra.Command{Use: "machine", Short: "Manage machines", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	machine := &cobra.Command{Use: "machine", Short: "List, add, rename and remove machines", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		if term.IsTerminal(int(os.Stdin.Fd())) {
 			return actionHomeMachines(command)
 		}
@@ -77,7 +77,7 @@ func machineListCommand() *cobra.Command {
 		}
 		defer writeListFooter(command.ErrOrStderr(), len(machines), total, "machines")
 		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "NAME\tOWNERSHIP\tSTATE\tPERMISSIONS\tTAGS\tID")
+		fmt.Fprintln(writer, "NAME\tSTATE\tSYSTEM\tOWNER\tTAGS\tID\tYOU MAY")
 		for _, item := range machines {
 			state := machineListState(item)
 			ownership := item.Ownership
@@ -95,7 +95,7 @@ func machineListCommand() *cobra.Command {
 			if tags == "" {
 				tags = "-"
 			}
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", item.Alias, ownership, state, permissions, tags, item.ID)
+			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", item.Alias, state, firstNonEmpty(platformLabel(item.Platform), "-"), ownership, tags, item.ID, permissions)
 		}
 		return writer.Flush()
 	}}

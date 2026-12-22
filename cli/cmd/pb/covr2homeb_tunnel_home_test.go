@@ -10,7 +10,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
@@ -121,17 +120,6 @@ func (r *covR2HomeBRecorder) snapshotCursors() []string {
 func covR2HomeBWriteData(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
-}
-
-func covR2HomeBTunnel(state string) api.Tunnel {
-	return api.Tunnel{
-		Schema: api.TunnelV1Schema, Kind: "tunnel", ID: "tun_1", AccountID: "acc_1",
-		Generation: 3, ETag: `"tunnel:tun_1:3"`, Name: "demo", AccessMode: "private",
-		DesiredState: state, StableEndpointID: "endpoint_123e4567-e89b-42d3-a456-426614174000",
-		StableEndpoint:  "https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test",
-		CreatedByHostID: "host_1", CreatedByActorID: "user_1", SummaryCode: "ready",
-		CreatedAt: time.Unix(1, 0).UTC(), UpdatedAt: time.Unix(2, 0).UTC(),
-	}
 }
 
 func covR2HomeBDomain() api.TunnelDomain {
@@ -372,114 +360,4 @@ func TestCovR2HomeBTunnelInventoryPaginationGuard(t *testing.T) {
 	}
 	covR2HomeBAssertIDs(t, "first page", chooser.offers[0], []string{"domain_1", "refresh", "next"})
 	covR2HomeBAssertIDs(t, "second page", chooser.offers[1], []string{"domain_1", "refresh", "previous", "next"})
-}
-
-func TestCovR2HomeBTunnelListPauseConfirmGateAndToggle(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
-	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		covR2HomeBWriteData(w, api.TunnelPage{Items: []api.Tunnel{covR2HomeBTunnel("active")}, Total: 1})
-	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{
-		{pick: "tun_1"},
-		{pick: "pause"},             // Confirm-No: nothing may run
-		{pick: "pause"},             // Confirm-Yes: runs tunnel pause --wait
-		{err: selector.ErrCanceled}, // leave the action menu; paused must now offer resume
-		{err: selector.ErrCanceled}, // leave the tunnel list
-	}}
-	confirmer := &covR2HomeBConfirmer{t: t, answers: []bool{false, true}}
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, client))
-	err := actionHomeTunnelList(cmd)
-	if !errors.Is(err, selector.ErrCanceled) {
-		t.Fatalf("err = %v, want selector.ErrCanceled (menu exit)", err)
-	}
-	if len(rec.execs) != 1 {
-		t.Fatalf("executions = %+v, want exactly the confirmed pause", rec.execs)
-	}
-	exec := rec.execs[0]
-	if !slices.Equal(exec.args, []string{"tunnel", "pause", "tun_1"}) || !exec.wait {
-		t.Errorf("pause execution = %+v, want [tunnel pause tun_1] with --wait", exec)
-	}
-	if exec.confirming != nil {
-		t.Errorf("pause ran through the confirming runner (marker %v); pause confirms in the menu instead", exec.confirming)
-	}
-	if !slices.Equal(confirmer.titles, []string{"Pause tunnel demo?", "Pause tunnel demo?"}) {
-		t.Errorf("confirm titles = %v", confirmer.titles)
-	}
-	actions := []string{"status", "route", "domain", "logs", "pause", "delete"}
-	resumed := []string{"status", "route", "domain", "logs", "resume", "delete"}
-	if len(chooser.offers) != 5 {
-		t.Fatalf("choose calls = %d, want 5 (list, pause, pause, actions, list)", len(chooser.offers))
-	}
-	covR2HomeBAssertIDs(t, "tunnel list", chooser.offers[0], []string{"tun_1", "refresh", "filter"})
-	covR2HomeBAssertIDs(t, "actions before pause", chooser.offers[1], actions)
-	covR2HomeBAssertIDs(t, "actions after Confirm-No", chooser.offers[2], actions)
-	covR2HomeBAssertIDs(t, "actions after pause", chooser.offers[3], resumed)
-	covR2HomeBAssertIDs(t, "tunnel list again", chooser.offers[4], []string{"tun_1", "refresh", "filter"})
-}
-
-func TestCovR2HomeBTunnelListDeleteUsesConfirmingRunner(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
-	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		covR2HomeBWriteData(w, api.TunnelPage{Items: []api.Tunnel{covR2HomeBTunnel("active")}, Total: 1})
-	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{
-		{pick: "tun_1"},
-		{pick: "delete"},
-		{err: selector.ErrCanceled},
-	}}
-	confirmer := &covR2HomeBConfirmer{t: t} // no answers: any menu confirmation fails the test
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, client))
-	err := actionHomeTunnelList(cmd)
-	if !errors.Is(err, selector.ErrCanceled) {
-		t.Fatalf("err = %v, want selector.ErrCanceled (menu exit)", err)
-	}
-	if len(confirmer.titles) != 0 {
-		t.Errorf("menu confirmations = %v, want none: the CLI asks, naming the tunnel", confirmer.titles)
-	}
-	if len(rec.execs) != 1 {
-		t.Fatalf("executions = %+v, want exactly the delete", rec.execs)
-	}
-	exec := rec.execs[0]
-	if !slices.Equal(exec.args, []string{"tunnel", "delete", "tun_1"}) || !exec.wait {
-		t.Errorf("delete execution = %+v, want [tunnel delete tun_1] with --wait", exec)
-	}
-	if exec.confirming != true {
-		t.Errorf("delete marker = %v, want true (confirming runner so the CLI asks in the TUI)", exec.confirming)
-	}
-}
-
-func TestCovR2HomeBTunnelListResumePausedTunnel(t *testing.T) {
-	rec := &covR2HomeBRecorder{}
-	client := tunnelSelectorTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		covR2HomeBWriteData(w, api.TunnelPage{Items: []api.Tunnel{covR2HomeBTunnel("paused")}, Total: 1})
-	})
-	chooser := &covR2HomeBChooser{t: t, steps: []covR2HomeBStep{
-		{pick: "tun_1"},
-		{pick: "resume"},
-		{err: selector.ErrCanceled},
-		{err: selector.ErrCanceled},
-	}}
-	confirmer := &covR2HomeBConfirmer{t: t, answers: []bool{true}}
-	cmd := covR2HomeBCommand(covR2HomeBContext(t, chooser, confirmer, rec, client))
-	err := actionHomeTunnelList(cmd)
-	if !errors.Is(err, selector.ErrCanceled) {
-		t.Fatalf("err = %v, want selector.ErrCanceled (menu exit)", err)
-	}
-	if len(rec.execs) != 1 {
-		t.Fatalf("executions = %+v, want exactly the confirmed resume", rec.execs)
-	}
-	exec := rec.execs[0]
-	if !slices.Equal(exec.args, []string{"tunnel", "resume", "tun_1"}) || !exec.wait {
-		t.Errorf("resume execution = %+v, want [tunnel resume tun_1] with --wait", exec)
-	}
-	if !slices.Equal(confirmer.titles, []string{"Resume tunnel demo?"}) {
-		t.Errorf("confirm titles = %v", confirmer.titles)
-	}
-	if len(chooser.offers) != 4 {
-		t.Fatalf("choose calls = %d, want 4 (list, resume, actions, list)", len(chooser.offers))
-	}
-	covR2HomeBAssertIDs(t, "actions for paused tunnel", chooser.offers[1],
-		[]string{"status", "route", "domain", "logs", "resume", "delete"})
-	covR2HomeBAssertIDs(t, "actions after resume", chooser.offers[2],
-		[]string{"status", "route", "domain", "logs", "pause", "delete"})
 }

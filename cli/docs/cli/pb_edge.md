@@ -39,6 +39,6 @@ pb edge [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb edge list](pb_edge_list.md)	 - List the regions tunnels and previews are served from
 
