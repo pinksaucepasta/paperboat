@@ -391,8 +391,9 @@ func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWrite
 	response, err := transport.RoundTrip(ctx, route, request)
 	if err != nil {
 		logOriginStreamFailure(ctx, "origin_roundtrip", err)
-		if tracked.read.Load() == 0 && forwarded.closed.Load() {
-			// The service was never reached, so its request body is still unread: keep it for a replay.
+		if pending.RawEnabled() && tracked.read.Load() == 0 && forwarded.closed.Load() && request.ContentLength > 0 && request.ContentLength <= inspector.RawMaxBytes {
+			// The service was never reached, so its request body is still unread: keep it for a replay. Only one of a known,
+			// kept size: the visitor's error page never waits for anything else.
 			_, _ = io.CopyN(io.Discard, tracked, inspector.RawMaxBytes)
 		}
 		capture.finishError(request, err, requestTap, rawTap, !tracked.complete())

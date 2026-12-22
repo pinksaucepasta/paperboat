@@ -5,8 +5,9 @@ Show daemon-local HTTP captures
 ### Synopsis
 
 Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
-route with --route when the tunnel has several; filter with --id, and page with --cursor and
---limit (1-100, default 20). --enable and --disable turn capturing on or off, --purge deletes
+route with --route when the tunnel has several. --id shows one capture with its headers and
+bodies, and --curl prints it as a curl command; page with --cursor and --limit (1-100, default
+20). The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
@@ -24,6 +25,7 @@ pb tunnel inspect <tunnel> [flags]
 ```
   pb tunnel inspect web --limit 10
   pb tunnel inspect web --route route_xyz --id cap_123
+  pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body
   pb tunnel inspect web --purge
 ```
@@ -32,11 +34,12 @@ pb tunnel inspect <tunnel> [flags]
 
 ```
       --body            capture request/response bodies with --enable
+      --curl            print the capture named by --id as a curl command
       --cursor string   continue after a capture cursor
       --disable         disable capture for this resource
       --enable          enable capture for this resource
   -h, --help            help for inspect
-      --id string       show one capture by ID
+      --id string       show one capture by ID, with its headers and bodies
       --json            print canonical JSON
       --limit int       maximum captures per request (1-100) (default 20)
       --purge           purge retained captures for this resource

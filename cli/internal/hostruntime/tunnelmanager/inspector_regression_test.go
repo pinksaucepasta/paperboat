@@ -318,6 +318,34 @@ func TestInspectorKeepsARequestTheServiceNeverGot(t *testing.T) {
 	}
 }
 
+// Without capture the visitor's error page never waits for a request body the service would not have got.
+func TestServiceDownAnswersBeforeTheBodyWithoutCapture(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store}
+	route := inspectorTestRoute(address)
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	defer client.Close()
+	go func() { _ = forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(client, "POST /hook HTTP/1.1\r\nHost: public.example.test\r\nContent-Length: 16\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.ReadResponse(bufio.NewReader(client), nil)
+	if err != nil || response.StatusCode != http.StatusBadGateway {
+		t.Fatalf("visitor got %+v, %v", response, err)
+	}
+}
+
 // An event stream is text: it is kept like any other body, and a request for one can be replayed.
 func TestInspectorKeepsEventStreams(t *testing.T) {
 	request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/events", nil)

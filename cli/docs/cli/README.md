@@ -171,7 +171,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
 | [pb preview list](pb_preview_list.md) | List temporary previews |
-| [pb preview replay](pb_preview_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb preview status](pb_preview_status.md) | Show temporary preview status |
 | [pb preview stop](pb_preview_stop.md) | Stop a temporary preview |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
@@ -300,7 +300,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel policy list](pb_tunnel_policy_list.md) | List on-demand port policies (their IDs and generations) |
 | [pb tunnel policy revoke](pb_tunnel_policy_revoke.md) | Revoke an on-demand port policy |
 | [pb tunnel rename](pb_tunnel_rename.md) | Rename a durable tunnel |
-| [pb tunnel replay](pb_tunnel_replay.md) | Deliberately replay one retained HTTP request to the same origin |
+| [pb tunnel replay](pb_tunnel_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb tunnel resume](pb_tunnel_resume.md) | Resume new traffic for a preserved tunnel |
 | [pb tunnel route](pb_tunnel_route.md) | Manage tunnel routes |
 | [pb tunnel route add](pb_tunnel_route_add.md) | Add a tunnel route |

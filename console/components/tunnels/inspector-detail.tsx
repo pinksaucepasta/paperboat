@@ -79,7 +79,7 @@ export function CaptureRow({
       className={`cursor-pointer ${cells} ${selected ? "bg-surface" : "hover:bg-surface/60"}`}
     >
       <td className="font-mono text-code font-medium">{record.method}</td>
-      <td className="font-mono text-code">
+      <td className="font-mono text-code" title={pathOf(record.url)}>
         <span className="flex min-w-0 items-center gap-2">
           {/* The row's keyboard way in; the row itself takes the click. */}
           <button
@@ -96,7 +96,9 @@ export function CaptureRow({
         </span>
       </td>
       <td className={`font-mono text-code ${result.tone}`}>{result.label}</td>
-      <td className="hidden text-right text-muted-foreground md:table-cell">{formatBytes(record.response_bytes)}</td>
+      <td className="hidden text-right text-muted-foreground md:table-cell">
+        {record.response_bytes ? formatBytes(record.response_bytes) : "—"}
+      </td>
       <td className="hidden text-right text-muted-foreground sm:table-cell">
         {span(record.started_at, record.finished_at)}
       </td>
@@ -135,7 +137,7 @@ function Fields({ rows }: { rows: [string, string][] }) {
       <tbody className="divide-y divide-divider">
         {rows.map(([name, value], index) => (
           <tr key={`${name}-${index}`} className="[&>td]:py-1 [&>td]:align-top">
-            <td className="w-2/5 pr-3 break-all text-muted-foreground">{name}</td>
+            <td className="w-[45%] pr-3 break-all text-muted-foreground sm:w-2/5">{name}</td>
             <td className="break-all">{value}</td>
           </tr>
         ))}
@@ -371,7 +373,10 @@ export function CaptureDetail({
           <span className="font-medium">{record.method}</span> {publicUrl(record)}
           {record.url_truncated && <span className="text-muted-foreground"> (truncated)</span>}
         </p>
-        <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums" data-capture-facts>
+        <p
+          className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums"
+          data-capture-facts
+        >
           {facts.map((fact, index) => (
             <span key={index}>{fact}</span>
           ))}

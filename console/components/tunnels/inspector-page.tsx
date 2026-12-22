@@ -263,6 +263,14 @@ function Inspector({
       matches(record),
   )
   const filtered = Boolean(method || status || slower || text)
+  const pickedRecord = feed.records.find((record) => record.id === picked)
+  /** Narrowing the list lets go of the picked request, so what is open is one of those listed. */
+  const narrow =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      setPicked("")
+      set(value)
+    }
 
   const policy = async (enabled: boolean, bodies: boolean) => {
     try {
@@ -283,52 +291,59 @@ function Inspector({
           {routing ? phases[channel.phase][1] : waiting}
         </p>
       )}
-      <ListToolbar
-        search={{ value: search, onChange: setSearch, placeholder: "Search path, headers, body" }}
-        filters={[
-          ...(routeFilter ? [routeFilter] : []),
-          {
-            key: "method",
-            label: "Method",
-            value: method,
-            options: Object.fromEntries(METHODS.map((name) => [name, name])),
-            onChange: setMethod,
-          },
-          { key: "status", label: "Status", value: status, options: STATUSES, onChange: setStatus },
-          { key: "duration", label: "Duration", value: slower, options: DURATIONS, onChange: setSlower },
-        ]}
-        summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
-      >
-        {channel.canReplay && (
-          <div className="flex items-center gap-3 text-sm">
-            <label className="flex items-center gap-2">
-              <Switch checked={feed.capture === "on"} onCheckedChange={(on) => void policy(on, feed.bodies)} />
-              Capture
-            </label>
-            <label
-              className="flex items-center gap-2"
-              title="Keep request and response bodies on the machine; needed to replay"
-            >
-              <Switch
-                checked={feed.bodies}
-                disabled={feed.capture !== "on"}
-                onCheckedChange={(on) => void policy(true, on)}
-              />
-              Bodies
-            </label>
-          </div>
-        )}
-        <Button variant="outline" size="lg" aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>
-          {paused ? <PlayIcon /> : <PauseIcon />}
-          <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
-        </Button>
-        {channel.canReplay && (
-          <Button variant="outline" size="lg" aria-label="Clear" onClick={() => setClearing(true)}>
-            <TrashIcon />
-            <span className="max-sm:hidden">Clear</span>
+      <div className={pickedRecord ? "max-lg:hidden" : undefined}>
+        <ListToolbar
+          search={{ value: search, onChange: narrow(setSearch), placeholder: "Search path, headers, body" }}
+          filters={[
+            ...(routeFilter ? [routeFilter] : []),
+            {
+              key: "method",
+              label: "Method",
+              value: method,
+              options: Object.fromEntries(METHODS.map((name) => [name, name])),
+              onChange: narrow(setMethod),
+            },
+            { key: "status", label: "Status", value: status, options: STATUSES, onChange: narrow(setStatus) },
+            { key: "duration", label: "Duration", value: slower, options: DURATIONS, onChange: narrow(setSlower) },
+          ]}
+          summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
+        >
+          {channel.canReplay && (
+            <div className="flex items-center gap-2 text-sm sm:gap-3">
+              <label className="flex items-center gap-1.5">
+                <Switch checked={feed.capture === "on"} onCheckedChange={(on) => void policy(on, feed.bodies)} />
+                Capture
+              </label>
+              <label
+                className="flex items-center gap-1.5"
+                title="Keep request and response bodies on the machine; needed to replay"
+              >
+                <Switch
+                  checked={feed.bodies}
+                  disabled={feed.capture !== "on"}
+                  onCheckedChange={(on) => void policy(true, on)}
+                />
+                Bodies
+              </label>
+            </div>
+          )}
+          <Button
+            variant="outline"
+            size="lg"
+            aria-label={paused ? "Resume" : "Pause"}
+            onClick={() => setPaused(!paused)}
+          >
+            {paused ? <PlayIcon /> : <PauseIcon />}
+            <span className="max-sm:hidden">{paused ? "Resume" : "Pause"}</span>
           </Button>
-        )}
-      </ListToolbar>
+          {channel.canReplay && (
+            <Button variant="outline" size="lg" aria-label="Clear" onClick={() => setClearing(true)}>
+              <TrashIcon />
+              <span className="max-sm:hidden">Clear</span>
+            </Button>
+          )}
+        </ListToolbar>
+      </div>
       {feed.missed > 0 && (
         <p className="text-xs text-muted-foreground" data-inspector-missed>
           {feed.missed} {feed.missed === 1 ? "request wasn’t" : "requests weren’t"} recorded: too many ran at once. All
@@ -371,8 +386,8 @@ function Inspector({
           machine={machine}
           open={filtered ? [] : feed.open}
           shown={shown}
-          picked={feed.records.find((record) => record.id === picked)}
-          first={feed.records.find((record) => record.id === first)}
+          picked={pickedRecord}
+          first={shown.find((record) => record.id === first) ?? shown[0]}
           onSelect={setPicked}
           load={feed.load}
           onReplay={channel.canReplay ? replay : undefined}
@@ -413,16 +428,16 @@ function Panes({
 }) {
   const current = picked ?? first
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-2">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
       <div className={`max-h-[calc(100dvh-11rem)] overflow-auto lg:sticky lg:top-4 ${picked ? "max-lg:hidden" : ""}`}>
         <table className="w-full table-fixed text-sm tabular-nums" data-inspector-list>
           <colgroup>
             <col className="w-20" />
             <col />
-            <col className="w-16" />
+            <col className="w-14" />
+            <col className="hidden w-18 md:table-column" />
+            <col className="hidden w-18 sm:table-column" />
             <col className="hidden w-20 md:table-column" />
-            <col className="hidden w-20 sm:table-column" />
-            <col className="hidden w-24 md:table-column" />
           </colgroup>
           <thead className="sticky top-0 border-b border-divider bg-background text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-8 [&>th]:px-2 [&>th]:font-normal [&>th:first-child]:pl-3 [&>th:last-child]:pr-3">

@@ -588,13 +588,13 @@ shell-plugin pattern.
 - F16-03: Locked vault, stopped daemon, no network and no pb login: the shell starts within the time budget, nothing is loaded, at most one short line on interactive shells.
 - F16-04: VS Code Remote-SSH terminals and tasks see the values after the documented reload step.
 
-### F17. Preview inspector in the console (maintainer, user decision 2026-10-22)
+### F17. Preview and tunnel inspector in the console (maintainer, user decision 2026-10-22)
 
-**What:** select a preview in the console and watch its captured requests live, with replay
+**What:** select a preview or tunnel in the console and watch its captured requests live, with replay
 (like ngrok's inspector: request list, headers/body view, replay, filters). Captures stay on
 the machine (`cli/internal/inspector`); the console reads them over the same end-to-end
 encrypted browser channel as the browser terminal, never through the server.
-**Surfaces:** console Previews → preview → Inspect; daemon browser capability; server
+**Surfaces:** console preview or tunnel page → See requests (one page for both; a tunnel per address); daemon browser capability; server
 browser-credential authorization. Same capture store, redaction and replay rules as
 `pb preview inspect/replay` (F7-07). maintainer owns the feature across cli/ (A), server/ (B) and
 console/ (C), keeping each change small and logging what it touched.
