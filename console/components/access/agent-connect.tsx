@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowLeftIcon, ChatCircleIcon, CodeIcon, DesktopIcon, TerminalWindowIcon } from "@phosphor-icons/react"
+import { ArrowLeftIcon } from "@phosphor-icons/react"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { mcpEndpoint, setups, type Setup } from "@/lib/mcp-agents"
@@ -9,16 +9,6 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useState } from "react"
-import type { Icon } from "@phosphor-icons/react/lib"
-
-const icons: Record<string, Icon> = {
-  "claude-code": TerminalWindowIcon,
-  codex: TerminalWindowIcon,
-  "claude-desktop": DesktopIcon,
-  chatgpt: ChatCircleIcon,
-  cursor: CodeIcon,
-  vscode: CodeIcon,
-}
 
 /** The hosted address's setups, once the server's own address is known. */
 function useSetups() {
@@ -32,30 +22,26 @@ export function ConnectTiles({ onChoose }: { onChoose: (id: string) => void }) {
   if (!all) {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {Array.from({ length: 7 }, (_, index) => (
-          <Skeleton key={index} className="h-14 rounded-lg" />
+        {Array.from({ length: setups("").length }, (_, index) => (
+          <Skeleton key={index} className="h-9 rounded-lg" />
         ))}
       </div>
     )
   }
   return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {all.map((setup) => {
-        const ClientIcon = icons[setup.id] ?? CodeIcon
-        return (
-          <li key={setup.id}>
-            <button
-              type="button"
-              onClick={() => onChoose(setup.id)}
-              data-connect={setup.id}
-              className="surface flex min-h-14 w-full items-center gap-3 rounded-lg px-3.5 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <ClientIcon className="size-5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0">{setup.title}</span>
-            </button>
-          </li>
-        )
-      })}
+      {all.map((setup) => (
+        <li key={setup.id} className="flex">
+          <button
+            type="button"
+            onClick={() => onChoose(setup.id)}
+            data-connect={setup.id}
+            className="surface min-h-9 w-full rounded-lg px-3 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            {setup.title}
+          </button>
+        </li>
+      ))}
     </ul>
   )
 }

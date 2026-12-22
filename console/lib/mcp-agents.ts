@@ -228,14 +228,14 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   return undefined
 }
 
-// --- Setup: how each client connects, from the vendors' own docs (read 2026-12-15) ---
+// --- Setup: how each client connects, from the vendors' own docs (`docs` of each, read 2026-12-23) ---
 
 export type Setup = {
   id: string
   title: string
   /** The steps in order; a step may carry the command, address or file to copy. `label` names it for screen readers. */
   steps: { text: string; copy?: { label: string; code: string } }[]
-  /** `pb mcp install <client>`: the local option; absent for clients that only connect to a hosted address. */
+  /** `pb mcp install <client>`: the local option; absent for clients set up only in their own settings. */
   local?: string
   localNote?: string
   /** What the person must know first, such as the plan it needs. */
@@ -244,93 +244,215 @@ export type Setup = {
   docs: string
 }
 
+const signsIn = "It asks you to sign in."
+const token = "Use an API token with only what it needs."
+
 /**
- * One setup per client for the hosted address `url`. Syntax read from the vendors' documentation:
- * - Claude Code: https://code.claude.com/docs/en/mcp (`claude mcp add --transport http <name> <url>`, then /mcp to sign in)
- * - Claude Desktop / claude.ai: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
- *   (Customize → Connectors → + Add → Add custom connector → URL → Continue → OAuth → Add; Team and Enterprise add it in organization settings)
- * - ChatGPT: https://developers.openai.com/api/docs/guides/developer-mode and
- *   https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt (Plugins → + → Add custom MCP server; Business, Enterprise and Edu)
- * - Cursor: https://cursor.com/docs/mcp (`mcpServers` → name → `url` in ~/.cursor/mcp.json or .cursor/mcp.json; the docs do not name the click that starts sign-in)
- * - VS Code: https://code.visualstudio.com/docs/agent-customization/mcp-servers (the MCP: Add Server command; the file formats differ by
- *   configuration kind, so no file is shown)
- * - Codex: https://developers.openai.com/codex/mcp (`codex mcp add <name> --url <url>`, `codex mcp login <name>`)
+ * One setup per client for the hosted address `url`. Every client `pb mcp install` knows is here under the same id
+ * (mcpAgents in cli/cmd/pb/mcp_install.go), then the ones with settings pb can't write.
  */
-export const setups = (url: string): Setup[] => [
-  {
-    id: "claude-code",
-    title: "Claude Code",
-    steps: [
-      { text: "Add it, then run /mcp in Claude Code to sign in.", copy: { label: "Command", code: `claude mcp add --transport http paperboat ${url}` } },
-    ],
-    local: "pb mcp install claude-code",
-    docs: "https://code.claude.com/docs/en/mcp",
-  },
-  {
-    id: "claude-desktop",
-    title: "Claude Desktop",
-    steps: [
-      { text: "Open Customize → Connectors → Add → Add custom connector." },
-      { text: "Paste the address, choose OAuth and sign in.", copy: { label: "Address", code: url } },
-    ],
-    local: "pb mcp install claude-desktop",
-    note: "On Team and Enterprise, an owner adds it first.",
-    docs: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-  },
-  {
-    id: "chatgpt",
-    title: "ChatGPT",
-    steps: [
-      { text: "Open Plugins → + → Add custom MCP server." },
-      { text: "Paste the address and choose OAuth.", copy: { label: "Address", code: url } },
-      { text: "Create the plugin and install it." },
-    ],
-    note: "Needs a Business, Enterprise or Edu plan.",
-    docs: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt",
-  },
-  {
-    id: "cursor",
-    title: "Cursor",
+export function setups(url: string): Setup[] {
+  const json = (value: unknown) => JSON.stringify(value, null, 2)
+  /** A client that reads its servers from a file: `entry` under `keys` in `file`. */
+  const inFile = (
+    id: string,
+    title: string,
+    file: string,
+    docs: string,
+    entry: Record<string, unknown> = { url },
+    { keys = ["mcpServers"], note = signsIn }: { keys?: string[]; note?: string } = {},
+  ): Setup => ({
+    id,
+    title,
     steps: [
       {
-        text: "Add this to ~/.cursor/mcp.json.",
-        copy: { label: "mcp.json", code: JSON.stringify({ mcpServers: { paperboat: { url } } }, null, 2) },
+        text: `Add this to ${file}.`,
+        copy: { label: "Settings", code: json(keys.reduceRight<unknown>((inner, key) => ({ [key]: inner }), { paperboat: entry })) },
       },
     ],
-    local: "pb mcp install cursor",
-    docs: "https://cursor.com/docs/mcp",
-  },
-  {
-    id: "vscode",
-    title: "VS Code",
-    steps: [
-      { text: "Run MCP: Add Server, choose HTTP and paste the address.", copy: { label: "Address", code: url } },
-    ],
-    local: "pb mcp install vscode",
-    docs: "https://code.visualstudio.com/docs/agent-customization/mcp-servers",
-  },
-  {
-    id: "codex",
-    title: "Codex",
-    steps: [
-      { text: "Add it.", copy: { label: "Command", code: `codex mcp add paperboat --url ${url}` } },
-      { text: "Sign in.", copy: { label: "Command", code: "codex mcp login paperboat" } },
-    ],
-    local: "pb mcp install codex",
-    docs: "https://developers.openai.com/codex/mcp",
-  },
-  {
-    id: "other",
-    title: "Another agent",
-    steps: [
-      { text: "Add this address as an HTTP MCP server and sign in.", copy: { label: "Address", code: url } },
-      {
-        text: "No browser? Use an API token instead. Give it only what the agent needs.",
-        copy: { label: "Header", code: "Authorization: Bearer <API token>" },
-      },
-    ],
-    local: "pb mcp install gemini-cli",
-    localNote: "Or windsurf, zed, opencode, copilot-cli. Any other agent: add the command pb mcp.",
-    docs: "https://modelcontextprotocol.io/clients",
-  },
-]
+    local: `pb mcp install ${id}`,
+    note,
+    docs,
+  })
+  const address = { label: "Address", code: url }
+  const bearer = { url, headers: { Authorization: "Bearer <API token>" } }
+  return [
+    {
+      id: "claude-code",
+      title: "Claude Code",
+      steps: [
+        {
+          text: "Add it, then run /mcp in Claude Code to sign in.",
+          copy: { label: "Command", code: `claude mcp add --transport http paperboat ${url}` },
+        },
+      ],
+      local: "pb mcp install claude-code",
+      docs: "https://code.claude.com/docs/en/mcp",
+    },
+    {
+      id: "claude-desktop",
+      title: "Claude Desktop",
+      steps: [
+        { text: "Open Customize → Connectors → Add → Add custom connector." },
+        { text: "Paste the address, choose OAuth and sign in.", copy: address },
+      ],
+      local: "pb mcp install claude-desktop",
+      note: "On Team and Enterprise, an owner adds it first.",
+      docs: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+    },
+    {
+      id: "chatgpt",
+      title: "ChatGPT",
+      steps: [
+        { text: "Open Plugins → + → Add custom MCP server." },
+        { text: "Paste the address and choose OAuth.", copy: address },
+        { text: "Create the plugin and install it." },
+      ],
+      note: "Needs a Business, Enterprise or Edu plan.",
+      docs: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt",
+    },
+    {
+      id: "codex",
+      title: "Codex",
+      steps: [
+        { text: "Add it.", copy: { label: "Command", code: `codex mcp add paperboat --url ${url}` } },
+        { text: "Sign in.", copy: { label: "Command", code: "codex mcp login paperboat" } },
+      ],
+      local: "pb mcp install codex",
+      docs: "https://learn.chatgpt.com/docs/extend/mcp.md",
+    },
+    inFile("cursor", "Cursor (Grok Build)", "~/.cursor/mcp.json", "https://docs.grok.com/build/agents-window/mcp"),
+    {
+      id: "vscode",
+      title: "VS Code",
+      steps: [{ text: "Run MCP: Add Server, choose HTTP and paste the address.", copy: address }],
+      local: "pb mcp install vscode",
+      docs: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+    },
+    inFile(
+      "copilot-cli",
+      "Copilot CLI",
+      "~/.copilot/mcp-config.json",
+      "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
+      { type: "http", url, tools: ["*"] },
+    ),
+    inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", { serverUrl: url }),
+    inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", { httpUrl: url }),
+    inFile(
+      "windsurf",
+      "Windsurf (Devin Desktop)",
+      "its mcp_config.json",
+      "https://docs.devin.ai/desktop/devin-local/customizations.md",
+      { url, transport: "http" },
+    ),
+    inFile("zed", "Zed", "Zed's settings.json", "https://zed.dev/docs/ai/mcp", { url }, { keys: ["context_servers"] }),
+    inFile(
+      "opencode",
+      "OpenCode",
+      "~/.config/opencode/opencode.json",
+      "https://opencode.ai/docs/mcp-servers/",
+      { type: "remote", url },
+      { keys: ["mcp", "servers"] },
+    ),
+    inFile(
+      "kilo",
+      "Kilo Code",
+      "~/.config/kilo/kilo.json",
+      "https://kilo.ai/docs/automate/mcp/using-in-kilo-code",
+      { type: "remote", url, enabled: true },
+      { keys: ["mcp"] },
+    ),
+    {
+      ...inFile("cline", "Cline", "Cline's MCP settings", "https://docs.cline.bot/mcp/mcp-overview.md", { type: "streamableHttp", url }),
+      localNote: "For Cline CLI. In an editor, add pb mcp in Cline's MCP Servers panel.",
+    },
+    inFile("kiro", "Kiro", "~/.kiro/settings/mcp.json", "https://kiro.dev/docs/mcp/configuration/"),
+    inFile("junie", "Junie", "~/.junie/mcp/mcp.json", "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html"),
+    {
+      id: "goose",
+      title: "Goose",
+      steps: [
+        {
+          text: "Add this under extensions in Goose's config.yaml.",
+          copy: {
+            label: "Settings",
+            code: `  paperboat:\n    name: Paperboat\n    enabled: true\n    type: streamable_http\n    uri: ${url}\n    timeout: 300`,
+          },
+        },
+      ],
+      local: "pb mcp install goose",
+      note: signsIn,
+      docs: "https://goose-docs.ai/docs/getting-started/using-extensions",
+    },
+    inFile("amp", "Amp", "~/.config/amp/settings.json", "https://ampcode.com/docs/markdown/customize/mcp", { url }, { keys: ["amp.mcpServers"] }),
+    inFile("warp", "Warp", "~/.warp/.mcp.json", "https://docs.warp.dev/agents/capabilities/mcp.md"),
+    inFile("droid", "Factory Droid", "~/.factory/mcp.json", "https://docs.factory.com/harness/mcp.md", { type: "http", url }),
+    {
+      id: "grok",
+      title: "Grok Build CLI",
+      steps: [{ text: "Add it and sign in.", copy: { label: "Command", code: `grok mcp add --transport http paperboat ${url}` } }],
+      local: "pb mcp install grok",
+      docs: "https://docs.grok.com/build/features/mcp-servers",
+    },
+    inFile(
+      "qwen-code",
+      "Qwen Code",
+      "~/.qwen/settings.json",
+      "https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/mcp.md",
+      { httpUrl: url },
+    ),
+    inFile("kimi-code", "Kimi Code", "~/.kimi-code/mcp.json", "https://moonshotai.github.io/kimi-code/en/customization/mcp", { url }, {
+      note: "Then run /mcp-config login paperboat.",
+    }),
+    inFile(
+      "auggie",
+      "Auggie",
+      "~/.augment/settings.json",
+      "https://docs.augmentcode.com/cli/integrations.md",
+      { type: "http", ...bearer },
+      { note: token },
+    ),
+    inFile("lm-studio", "LM Studio", "~/.lmstudio/mcp.json", "https://lmstudio.ai/docs/app/mcp", bearer, { note: token }),
+    inFile(
+      "visual-studio",
+      "Visual Studio",
+      "%USERPROFILE%\\.mcp.json",
+      "https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers",
+      { type: "http", url },
+      { keys: ["servers"], note: "Then choose Authentication Required above the entry." },
+    ),
+    {
+      id: "jetbrains",
+      title: "JetBrains AI Assistant",
+      steps: [
+        {
+          text: "Add this in Settings → Tools → AI Assistant → Model Context Protocol.",
+          copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
+        },
+      ],
+      note: "If it can't find pb, give the full path.",
+      docs: "https://www.jetbrains.com/help/ai-assistant/mcp.html",
+    },
+    {
+      id: "trae",
+      title: "Trae",
+      steps: [
+        {
+          text: "Add this in Settings → MCP.",
+          copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
+        },
+      ],
+      note: "If it can't find pb, give the full path.",
+      docs: "https://docs.trae.ai/ide/add-mcp-servers",
+    },
+    {
+      id: "other",
+      title: "Another agent",
+      steps: [{ text: "Add this address as an HTTP MCP server and sign in.", copy: address }],
+      note: "No browser? Send an API token as Bearer, with only what the agent needs.",
+      local: "pb mcp",
+      localNote: "Add this as its command.",
+      docs: "https://modelcontextprotocol.io/clients",
+    },
+  ]
+}
