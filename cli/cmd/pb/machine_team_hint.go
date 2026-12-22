@@ -40,10 +40,10 @@ type workspacesAnswer struct {
 }
 
 // askWorkspaces starts the list of the account's workspaces beside the lookup in the selected one, so a teammate's
-// machine costs no round trip more; end drops it when the machine was found. answer is nil when the running service
-// knows a machine of that name: the selected workspace has it, and the list would be asked for nothing.
+// machine costs no round trip more; end drops it when the machine was found. answer is nil unless the running service
+// says that the selected workspace has no machine of that name: otherwise the list would mostly be asked for nothing.
 func askWorkspaces(ctx context.Context, client *api.Client, requested string) (answer <-chan workspacesAnswer, end func()) {
-	if workspaceExplicit(ctx) || knownMachineName(ctx, requested) {
+	if workspaceExplicit(ctx) || !unknownMachineName(ctx, requested) {
 		return nil, func() {}
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -62,13 +62,13 @@ func askWorkspaces(ctx context.Context, client *api.Client, requested string) (a
 	return answers, cancel
 }
 
-func knownMachineName(ctx context.Context, requested string) bool {
+func unknownMachineName(ctx context.Context, requested string) bool {
 	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
 	if err != nil {
 		return false
 	}
 	machines, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
-	return slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
+	return !slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
 		return m.ID == requested || strings.EqualFold(m.Alias, requested)
 	})
 }
