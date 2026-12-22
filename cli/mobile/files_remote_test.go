@@ -77,7 +77,7 @@ func apiCore(t *testing.T, handler http.HandlerFunc) (*Core, *apiPlatform) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	c.http = &http.Client{Transport: toServer{server.Listener.Addr().String()}, Timeout: 10 * time.Second}
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", Account: config.Account{ID: "acct_me"},
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1", Account: config.Account{ID: "acct_me"},
 		AccessExpiresAt: time.Now().Add(time.Hour)} // Save keeps the profile's expiry, not the credential's
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func machineCore(t *testing.T, machine http.HandlerFunc) (*Core, *apiPlatform, *
 		for _, id := range body.FileIDs {
 			credentials = append(credentials, api.MachineInboxCredential{FileID: id, OperationID: "inbox-" + body.Operation + "-" + id, Token: body.Operation + ":" + id, ExpiresAt: time.Now().Add(time.Minute)})
 		}
-		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"mch_1","destination_machine_id":"cli_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
+		stream := json.RawMessage(`{"delivery_id":"inbox_1","environment_id":"env_1","machine_generation":3,"descriptor":{"source_machine_id":"mch_1","destination_machine_id":"machine_1","auth":{"method":"bearer","token":"stream-token","expires_at":"2099-01-01T00:00:00Z","scopes":["file:transfer"],"access_session_id":"session_1"}}}`)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"stream": stream, "credentials": credentials}})
 	})
 	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

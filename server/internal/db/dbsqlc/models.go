@@ -2357,6 +2357,31 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type Phone struct {
+	ID               string
+	UserID           string
+	InstallationHash string
+	SessionID        sql.NullString
+	Name             string
+	Os               string
+	Model            sql.NullString
+	OsVersion        sql.NullString
+	AppVersion       sql.NullString
+	CreatedAt        time.Time
+}
+
+type PhoneDelivery struct {
+	ID              string
+	UserID          string
+	PhoneID         string
+	SourceMachineID string
+	BatchID         string
+	FileCount       int32
+	TotalBytes      int64
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
 type PolicyEnvMigration struct {
 	TeamID    string
 	AccountID string

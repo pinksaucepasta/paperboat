@@ -161,7 +161,7 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDeliver
 func (c *Core) collect(parent context.Context, s *session, d api.AppDelivery, p *deliveryProgress) (idle bool) {
 	ctx, cancel := context.WithDeadline(parent, d.ExpiresAt)
 	defer cancel()
-	appID := s.profile.CLIClientSessionID
+	appID := s.profile.MachineID
 	grantFor := func(ctx context.Context) (filetransfer.NativeGrant, error) {
 		client, err := c.client(s)
 		if err != nil {

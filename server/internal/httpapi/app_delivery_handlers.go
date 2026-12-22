@@ -12,7 +12,7 @@ import (
 
 // Sending files to an app: the sender lists the account's apps and mints its upload into its own machine's spool;
 // the app lists what waits for it, mints its collection from that machine and forgets the delivery when done.
-// Every route takes a CLI bearer; the app's routes act only for the calling app session.
+// Every route takes a CLI bearer; the app's routes act only for the phone the caller is signed in on.
 func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	read := func(h http.Handler) http.Handler {
 		return requireBearerAuth(opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, h)))
@@ -118,11 +118,7 @@ func appSetDevice(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &body) {
 			return
 		}
-		if r.PathValue("app_id") != p.Client.SessionID {
-			writeAppError(w, r, usermachines.ErrNotFound)
-			return
-		}
-		if writeAppError(w, r, service.SetAppDevice(r.Context(), p.User.ID, p.Client.SessionID, body)) {
+		if writeAppError(w, r, service.SetAppDevice(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("app_id"), body)) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -273,7 +269,11 @@ func appDeliveryFinish(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
 			return
 		}
-		if writeAppDeliveryError(w, r, service.FinishAppDelivery(r.Context(), p.User.ID, p.Client.SessionID, r.PathValue("delivery_id"))) {
+		phone, err := service.PhoneOf(r.Context(), p.User.ID, p.Client.SessionID)
+		if err == nil {
+			err = service.FinishAppDelivery(r.Context(), p.User.ID, phone, r.PathValue("delivery_id"))
+		}
+		if writeAppDeliveryError(w, r, err) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

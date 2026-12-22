@@ -47,7 +47,7 @@ func (c *Core) deviceRename(a arguments) (any, error) {
 	return map[string]any{"name": app.Label}, nil
 }
 
-// ownApp is the signed-in account's client and this device's own session id (its app id on the server).
+// ownApp is the signed-in account's client and this phone's machine id.
 func (c *Core) ownApp() (*api.Client, string, error) {
 	s, err := c.currentSession()
 	if err != nil {
@@ -57,5 +57,5 @@ func (c *Core) ownApp() (*api.Client, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return client, s.profile.CLIClientSessionID, nil
+	return client, s.profile.MachineID, nil
 }

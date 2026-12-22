@@ -542,7 +542,7 @@ func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context
 		if cwd != "" {
 			return TerminalSession{}, ErrNotFound
 		}
-		if err := s.terminalSourceAllowed(ctx, userID, "", cliClientSessionID); err != nil {
+		if _, err := s.PhoneOf(ctx, userID, cliClientSessionID); err != nil {
 			return TerminalSession{}, err
 		}
 	}

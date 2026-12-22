@@ -403,7 +403,7 @@ func (c *Core) runTransfer(ctx context.Context, t *transfer) error {
 	if err := t.hash(machine.Platform); err != nil {
 		return err
 	}
-	source := s.profile.CLIClientSessionID
+	source := s.profile.MachineID
 	files := make([]api.TeamInboxFile, len(t.sources))
 	for i, src := range t.sources {
 		files[i] = api.TeamInboxFile{Basename: src.Basename, Size: src.Size, SHA256: hex.EncodeToString(src.SHA256[:])}

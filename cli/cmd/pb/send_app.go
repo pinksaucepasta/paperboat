@@ -23,7 +23,7 @@ import (
 // errAppNotFound lets --to fall through from machines to apps without parsing messages.
 var errAppNotFound = errors.New("no app by that name")
 
-// resolveAppIn finds the one app a user named, by session id or by label (case-insensitive).
+// resolveAppIn finds the one app a user named, by machine id or by name (case-insensitive).
 func resolveAppIn(apps []api.App, requested string) (api.App, error) {
 	for _, app := range apps {
 		if app.ID == requested {

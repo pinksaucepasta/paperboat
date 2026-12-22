@@ -98,8 +98,9 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		exec(`INSERT INTO session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,$4,$5,'rule',1,now())`, id["recording"], scope, id["machine"], name, id["terminal"])
 		return id
 	}
-	phone := "cli_" + x
-	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,$3,'app','android',ARRAY['machines:read'],'active',now(),now())`, phone, owner, "nd-phone"+x)
+	phone := "machine_phone" + x
+	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,$3,'app','android',ARRAY['machines:read'],'active',now(),now())`, "cli_"+x, owner, "nd-phone"+x)
+	exec(`INSERT INTO phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,$4,'android',now())`, phone, owner, "cli_"+x, "nd-phone"+x)
 	personal, shared := seed(owner, "", "p"), seed(owner, team, "t")
 
 	cfg, writer := config.Default(), audit.NewWriter(store)

@@ -256,6 +256,9 @@ func deviceRequestPayload(out auth.DeviceRequest, user auth.User, issuer string)
 func writeTokenSet(w http.ResponseWriter, out auth.TokenSet) {
 	noStore(w)
 	data := map[string]any{"access_token": out.AccessToken, "refresh_token": out.RefreshToken, "token_type": out.TokenType, "expires_in": out.ExpiresIn, "scope": out.Scope, "cli_client_session_id": out.CLIClientSessionID}
+	if out.MachineID != "" {
+		data["machine_id"] = out.MachineID
+	}
 	if out.Enrollment != nil {
 		data["enrollment"] = map[string]any{"bootstrap_token": out.Enrollment.BootstrapToken, "server_url": out.Enrollment.ServerURL, "expires_at": out.Enrollment.ExpiresAt, "workspace_id": out.Enrollment.WorkspaceID, "admission": out.Enrollment.Admission}
 	}

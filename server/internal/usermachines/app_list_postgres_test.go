@@ -15,12 +15,13 @@ func TestAppsPagedSearchedAndCountedPostgres(t *testing.T) {
 	f, _, _ := newWorkspaceDescriptorFixture(t)
 	ctx := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
 	mate := addTeammate(t, f)
-	id := func(name string) string { return "app_pg_" + name + "_" + f.suffix }
+	id := func(name string) string { return phoneID("app_pg_" + name + "_" + f.suffix) }
+	session := func(name string) string { return strings.TrimPrefix(id(name), "machine_") }
 	for _, name := range []string{"a1", "a2", "a3", "a4", "a5"} {
-		addCLISession(t, f, id(name), f.account, "app")
+		addCLISession(t, f, session(name), f.account, "app")
 	}
-	addCLISession(t, f, id("desktop"), f.account, "desktop")
-	addCLISession(t, f, id("mate"), mate, "app")
+	addCLISession(t, f, session("desktop"), f.account, "desktop")
+	addCLISession(t, f, session("mate"), mate, "app")
 	for _, row := range []struct{ name, label, seen string }{
 		{"a1", "Pixel 9", "now()-interval '1 minute'"},
 		{"a2", "Living room TV", "timestamptz '2026-12-01 10:00:00.123456+00'"},
@@ -28,7 +29,10 @@ func TestAppsPagedSearchedAndCountedPostgres(t *testing.T) {
 		{"a4", "Tablet", "NULL"},
 		{"a5", "Old tv", "NULL"},
 	} {
-		if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.cli_client_sessions SET client_label=$2,last_used_at=`+row.seen+` WHERE id=$1`, id(row.name), row.label); err != nil {
+		if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.cli_client_sessions SET last_used_at=`+row.seen+` WHERE id=$1`, session(row.name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.phones SET name=$2 WHERE id=$1`, id(row.name), row.label); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,6 +88,7 @@ func TestAppGetAndRenamePostgres(t *testing.T) {
 	app, other := "app_rn_"+f.suffix, "app_rn_mate_"+f.suffix
 	addCLISession(t, f, app, f.account, "app")
 	addCLISession(t, f, other, mate, "app")
+	app, other = phoneID(app), phoneID(other)
 	got, err := f.service.GetApp(ctx, f.account, app)
 	if err != nil || got.ID != app || got.Label != "Pixel" || got.Platform != "android" {
 		t.Fatalf("get = %+v, %v", got, err)

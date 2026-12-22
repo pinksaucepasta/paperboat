@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// App is one of the account's signed-in apps (the Paperboat app), as a send destination. ID is its session id.
+// App is one of the account's signed-in apps (the Paperboat app), as a send destination. ID is its machine id.
 type App struct {
 	ID         string     `json:"id"`
 	Label      string     `json:"label"`
@@ -36,7 +36,7 @@ type AppDeliveryGrant struct {
 	Descriptor        FileTransfer `json:"descriptor"`
 }
 
-// GetApp is GET /v1/apps/{id}: one app of the account, the calling device when id is its own session.
+// GetApp is GET /v1/apps/{id}: one app of the account, the calling phone when id is its own.
 func (c *Client) GetApp(ctx context.Context, id string) (App, error) {
 	var out App
 	err := c.do(ctx, http.MethodGet, "/v1/apps/"+url.PathEscape(id), nil, &out)
@@ -106,7 +106,7 @@ type AppDevice struct {
 	AppVersion string `json:"app_version"`
 }
 
-// SetAppDevice is PUT /v1/apps/{id}/device, for the calling app's own session.
+// SetAppDevice is PUT /v1/apps/{id}/device, for the calling phone itself.
 func (c *Client) SetAppDevice(ctx context.Context, appID string, device AppDevice) error {
 	return c.do(ctx, http.MethodPut, "/v1/apps/"+url.PathEscape(appID)+"/device", device, nil)
 }

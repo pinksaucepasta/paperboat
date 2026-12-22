@@ -11472,6 +11472,8 @@ export interface components {
             /** @constant */
             scope: "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
             cli_client_session_id: string;
+            /** @description A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls. */
+            machine_id?: string;
             /** @description One-shot machine enrollment minted when an enrolling device login is approved; present only for that device. */
             enrollment?: {
                 bootstrap_token: string;
@@ -16164,7 +16166,7 @@ export interface components {
             dropped: number;
         };
         PaperboatApp: {
-            /** @description The app's signed-in session id. */
+            /** @description Its machine id. */
             id: string;
             /** @description The name its person gave it. */
             label: string;

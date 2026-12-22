@@ -35,7 +35,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 	}
 	phones := []map[string]any{}
 	for _, app := range apps {
-		if app.ID == s.profile.CLIClientSessionID {
+		if app.ID == s.profile.MachineID {
 			continue
 		}
 		row := map[string]any{"id": app.ID, "name": app.Label, "online": app.Online}
@@ -98,7 +98,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	if err != nil {
 		return apiFailure("Paperboat could not read your transfer mode", err)
 	}
-	source := s.profile.CLIClientSessionID
+	source := s.profile.MachineID
 	describe := func(ctx context.Context) (api.AppDeliveryGrant, error) {
 		client, err := c.client(s)
 		if err != nil {

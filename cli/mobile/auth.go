@@ -153,7 +153,7 @@ func (c *Core) currentSession() (*session, error) {
 		return nil, failure("signed_out", "This device is signing out.", nil)
 	}
 	profile, err := c.store.Load(c.issuer)
-	if err != nil || profile.CLIClientSessionID == "" {
+	if err != nil || profile.MachineID == "" {
 		return nil, failure("signed_out", "Sign in to use Paperboat.", err)
 	}
 	s, err := c.openSession(profile)
@@ -213,7 +213,7 @@ func (c *Core) reportDevice(ctx context.Context, s *session, device api.AppDevic
 	if err != nil {
 		return err
 	}
-	err = client.SetAppDevice(ctx, s.profile.CLIClientSessionID, device)
+	err = client.SetAppDevice(ctx, s.profile.MachineID, device)
 	if refused := (*api.APIError)(nil); errors.As(err, &refused) && refused.Status < 500 {
 		return nil
 	}
@@ -260,7 +260,7 @@ func (c *Core) deviceNameFrom(a arguments) (string, error) {
 func (c *Core) signInStart(a arguments) (any, error) {
 	// One account per slot: another account signs in to a slot of its own (account.switch {id: ""}), so nothing of the
 	// first runs under, or is shown to, the second.
-	if profile, err := c.store.Load(c.issuer); err == nil && profile.CLIClientSessionID != "" {
+	if profile, err := c.store.Load(c.issuer); err == nil && profile.MachineID != "" {
 		return nil, failure("invalid_request", "This device is already signed in. Add another account from the account list.", nil)
 	}
 	name, err := c.deviceNameFrom(a)
@@ -332,7 +332,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		}
 		tokens, err := api.PollDeviceLogin(pending.ctx, c.issuer, pending.authorization.DeviceCode, c.http)
 		if err == nil {
-			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.ExpiresIn)
+			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
 		}
 		var refused *api.APIError
 		switch {
@@ -355,9 +355,9 @@ func (c *Core) signInWait(arguments) (any, error) {
 	}
 }
 
-func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, sessionID string, expiresIn int) (any, error) {
+func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, sessionID, machineID string, expiresIn int) (any, error) {
 	pending.once.Do(pending.cancel)
-	if tokenType != "Bearer" || access == "" || refresh == "" || sessionID == "" || expiresIn <= 0 || expiresIn > 86400 {
+	if tokenType != "Bearer" || access == "" || refresh == "" || sessionID == "" || machineID == "" || expiresIn <= 0 || expiresIn > 86400 {
 		return nil, failure("network", "Paperboat sent an invalid sign-in. Start again.", nil)
 	}
 	credential := config.Credential{AccessToken: access, RefreshToken: refresh, TokenType: tokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(expiresIn) * time.Second)}
@@ -367,7 +367,7 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	}
 	ctx, cancel := context.WithTimeout(c.lifetime, 2*time.Minute)
 	defer cancel()
-	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, AllowAccountChange: true})
+	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
 	if refused := versionFailure("This device was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
 	}

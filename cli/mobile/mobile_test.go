@@ -447,7 +447,7 @@ func TestFailureStreakIsReportedOnce(t *testing.T) {
 
 func TestSignedInDeviceRefusesASecondSignIn(t *testing.T) {
 	c := testCore(t)
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +556,7 @@ func TestServerChoiceIsHTTPSOnlyAndSaved(t *testing.T) {
 
 func TestServerChoiceNeedsASignedOutDevice(t *testing.T) {
 	c := testCore(t)
-	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1"}
+	profile := config.Profile{Version: config.ProfileVersion, Issuer: c.issuer, CLIClientSessionID: "cli_1", MachineID: "machine_1"}
 	if err := c.store.Save(profile, config.Credential{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer"}); err != nil {
 		t.Fatal(err)
 	}

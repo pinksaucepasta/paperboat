@@ -5325,6 +5325,10 @@
           "cli_client_session_id": {
             "type": "string"
           },
+          "machine_id": {
+            "type": "string",
+            "description": "A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls."
+          },
           "enrollment": {
             "type": "object",
             "additionalProperties": false,
@@ -22625,7 +22629,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The app's signed-in session id."
+            "description": "Its machine id."
           },
           "label": {
             "type": "string",

@@ -45,9 +45,10 @@ func TestAppListRouteAuthPostgres(t *testing.T) {
 	email := "apps-user-" + f.suffix + "@invalid.test"
 	cookies := loginCookies(t, f.router, "apps_user_"+f.suffix+":"+email+":Apps")
 	account := userIDByEmail(t, f.store, email)
-	app := "app_route_" + f.suffix
+	app := "machine_route_" + f.suffix
 	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,last_used_at)
-VALUES($1,$2,'paperboat','Pixel','app','android','{machines:connect}','active',now(),now(),now())`, app, account)
+VALUES($1,$2,'paperboat','Pixel','app','android','{machines:connect}','active',now(),now(),now())`, "session_"+app, account)
+	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Pixel','android',now())`, app, account, "session_"+app)
 
 	if rec := get("/v1/apps", nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d, want 401", rec.Code)
