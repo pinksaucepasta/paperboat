@@ -57,12 +57,13 @@ const request = cache(async () => {
     }
   }
   const asked = await headers()
-  // A page opened from another by a click: the browser holds the session already and keeps it fresh itself.
-  const inApp = asked.get("sec-fetch-dest") === "empty"
   // The page's own query, as proxy.ts passes it on.
   const { pathname, searchParams: search } = new URL(`http://page${asked.get("x-pb-path") ?? "/"}`)
   // A terminal's page has no user menu, banners or bell.
   const bare = pathname.startsWith("/terminals/")
+  // A page opened from another by a click: the browser holds the session, shows what it knows of the page at once and
+  // asks for the rest itself (WithSession's shell), so nothing is read here as well.
+  const inApp = asked.get("sec-fetch-dest") === "empty"
   // The browser keeps its time zone in pb-tz (Providers); with the locale it lets the server write dates as the browser will.
   const viewer = viewerFrom(jar.get("pb-tz")?.value, asked.get("accept-language"))
   return { workspace, get, viewer, state, inApp, search, bare }
@@ -72,46 +73,42 @@ type Session = {
   me?: unknown
   workspaces?: { items: { id: string; kind: string }[] }
   billing?: unknown
-  products?: { items: unknown[] }
   clientConfig?: unknown
   announcements?: unknown
 }
 
+export const billingPath = (workspace: string) =>
+  workspace === "personal" ? "billing/workspaces/personal" : `billing/workspaces/teams/${encodeURIComponent(workspace)}`
+
 /**
  * What every page shows (the user menu, the workspace crumb, the quota banner), fetched once per
- * page load, not for a page opened from another. Billing is read in parallel by the selected id; it is kept only when the list confirms
- * that workspace (a stale cookie falls back to personal in the browser, which then fetches its own).
+ * page load, not for a page opened from another. Billing is read in parallel by the selected id; it is kept
+ * only when the list confirms that workspace (a stale cookie falls back to personal in the browser, which then fetches its own).
  */
 const session = cache(async (): Promise<Session & { workspace: string }> => {
   const { workspace, get, inApp, bare } = await request()
   if (inApp) return { workspace }
-  const billingPath =
-    workspace === "personal"
-      ? "billing/workspaces/personal"
-      : `billing/workspaces/teams/${encodeURIComponent(workspace)}`
   // The client configuration names the machines' domain, which every address shows.
-  const [me, workspaces, billing, products, clientConfig, announcements] = await Promise.all([
+  const [me, workspaces, billing, clientConfig, announcements] = await Promise.all([
     get("me"),
     get<NonNullable<Session["workspaces"]>>("workspaces"),
-    bare ? undefined : get(billingPath),
-    bare ? undefined : get<{ items: unknown[] }>(`${billingPath}/products`),
+    bare ? undefined : get(billingPath(workspace)),
     get("client-configuration"),
     // Optional: the banner and the bell ride with the session, so no page asks for them again.
     bare ? undefined : get("announcements"),
   ])
   const confirmed = workspaces?.items.some((item) => item.id === workspace)
   return confirmed
-    ? { workspace, me, workspaces, billing, products, clientConfig, announcements }
+    ? { workspace, me, workspaces, billing, clientConfig, announcements }
     : { workspace, me, workspaces, clientConfig, announcements }
 })
 
-function seed(queryClient: QueryClient, workspace: string, { me, workspaces, billing, products, clientConfig, announcements }: Session) {
+function seed(queryClient: QueryClient, workspace: string, { me, workspaces, billing, clientConfig, announcements }: Session) {
   if (me) queryClient.setQueryData(queryKeys.me, me)
   if (clientConfig) queryClient.setQueryData(queryKeys.clientConfig, clientConfig)
   if (announcements) queryClient.setQueryData(queryKeys.announcements, announcements)
   if (workspaces) queryClient.setQueryData(queryKeys.workspaces, workspaces.items)
   if (billing) queryClient.setQueryData(queryKeys.billing(workspace), billing)
-  if (products) queryClient.setQueryData(queryKeys.billingProducts(workspace), products.items)
 }
 
 /**
@@ -150,8 +147,9 @@ export const readMachines = (workspace: string): PageRead => ({
 export async function prefetchSession(
   reads?: PageReads,
 ): Promise<{ state: DehydratedState; workspace: string; viewer?: Viewer; ended: boolean }> {
-  const { workspace, get, viewer, search, state: auth } = await request()
-  const list = reads?.(workspace, search) ?? []
+  const { workspace, get, viewer, search, inApp, bare, state: auth } = await request()
+  // A terminal has no shell that could ask.
+  const list = (inApp && !bare ? undefined : reads?.(workspace, search)) ?? []
   const whole = async ({ path, lists }: PageRead) => {
     if (!lists) return get<Record<string, unknown>>(path) // as it is: some answers are plain lists
     const [result, ...pages] = await Promise.all([
@@ -179,8 +177,9 @@ export async function prefetchSession(
  * instead of loading in the browser afterwards.
  */
 export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; workspace: string }> {
-  const { workspace, get } = await request()
+  const { workspace, get, inApp } = await request()
   const queryClient = new QueryClient()
+  if (inApp) return { state: dehydrate(queryClient), workspace }
 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
   const page = (path: string, params: Record<string, string>) =>

@@ -4,6 +4,7 @@ import { Suspense } from "react"
 import { safeReturnPath } from "@/lib/return-path"
 import { prefetchSession, type PageReads } from "@/lib/server/prefetch"
 import { ServerData } from "@/components/server-data"
+import { ShellDelay } from "@/components/shell-delay"
 import { ShellScope } from "@/lib/use-shell-state"
 
 /**
@@ -24,9 +25,9 @@ export function WithSession({
     // replaces it unseen. The wrapper keeps the frame's flex column.
     <Suspense
       fallback={
-        <div className="shell-delay flex min-h-0 flex-1 flex-col">
+        <ShellDelay>
           <ShellScope>{children}</ShellScope>
-        </div>
+        </ShellDelay>
       }
     >
       <Session reads={reads}>{children}</Session>
