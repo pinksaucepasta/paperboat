@@ -1,6 +1,7 @@
 package runtimeattachment
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,8 @@ func TestCarrierReadinessNeedsAFreshHeartbeatNextToAnOldObservationOnPostgres(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.Observe(f.ctx, f.edge, []runtimewire.Observation{{RouteID: f.route, SessionID: carrierOn(t, a, f.node).Binding.SessionID, AttachmentGeneration: carrierOn(t, a, f.node).AttachmentGeneration, Ready: true}}); err != nil {
+	report := []runtimewire.Observation{{RouteID: f.route, SessionID: carrierOn(t, a, f.node).Binding.SessionID, AttachmentGeneration: carrierOn(t, a, f.node).AttachmentGeneration, Ready: true}}
+	if err := f.service.Observe(f.ctx, f.edge, report); err != nil {
 		t.Fatal(err)
 	}
 	valid := func() bool {
@@ -131,5 +133,14 @@ func TestCarrierReadinessNeedsAFreshHeartbeatNextToAnOldObservationOnPostgres(t 
 	f.exec(t, `UPDATE runtime_carrier_attachments SET observed_at=now()-interval '130 seconds' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
 	if valid() {
 		t.Fatal("an observation older than 2 minutes is still valid")
+	}
+	if err := f.service.Observe(f.ctx, f.edge, report); err != nil || !valid() {
+		t.Fatalf("the next report did not renew the observation: %v", err)
+	}
+	// The carrier of a revoked machine is not renewed, and its edge hears that it is stale.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET observed_at=now()-interval '90 seconds' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
+	f.exec(t, `UPDATE user_machines SET revoked_at=now() WHERE id=$1`, f.machine)
+	if err := f.service.Observe(f.ctx, f.edge, report); !errors.Is(err, ErrStale) || valid() {
+		t.Fatalf("the carrier of a revoked machine was renewed: %v", err)
 	}
 }
