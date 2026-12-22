@@ -127,12 +127,10 @@ export function useListScope(tabMachine?: Machine) {
 /** Names the machine of a row that carries only its id (tunnels, previews); a placeholder until the machines are in. */
 export function useMachineAlias() {
   const machines = useMachines()
-  return (id: string): React.ReactNode =>
-    machines.isPending ? (
-      <Skeleton className="inline-block h-2.5 w-16 align-middle" />
-    ) : (
-      machines.data?.find((entry) => entry.id === id)?.alias
-    )
+  return function aliasOf(id: string): React.ReactNode {
+    if (machines.isPending) return <Skeleton className="inline-block h-2.5 w-16 align-middle" />
+    return machines.data?.find((entry) => entry.id === id)?.alias
+  }
 }
 
 export function SearchField({
