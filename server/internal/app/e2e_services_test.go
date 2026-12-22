@@ -15,6 +15,8 @@ const (
 	lanNAS    = "10.231.77.20" // published as a host
 	lanPrint  = "10.231.77.50" // never published itself: reached through the published subnet
 	lanQuiet  = "10.231.77.99" // nothing has this address
+	// A web server on the "internet": an address outside every network of the test, which only the exit machine has a route to.
+	internetSite = "198.51.100.10"
 )
 
 // TestE2EServices publishes a LAN host and then the LAN's subnet on one machine and uses them from another one the way a
@@ -49,13 +51,19 @@ func TestE2EServices(t *testing.T) {
 			serve := `rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && mkdir -p /run/sshd /srv/www && echo "web on $(hostname)" >/srv/www/index.html &&
 				install -d -m 700 -o pbt -g pbt /home/pbt/.ssh && echo "$KEY" >/home/pbt/.ssh/authorized_keys && chown pbt:pbt /home/pbt/.ssh/authorized_keys &&
 				(cd /srv/www && python3 -m http.server 80 >/dev/null 2>&1 &) && exec /usr/sbin/sshd -D`
-			if _, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(name), "--hostname", name, "--network", network, "--ip", ip,
+			if _, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(name), "--hostname", name, "--cap-add", "NET_ADMIN", "--network", network, "--ip", ip,
 				"-e", "KEY="+strings.TrimSpace(key), "paperboat-e2e-machine", "bash", "-c", serve); err != nil {
 				return err
 			}
 		}
+		if _, err := e.docker("e2e-print", "ip", "address", "add", internetSite+"/32", "dev", "lo"); err != nil {
+			return err
+		}
+		if _, err := e.docker(publisher, "ip", "route", "add", internetSite, "via", lanPrint); err != nil {
+			return err
+		}
 		return waitFor(30*time.Second, func() error {
-			for _, ip := range hosts {
+			for _, ip := range []string{lanNAS, lanPrint, internetSite} {
 				if _, err := e.docker(publisher, "curl", "-fsS", "-m", "5", "http://"+ip+"/"); err != nil {
 					return err
 				}
@@ -145,25 +153,123 @@ func TestE2EServices(t *testing.T) {
 	use("e2e-print", ssh+printer.Address+" hostname")
 	use("e2e-print", ssh+lanPrint+"."+publisher+"."+domain+" hostname")
 
-	fails := func(what, command string) {
+	// fails wants the command to fail, saying why.
+	fails := func(what, command, why string) {
 		t.Helper()
 		check(what, func() error {
-			return waitFor(30*time.Second, func() error {
+			return waitFor(45*time.Second, func() error {
 				out, err := e.shell(user, command)
 				if err == nil {
 					return fmt.Errorf("still works: %s", lastBytes(out, 200))
+				}
+				if !strings.Contains(strings.ToLower(err.Error()), why) {
+					return fmt.Errorf("does not say %q: %s", why, lastBytes(err.Error(), 500))
 				}
 				t.Logf("%s: %s -> %s", what, command, lastBytes(err.Error(), 400))
 				return nil
 			})
 		})
 	}
-	fails("a host nobody has answers with a reason", ssh+lanQuiet+"."+publisher+"."+domain+" hostname")
-	e.step("unpublish the host", func() error { _, err := e.pb(user, "service", "unpublish", "nas."+publisher); return err })
-	fails("an unpublished host's https name stops", https)
+	fails("a host nobody has", ssh+lanQuiet+"."+publisher+"."+domain+" hostname", "answer")
+	fails("a port nothing listens on", "ssh -p 2222 -o BatchMode=yes -o StrictHostKeyChecking=accept-new pbt@"+nas.FQDN+" hostname", "listening")
+	fails("a name nobody published", ssh+"nobody."+publisher+"."+domain+" hostname", "not a published")
+
+	e.exitNode(check, user, publisher)
+
+	// ends starts an ssh session, cuts its access with cut and wants the session gone soon after.
+	ends := func(what, host string, cut func() error) {
+		t.Helper()
+		check(what, func() error {
+			done := make(chan time.Time, 1)
+			go func() {
+				_, _ = e.run(3*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-w", "/home/pbt", e.ctr(user), "bash", "-c", ssh+host+" 'touch /tmp/open; sleep 120'")
+				done <- time.Now()
+			}()
+			if err := waitFor(20*time.Second, func() error { _, err := e.docker("e2e-nas", "test", "-e", "/tmp/open"); return err }); err != nil {
+				return fmt.Errorf("the session never opened: %w", err)
+			}
+			_, _ = e.docker("e2e-nas", "rm", "-f", "/tmp/open")
+			at := time.Now()
+			if err := cut(); err != nil {
+				return err
+			}
+			select {
+			case ended := <-done:
+				t.Logf("%s: the open session ended %s later", what, ended.Sub(at).Round(time.Millisecond))
+				return nil
+			case <-time.After(45 * time.Second):
+				return errors.New("the open session was still running 45 s later")
+			}
+		})
+	}
+	ends("the publishing machine stops mid-session", nas.FQDN, func() error { _, err := e.docker(publisher, "systemctl", "stop", "paperboatd"); return err })
+	fails("the publishing machine is offline", ssh+nas.FQDN+" hostname", "offline")
+	e.step("the publishing machine starts again", func() error { _, err := e.docker(publisher, "systemctl", "start", "paperboatd"); return err })
+	use("e2e-nas", ssh+nas.Address+" hostname")
+	ends("unpublished mid-session", nas.Address, func() error { _, err := e.pb(user, "service", "unpublish", "nas."+publisher); return err })
+	fails("an unpublished host's https name stops", https, "")
 	e.step("unpublish the subnet", func() error { _, err := e.pb(user, "service", "unpublish", "office."+publisher); return err })
-	fails("an unpublished subnet's host address stops", "curl -fsS -m 10 http://"+printer.Address+"/")
-	fails("ssh to an unpublished subnet's host stops", ssh+lanPrint+"."+publisher+"."+domain+" hostname")
+	fails("an unpublished subnet's host address stops", "curl -fsS -m 10 http://"+printer.Address+"/", "")
+	fails("ssh to an unpublished subnet's host stops", ssh+lanPrint+"."+publisher+"."+domain+" hostname", "not a published")
+}
+
+// exitNode sends one app through the publishing machine with the SOCKS5 address pb prints: the site is reached only that
+// way, the exit's own network never is, and nothing goes out directly once the machine stops offering it.
+func (e *e2eCore) exitNode(check func(string, func() error), user, exit string) {
+	var status struct{ State, SOCKS5 string }
+	curl := func(target string) (string, error) {
+		return e.shell(user, "curl -fsS -m 10 --proxy socks5h://"+status.SOCKS5+" http://"+target+"/")
+	}
+	check("exit node: offer, use, and the SOCKS5 address", func() error {
+		if _, err := e.pb(user, "exit", "offer", exit); err != nil {
+			return err
+		}
+		if err := waitFor(30*time.Second, func() error { _, err := e.pb(user, "exit", "use", exit); return err }); err != nil {
+			return err
+		}
+		return waitFor(45*time.Second, func() error {
+			if err := e.pbJSON(&status, user, "exit", "status"); err != nil {
+				return err
+			}
+			if status.SOCKS5 == "" {
+				return fmt.Errorf("no SOCKS5 address: %+v", status)
+			}
+			return nil
+		})
+	})
+	check("exit node: an app reaches the internet through it", func() error {
+		if out, err := e.shell(user, "curl -sS -m 5 http://"+internetSite+"/"); err == nil {
+			return fmt.Errorf("%s reached the site without the exit: %s", user, out)
+		}
+		return waitFor(45*time.Second, func() error {
+			out, err := curl(internetSite)
+			if err == nil && strings.TrimSpace(out) != "web on e2e-print" {
+				err = fmt.Errorf("printed %q", out)
+			}
+			if err == nil {
+				e.t.Logf("curl --proxy socks5h://%s http://%s/ -> %s", status.SOCKS5, internetSite, strings.TrimSpace(out))
+			}
+			return err
+		})
+	})
+	check("exit node: its own network stays closed", func() error {
+		if out, err := curl(lanNAS); err == nil && strings.Contains(out, "e2e-nas") {
+			return fmt.Errorf("the exit reached %s: %s", lanNAS, out)
+		}
+		return nil
+	})
+	check("exit node: nothing gets through once it is not offered", func() error {
+		if _, err := e.pb(user, "exit", "stop", exit); err != nil {
+			return err
+		}
+		return waitFor(45*time.Second, func() error {
+			if out, err := curl(internetSite); err == nil {
+				return fmt.Errorf("still reached: %s", out)
+			}
+			return nil
+		})
+	})
+	check("exit node: off", func() error { _, err := e.pb(user, "exit", "off"); return err })
 }
 
 // shell runs a command line in the machine as its user.
