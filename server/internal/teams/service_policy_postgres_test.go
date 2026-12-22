@@ -15,9 +15,9 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 	nas, lan, app := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team
 	// admin published a LAN host through db1, member a LAN range through web1 (their personal machine), owner a name for
 	// runner's port 3000.
-	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port) VALUES
-	 ($1,'machine','nas',$4,$7,'host','192.168.1.10','445',NULL),($2,'machine','lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL),
-	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000)`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner)
+	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port,address) VALUES
+	 ($1,'machine','nas',$4,$7,'host','192.168.1.10','445',NULL,'127.100.128.1'),($2,'machine','lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL,NULL),
+	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL)`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner)
 	m, o, a := "user:"+f.email(f.member), "user:"+f.email(f.other), "user:"+f.email(f.admin)
 	web1 := f.email(f.member) + "/web1"
 	policies := []string{

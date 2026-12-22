@@ -56,7 +56,7 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true),($1,$4,1,'member',true)`, team, publisher, member, stranger)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, machine, publisher)
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports) VALUES($1,'machine','nas',$3,$4,'host','192.168.1.10','445'),($2,'machine','lan',$3,$4,'subnet','10.1.0.0/24',NULL)`, host, subnet, machine, publisher)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','nas',$3,$4,'host','192.168.1.10','445','127.100.128.1'),($2,'machine','lan',$3,$4,'subnet','10.1.0.0/24',NULL,NULL)`, host, subnet, machine, publisher)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	rule := func(deny bool, account, targetKind, targetID, action string, from, to int) {
 		t.Helper()

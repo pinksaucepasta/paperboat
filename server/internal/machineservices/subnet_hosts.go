@@ -70,8 +70,8 @@ func publishSubnetHostsTx(ctx context.Context, tx *sql.Tx, machine string) error
 // (nativeprivateaccess). A known host costs one read, and one write an hour that keeps a host in use from being replaced.
 func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, ip netip.Addr, port int) error {
 	var known, stale bool
-	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2),
- coalesce(h.last_seen<now()-interval '1 hour',false) FROM (SELECT 1) one LEFT JOIN paperboat.machine_subnet_hosts h ON h.service_id=$1 AND h.ip=$2::inet`, service, ip.String(), machine).Scan(&known, &stale); e != nil {
+	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2::text),
+ coalesce(h.last_seen<now()-interval '1 hour',false) FROM (SELECT 1) one LEFT JOIN paperboat.machine_subnet_hosts h ON h.service_id=$1 AND h.ip=$2::text::inet`, service, ip.String(), machine).Scan(&known, &stale); e != nil {
 		return e
 	}
 	if stale {
