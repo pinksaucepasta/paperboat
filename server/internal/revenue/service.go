@@ -22,7 +22,9 @@ var (
 
 const (
 	cacheTTL      = 2 * time.Minute
+	staleTTL      = time.Hour // an older report is not shown while a new one is read
 	refreshBudget = 45 * time.Second
+	callTimeout   = 6 * time.Second // a list page answers in two; Stripe now and then leaves one hanging
 	previewRows   = 5
 	renewalWindow = 30 * 24 * time.Hour
 	day           = 24 * time.Hour
@@ -42,10 +44,15 @@ type Service struct {
 	g   Getter
 	dir Directory
 	now func() time.Time
-	mu  sync.Mutex
+	mu  sync.Mutex // held while Stripe is read; guards st, per and bal
 	st  *state
 	per map[int]*period
 	bal *balance
+
+	shownMu    sync.Mutex // never held during a read
+	shown      map[int]Report
+	shownState *state
+	refreshing map[int]bool
 }
 
 // New returns a service; a nil getter makes every call answer ErrNotConfigured, a nil directory knows no plans or workspaces.
@@ -53,7 +60,23 @@ func New(g Getter, dir Directory) *Service {
 	if dir == nil {
 		dir = noRecords{}
 	}
-	return &Service{g: g, dir: dir, now: time.Now, per: map[int]*period{}}
+	if g != nil {
+		g = retrying{g}
+	}
+	return &Service{g: g, dir: dir, now: time.Now, per: map[int]*period{}, shown: map[int]Report{}, refreshing: map[int]bool{}}
+}
+
+// retrying asks once more when one call hangs, so a single slow answer does not throw the whole read away.
+type retrying struct{ Getter }
+
+func (g retrying) Get(ctx context.Context, path string, out any) error {
+	first, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	err := g.Getter.Get(first, path, out)
+	if err == nil || first.Err() == nil || ctx.Err() != nil {
+		return err
+	}
+	return g.Getter.Get(ctx, path, out)
 }
 
 // Configured reports whether a Stripe key is set.
@@ -255,11 +278,7 @@ func (s *Service) List(ctx context.Context, kind, after string, limit int) (RowP
 		}
 		offset = n
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ctx, cancel := refreshContext(ctx)
-	defer cancel()
-	st, err := s.load(ctx)
+	st, err := s.listState(ctx)
 	if err != nil {
 		return RowPage{}, err
 	}
@@ -273,6 +292,21 @@ func (s *Service) List(ctx context.Context, kind, after string, limit int) (RowP
 		}
 	}
 	return page, nil
+}
+
+// listState is the state behind the report on screen, so a list agrees with its card; without one it reads Stripe.
+func (s *Service) listState(ctx context.Context) (*state, error) {
+	s.shownMu.Lock()
+	st := s.shownState
+	s.shownMu.Unlock()
+	if st != nil && s.now().Sub(st.at) < staleTTL {
+		return st, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ctx, cancel := refreshContext(ctx)
+	defer cancel()
+	return s.load(ctx)
 }
 
 // Events reads one page of Stripe's event log (not cached: it is the live view).
@@ -367,7 +401,8 @@ type BalanceReport struct {
 	Payout    *Payout `json:"next_payout,omitempty"`
 }
 
-// Report reads (or reuses) Stripe data and computes the page for a window.
+// Report answers with the last report at once and reads a newer one behind it when it is old; only the first visit in
+// an hour waits for Stripe.
 func (s *Service) Report(ctx context.Context, days int) (Report, error) {
 	if !s.Configured() {
 		return Report{}, ErrNotConfigured
@@ -375,6 +410,31 @@ func (s *Service) Report(ctx context.Context, days int) (Report, error) {
 	if !slices.Contains(Days, days) {
 		return Report{}, ErrInvalid
 	}
+	s.shownMu.Lock()
+	r, ok := s.shown[days]
+	age := s.now().Sub(r.ObservedAt)
+	ok = ok && age < staleTTL
+	refresh := ok && age >= cacheTTL && !s.refreshing[days]
+	if refresh {
+		s.refreshing[days] = true
+	}
+	s.shownMu.Unlock()
+	if refresh {
+		go func() {
+			_, _ = s.read(ctx, days) // a failure keeps the shown report; once that is too old, the visitor's own read reports it
+			s.shownMu.Lock()
+			delete(s.refreshing, days)
+			s.shownMu.Unlock()
+		}()
+	}
+	if ok {
+		return r, nil
+	}
+	return s.read(ctx, days)
+}
+
+// read computes the page for a window from Stripe and keeps it as the shown report.
+func (s *Service) read(ctx context.Context, days int) (Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ctx, cancel := refreshContext(ctx)
@@ -406,7 +466,12 @@ func (s *Service) Report(ctx context.Context, days int) (Report, error) {
 	r.Movement.LogoChurnPercent, r.Movement.PreviousLogoChurnPercent = cur.LogoChurnPercent, prev.LogoChurnPercent
 	r.Movement.RevenueChurnPercent, r.Movement.PreviousRevenueChurnPercent = cur.RevenueChurnPercent, prev.RevenueChurnPercent
 
-	p := s.period(ctx, st, days, now)
+	var p *period
+	var b *balance
+	var wg sync.WaitGroup
+	wg.Go(func() { p = s.period(ctx, st, days, now) })
+	wg.Go(func() { b = s.balance(ctx, st.currency, now) })
+	wg.Wait()
 	r.Partial = r.Partial || p.partial
 	r.Movement.Upgraded = Flow{Count: p.up.Upgraded, MRR: p.up.UpgradedMRR}
 	r.Movement.Downgraded = Flow{Count: p.up.Downgraded, MRR: p.up.DowngradedMRR}
@@ -437,11 +502,14 @@ func (s *Service) Report(ctx context.Context, days int) (Report, error) {
 	r.Customers = RowList{Total: len(customers), Rows: head(customers)}
 	r.Renewals = RowList{Total: len(renewals), Rows: head(renewals)}
 
-	if b := s.balance(ctx, st.currency, now); b.err != "" {
+	if b.err != "" {
 		r.Errors["balance_and_payouts"] = b.err
 	} else {
 		r.Balance = &BalanceReport{Available: b.val.Available, Pending: b.val.Pending, Payout: b.val.Payout}
 	}
+	s.shownMu.Lock()
+	s.shown[days], s.shownState = r, st
+	s.shownMu.Unlock()
 	return r, nil
 }
 
@@ -499,22 +567,28 @@ func (s *Service) period(ctx context.Context, st *state, days int, now time.Time
 	span := int64(days) * 86400
 	from, since := now.Unix()-span, now.Unix()-2*span
 	p := &period{at: now, currency: st.currency}
-	var err error
-	var cut bool
-	if p.cur, p.prev, cut, err = CashSince(ctx, s.g, st.currency, since, from); err != nil {
-		p.cashErr = failureCode(err)
-	}
-	p.partial = cut
+	var cashCut, changesCut bool
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var err error
+		if p.cur, p.prev, cashCut, err = CashSince(ctx, s.g, st.currency, since, from); err != nil {
+			p.cashErr = failureCode(err)
+		}
+	})
 	// Events reach back 30 days: a window of 7 compares with the 7 before; a window of 30 has nothing to compare with.
 	eventsSince := since
 	p.hasPrevious = 2*span <= 30*86400
 	if !p.hasPrevious {
 		eventsSince = from
 	}
-	if p.up, p.upPrev, cut, err = ChangesSince(ctx, s.g, st.currency, st.discounts(), eventsSince, from, now.Unix()); err != nil {
-		p.changesErr = failureCode(err)
-	}
-	p.partial = p.partial || cut
+	wg.Go(func() {
+		var err error
+		if p.up, p.upPrev, changesCut, err = ChangesSince(ctx, s.g, st.currency, st.discounts(), eventsSince, from, now.Unix()); err != nil {
+			p.changesErr = failureCode(err)
+		}
+	})
+	wg.Wait()
+	p.partial = cashCut || changesCut
 	s.per[days] = p
 	return p
 }

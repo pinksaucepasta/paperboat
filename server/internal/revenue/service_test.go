@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
@@ -233,6 +235,64 @@ func TestAReadOutlivesTheRequestThatStartedIt(t *testing.T) {
 	if _, err := s.List(gone, "customers", "", 5); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// hanging leaves the first call of every path unanswered, then answers.
+type hanging struct {
+	fixture
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (g *hanging) Get(ctx context.Context, path string, out any) error {
+	g.mu.Lock()
+	again := g.seen[path]
+	g.seen[path] = true
+	g.mu.Unlock()
+	if !again {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return g.fixture.Get(ctx, path, out)
+}
+
+func TestAHangingCallIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(&hanging{fixture: baseFixture(), seen: map[string]bool{}}, directory{})
+		r, err := s.Report(t.Context(), 7)
+		if err != nil || len(r.Errors) != 0 || r.Cash == nil || r.Balance == nil {
+			t.Fatalf("one hanging call ended the read: %v %v", err, r.Errors)
+		}
+	})
+}
+
+func TestAnOldReportIsShownWhileANewOneIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(baseFixture(), directory{})
+		first, err := s.Report(t.Context(), 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(cacheTTL)
+		s.mu.Lock() // a read that takes long: neither the page nor its lists may wait for it
+		shown, err := s.Report(t.Context(), 7)
+		if err != nil || !shown.ObservedAt.Equal(first.ObservedAt) {
+			t.Fatalf("shown %v, want the first report %v: %v", shown.ObservedAt, first.ObservedAt, err)
+		}
+		if _, err := s.List(t.Context(), "customers", "", 5); err != nil {
+			t.Fatal(err)
+		}
+		s.mu.Unlock()
+		synctest.Wait()
+		if next, err := s.Report(t.Context(), 7); err != nil || !next.ObservedAt.After(first.ObservedAt) {
+			t.Fatalf("the report was not refreshed behind the page: %v %v", next.ObservedAt, err)
+		}
+		time.Sleep(staleTTL)
+		s.g = fixture{"/v1/subscriptions": billing.StripeAPIError{StatusCode: 500}}
+		if _, err := s.Report(t.Context(), 7); !errors.Is(err, ErrProvider) {
+			t.Fatalf("a report older than an hour must not hide that Stripe is down: %v", err)
+		}
+	})
 }
 
 func TestOneSectionDownKeepsTheRest(t *testing.T) {
