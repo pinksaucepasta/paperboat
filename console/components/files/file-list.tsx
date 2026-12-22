@@ -304,22 +304,16 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       </td>
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {inboxLive.content ? (
-            /* Clicking a file downloads it, streamed from the machine. */
-            <>
-              <a
-                href={href}
-                download={file.name}
-                className="truncate-x font-medium trim-cap after:absolute after:inset-0"
-                title={`Download ${file.name}`}
-              >
-                {file.name}
-              </a>
-              <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
-            </>
-          ) : (
-            <span className="truncate-x font-medium trim-cap">{file.name}</span>
-          )}
+          {/* Clicking a file downloads it, streamed from the machine. */}
+          <a
+            href={href}
+            download={file.name}
+            className="truncate-x font-medium trim-cap after:absolute after:inset-0"
+            title={`Download ${file.name}`}
+          >
+            {file.name}
+          </a>
+          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
         </div>
         {/* What the hidden columns say, on a phone. */}
         <div className="mt-1 text-xs text-muted-foreground sm:hidden">

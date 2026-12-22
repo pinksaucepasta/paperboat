@@ -5,7 +5,8 @@ import { CommandBlock } from "@/components/add-machine-dialog"
 import { EnvSettings } from "@/components/environment/env-settings"
 import { Variables } from "@/components/environment/env-variables"
 import { VaultList } from "@/components/environment/env-vaults"
-import { MachineTabs, useCurrentMachine } from "@/components/machine-shell"
+import { useCurrentMachine } from "@/components/machine-shell"
+import { PageTabs } from "@/components/page-tabs"
 import { Section } from "@/components/section"
 
 /** The machine page's Environment tab: what that machine gets. */
@@ -20,7 +21,11 @@ export function MachineEnvironment() {
 export function EnvironmentPage({ tab }: { tab: "" | "vaults" | "settings" }) {
   return (
     <div className="flex flex-col gap-8">
-      <MachineTabs base="/environment" tab={tab} tabs={environmentTabs} />
+      <PageTabs
+        label="Environment"
+        value={tab}
+        tabs={environmentTabs.map(({ slug, title }) => ({ id: slug, title, href: slug ? `/environment/${slug}` : "/environment" }))}
+      />
       {tab === "" && (
         <>
           <Variables />
