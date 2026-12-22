@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -32,11 +33,12 @@ type inventoryServer struct {
 	*httptest.Server
 	mu       sync.Mutex
 	requests []countedRequest
+	machines map[string][]api.UserMachine // by workspace
 }
 
 func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, services []api.MachineServicesMachine) *inventoryServer {
 	t.Helper()
-	s := &inventoryServer{}
+	s := &inventoryServer{machines: byWorkspace}
 	page := map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -50,7 +52,9 @@ func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, 
 		var data any
 		switch r.URL.Path {
 		case "/v1/machines":
-			machines := byWorkspace[r.URL.Query().Get("workspace")]
+			s.mu.Lock()
+			machines := s.machines[r.URL.Query().Get("workspace")]
+			s.mu.Unlock()
 			data = map[string]any{"items": machines, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(machines), "next_offset": nil}}
 		case "/v1/workspaces":
 			data = map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}, {"id": "team-a", "name": "A", "kind": "team", "role": "member"}}}
@@ -118,7 +122,8 @@ func startedCoordinator(t *testing.T) *Coordinator {
 }
 
 // The start after a sign-in read the server 28 times in a row, and pb switch waited for six reads in a row. The start
-// takes two passes of three (machines; what they need, together; each team's machines), and the switch none.
+// takes two passes of three (machines; what they need, together; each team's machines), and the switch none. A change
+// topic read everything (7 to 10 requests) and now reads what it can have changed.
 func TestServiceStartAndSwitchRequestsInARow(t *testing.T) {
 	own, ownServices := inventoryMachine("machine_own", "studio", "127.100.1.7")
 	team, teamServices := inventoryMachine("machine_team", "studio", "127.100.1.8")
@@ -149,14 +154,14 @@ func TestServiceStartAndSwitchRequestsInARow(t *testing.T) {
 	inventory, err = localdaemon.NewInventory(localdaemon.InventoryConfig{
 		Source: localdaemon.AuthenticatedMachineSource{ServerURL: server.URL, Auth: sessionAuth{}, HTTPClient: server.Client()},
 		Store:  store, RefreshInterval: time.Hour, ReconcileMachines: r.reconcile, ApplyWorkspace: r.applyWorkspace,
-		Events: hub.Subscribe(machineevents.TopicInventory), AccessEvents: hub.Subscribe(machineevents.TopicMachineAccess), Nudge: c.LocalAccessChanged(),
+		Events: hub.Subscribe(machineevents.TopicInventory), AccessEvents: hub.Subscribe(machineevents.TopicMachineAccess), InboxEvents: hub.Subscribe(machineevents.TopicTeamInbox), Nudge: c.LocalAccessChanged(),
 		OnMachines: func(context.Context, []api.UserMachine) {
 			if !first {
 				return
 			}
 			first = false
-			inventory.RequestRefresh() // managed SSH started
-			hub.Push(nil, true)        // the change stream's first answer
+			inventory.LocalChange() // managed SSH started
+			hub.Push(nil, true)     // the change stream's first answer
 			go func() { asked <- inventory.Refresh(t.Context()) }()
 			time.Sleep(200 * time.Millisecond)
 		},
@@ -173,8 +178,8 @@ func TestServiceStartAndSwitchRequestsInARow(t *testing.T) {
 	}
 	time.Sleep(2500 * time.Millisecond) // past every debounce
 	byPath, before, inRow := server.counts()
-	if byPath["/v1/workspaces"] != 2 || byPath["/v1/machine-services"] != 2 || inRow != 6 {
-		t.Fatalf("requests %v, %d in a row; want two passes, 6 in a row", byPath, inRow)
+	if want := map[string]int{"/v1/machines": 4, "/v1/workspaces": 2, "/v1/machine-services": 2, "/v1/previews": 1, "/v1/terminal-sessions": 1}; !maps.Equal(byPath, want) || inRow != 6 {
+		t.Fatalf("requests %v, %d in a row; want %v, 6 in a row", byPath, inRow, want)
 	}
 	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "studio"); err != nil || got.GetMachineId() != "machine_own" {
 		t.Fatalf("personal studio = %v, %v", got, err)
@@ -184,19 +189,43 @@ func TestServiceStartAndSwitchRequestsInARow(t *testing.T) {
 	if err := inventory.WorkspaceChanged(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	_, after, _ := server.counts()
 	if got, err := c.rpcBackend.ResolveMachine(t.Context(), "studio"); err != nil || got.GetMachineId() != "machine_team" {
 		t.Fatalf("studio right after the switch = %v, %v; want the team's machine", got, err)
 	}
-	// The pass that follows may already have sent its first read.
-	if after > before+1 {
-		t.Fatalf("the switch waited for %d requests, want none", after-before)
+	settled := func() (byPath map[string]int, total int) {
+		time.Sleep(2500 * time.Millisecond) // the debounce and the pass
+		byPath, total, _ = server.counts()
+		return byPath, total
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if byPath, _, _ := server.counts(); byPath["/v1/workspaces"] == 3 {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatalf("the server was not read again after the switch: %v", byPath)
+	if byPath, after := settled(); after != before {
+		t.Fatalf("the switch made %d requests: %v, before it %d", after-before, byPath, before)
+	}
+
+	offline := team
+	offline.Online, offline.State = false, "offline"
+	for _, step := range []struct {
+		name  string
+		topic machineevents.Topic
+		team  []api.UserMachine
+		total int
+	}{
+		{"nothing of ours changed", machineevents.TopicInventory, []api.UserMachine{team}, 2},   // both machine lists
+		{"a machine went offline", machineevents.TopicInventory, []api.UserMachine{offline}, 3}, // and the services
+		{"it is back", machineevents.TopicInventory, []api.UserMachine{team}, 3},                // and the services
+		{"a Team Inbox request", machineevents.TopicTeamInbox, []api.UserMachine{team}, 0},      // no menu bar app here
+		{"the share was taken back", machineevents.TopicMachineAccess, []api.UserMachine{}, 4},  // and the workspaces
+	} {
+		server.mu.Lock()
+		server.machines["team-a"] = step.team
+		server.mu.Unlock()
+		_, before, _ := server.counts()
+		hub.Push([]machineevents.Topic{step.topic}, true)
+		if byPath, after := settled(); after-before != step.total {
+			t.Fatalf("%s: %d requests, want %d (all so far: %v)", step.name, after-before, step.total, byPath)
+		}
+		_, err := c.rpcBackend.ResolveMachine(t.Context(), "machine_team")
+		if reachable := len(step.team) == 1 && step.team[0].Online; reachable != (err == nil) {
+			t.Fatalf("%s: machine_team resolves with %v", step.name, err)
 		}
 	}
 
@@ -227,7 +256,7 @@ func TestNamesAppliedFromTheHeldCopyKeepPortsAndStay(t *testing.T) {
 			t.Fatalf("%s: studio = %v, %v; want the team's machine with its port", step, got, err)
 		}
 	}
-	if applied, err := c.ApplyNames(t.Context(), names("machine_team")); err != nil || !applied {
+	if applied, err := c.ApplyHeldServices(t.Context(), []api.UserMachine{own, team}, names("machine_team")); err != nil || !applied {
 		t.Fatalf("applied=%v err=%v", applied, err)
 	}
 	expect("after the switch")

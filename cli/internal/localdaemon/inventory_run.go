@@ -7,31 +7,28 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// RequestRefresh asks the running inventory for one more refresh soon, for a local change the server
-// does not announce (managed SSH became ready after the first refresh). It never blocks.
-func (i *Inventory) RequestRefresh() {
-	select {
-	case i.wake <- struct{}{}:
-	default:
-	}
-}
+// RequestRefresh asks the running inventory to read everything again soon: the network changed. It never blocks.
+func (i *Inventory) RequestRefresh() { signal(i.wake) }
 
-// Run refreshes once, then coalesces topic moves and local wakes into one bounded debounce.
-// Refused event waits refresh immediately; outages keep their existing backoff.
+// LocalChange asks it to apply what it holds again, for a change on this computer the server has no part in (managed
+// SSH became ready, or its setup is tried again). It never blocks.
+func (i *Inventory) LocalChange() { signal(i.localWake) }
+
+// Run reads everything once, then coalesces topic moves and local wakes into one bounded debounce; each pass asks the
+// server only for what its wakes can have changed (Reads).
+// Refused event waits read everything immediately; outages keep their existing backoff.
 // A pass answers every wake and Refresh that came before it began, and all that come while it runs share the next one:
 // a sign-in's start made six passes, one per wake (2026-12-23).
 func (i *Inventory) Run(ctx context.Context) error {
-	var started time.Time
+	var started, listed time.Time // when the last pass, and the last one that lists machines, began
 	var pending <-chan time.Time
 	var due, asked time.Time // when the pending pass is due, and its latest wake
-	forceReconcile := true
-	requested := false
+	var wanted Reads         // what the pending pass reads
 	outages := 0
-	failed := false
 	timer := time.NewTimer(i.refreshInterval)
 	defer timer.Stop()
-	schedule := func(delay time.Duration, force bool) {
-		forceReconcile = forceReconcile || force
+	schedule := func(delay time.Duration, reads Reads) {
+		wanted |= reads
 		asked = time.Now()
 		next := asked.Add(delay)
 		if pending == nil || next.Before(due) {
@@ -39,69 +36,77 @@ func (i *Inventory) Run(ctx context.Context) error {
 			pending = time.After(delay)
 		}
 	}
-	onWake := func() {
-		// Managed SSH finished starting (or the network changed): refresh its local
-		// projection even if the server's machine inputs are identical.
-		requested = true
-		schedule(max(0, requestedRefreshSpacing-time.Since(started)), true)
-	}
 	onNudge := func() {
 		delay := i.eventSpacing
 		if i.pendingLocalAccess.Load() {
 			delay = max(0, requestedRefreshSpacing-time.Since(started))
 		}
-		schedule(delay, true)
+		schedule(delay, applyLocal)
 	}
-	onAccess := func() { schedule(min(i.eventSpacing, defaultEventRefreshSpacing), true) }
 	onEvent := func() {
 		if !i.events.Healthy() {
-			requested = true // a refused wait: everything is read again, at once
-			schedule(0, true)
+			schedule(0, ReadAll) // a refused wait: everything is read again, at once
 			return
 		}
 		// The stream is back: restart the outage backoff, so a listing that still fails right after the
 		// recovery is retried on the interval, not minutes later (F21-01 W stayed unavailable 3m48s).
-		if failed && outages > 0 {
+		if i.failed.Load() && outages > 0 {
 			outages = 0
 			timer.Reset(i.refreshInterval)
 		}
-		schedule(i.eventSpacing, false)
+		schedule(i.eventSpacing, ReadMachines)
 	}
+	onWake := func() { schedule(max(0, requestedRefreshSpacing-time.Since(started)), ReadAll) }
+	onLocal := func() { schedule(max(0, requestedRefreshSpacing-time.Since(started)), applyLocal) }
+	onAccess := func() { schedule(min(i.eventSpacing, defaultEventRefreshSpacing), readAccess) }
+	onInbox := func() { schedule(min(i.eventSpacing, defaultEventRefreshSpacing), readInbox) }
+	onCompletion := func() { schedule(0, readCompletions) }
 	takeWakes := func() {
 		for {
 			select {
 			case <-i.wake:
 				onWake()
+			case <-i.localWake:
+				onLocal()
 			case <-i.nudge:
 				onNudge()
 			case <-i.accessEvents.Changed():
 				onAccess()
+			case <-i.inboxEvents.Changed():
+				onInbox()
 			case <-i.events.Changed():
 				onEvent()
+			case <-i.completionWake:
+				onCompletion()
 			default:
 				return
 			}
 		}
 	}
-	// refresh runs one pass; onlyPending skips it when a Refresh already answered every wake it is due for.
-	refresh := func(reuse, onlyPending bool, freshness time.Duration) {
+	// refresh runs one pass for the pending wakes and reads. Without reads it is skipped when a Refresh already
+	// answered every wake.
+	refresh := func(reads Reads) {
 		i.mu.Lock()
 		defer i.mu.Unlock()
 		takeWakes()
-		if pending != nil {
-			freshness = min(freshness, inventoryProjectionFreshness) // this pass answers a wake too
+		skip := reads == 0 && (i.askedPassAt.After(asked) ||
+			wanted == readCompletions && i.failed.Load()) // a key press does not hurry an outage's retry
+		if wanted != 0 {
+			reads = (reads | wanted) &^ onlyIfChanged // this pass answers a wake too
 		}
-		pending = nil
-		if onlyPending && i.askedPassAt.After(asked) {
-			forceReconcile, requested = false, false
+		pending, wanted = nil, 0
+		if skip {
 			return
 		}
 		ask := i.takeAsk()
-		reuse = reuse && !requested && ask == nil
+		if ask != nil {
+			reads = ReadAll
+		}
 		started = time.Now()
-		err := i.refresh(ctx, reuse, forceReconcile || !reuse, freshness)
-		failed = err != nil
-		forceReconcile, requested = false, false
+		if reads&ReadMachines != 0 {
+			listed = started
+		}
+		err := i.refresh(ctx, reads)
 		if ask != nil {
 			ask.finish(err)
 		}
@@ -109,7 +114,7 @@ func (i *Inventory) Run(ctx context.Context) error {
 		takeWakes()
 	}
 	i.restoreCachedMachines()
-	refresh(false, false, inventoryProjectionFreshness)
+	refresh(ReadAll)
 	timer.Reset(i.refreshInterval)
 	for {
 		select {
@@ -117,23 +122,29 @@ func (i *Inventory) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-i.wake:
 			onWake()
+		case <-i.localWake:
+			onLocal()
 		case <-i.nudge:
 			onNudge()
 		case <-i.accessEvents.Changed():
 			onAccess()
+		case <-i.inboxEvents.Changed():
+			onInbox()
 		case <-i.events.Changed():
 			onEvent()
+		case <-i.completionWake:
+			onCompletion()
 		case <-pending:
-			refresh(true, true, inventoryProjectionFreshness)
+			refresh(0)
 		case <-timer.C:
 			healthy := i.events.Healthy()
 			switch {
-			case !healthy || failed:
-				refresh(false, false, inventoryProjectionFreshness)
-			case time.Since(started) >= i.eventFallback:
-				refresh(true, false, healthyProjectionFreshness)
+			case !healthy || i.failed.Load():
+				refresh(ReadAll)
+			case time.Since(listed) >= i.eventFallback:
+				refresh(readFallback)
 			}
-			if healthy && !failed {
+			if healthy && !i.failed.Load() {
 				outages = 0
 			} else {
 				outages = min(outages+1, 32)
@@ -189,7 +200,7 @@ func (i *Inventory) Refresh(ctx context.Context) error {
 				return // the loop's own pass answered it, or everyone left
 			}
 			began := time.Now()
-			err := i.refresh(passCtx, false, true, inventoryProjectionFreshness)
+			err := i.refresh(passCtx, ReadAll)
 			if err == nil {
 				i.askedPassAt = began
 			}
@@ -214,11 +225,16 @@ func (i *Inventory) Refresh(ctx context.Context) error {
 	}
 }
 
-// WorkspaceChanged applies the workspace `pb switch` saved. The names follow at once from what is held, and the server
-// is read again after the answer (a failure then shows in pb status); without a held copy it waits for that read.
+// WorkspaceChanged applies the workspace `pb switch` saved. Every workspace's machines are held and follow the change
+// stream, so the names change without a request, and the pass after the answer only shows a shared name in pb status.
+// While changes are not heard that pass reads the server; without a held copy the switch waits for the read.
 func (i *Inventory) WorkspaceChanged(ctx context.Context) error {
 	if i.applyWorkspace != nil && i.applyWorkspace(ctx) {
-		i.RequestRefresh()
+		if i.events.Healthy() {
+			i.LocalChange()
+		} else {
+			i.RequestRefresh()
+		}
 		return nil
 	}
 	return i.Refresh(ctx)

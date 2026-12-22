@@ -56,7 +56,7 @@ func (s *Server) refreshInventory(w http.ResponseWriter, r *http.Request, reques
 }
 
 // workspaceChangedHeader marks the refresh `pb switch` asks for: the daemon names local machines after the saved
-// workspace before it answers and reads the server again after that.
+// workspace, from what it holds when it can.
 const workspaceChangedHeader = "X-Paperboat-Workspace-Changed"
 
 // RefreshInventory waits for the owner daemon to publish the current account's inventory.

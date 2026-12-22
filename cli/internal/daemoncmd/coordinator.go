@@ -245,14 +245,15 @@ func (c *Coordinator) ApplyServices(ctx context.Context, services []api.MachineS
 	return c.applyInventoryLocked(ctx, c.inventoryMachines, services, c.inventoryNames, serverclock.Now())
 }
 
-// ApplyNames gives the machines and services of the last inventory other names; false before the first inventory.
-func (c *Coordinator) ApplyNames(ctx context.Context, names daemonrpc.MachineNames) (bool, error) {
+// ApplyHeldServices projects machines under names with the services last listed, whoever listed them; false before the
+// first inventory.
+func (c *Coordinator) ApplyHeldServices(ctx context.Context, machines []api.UserMachine, names daemonrpc.MachineNames) (bool, error) {
 	c.inventoryMu.Lock()
 	defer c.inventoryMu.Unlock()
 	if c.inventoryMachines == nil {
 		return false, nil
 	}
-	return true, c.applyInventoryLocked(ctx, c.inventoryMachines, c.inventoryServices, names, c.servicesListedAt)
+	return true, c.applyInventoryLocked(ctx, machines, c.inventoryServices, names, c.servicesListedAt)
 }
 
 // ApplyMachines projects machines that are all named in one group (see ApplyNamedMachines).

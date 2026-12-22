@@ -410,8 +410,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			changesHeard.Store(events.hub)
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
-		// A Team Inbox change joins the same debounced refresh, which reads the menu bar app's Inbox counts again.
-		accessEvents := events.hub.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicTeamInbox)
+		accessEvents := events.hub.Subscribe(machineevents.TopicMachineAccess)
+		inboxEvents := events.hub.Subscribe(machineevents.TopicTeamInbox) // the menu bar app's Inbox counts
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
 		networkEvents := events.hub.Subscribe(machineevents.TopicPeerNetwork) // mesh joins move it too (migration 373)
@@ -446,8 +446,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		teamShared := &teamSharedMachines{}
 		// The menu bar app shows the account from this daemon's snapshot: the workspaces and machines of the team
 		// lookup below, the signed-in profile, the cached console address and each workspace's waiting Team Inbox
-		// requests (the only added reads, each refresh, and only on a computer with the app).
-		source.Account = func(ctx context.Context) (*localapi.AccountStatus, error) {
+		// requests (the only added reads, when one changed, and only on a computer with the app).
+		source.Account = func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error) {
 			if !menuBarAppInstalled() {
 				return nil, nil
 			}
@@ -471,7 +471,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if email == "" {
 				email = profile.Account.DisplayName
 			}
-			account, err := teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			account, err := teamShared.account(ctx, email, console, profile.Account.ID, readInbox, scoped)
 			if account != nil { // this computer is no exit node of its own
 				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
 			}
@@ -486,7 +486,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			workspace: func() (string, error) { return activeWorkspace(cfg, store) },
 		}
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
-			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
+			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
 				_, err := authSource.Credential()
 				ended := localdaemon.AuthenticationRequired(err)

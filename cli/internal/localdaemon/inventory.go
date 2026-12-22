@@ -34,12 +34,13 @@ const (
 	minimumRefreshInterval = time.Second
 	// All ordinary wakes share a bounded debounce: topic moves from one change arrive together.
 	defaultEventRefreshSpacing = 2 * time.Second
-	// Reuse unrelated projections briefly, but invalidate immediately when their machine inputs change.
+	// Previews and terminals for completion are not announced: they are read when everything is, and again after someone
+	// completed a name from a list older than this.
 	inventoryProjectionFreshness = 15 * time.Second
 	// While the server's change stream is healthy the periodic refresh is only a safety net.
 	defaultEventFallback = 5 * time.Minute
-	// The safety net re-lists machines (peer presence flips publish no event) but reuses the reconcile, completion and
-	// warm-up of an unchanged list for this long: every part of them is event-driven, on-demand or has its own expiry
+	// The safety net re-lists machines (peer presence flips publish no event) but reads nothing else for an
+	// unchanged list for this long: every part of them is event-driven, on-demand or has its own expiry
 	// (PR-03: they were 7 of the 8 requests per 5 minutes of an idle Mac).
 	healthyProjectionFreshness = 30 * time.Minute
 	// requestedRefreshSpacing bounds retries while a local access step is pending. Ordinary wakes
@@ -88,17 +89,23 @@ type InventoryConfig struct {
 	RequestTimeout  time.Duration
 	Clock           func() time.Time
 	// ReconcileMachines must finish before a successful refresh can publish ready.
-	ReconcileMachines func(context.Context, []api.UserMachine) error
+	// It asks the server only for what reads names, and keeps what it holds of the rest.
+	ReconcileMachines func(ctx context.Context, machines []api.UserMachine, reads Reads) error
 	// ApplyWorkspace names local machines after the workspace `pb switch` just saved, from what is already held and
 	// without asking the server; false when it cannot (nothing read yet, or local access refused it).
 	ApplyWorkspace func(context.Context) bool
 	OnMachines     func(context.Context, []api.UserMachine)
-	OnRefresh      func(error)
+	// WarmPeers prepares connections to machines and reports whether they are ready: it is not asked again until the
+	// next pass that reads everything.
+	WarmPeers func(context.Context, []api.UserMachine) bool
+	OnRefresh func(error)
 	// Events wakes a refresh when the server reports an inventory change; while its wait loop is
 	// healthy the periodic refresh becomes a safety net. Nil refreshes on the interval only.
 	Events *machineevents.Subscription
 	// AccessEvents joins the inventory debounce for access changes; nil: none.
 	AccessEvents *machineevents.Subscription
+	// InboxEvents reads the Team Inbox counts of the menu bar app again; nil: none.
+	InboxEvents *machineevents.Subscription
 	// Nudge joins the debounce, or advances a pending local access step at requestedRefreshSpacing.
 	Nudge <-chan struct{}
 	// EventRefreshSpacing is the debounce after the first ordinary wake (0: the default).
@@ -117,16 +124,20 @@ type Inventory struct {
 	refreshInterval   time.Duration
 	requestTimeout    time.Duration
 	clock             func() time.Time
-	reconcileMachines func(context.Context, []api.UserMachine) error
+	reconcileMachines func(context.Context, []api.UserMachine, Reads) error
 	applyWorkspace    func(context.Context) bool
 	onMachines        func(context.Context, []api.UserMachine)
+	warmPeers         func(context.Context, []api.UserMachine) bool
 	onRefresh         func(error)
 	events            *machineevents.Subscription
 	accessEvents      *machineevents.Subscription
+	inboxEvents       *machineevents.Subscription
 	nudge             <-chan struct{}
 	eventSpacing      time.Duration
 	eventFallback     time.Duration
 	wake              chan struct{} // RequestRefresh; one pending request is enough
+	localWake         chan struct{} // LocalChange
+	completionWake    chan struct{} // someone completed a name from an old list
 	mu                sync.Mutex    // held for a whole pass
 	askMu             sync.Mutex    // guards ask and its waiters
 	ask               *refreshAsk   // the Refresh callers whose pass has not begun
@@ -141,10 +152,14 @@ type Inventory struct {
 	cacheFailures errorreport.Streak
 
 	pendingLocalAccess atomic.Bool // last reconcile still had a local step
+	// projectionMachines is the last list the server answered. While held is true everything built from it is complete,
+	// and a pass may read only what changed. failed: the last pass returned an error. warmed: WarmPeers is done.
 	projectionMachines []api.UserMachine
-	reconcileAt        time.Time
-	completionAt       time.Time
-	onMachinesAt       time.Time
+	held               bool
+	failed             atomic.Bool
+	warmed             bool
+	readAllAt          time.Time
+	completionAt       time.Time // guarded by completionMu
 }
 
 // localAccessStartupGrace is how long after start a failed local-access reconcile reads as starting, below the 60 s a
@@ -182,13 +197,17 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		reconcileMachines: config.ReconcileMachines,
 		applyWorkspace:    config.ApplyWorkspace,
 		onMachines:        config.OnMachines,
+		warmPeers:         config.WarmPeers,
 		onRefresh:         config.OnRefresh,
 		events:            config.Events,
 		accessEvents:      config.AccessEvents,
+		inboxEvents:       config.InboxEvents,
 		nudge:             config.Nudge,
 		eventSpacing:      config.EventRefreshSpacing,
 		eventFallback:     config.EventFallback,
 		wake:              make(chan struct{}, 1),
+		localWake:         make(chan struct{}, 1),
+		completionWake:    make(chan struct{}, 1),
 		cachePath:         config.CachePath,
 		cacheFailures:     errorreport.Streak{Component: "paperboat-daemon", Operation: "machine", Code: "diagnostic_storage_unavailable"},
 	}, nil
@@ -207,9 +226,10 @@ func (i *Inventory) Snapshot(ctx context.Context) (localapi.Snapshot, error) {
 	return i.store.Snapshot(ctx)
 }
 
-// refresh is one pass; mu is held.
-func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, freshness time.Duration) (refreshErr error) {
+// refresh is one pass that asks the server for reads; mu is held.
+func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error) {
 	defer func() {
+		i.failed.Store(refreshErr != nil)
 		if i.onRefresh != nil {
 			i.onRefresh(refreshErr)
 		}
@@ -223,19 +243,31 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 		defer cancel()
 		run(stageCtx)
 	}
+	// After a failure nothing held is known to be complete, and a change topic can be missed.
+	if !i.held || i.failed.Load() || i.clock().Sub(i.readAllAt) >= healthyProjectionFreshness {
+		reads = ReadAll
+	}
 	var machines []api.UserMachine
 	var sourceErr error
-	stage(func(stageCtx context.Context) { machines, sourceErr = i.source.ListUserMachines(stageCtx) })
-	sameMachines := reuse && reflect.DeepEqual(machines, i.projectionMachines)
-	reuseReconcile := sameMachines && !forceReconcile && !i.pendingLocalAccess.Load() &&
-		!i.reconcileAt.IsZero() && i.clock().Sub(i.reconcileAt) < freshness
-	reuseCompletion := sameMachines && !i.completionAt.IsZero() && i.clock().Sub(i.completionAt) < freshness
-	reuseOnMachines := sameMachines && !i.onMachinesAt.IsZero() && i.clock().Sub(i.onMachinesAt) < freshness
+	if reads&ReadMachines != 0 {
+		stage(func(stageCtx context.Context) { machines, sourceErr = i.source.ListUserMachines(stageCtx) })
+	} else {
+		machines = i.heldMachines()
+	}
+	apply := reads&(ReadMachines|ReadWorkspaces|ReadServices|applyLocal) != 0
+	if reads&onlyIfChanged != 0 && sourceErr == nil {
+		if reflect.DeepEqual(machines, i.projectionMachines) {
+			apply = false
+		} else {
+			reads = ReadAll
+		}
+	}
+	completionAge := i.completionAge()
+	readCompletions := sourceErr == nil && reads&readCompletions != 0 && completionAge >= inventoryProjectionFreshness
 	var completionItems []localapi.CompletionItem
 	var completionErr error
 	var completion sync.WaitGroup
-	if sourceErr == nil && !reuseCompletion {
-		i.completionAt = time.Time{}
+	if readCompletions {
 		if source, ok := i.source.(CompletionInventorySource); ok {
 			// Both need only the machine list, so the completions are read beside the reconcile.
 			completion.Go(func() {
@@ -247,9 +279,8 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	}
 	var reconcileErr error
 	var pending LocalAccessPendingError
-	if sourceErr == nil && i.reconcileMachines != nil && !reuseReconcile {
-		i.reconcileAt = time.Time{}
-		stage(func(stageCtx context.Context) { reconcileErr = i.reconcileMachines(stageCtx, machines) })
+	if sourceErr == nil && i.reconcileMachines != nil && apply {
+		stage(func(stageCtx context.Context) { reconcileErr = i.reconcileMachines(stageCtx, machines, reads) })
 		// Native access is set up; one step (the browser certificate) is still being retried by the coordinator.
 		if errors.As(reconcileErr, &pending) {
 			reconcileErr = nil
@@ -263,8 +294,8 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 			default:
 			}
 		}
+		i.pendingLocalAccess.Store(pending.Step != "")
 	}
-	i.pendingLocalAccess.Store(pending.Step != "")
 	completion.Wait()
 	// A local-access-only failure (the machine guard still starting, say) leaves the snapshot showing local access
 	// unavailable and the coordinator retrying; it does not fail the refresh a pb login asked for.
@@ -292,12 +323,16 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	portal := i.captivePortalBlocks(ctx, sourceErr, reconcileErr)
 	i.captive.Store(portal)
 	now := i.clock().UTC()
-	if sourceErr == nil && reconcileErr == nil && !reuseReconcile {
-		i.reconcileAt = now
+	i.held = sourceErr == nil && reconcileErr == nil
+	if i.held && reads&ReadAll == ReadAll {
+		i.readAllAt = now
 	}
 	var answered []localapi.MachineStatus
 	if _, err := i.store.Update(now, func(current *localapi.Snapshot) (localapi.Snapshot, error) {
 		desired := localapi.Snapshot{DaemonState: "ready", DaemonVersion: buildinfo.Version}
+		if current != nil && sourceErr == nil && !apply {
+			return localapi.Snapshot{}, errNothingToPublish // this pass looked at no machine
+		}
 		if current != nil {
 			desired.Machines, desired.Account = current.Machines, current.Account
 			desired.SSHDomain, desired.SSHEndings = current.SSHDomain, current.SSHEndings
@@ -371,17 +406,19 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 			}
 		}
 		return desired, nil
-	}); err != nil {
+	}); err != nil && !errors.Is(err, errNothingToPublish) {
 		return errors.Join(refreshErr, err)
 	}
 	if sourceErr == nil {
-		i.saveCachedMachines(answered)
-		i.publishAccount(stage)
+		if apply {
+			i.saveCachedMachines(answered)
+		}
+		i.publishAccount(stage, reads&readInbox != 0)
 	}
 	if inventoryAuthenticationRequired(sourceErr) || inventoryAuthenticationRequired(reconcileErr) {
 		i.forgetCachedMachines()
 		i.completionMu.Lock()
-		i.completion = localapi.CompletionSnapshot{}
+		i.completion, i.completionAt = localapi.CompletionSnapshot{}, time.Time{}
 		i.completionMu.Unlock()
 	}
 	// A partial list (machine names, without previews or sessions the server could not list) is
@@ -390,7 +427,10 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	i.completionMu.RLock()
 	haveProjection := i.completion.Validate() == nil
 	i.completionMu.RUnlock()
-	if sourceErr == nil && !reuseCompletion && (completionErr == nil || len(completionItems) > 0 && !haveProjection) {
+	if !readCompletions && sourceErr == nil && apply {
+		i.renameCompletions(machines)
+	}
+	if readCompletions && (completionErr == nil || len(completionItems) > 0 && !haveProjection) {
 		snapshot := localapi.CompletionSnapshot{Schema: localapi.CompletionSchemaV1, ObservedAt: now, Items: append([]localapi.CompletionItem(nil), completionItems...)}
 		if validationErr := snapshot.Validate(); validationErr == nil {
 			i.completionMu.Lock()
@@ -403,16 +443,19 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 			refreshErr = errors.Join(refreshErr, inventorySourceFailure("completion_projection", validationErr))
 		}
 	}
-	if sourceErr == nil && i.onMachines != nil && !reuseOnMachines {
-		i.onMachines(ctx, append([]api.UserMachine(nil), machines...))
-		i.onMachinesAt = now
+	if sourceErr == nil && apply {
+		if i.onMachines != nil {
+			i.onMachines(ctx, append([]api.UserMachine(nil), machines...))
+		}
+		if i.warmPeers != nil && (reads&ReadAll == ReadAll || !i.warmed) {
+			i.warmed = i.warmPeers(ctx, append([]api.UserMachine(nil), machines...))
+		}
 	}
 	if sourceErr == nil {
 		i.projectionMachines = append([]api.UserMachine(nil), machines...)
 	}
 	if inventoryAuthenticationRequired(sourceErr) || inventoryAuthenticationRequired(reconcileErr) {
-		i.completionAt, i.onMachinesAt, i.reconcileAt = time.Time{}, time.Time{}, time.Time{}
-		i.projectionMachines = nil
+		i.projectionMachines, i.held = nil, false
 	}
 	return refreshErr
 }
@@ -512,6 +555,10 @@ func (i *Inventory) Completions(context.Context) (localapi.CompletionSnapshot, e
 	i.completionMu.RUnlock()
 	if result.Validate() != nil {
 		return localapi.CompletionSnapshot{}, localapi.ErrInvalidResponse
+	}
+	// Answered from what is held (a shell waits 200 ms); an old list is read again for the next key press.
+	if i.completionAge() >= inventoryProjectionFreshness {
+		signal(i.completionWake)
 	}
 	return result, nil
 }
@@ -845,14 +892,14 @@ func localAccessOnlyFailure(err error) bool {
 // publishAccount reads the account for the menu bar app after the machines are published, so a slow Team Inbox read
 // delays nothing else, and puts it in the snapshot cleaned to what the snapshot accepts (menu-only data never makes
 // the snapshot invalid). A failed read keeps the last account (the menu shows what it showed) and fails nothing.
-func (i *Inventory) publishAccount(stage func(func(context.Context))) {
+func (i *Inventory) publishAccount(stage func(func(context.Context)), readInbox bool) {
 	source, ok := i.source.(AccountInventorySource)
 	if !ok {
 		return
 	}
 	var account *localapi.AccountStatus
 	var err error
-	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx) })
+	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx, readInbox) })
 	if err != nil {
 		return
 	}

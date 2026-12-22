@@ -2,6 +2,8 @@ package localdaemon
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -161,7 +163,7 @@ func TestCompletionsAreReadBesideTheReconcile(t *testing.T) {
 	source := completionBesideReconcile{&scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}, make(chan struct{}), make(chan struct{})}
 	inventory, _ := newTestInventory(t, source, time.Now)
 	var once sync.Once
-	inventory.reconcileMachines = func(ctx context.Context, _ []api.UserMachine) error {
+	inventory.reconcileMachines = func(ctx context.Context, _ []api.UserMachine, _ Reads) error {
 		once.Do(func() { close(source.reconciling) })
 		select {
 		case <-source.reading:
@@ -172,5 +174,104 @@ func TestCompletionsAreReadBesideTheReconcile(t *testing.T) {
 	}
 	if err := inventory.Refresh(t.Context()); err != nil {
 		t.Fatalf("one waited for the other: %v", err)
+	}
+}
+
+// Each change topic asks for what it can have changed and nothing else.
+func TestEachWakeReadsOnlyWhatItCanHaveChanged(t *testing.T) {
+	source := &countingInventorySource{scriptedMachineSource: &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}}
+	store, err := localapi.NewSnapshotStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := machineevents.NewPushed()
+	hub.Push(nil, true)
+	nudge := make(chan struct{}, 1)
+	reads := make(chan Reads, 8)
+	refreshed := make(chan struct{}, 8)
+	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Hour, EventRefreshSpacing: time.Millisecond, Nudge: nudge,
+		Events: hub.Subscribe(machineevents.TopicInventory), AccessEvents: hub.Subscribe(machineevents.TopicMachineAccess), InboxEvents: hub.Subscribe(machineevents.TopicTeamInbox),
+		ReconcileMachines: func(_ context.Context, _ []api.UserMachine, want Reads) error { reads <- want; return nil },
+		OnRefresh:         func(error) { refreshed <- struct{}{} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- inventory.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	<-refreshed
+	if got := <-reads; got != ReadAll {
+		t.Fatalf("the start reads %b, want everything", got)
+	}
+	push := func(topics ...machineevents.Topic) func() { return func() { hub.Push(topics, true) } }
+	for _, step := range []struct {
+		name  string
+		wake  func()
+		lists int32
+		reads Reads // 0: no machine is looked at
+	}{
+		{"inventory", push(machineevents.TopicInventory), 1, ReadMachines},
+		{"machine_access", push(machineevents.TopicMachineAccess), 1, ReadMachines | ReadWorkspaces | ReadServices},
+		{"team_inbox", push(machineevents.TopicTeamInbox), 0, 0},
+		{"managed SSH ready", inventory.LocalChange, 0, applyLocal},
+		{"local access step", func() { nudge <- struct{}{} }, 0, applyLocal},
+		{"network change", inventory.RequestRefresh, 1, ReadAll},
+	} {
+		before := source.lists.Load()
+		step.wake()
+		select {
+		case <-refreshed:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no pass", step.name)
+		}
+		var got Reads
+		select {
+		case got = <-reads:
+		default:
+		}
+		if lists := source.lists.Load() - before; lists != step.lists || got != step.reads {
+			t.Fatalf("%s: %d machine lists, reads %b; want %d and %b", step.name, lists, got, step.lists, step.reads)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := source.completions.Load(); got != 1 {
+		t.Fatalf("previews and terminals were read %d times, want the start's", got)
+	}
+}
+
+// Names follow the machine list without a read, and a removed machine's previews and terminals go with it.
+func TestCompletionsFollowTheMachineListWithoutAReading(t *testing.T) {
+	source := AuthenticatedMachineSource{}
+	inventory := &Inventory{source: source, completion: localapi.CompletionSnapshot{Schema: localapi.CompletionSchemaV1, ObservedAt: time.Now(), Items: []localapi.CompletionItem{
+		{Kind: "machine", Value: "old", Description: "old", EnvironmentID: "environment_1"},
+		{Kind: "session", Value: "session_kept", Description: "kept", EnvironmentID: "environment_1"},
+		{Kind: "session", Value: "session_gone", Description: "gone", EnvironmentID: "environment_2"},
+	}}}
+	inventory.renameCompletions([]api.UserMachine{{ID: "machine_1", Alias: "new", EnvironmentID: "environment_1"}})
+	var values []string
+	for _, item := range inventory.completion.Items {
+		values = append(values, item.Value)
+	}
+	if want := []string{"machine_1", "new", "session_kept"}; !slices.Equal(values, want) {
+		t.Fatalf("completions %q, want %q", values, want)
+	}
+}
+
+func TestPeersAreWarmedUntilReady(t *testing.T) {
+	var failure error
+	var calls int
+	warm := peerWarmer(func(context.Context, []api.UserMachine) error { calls++; return failure }, time.Second, func(error) {})
+	online := []api.UserMachine{{ID: "machine_1", Online: true, InstallationGeneration: 1}}
+	if warm(t.Context(), nil) || !warm(t.Context(), online) {
+		t.Fatal("warmed without a reachable machine, or not with one")
+	}
+	failure = errors.New("refused")
+	if warm(t.Context(), online) {
+		t.Fatal("a failed warm-up counted")
+	}
+	failure = nil // the tunnel reports none while it waits out a failure
+	if warm(t.Context(), online) || calls != 4 {
+		t.Fatal("a warm-up right after a failure counted")
 	}
 }
