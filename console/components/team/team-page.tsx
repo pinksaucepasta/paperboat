@@ -36,6 +36,8 @@ export function TeamPage() {
   const wanted = useSearchParams().get("team")
   const workspaces = useApiQuery(workspacesQuery).data
   useEffect(() => {
+    // Picking another workspace here takes it out of the address first: the pick wins.
+    if (new URLSearchParams(window.location.search).get("team") !== wanted) return
     if (wanted && wanted !== workspace?.id && workspaces?.some((item) => item.kind === "team" && item.id === wanted))
       setWorkspace(wanted)
   }, [wanted, workspace?.id, workspaces])

@@ -8,6 +8,7 @@ import { QuotaBanner } from "@/components/quota-banner"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { UserMenu } from "@/components/user-menu"
 import { WithSession } from "@/components/with-session"
+import { WorkspacePage } from "@/components/workspace-page"
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   return (
@@ -33,7 +34,7 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
         <QuotaBanner />
         <WithSession>
           <AnnouncementBanner />
-          {children}
+          <WorkspacePage>{children}</WorkspacePage>
         </WithSession>
       </SidebarInset>
     </SidebarProvider>

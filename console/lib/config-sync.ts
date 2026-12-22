@@ -49,14 +49,18 @@ const readStatus = (raw: StatusPage) => ({
   next_cursor: raw.pagination.next_cursor,
 })
 
-/** One page of machines' sync, searched and filtered by the server (`machine` is one machine's row). */
-export const configStatusQuery = (options: { q?: string; state?: string; machine?: string; page?: number }) =>
+/**
+ * One page of a workspace's machines' sync, searched and filtered by the server (`machine` is one machine's row). A team
+ * lists the machines that adopted its default; Personal, your own that didn't.
+ */
+export const configStatusQuery = (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) =>
   queryOptions({
     queryKey: queryKeys.configStatus(options),
     queryFn: ({ signal }) =>
       cursorPage<ConfigEnvironment, StatusPage>(
         "config-sync/status",
         {
+          workspace: options.workspace,
           ...(options.q && { q: options.q }),
           ...(options.state && { state: options.state }),
           ...(options.machine && { machine_id: options.machine }),
@@ -65,10 +69,14 @@ export const configStatusQuery = (options: { q?: string; state?: string; machine
         signal,
         readStatus,
       ),
-    // Keep the last page while paging or searching, never to another machine or list (state).
+    // Keep the last page while paging or searching, never to another workspace, machine or list (state).
     placeholderData: (previous, previousQuery) => {
       const before = previousQuery?.queryKey.at(-1) as typeof options | undefined
-      return before?.machine === options.machine && before?.state === options.state ? previous : undefined
+      return before?.workspace === options.workspace &&
+        before.machine === options.machine &&
+        before.state === options.state
+        ? previous
+        : undefined
     },
     refetchInterval: 15_000,
   })

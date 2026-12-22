@@ -33,6 +33,7 @@ import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
+import { setWorkspace } from "@/lib/workspace"
 import { useDebounced } from "@/hooks/use-debounced"
 import {
   loadedMachines,
@@ -65,7 +66,6 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
-import { useSwitchWorkspace } from "@/components/workspace-switcher"
 
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
@@ -231,7 +231,6 @@ function Palette({
   const ws = workspace?.id ?? ""
   const account = useApiQuery(meQuery).data?.id ?? ""
   const workspaces = useApiQuery(workspacesQuery).data ?? []
-  const switchWorkspace = useSwitchWorkspace()
 
   const found = useQuery({
     ...(mode === "copy" ? searchQuery(ws, q, copyable, 10) : searchQuery(ws, q)),
@@ -558,7 +557,7 @@ function Palette({
         icon={SwapIcon}
         onSelect={() => {
           onClose()
-          switchWorkspace(id)
+          setWorkspace(id)
         }}
       >
         <Label name={name} />

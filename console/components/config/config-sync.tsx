@@ -7,6 +7,7 @@ import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useQuery } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
+import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import {
   actionLabels,
@@ -58,26 +59,44 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
   // All machines: the ones that sync lead; the ones that don't are folded below (server `state` groups).
-  const status = useApiQuery(
-    configStatusQuery({ q, machine: scope ?? undefined, state: scope ? undefined : "configured", page: pages.page }),
-  )
+  const ws = workspace?.id ?? ""
+  const listed = useApiQuery({
+    ...configStatusQuery({
+      workspace: ws,
+      q,
+      machine: scope ?? undefined,
+      state: scope ? undefined : "configured",
+      page: pages.page,
+    }),
+    enabled: Boolean(workspace),
+  })
+  // A team lists the machines on its default repository. A machine of the team can sync its owner's own one instead,
+  // which its page says too.
+  const own = Boolean(scope) && !personal && listed.data?.total === 0
+  const ownStatus = useApiQuery({
+    ...configStatusQuery({ workspace: "personal", q, machine: scope ?? undefined, page: 1 }),
+    enabled: own,
+  })
+  const status = own ? ownStatus : listed
   const [idleAt, setIdleAt] = useState({ q, page: 1 })
   const idlePage = idleAt.q === q ? idleAt.page : 1 // a new search starts at page 1
   const idle = useApiQuery({
-    ...configStatusQuery({ q, state: "disabled", page: idlePage }),
+    ...configStatusQuery({ workspace: ws, q, state: "disabled", page: idlePage }),
     refetchInterval: 60_000, // machines that don't sync change only when someone sets them up
-    enabled: !scope,
+    enabled: Boolean(workspace) && !scope,
   })
-  const conflicts = useApiQuery({ ...configStatusQuery({ state: "conflict" }), enabled: !scope })
+  const conflicts = useApiQuery({ ...configStatusQuery({ workspace: ws, state: "conflict" }), enabled: Boolean(workspace) && !scope })
   const environments = status.data?.items ?? []
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
-    `config:${scope ?? ""}:${q}:${pages.page}`,
+    `config:${workspaceId}:${scope ?? ""}:${q}:${pages.page}`,
     status.data ? environments.length : undefined,
   )
 
   // Remembered, so the notice above the list and the line below it are there before the answer is.
-  const lastConflicts = useLastCount("config-conflicts", conflicts.data?.total)
-  const lastIdle = useLastCount("config-idle", idle.data && !q ? idle.data.total : undefined)
+  const lastConflicts = useLastCount(`config-conflicts:${workspaceId}`, conflicts.data?.total)
+  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? idle.data.total : undefined)
 
   if (status.isPending && scope) return <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />

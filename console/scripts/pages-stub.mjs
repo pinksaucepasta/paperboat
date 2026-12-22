@@ -42,14 +42,14 @@ function sample(schema, depth = 0) {
       return null
   }
 }
-const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
+export const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
 const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
   schema: (method) => ["200", "201"].map((code) => item[method]?.responses?.[code]?.content?.["application/json"]?.schema).find(Boolean),
 }))
-const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
+export const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
 /** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
-function complete(schema, value) {
+export function complete(schema, value) {
   schema = deref(schema)
   if (!schema || value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map((item) => complete(schema.items, item))

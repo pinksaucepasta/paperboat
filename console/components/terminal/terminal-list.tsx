@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, PowerIcon, TerminalIcon, TerminalWindowIcon } from 
 import { useQueryClient } from "@tanstack/react-query"
 import { Fragment, useDeferredValue } from "react"
 import { toast } from "sonner"
-import { useApiQuery, useMachines, type Machine } from "@/lib/api"
+import { useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
 import {
   closeTerminal,
@@ -14,6 +14,7 @@ import {
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
 import { usePageParam } from "@/lib/use-page-param"
+import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -76,11 +77,13 @@ export function MachineTerminals() {
 }
 
 /**
- * Every terminal you own or that's shared with you, or only those on one machine (its Terminals
+ * The workspace's terminals, or only those on one machine (its Terminals
  * tab, or the machine picked in the header), where the Machine column would only repeat it.
  */
 export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
+  const workspace = useWorkspace()
+  const ws = workspace?.id ?? ""
   const { now, date } = useTimeFormat(60_000)
   const picked = usePickedView()
   const [view, setView] = useShellState<View>(
@@ -91,15 +94,15 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
   const query = useApiQuery({
-    ...terminalsPageQuery({ closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
-    enabled: view !== "recordings",
+    ...terminalsPageQuery({ workspace: ws, closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
+    enabled: Boolean(workspace) && view !== "recordings",
   })
   const total = query.data?.total ?? 0
   const [openTotal, closedTotal] = useViewTotals(
-    [terminalTotalQuery(false, scope ?? undefined), terminalTotalQuery(true, scope ?? undefined)],
+    [terminalTotalQuery(ws, false, scope ?? undefined), terminalTotalQuery(ws, true, scope ?? undefined)],
     view === "closed" ? 1 : 0,
     view === "recordings" ? { isPlaceholderData: false } : query,
-    { searching: q !== "" || view === "recordings" },
+    { searching: q !== "" || view === "recordings", enabled: Boolean(workspace) },
   )
   // A total that failed to load shows no number, rather than one that never arrives.
   const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
@@ -123,8 +126,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       else groups.push({ key, label, rows: [row] })
     }
 
-  // Terminals are yours across workspaces, so the count isn't per workspace.
-  const remembered = `terminals:${scope ?? ""}:${view}`
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
+  const remembered = `terminals:${workspaceId}:${scope ?? ""}:${view}`
   const lastRows = useLastCount(remembered, query.data ? shown.length : undefined)
   // Whether the list opened with the offline group, so the loading state reserves its label's line.
   const lastOffline = useLastCount(`${remembered}:offline`, query.data ? Number(groups[0]?.key === "away") : undefined)
@@ -142,7 +146,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
 
   // Whether there were no terminals last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
-    `terminals-empty:${scope ?? ""}`,
+    `terminals-empty:${workspaceId}:${scope ?? ""}`,
     everything === undefined ? undefined : Number(everything === 0),
   )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
