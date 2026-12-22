@@ -94,15 +94,21 @@ access from a machine (`pb access`) stays with the account that owns the resourc
 A private preview or private HTTP tunnel route takes `owner`, `specific_emails` or
 `email_domain`; `public` and `team` are refused with `409 native_access_widening_denied`.
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
-to it, so the list only narrows. A team resource takes only `owner`; a public preview takes
-only `public`. A lazy preview has no viewer policy. A policy also narrows machine
+to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
+
+On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
+a browser, on every plan. Page loads sign in, and a GET answer that is a page is withheld (`401`)
+from any request that did not, whatever headers it sends. Everything else passes without signing in: APIs,
+webhooks, WebSockets, scripts and files, and every answer to a POST. Make the resource private to
+close those too. On the Free plan page loads sign in without a list as well (its owner only), and
+`public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
+`specific_emails`, `email_domain` or `public`. A policy also narrows machine
 credentials, and never adds one.
 
 `pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
-Changes revoke existing browser sessions. Native-public HTTP tunnel routes can switch
-between public and restricted browser audiences. The saved tunnel policy reports
+Changes revoke existing browser sessions. The saved tunnel policy reports
 `serving_state`: `fencing` while an old public edge grant can still be used, `pending`
 while the replacement edge assignment awaits readiness, and `ready` once the exact
 mode and policy generation are serving. `PUT` returns `202` with `Retry-After: 1` while

@@ -274,15 +274,14 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 	}
 }
 
-// The snapshot marks a public preview whose owner saved a list of viewers (IngressIPRule.SignIn): PreviewSignIn is
-// true for it only, and the mark leaves the IP lists and the Free mark alone.
-func TestIngressAuthorityListsSignInPreviews(t *testing.T) {
+// The snapshot names a hostname's public routes whose owner saved a list of people: only those are listed, and the mark
+// leaves the IP lists and the Free mark alone.
+func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "listed.preview.test", SignIn: true},
-				{Hostname: "listed-free.preview.test", SignIn: true, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "listed.preview.test", ListedRoutes: []string{"route_a"}, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
 				{Hostname: "free.preview.test", FreeRequests: true},
 			}})
 	}))
@@ -295,16 +294,19 @@ func TestIngressAuthorityListsSignInPreviews(t *testing.T) {
 	if _, err := authority.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]bool{"listed.preview.test": true, "listed-free.preview.test": true, "free.preview.test": false, "other.preview.test": false} {
-		if got := authority.PreviewSignIn(host); got != want {
-			t.Errorf("PreviewSignIn(%s) = %v, want %v", host, got, want)
+	for _, tc := range []struct {
+		host, route string
+		want        bool
+	}{{"listed.preview.test", "route_a", true}, {"listed.preview.test", "route_b", false}, {"listed.preview.test", "", true}, {"free.preview.test", "route_a", false}, {"free.preview.test", "", false}} {
+		if got := authority.RouteListed(tc.host, tc.route); got != tc.want {
+			t.Errorf("RouteListed(%s, %q) = %v, want %v", tc.host, tc.route, got, tc.want)
 		}
 	}
-	if !authority.RequestLimited("listed-free.preview.test") || authority.RequestLimited("listed.preview.test") || authority.AddressAllowed("listed-free.preview.test", "203.0.113.4") {
-		t.Error("the sign-in mark changed the Free mark or the IP lists")
+	if !authority.RequestLimited("listed.preview.test") || authority.AddressAllowed("listed.preview.test", "203.0.113.4") {
+		t.Error("the list mark changed the Free mark or the IP lists")
 	}
 	var nilAuthority *IngressAuthority
-	if nilAuthority.PreviewSignIn("listed.preview.test") {
+	if nilAuthority.RouteListed("listed.preview.test", "") {
 		t.Error("a nil authority marked a host")
 	}
 }

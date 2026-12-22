@@ -244,23 +244,3 @@ func testPreviewCarrierAdmission(decision connectorprotocol.IngressDecision, acc
 		EdgeCarrierServerCertificateChainPEM: "test public certificate", Admitted: true,
 	}
 }
-
-// Only a restricted decision on a public carrier route counts as a listed public preview's: a public decision, or a
-// private or team route, never does.
-func TestPreviewSignInDecisionIsRestrictedOnAPublicRouteOnly(t *testing.T) {
-	for _, tc := range []struct {
-		kind, mode, audience string
-		want                 bool
-	}{
-		{dataCarrierPreviewRouteKind, "public", "private", true},
-		{dataCarrierPreviewRouteKind, "public", "public", false},
-		{dataCarrierPreviewRouteKind, "public", "team", false},
-		{dataCarrierPreviewPrivateRouteKind, "private", "private", false},
-		{dataCarrierPreviewPrivateRouteKind, "team", "private", false},
-	} {
-		d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{Audience: tc.audience}}
-		if got := previewSignInDecision(DataCarrierPreviewRoute{Kind: tc.kind, AccessMode: tc.mode}, d); got != tc.want {
-			t.Errorf("%s/%s with %s decision = %v, want %v", tc.kind, tc.mode, tc.audience, got, tc.want)
-		}
-	}
-}
