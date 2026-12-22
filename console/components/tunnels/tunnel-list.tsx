@@ -14,7 +14,7 @@ import { NewTunnelButton } from "@/components/tunnels/new-tunnel"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { TunnelStatus } from "@/components/tunnels/tunnel-status"
-import { ListToolbar, useListScope } from "@/components/list-toolbar"
+import { ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus } from "@/components/row-menus"
 import { Badge } from "@/components/ui/badge"
@@ -35,7 +35,8 @@ export function MachineTunnels() {
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
-  const { scope, machine, aliasOf } = useListScope(tabMachine)
+  const { scope, machine } = useListScope(tabMachine)
+  const aliasOf = useMachineAlias()
   const [search, setSearch] = useShellState("tunnels/tunnel-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -101,7 +102,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
               <TableRowsSkeleton
                 rows={lastRows}
                 columns={[
-                  { bar: "w-36", second: "w-32 sm:hidden" },
+                  { bar: "w-36", second: "w-52 sm:hidden" },
                   { className: "hidden lg:table-cell", bar: "w-56" },
                   !scope && { className: "hidden md:table-cell", bar: "w-20" },
                   { className: "hidden sm:table-cell", bar: "w-16" },

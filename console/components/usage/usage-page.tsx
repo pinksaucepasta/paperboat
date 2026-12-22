@@ -328,7 +328,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
             <Skeleton className="my-1 h-6 w-24" />
-            <Skeleton className="my-0.5 h-3 w-28" />
+            <Skeleton className="my-[3px] h-3 w-28" />
           </div>
           <dl className="flex gap-6">
             {paths.map((path) => (
@@ -338,7 +338,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
                   {path.label}
                 </dt>
                 <dd>
-                  <Skeleton className="my-0.5 h-3.5 w-14" />
+                  <Skeleton className="my-1 h-3.5 w-14" />
                 </dd>
               </div>
             ))}

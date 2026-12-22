@@ -104,6 +104,7 @@ export function NewToken() {
           <FieldLabel htmlFor="token-name">Name</FieldLabel>
           <Input
             id="token-name"
+            className="h-9"
             autoFocus
             placeholder="ci-runner"
             value={form.name}
@@ -178,18 +179,11 @@ export function NewToken() {
         </div>
       )}
       <div className="flex gap-2">
+        <Button variant="outline" size="lg" type="button" disabled={create.isPending} render={<Link href={listPath} />}>
+          Cancel
+        </Button>
         <Button size="lg" type="submit" disabled={create.isPending || !workspace}>
           {create.isPending ? "Creating…" : "Create token"}
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          type="button"
-          disabled={create.isPending}
-          nativeButton={false}
-          render={<Link href={listPath} />}
-        >
-          Cancel
         </Button>
       </div>
     </form>
@@ -359,7 +353,7 @@ function Created({ name, secret }: { name: string; secret: string }) {
         )}
       </section>
       <div>
-        <Button size="lg" variant="outline" nativeButton={false} render={<Link href={listPath} />}>
+        <Button size="lg" variant="outline" render={<Link href={listPath} />}>
           Done
         </Button>
       </div>

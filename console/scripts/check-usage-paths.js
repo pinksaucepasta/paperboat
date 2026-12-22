@@ -7,7 +7,7 @@
   const get = async (path) => (await (await fetch(`/api/v1/${path}`)).json()).data
   const units = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }
   const parse = (text) => {
-    const m = text.match(/([\d.]+)\s*(B|KB|MB|GB|TB)\b/)
+    const m = text.match(/([\d.]+)\s*(B|KB|MB|GB|TB)(?![A-Za-z])/)
     return m ? Number(m[1]) * units[m[2]] : NaN
   }
   const totals = async (start) => {

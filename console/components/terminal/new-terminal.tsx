@@ -68,7 +68,7 @@ function MachinePickerButton({
   variant?: "secondary"
 }) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
-  const machines = useMachines()
+  const machines = useMachines(open)
   const eligible = machines.data?.filter(canHostTerminal) ?? []
   const others = (machines.data?.length ?? 0) - eligible.length
 

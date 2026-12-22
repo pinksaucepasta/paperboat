@@ -216,7 +216,7 @@ export function SendFilesDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const machines = useMachines()
+  const machines = useMachines(true)
   const workspace = useWorkspace()
   // The upload rides a terminal connection, so a machine must host terminals as well as receive files.
   const usable = (machines.data ?? []).filter((entry) => canReceive(entry) && canHostTerminal(entry))
@@ -371,7 +371,7 @@ export function SendFilesDialog({
  * connection like a send to a machine.
  */
 export function SendToAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
-  const machines = useMachines()
+  const machines = useMachines(true)
   const workspace = useWorkspace()
   const holders = (machines.data ?? []).filter((entry) => canReceive(entry) && canHostTerminal(entry))
   const [picked, setPicked] = useState("")
@@ -478,7 +478,7 @@ export function SendToMachineDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const machines = useMachines()
+  const machines = useMachines(true)
   const others = (machines.data ?? []).filter((entry) => entry.id !== machine.id && canReceive(entry))
   const [chosen, setChosen] = useShellState<string>("files/file-dialogs.tsx:chosen")
   const target = others.find((entry) => entry.id === chosen) ?? others[0]

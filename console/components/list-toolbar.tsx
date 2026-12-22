@@ -4,7 +4,7 @@ import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
-import { useMachines, type Machine } from "@/lib/api"
+import { useMachine, useMachines, type Machine } from "@/lib/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -119,11 +119,14 @@ export function useUrlState<T>(
  */
 export function useListScope(tabMachine?: Machine) {
   const picked = useContext(PickedMachine)
+  const found = useMachine(tabMachine ? null : picked).data
+  return { scope: tabMachine?.id ?? picked, machine: tabMachine ?? found }
+}
+
+/** Names the machine of a row that carries only its id (tunnels, previews). */
+export function useMachineAlias() {
   const machines = useMachines()
-  const scope = tabMachine?.id ?? picked
-  const machine = tabMachine ?? machines.data?.find((entry) => entry.id === picked)
-  const aliasOf = (id: string) => machines.data?.find((entry) => entry.id === id)?.alias
-  return { scope, machine, aliasOf }
+  return (id: string) => machines.data?.find((entry) => entry.id === id)?.alias
 }
 
 export function SearchField({

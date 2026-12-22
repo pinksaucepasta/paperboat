@@ -62,10 +62,20 @@
   pass("feed lists events", Boolean(loaded), `${rows().length} rows`)
   const retention = await until(() => document.querySelector("[data-logs-retention]"))
   const days = Number(retention?.getAttribute("data-logs-retention"))
+  /** What the ⓘ in the Time column's title says; it is closed again. */
+  const aboutLogs = async () => {
+    const tip = [...document.querySelectorAll("[data-logs-retention] button")].find((el) => el.checkVisibility())
+    tip?.click()
+    const text = (await until(() => document.querySelector("[data-slot=popover-content]")))?.textContent ?? ""
+    tip?.click()
+    await until(() => (document.querySelector("[data-slot=popover-content]") ? null : true))
+    return text
+  }
+  const about = await aboutLogs()
   pass(
     "the Time column's ⓘ says how long events are kept",
-    Number.isInteger(days) && days > 0 && Boolean(await until(() => new RegExp(`Kept for ${days} days`).test(document.body.textContent))),
-    retention ? `${days} days` : "missing",
+    Number.isInteger(days) && days > 0 && about.includes(`Kept for ${days} days`),
+    `${days} days: ${about || "missing"}`,
   )
   if (!loaded) return steps
 
@@ -168,7 +178,7 @@
     await until(() => (document.querySelector("[data-log-drawer]") ? null : true))
   }
   if (!upgrade && !failed) {
-    pass("the Network view says when connections appear", /within about 5 minutes/.test(place()?.textContent ?? ""))
+    pass("the Network view says when connections appear", /within about 5 minutes/.test(await aboutLogs()))
   }
 
   // A Free workspace has no flow logs: when the server says so for the personal workspace, its Network view is the

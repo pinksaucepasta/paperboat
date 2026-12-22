@@ -28,6 +28,7 @@ import { ListToolbar, useListScope } from "@/components/list-toolbar"
 import { Detail } from "@/components/machine-overview"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
+import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -132,6 +133,7 @@ function NotSetUp({ name }: { name?: string }) {
       </EmptyHeader>
       <EmptyContent className="w-full max-w-sm">
         <CommandBlock command="pb config sync init" />
+        <SchemaHelp file="config-sync" />
       </EmptyContent>
     </Empty>
   )
@@ -171,7 +173,9 @@ function AllMachines(props: {
           </div>
         </div>
       )}
-      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }} />
+      <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
+        <SchemaHelp file="config-sync" />
+      </ListToolbar>
       {loading || total > 0 || search ? (
         <MachineTable
           loading={loading}

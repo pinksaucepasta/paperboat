@@ -60,7 +60,7 @@ export function NewPreviewDialog({ machine, onClose }: { machine?: Machine; onCl
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const gated = useBrowserGated()
-  const machines = useMachines()
+  const machines = useMachines(true)
   const [chosen, setChosen] = useShellState<Machine | undefined>("tunnels/new-preview.tsx:chosen", machine)
   const target = chosen ?? machines.data?.find(canPreview)
   const port = usePort()

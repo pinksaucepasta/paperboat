@@ -3,7 +3,7 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Fragment, type ReactNode } from "react"
-import { useMachines } from "@/lib/api"
+import { useMachine } from "@/lib/api"
 import { hostOf } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Detail } from "@/components/machine-overview"
@@ -84,7 +84,7 @@ export function LinkActions({ href }: { href: string }) {
 
 /** "on homelab", linked to that machine's tab; nothing while the machine isn't known. */
 export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
-  const machine = useMachines().data?.find((entry) => entry.id === id)
+  const machine = useMachine(id).data
   if (!machine) return null
   return (
     <span>

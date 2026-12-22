@@ -430,7 +430,13 @@ export function CommandBlock({
       >
         {command}
       </code>
-      <span className="pointer-events-none absolute inset-y-0 right-0 flex items-start rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent py-3 pr-3 pl-8 group-hover/copy:from-accent">
+      <span
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
+          // A line that scrolls sideways fades out under the button; wrapped text ends before it.
+          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
+        )}
+      >
         <button
           type="button"
           aria-label={copied ? "Copied" : label}

@@ -4,7 +4,7 @@ import { PauseIcon, PlayIcon } from "@phosphor-icons/react"
 import { WTerm } from "@wterm/dom"
 import Link from "next/link"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ApiError, useMachines } from "@/lib/api"
+import { ApiError, useMachine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { playerClock, recordingMessage, type Cast } from "@/lib/recordings"
@@ -57,8 +57,8 @@ export function RecordingPlayer({ id }: { id: string }) {
 
 /** What this is a recording of (a `pb exec` one: its command, from the decrypted header), on which machine and when. */
 function RecordingHeader({ cast, machineId }: { cast: Cast; machineId: string }) {
-  const machines = useMachines()
-  const machine = machines.data?.find((entry) => entry.id === machineId)
+  const found = useMachine(machineId)
+  const machine = found.data
   return (
     <div className="flex flex-col gap-1" data-recording-exec={cast.exec ? "" : undefined}>
       {cast.exec ? (
@@ -75,7 +75,7 @@ function RecordingHeader({ cast, machineId }: { cast: Cast; machineId: string })
               {machine.alias}
             </Link>
           ) : (
-            machines.data && "On a removed machine"
+            found.isError && "On a removed machine"
           )}
           {cast.exec?.runAs && ` as ${cast.exec.runAs}`}
         </span>

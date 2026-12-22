@@ -64,9 +64,9 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           { title: "Destination", className: "hidden sm:table-cell", bar: "w-28" },
           { title: "Protocol", className: "hidden w-28 md:table-cell", bar: "w-16" },
           { title: "Path", className: "hidden w-24 lg:table-cell", bar: "w-12" },
-          { title: "Bytes", className: "hidden w-36 text-right lg:table-cell", bar: "w-20" },
+          { title: "Bytes", className: "hidden w-44 text-right lg:table-cell", bar: "w-20" },
           { title: "Duration", className: "hidden w-24 text-right md:table-cell", bar: "w-10" },
-          { title: "Result", className: "w-[22%]", bar: "w-16" },
+          { title: "Result", className: "w-[22%] md:w-36", bar: "w-16" },
         ]}
       >
         {flows.map((flow) => (
@@ -76,15 +76,19 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
                 {time.relative(flow.started_at)}
               </time>
             </td>
-            <td className="truncate">
-              <button type="button" className="text-left after:absolute after:inset-0" onClick={() => setOpen(flow)}>
+            <td>
+              <button
+                type="button"
+                className="block w-full truncate text-left after:absolute after:inset-0"
+                onClick={() => setOpen(flow)}
+              >
                 {source(flow, place)}
               </button>
             </td>
             <td className="hidden truncate sm:table-cell">{destination(flow, showMachine)}</td>
             <td className="hidden truncate md:table-cell">{protocolText(flow.protocol)}</td>
             <td className="hidden truncate text-muted-foreground lg:table-cell">{pathText(flow.path)}</td>
-            <td className="hidden text-right text-muted-foreground tabular-nums lg:table-cell">
+            <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums lg:table-cell">
               ↑ {formatBytes(flow.bytes_up)} ↓ {formatBytes(flow.bytes_down)}
             </td>
             <td className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
