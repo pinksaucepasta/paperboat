@@ -18,7 +18,7 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 		valid   bool
 	}{
 		{"unchanged", nil, true},
-		{"observed", []string{"UPDATE runtime_carrier_attachments SET observed_at=now() WHERE route_id='" + f.route + "'"}, true},
+		{"edge that stopped reporting", []string{"UPDATE control_tunnel_nodes SET carriers_reported_at=now()-interval '121 seconds'" + node}, true},
 		{"free seat", []string{"UPDATE user_machines SET seat_state='released'" + machine}, false},
 		{"new installation", []string{"UPDATE user_machines SET installation_generation=2" + machine}, false},
 		{"new identity key", []string{"UPDATE user_machines SET public_identity_key=repeat('k',43)" + machine}, false},

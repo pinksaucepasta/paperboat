@@ -38,7 +38,7 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
-	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 
 	apps, _, _, err := f.service.ListInventory(ctx, f.account, InventoryOptions{Limit: 50, Platform: "android"})
 	if err != nil || len(apps) != 2 || apps[0].ID != phoneID(app) || apps[0].Platform != "android" || !apps[0].Online || apps[1].ID != phoneID(stale) || apps[1].Online {
@@ -203,7 +203,7 @@ func TestAppSendsToAnotherAppOfTheSameAccountPostgres(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.phone_deliveries WHERE user_id=ANY($1::text[])`, []string{f.account, mate, stranger})
 	})
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
-	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 
 	intent := TransferIntent{Mode: "automatic", DeclaredBytes: 10}
 	send := func(account, machine, to, from string) (AppDeliveryGrant, error) {
@@ -350,7 +350,7 @@ func TestInboxStreamGrantsOnlyAManagedMachinesCollectionPostgres(t *testing.T) {
 	addCLISession(t, f, mateApp, mate, "app")
 	for _, query := range []string{
 		`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
-		`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
+		`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`,
 	} {
 		if _, err := f.store.SQL().ExecContext(f.ctx, query, f.machine); err != nil {
 			t.Fatal(err)
@@ -412,7 +412,7 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=ANY($1::text[])`, []string{app, mateApp})
 	exec(`UPDATE paperboat.cli_client_sessions SET last_used_at=now()-interval '1 hour' WHERE id=$1`, stale)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
-	exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`, f.machine)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "exited": f.account, "mate": mate} {
 		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,$4,$1,'/workspace')`, sessions[name], f.machine, owner, name)
 	}

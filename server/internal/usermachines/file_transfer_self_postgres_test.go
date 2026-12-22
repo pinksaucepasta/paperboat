@@ -21,7 +21,7 @@ func TestSelfFileTransferDescriptorRequiresCurrentPersonalOwnershipAndReadiness(
 		// Keep the synthetic control-plane heartbeat current during remote DB tests.
 		exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()
 WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`)
-		exec(`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`)
+		exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`)
 	}
 	session := "self_session_" + f.suffix
 	if _, err := f.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions
@@ -90,7 +90,7 @@ func TestFileTransferModesBoundAutomaticAndSignTheModePostgres(t *testing.T) {
 		t.Helper()
 		for _, query := range []string{
 			`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`,
-			`UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE machine_id=$1`,
+			`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`,
 		} {
 			if _, err := f.store.SQL().ExecContext(ctx, query, f.machine); err != nil {
 				t.Fatal("refresh descriptor fixture failed")

@@ -531,11 +531,6 @@ func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeId
 // the edge's own bound for it (tunnel datacarrier supersededGrace): the old worker serves until the new one does.
 const previousCarrierGrace = 30 * time.Second
 
-// observationRefresh is how stale an unchanged carrier observation may get before it is written again.
-// Readiness accepts an observation up to 2 minutes old (runtime_carrier_valid, migration 188) because a dead
-// edge is caught by its node heartbeat and a restart by its epoch; a change is always written at once.
-const observationRefresh = time.Minute
-
 // PullEndpoints returns the endpoint route admissions of the edge's snapshot (the routes of the
 // agents' runtime carriers on this edge). An edge with CapabilityEndpointDeltas gets them grouped by
 // carrier in pages of endpointPageRows (page continues one answer), and given a cursor only what
@@ -716,6 +711,9 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 	// session, edge epoch, active), and serializable predicate locks on these hot
 	// rows made reports from both edges fail against heartbeats and attachments.
 	stale := false
+	if _, err := s.DB.Pool().Exec(ctx, `UPDATE control_tunnel_nodes SET carriers_reported_at=now() WHERE id=$1 AND process_epoch=$2 AND carriers_reported_at<now()-interval '30 seconds'`, edge.NodeID, edge.ProcessEpoch); err != nil {
+		return err
+	}
 	var down map[string][]string // account -> tunnels a lost carrier just made not ready
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		stale, down = false, nil
@@ -738,8 +736,6 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 		if err != nil {
 			return err
 		}
-		// Most reports only say that a ready carrier is still ready: those due for a new time are written together.
-		var renew []string
 		for _, o := range observations {
 			if endpointRoutes[o.RouteID] {
 				if _, err := endpoints.ObserveTx(ctx, tx, edge.NodeID, edge.ProcessEpoch, o, 0); err != nil {
@@ -747,18 +743,15 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 				}
 				continue
 			}
-			// Edges repeat every observation every few seconds. An unchanged, recently
-			// written one is only read: rewriting it (and the route rows below) on each
-			// report made concurrent serializable edge reports collide and fail.
+			// Edges repeat every observation every few seconds. An unchanged one is only read; that its
+			// edge still reports it is the node's carriers_reported_at.
 			state, found := states[o.RouteID]
 			if !found {
 				stale = true
 				continue
 			}
-			active, unchanged, current := state.active, state.set && state.ready == o.Ready && (!o.Ready || state.everReady), state.current
-			if unchanged && !current && o.Ready {
-				renew = append(renew, o.RouteID)
-			} else if !(unchanged && current) {
+			active, unchanged := state.active, state.set && state.ready == o.Ready && (!o.Ready || state.everReady)
+			if !unchanged {
 				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now() WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready).Scan(&active)
 				if errors.Is(err, pgx.ErrNoRows) {
 					stale = true
@@ -794,13 +787,7 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 				return err
 			}
 		}
-		if len(renew) == 0 {
-			return nil
-		}
-		renewed, err := tx.Exec(ctx, `UPDATE runtime_carrier_attachments a SET observed_at=now() FROM unnest($1::text[],$2::bigint[],$3::text[]) o(route_id,generation,session_id)
-WHERE a.route_id=ANY($6::text[]) AND a.route_id=o.route_id AND a.generation=o.generation AND a.session_id=o.session_id AND a.edge_node_id=$4 AND a.edge_process_epoch=$5 AND a.ready AND paperboat.runtime_carrier_valid(a.route_id,$4,$5,false)`, ids, generations, sessions, edge.NodeID, edge.ProcessEpoch, renew)
-		stale = stale || err == nil && renewed.RowsAffected() != int64(len(renew))
-		return err
+		return nil
 	})
 	if err == nil {
 		s.refreshDownTunnels(ctx, down)
@@ -859,7 +846,7 @@ func (s *Service) refreshDownTunnels(ctx context.Context, down map[string][]stri
 	}
 }
 
-type carrierState struct{ active, ready, set, current, everReady, drifted bool }
+type carrierState struct{ active, ready, set, everReady, drifted bool }
 
 func endpointRouteSet(ctx context.Context, tx *db.Tx, ids []string) (map[string]bool, error) {
 	rows, err := tx.Query(ctx, `SELECT id FROM endpoint_routes WHERE id=ANY($1::text[])`, ids)
@@ -885,12 +872,12 @@ func carrierStates(ctx context.Context, tx *db.Tx, edge previewattachment.Previe
 	for i, o := range observations {
 		ids[i], generations[i], sessions[i], ready[i] = o.RouteID, int64(o.AttachmentGeneration), o.SessionID, o.Ready
 	}
-	rows, err := tx.Query(ctx, `SELECT a.route_id,a.active,coalesce(a.ready,false),a.ready IS NOT NULL,COALESCE(a.observed_at>now()-$6::interval,false),a.ever_ready,
+	rows, err := tx.Query(ctx, `SELECT a.route_id,a.active,coalesce(a.ready,false),a.ready IS NOT NULL,a.ever_ready,
  a.active AND EXISTS(SELECT 1 FROM control_routes r JOIN control_connector_generations c ON c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id WHERE r.id=a.route_id
   AND CASE WHEN o.ready THEN (c.state,c.edge_node_id,r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM ('admitted',a.edge_node_id,a.edge_node_id,a.route_revision,c.generation)
    ELSE (c.state,c.edge_node_id,r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM ('pending',NULL,NULL,0,0) END)
-FROM unnest($1::text[],$2::bigint[],$3::text[],$7::bool[]) o(route_id,generation,session_id,ready)
-JOIN runtime_carrier_attachments a ON a.route_id=o.route_id AND a.generation=o.generation AND a.session_id=o.session_id AND a.edge_node_id=$4 AND a.edge_process_epoch=$5`, ids, generations, sessions, edge.NodeID, edge.ProcessEpoch, observationRefresh.String(), ready)
+FROM unnest($1::text[],$2::bigint[],$3::text[],$6::bool[]) o(route_id,generation,session_id,ready)
+JOIN runtime_carrier_attachments a ON a.route_id=o.route_id AND a.generation=o.generation AND a.session_id=o.session_id AND a.edge_node_id=$4 AND a.edge_process_epoch=$5`, ids, generations, sessions, edge.NodeID, edge.ProcessEpoch, ready)
 	if err != nil {
 		return nil, err
 	}
@@ -899,7 +886,7 @@ JOIN runtime_carrier_attachments a ON a.route_id=o.route_id AND a.generation=o.g
 	for rows.Next() {
 		var id string
 		var st carrierState
-		if err := rows.Scan(&id, &st.active, &st.ready, &st.set, &st.current, &st.everReady, &st.drifted); err != nil {
+		if err := rows.Scan(&id, &st.active, &st.ready, &st.set, &st.everReady, &st.drifted); err != nil {
 			return nil, err
 		}
 		out[id] = st
