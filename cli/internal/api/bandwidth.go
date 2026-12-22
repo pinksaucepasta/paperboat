@@ -7,11 +7,75 @@ import (
 	"time"
 )
 
-// WorkspaceBandwidth is the fair-use state reported by Billing.
+// WorkspaceBandwidth is the included traffic and fair-use state reported by Billing.
 type WorkspaceBandwidth struct {
-	Throttled    bool      `json:"throttled"`
-	SlowMbit     float64   `json:"throttle_mbit"`
-	AllowanceEnd time.Time `json:"allowance_period_end"`
+	Throttled      bool       `json:"throttled"`
+	SlowMbit       float64    `json:"throttle_mbit"`
+	AllowanceStart time.Time  `json:"allowance_period_start"`
+	AllowanceEnd   time.Time  `json:"allowance_period_end"`
+	PeriodStart    *time.Time `json:"period_start"`
+	// UsageBytes is nil when the answer names no amount: unknown, never zero. AllowanceBytes is nil without one.
+	UsageBytes          *int64 `json:"usage_bytes"`
+	AllowanceBytes      *int64 `json:"allowance_bytes"`
+	TopupBytesPurchased int64  `json:"topup_bytes_purchased"`
+	Product             *struct {
+		Interval string `json:"interval"`
+	} `json:"product"`
+	// Limits' self_hosted says a kind is unlimited because the workspace runs its own edges.
+	Limits map[string]struct {
+		SelfHosted bool `json:"self_hosted"`
+	} `json:"limits"`
+}
+
+// UsageBytes is traffic by direction.
+type UsageBytes struct {
+	Upload   int64 `json:"upload_bytes"`
+	Download int64 `json:"download_bytes"`
+}
+
+// UsagePath is the traffic of one path (direct, relay or edge) on one hosting (managed, self_hosted).
+type UsagePath struct {
+	Mode    string `json:"mode"`
+	Hosting string `json:"hosting"`
+	UsageBytes
+}
+
+// UsageTotals is traffic in total and by path.
+type UsageTotals struct {
+	UsageBytes
+	ByPath []UsagePath `json:"by_path"`
+}
+
+// UsageResource is one resource's traffic and the machine it is on ("" for none).
+type UsageResource struct {
+	MachineID   string `json:"machine_id"`
+	MachineName string `json:"machine_name"`
+	UsageBytes
+}
+
+// UsagePoint is one hour's or day's traffic.
+type UsagePoint struct {
+	Start time.Time `json:"start"`
+	UsageTotals
+}
+
+// Usage is the workspace's measured traffic over a window: in total, by resource and by hour or day.
+type Usage struct {
+	Totals    UsageTotals     `json:"totals"`
+	Resources []UsageResource `json:"resources"`
+	Series    []UsagePoint    `json:"series"`
+}
+
+// Usage is the client's workspace's traffic from start to end (at most 90 days), with the first 200 resources, as the
+// console's Usage page asks for it.
+func (c *Client) Usage(ctx context.Context, start, end time.Time) (Usage, error) {
+	query := url.Values{"start": {start.UTC().Format(time.RFC3339)}, "end": {end.UTC().Format(time.RFC3339)}, "limit": {"200"}}
+	if w := c.Workspace(); w != "" {
+		query.Set("workspace", w)
+	}
+	var usage Usage
+	err := c.do(ctx, http.MethodGet, "/v1/usage?"+query.Encode(), nil, &usage)
+	return usage, err
 }
 
 func (c *Client) WorkspaceBandwidth(ctx context.Context, teamID string) (WorkspaceBandwidth, error) {

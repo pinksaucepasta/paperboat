@@ -26,9 +26,12 @@ enum MachineAction {
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
 class MachineName extends StatelessWidget {
-  const MachineName(this.machine, {super.key});
+  const MachineName(this.machine, {super.key, this.letters = DotLetters.small});
 
   final Machine machine;
+
+  /// [DotLetters.mixed] in a list that also names phones.
+  final DotLetters letters;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +50,7 @@ class MachineName extends StatelessWidget {
           message: machineStatus(machine, DateTime.now()),
           child: Semantics(
             label: machine.online ? 'Connected' : 'Offline',
-            child: StatusDot(on: machine.online),
+            child: StatusDot(on: machine.online, letters: letters),
           ),
         ),
       ],
@@ -160,7 +163,8 @@ class _MachineRowState extends State<MachineRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MachineName(machine),
+                // The Devices list holds this phone too, with a name of its own.
+                MachineName(machine, letters: DotLetters.mixed),
                 if (note != null)
                   Text(note.$1, style: muted?.copyWith(color: note.$2))
                 else if (name != null)

@@ -271,6 +271,7 @@ var publicAPIMessages = map[string]string{
 	"policy_version_conflict":         "The policy was changed by someone else since you read it. Run the command again to work from the latest version.",
 	"policy_changes_unconfirmed":      "This save changes who has access and was not confirmed. Review the access changes and confirm them.",
 	"invalid_policy":                  "The policy file is not valid. Fix the listed errors and try again.",
+	"policy_refuses_change":           "The team's access policy refuses this change, so nothing changed. Change its rules or tests first with `pb policy set`, or ask an owner or admin.",
 	"policy_edit_forbidden":           "You cannot save this policy change. Owners and admins edit the policy; members may only change rules for their own machines.",
 	"policy_read_forbidden":           "Only owners, admins and auditors can see the access policy. Run `pb policy explain` to see what you can reach.",
 	"policy_explain_forbidden":        "Only team owners and admins can explain another member's access.",

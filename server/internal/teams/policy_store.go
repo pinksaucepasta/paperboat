@@ -33,6 +33,16 @@ type PolicyInvalidError struct{ Errors policy.Errors }
 
 func (e *PolicyInvalidError) Error() string { return "the policy file is invalid: " + e.Errors.Error() }
 
+// refusalFor is a refused save as a member with role may see it: the file's own tests and rules name people and machines
+// one who does not read the policy does not see.
+func refusalFor(role string, err error) error {
+	var invalid *PolicyInvalidError
+	if errors.As(err, &invalid) && !ReadsPolicy(role) {
+		return &PolicyInvalidError{Errors: policy.Errors{{Code: "policy_refuses", Message: "the access policy does not allow this change; ask an owner or admin"}}}
+	}
+	return err
+}
+
 // PolicyUnconfirmedError is returned by a save that changes access without the matching
 // confirmation; the caller shows Changes and repeats the request with Confirm.
 type PolicyUnconfirmedError struct {

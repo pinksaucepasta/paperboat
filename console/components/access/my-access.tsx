@@ -3,15 +3,14 @@
 import { useApiQuery } from "@/lib/api"
 import { actionLabels, myAccessQuery, reachableTargets } from "@/lib/policy"
 import { ErrorMessage } from "@/components/error-reference"
-import { Section } from "@/components/section"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Access for a member who may not see the policy: what they themselves can reach, and nothing else. */
 export function MyAccess({ workspace }: { workspace: string }) {
   const access = useApiQuery(myAccessQuery(workspace))
   return (
-    <Section title="What you can reach">
-      <p className="py-3 text-sm text-muted-foreground">Owners and admins manage access. Ask one of them for more.</p>
+    <>
+      <p className="pb-3 text-sm text-muted-foreground">Owners and admins manage access. Ask one of them for more.</p>
       {access.isError ? (
         <p className="text-sm text-destructive">
           <ErrorMessage error={access.error} />
@@ -34,6 +33,6 @@ export function MyAccess({ workspace }: { workspace: string }) {
           ))}
         </ul>
       )}
-    </Section>
+    </>
   )
 }

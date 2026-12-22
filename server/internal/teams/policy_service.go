@@ -338,13 +338,8 @@ func (s *Service) writePolicy(ctx context.Context, account, ws, machine string, 
 			return err
 		}
 		p, _, err := savePolicyTx(ctx, tx, sc.w, s.policy, in)
-		var invalid *PolicyInvalidError
-		if errors.As(err, &invalid) && !sc.readsPolicy() {
-			// The file's own tests and rules name what this member does not see.
-			return &PolicyInvalidError{Errors: policy.Errors{{Code: "policy_refuses", Message: "the access policy does not allow this change; ask an owner or admin"}}}
-		}
 		if err != nil {
-			return err
+			return refusalFor(sc.actor.Role, err)
 		}
 		if inv, err = policyInventoryTx(ctx, tx, sc.w); err != nil {
 			return err

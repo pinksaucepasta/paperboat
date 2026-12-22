@@ -85,7 +85,7 @@ export function ServicePanel({
         <p className="text-sm text-muted-foreground">{host ? `${host.ip} on ${alias}’s network` : describe(service)}</p>
         {machine && !machine.online && (
           <p className="mt-1 flex items-center gap-2 text-sm">
-            <StatusDot online={false} />
+            <StatusDot online={false} letters="small" />
             {alias} is offline, so nothing here answers until it is back.
           </p>
         )}

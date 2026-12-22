@@ -114,7 +114,7 @@ func teamMachineGrantCommand() *cobra.Command {
 		}
 		out, err := client.GrantTeamMachine(c.Context(), args[0], api.TeamMachineGrantRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, MachineID: args[1], Audience: audience, AccountID: member, Capabilities: caps, Active: active})
 		if err != nil {
-			return err
+			return policyRefusal(c, err)
 		}
 		j, _ := c.Flags().GetBool("json")
 		return writeTeamOutput(c, j, out)
