@@ -161,7 +161,7 @@ const threats = [
     cannot:
       "Push an update through a compromised control plane. Install an older version: each update checks it is not older than the installed one. Replace a binary whose SHA-256 does not match signed metadata.",
     reduce:
-      "Run pb update check and pb update download to review a release first, or turn automatic updates off. The source is public. We do not claim reproducible builds or multi-signature release approval.",
+      "Turn automatic updates off, then use pb update check to see a new release and pb update bundle to save it with its signed proof before you install it. The source is public. We do not claim reproducible builds or multi-signature release approval.",
   },
 ]
 
@@ -456,7 +456,8 @@ const faq = [
           </p>
           <p>
             Updates install at 04:00 local time by default. <code>pb update settings</code> changes the time or turns automatic updates off.
-            <code>pb update check</code> and <code>pb update download</code> let you review a release first.
+            With them off, <code>pb update check</code> shows a new release, and <code>pb update bundle</code> saves it with its signed proof before you
+            install it.
           </p>
         </div>
       </section>
