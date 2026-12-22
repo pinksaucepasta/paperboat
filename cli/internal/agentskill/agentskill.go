@@ -31,7 +31,7 @@ var embedded embed.FS
 // Agent is an AI agent pb knows: `pb mcp install` and the skill use this one list.
 type Agent struct {
 	ID, Title string
-	// Home is the agent's own folder below the person's home, for one that does not read ~/.agents/skills.
+	// Home is the agent's own folder below the person's home, for one that does not always read ~/.agents/skills.
 	Home string
 }
 
@@ -45,14 +45,14 @@ var Agents = []Agent{
 	{ID: "cursor", Title: "Cursor (Grok Build)"},
 	{ID: "vscode", Title: "VS Code"},
 	{ID: "copilot-cli", Title: "Copilot CLI"},
-	{ID: "antigravity", Title: "Antigravity"},
+	{ID: "antigravity", Title: "Antigravity", Home: ".gemini/config"}, // its app and CLI read the shared folder, its IDE does not
 	{ID: "gemini-cli", Title: "Gemini CLI"},
 	{ID: "windsurf", Title: "Windsurf (Devin Desktop)"},
 	{ID: "zed", Title: "Zed"},
 	{ID: "opencode", Title: "OpenCode"},
 	{ID: "kilo", Title: "Kilo Code"},
 	{ID: "cline", Title: "Cline CLI"},
-	{ID: "kiro", Title: "Kiro"},
+	{ID: "kiro", Title: "Kiro", Home: ".kiro"}, // its CLI reads the shared folder since 3.7.1, its IDE does not say so
 	{ID: "junie", Title: "Junie"},
 	{ID: "goose", Title: "Goose"},
 	{ID: "amp", Title: "Amp"},
@@ -62,7 +62,7 @@ var Agents = []Agent{
 	{ID: "qwen-code", Title: "Qwen Code"},
 	{ID: "kimi-code", Title: "Kimi Code"},
 	{ID: "auggie", Title: "Auggie"},
-	{ID: "lm-studio", Title: "LM Studio"},
+	{ID: "lm-studio", Title: "LM Studio"}, // names no folder; "Use skills found in other apps" takes them from Codex and Claude Code
 	{ID: "visual-studio", Title: "Visual Studio"},
 }
 
@@ -197,8 +197,9 @@ func syncFolder(root *os.Root, target string, files map[string]string, on bool) 
 			return false, err
 		}
 		err := root.RemoveAll(aside)
-		for folder := parent; strings.Contains(folder, "/") || folder == ".agents"; folder = path.Dir(folder) {
-			if root.Remove(folder) != nil { // the person keeps something else in it
+		for folder := parent; folder != "."; folder = path.Dir(folder) {
+			// Stop at the agent's own folder, or where the person keeps something else.
+			if slices.ContainsFunc(Agents, func(agent Agent) bool { return agent.Home == folder }) || root.Remove(folder) != nil {
 				break
 			}
 		}

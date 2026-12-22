@@ -27,7 +27,7 @@ func TestAgentSkillCommandsExist(t *testing.T) {
 	if checked < 40 {
 		t.Fatalf("found only %d commands", checked)
 	}
-	for _, wrong := range []string{"pb machines", "pb exec homelab --cwdd /x -- ls", "pb preview 3000 --ttl soon", "pb tunnel lst", "pb send a --too b", "pb ls extra"} {
+	for _, wrong := range []string{"pb machines", "pb tunnel lst --help", "pb exec homelab --cwdd /x -- ls", "pb preview 3000 --ttl soon", "pb tunnel lst", "pb send a --too b", "pb ls extra"} {
 		if skillCommandProblem(wrong) == "" {
 			t.Errorf("%q passed", wrong)
 		}
@@ -70,6 +70,7 @@ func skillCommandProblem(line string) string {
 	if command.DisableFlagParsing { // pb scp and rsync hand everything on
 		return ""
 	}
+	rest = slices.DeleteFunc(rest, func(arg string) bool { return arg == "--help" }) // every command has it
 	if err := command.ParseFlags(rest); err != nil {
 		return err.Error()
 	}

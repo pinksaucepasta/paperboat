@@ -41,10 +41,15 @@ A person's terminals keep running on the machine after they disconnect.
 
 ```sh
 pb session list homelab --json
+```
+
+Closing one ends what runs in it. Only after the person said yes:
+
+```sh
 pb session close homelab sess-1234 --yes
 ```
 
-Closing one ends what runs in it, so ask first. To give the person a terminal, tell them to run `pb connect homelab`.
+To give the person a terminal, tell them to run `pb connect homelab`.
 
 ## Copying files
 
@@ -57,6 +62,6 @@ Closing one ends what runs in it, so ask first. To give the person a terminal, t
 - `pb scp` and `pb rsync` take the flags of scp and rsync. Run rsync with `--dry-run` before `--delete`.
 - Both need an SSH server on the machine, and rsync on both sides. When pb says SSH is not ready, do not install one
   unasked: send the files, find the folder with `pb exec homelab -- pb inbox path`, and move them to the right place with
-  `pb exec homelab -- mv -n`.
+  `pb exec homelab -- mv -n` (`Move-Item` in PowerShell on Windows).
 - `pb send` puts files in the machine's Paperboat Inbox, not at a path you choose. On that machine `pb inbox path` prints
   the folder. When it goes to somebody else, ask first; they may have to accept it.
