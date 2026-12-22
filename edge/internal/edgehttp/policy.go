@@ -330,21 +330,16 @@ func setStrictEdgeHeaders(header http.Header) {
 }
 
 // appResponseHeaders applies the edge's headers to an app's response. A gated (team or private) route
-// keeps the strict set: framing or leaking its URL would expose the edge's session. A public route
-// keeps the app's own framing and referrer choices (Grafana panels, embedded docs) and gets the
-// strict ones only where it set none. Previews are never indexed; a tunnel on a real domain is the
-// owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
+// may not be framed, and other sites learn only its origin, never its path. Not no-referrer: a browser
+// then posts the app's own forms with "Origin: null", which Django and Rails refuse. A public route's
+// framing and referrer are the app's choice, as with cloudflared and ngrok. Previews are never indexed; a tunnel on a real
+// domain is the owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
 func appResponseHeaders(header http.Header, gated, preview bool) {
 	header.Del("Alt-Svc")
 	if gated {
 		setStrictEdgeHeaders(header)
+		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		return
-	}
-	if header.Get("Referrer-Policy") == "" {
-		header.Set("Referrer-Policy", "no-referrer")
-	}
-	if header.Get("X-Frame-Options") == "" && !strings.Contains(strings.ToLower(strings.Join(header.Values("Content-Security-Policy"), ";")), "frame-ancestors") {
-		header.Set("X-Frame-Options", "DENY")
 	}
 	if preview {
 		header.Set("X-Robots-Tag", "noindex, nofollow, noarchive")

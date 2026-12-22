@@ -73,23 +73,23 @@ export function planRows(text, billing) {
   ]
 }
 
-// The usage page's allowance card against the billing overview and the hosted usage of the same window.
-export function cardRows(text, throttledAttr, billing, hosted) {
+// The usage page's allowance card (its text, its meter, and the explanation behind its info button) against the billing
+// overview and the hosted usage of the same window.
+export function cardRows({ text, throttled, used, included, tip }, billing, hosted) {
   const flat = text.replace(/\s+/g, " ")
   const amount = billing.allowance_bytes + billing.topup_bytes_purchased
-  const pool = /([\d.]+ \S?B) of ([\d.]+ \S?B)(?! a month)/.exec(flat)
-  const left = /([\d.]+ \S?B) left/.exec(flat)
+  const left = /([\d.]+ \S?B) left of ([\d.]+ \S?B)/.exec(flat)
   const legend = (label) => new RegExp(`${label} ([\\d.]+ \\S?B)`).exec(flat)?.[1]
   return [
-    ["card: throttled state matches billing", throttledAttr === String(billing.throttled), `card ${throttledAttr}, billing ${billing.throttled}`],
-    ["card: used of included matches billing", Boolean(pool) && near(pool[1], billing.usage_bytes) && near(pool[2], amount), pool ? pool[0] : "no 'X of Y'"],
+    ["card: throttled state matches billing", throttled === String(billing.throttled), `card ${throttled}, billing ${billing.throttled}`],
+    ["card: used of included matches billing", included === amount && Math.abs(used - Math.min(billing.usage_bytes, amount)) <= 0.05 * amount, `meter ${used} of ${included}, billing ${billing.usage_bytes} of ${amount}`],
     billing.throttled
       ? ["card: says it is slowed and to what speed", flat.includes(`Slowed to ${speed(billing.throttle_mbit)}`), `want 'Slowed to ${speed(billing.throttle_mbit)}'`]
-      : ["card: shows what is left", Boolean(left) && near(left[1], Math.max(0, amount - billing.usage_bytes)), left ? left[0] : "no 'left' headline"],
+      : ["card: shows what is left", Boolean(left) && near(left[1], Math.max(0, amount - billing.usage_bytes)) && near(left[2], amount), left ? left[0] : "no 'left of' headline"],
     ["card: relay series matches hosted relay usage", near(legend("Relay"), hosted.relay), `card ${legend("Relay")}, API ${hosted.relay}`],
     ["card: edge series matches hosted edge usage", near(legend("Edge"), hosted.edge), `card ${legend("Edge")}, API ${hosted.edge}`],
-    ["card: states the plan's included amount and its slowed speed", flat.includes(`${formatBytes(amount)} a month of traffic included`) && flat.includes(`reduced to ${speed(billing.throttle_mbit)}`), `want ${formatBytes(amount)} and ${speed(billing.throttle_mbit)}`],
-    ["card: states the plan's relay speed", flat.includes(`up to ${speed(billing.relay_mbit)}`), `want ${speed(billing.relay_mbit)}`],
+    ["card: states the plan's included amount and its slowed speed", tip.startsWith(`${formatBytes(amount)} a month`) && tip.includes(`speed drops to ${speed(billing.throttle_mbit)}`), `want ${formatBytes(amount)} and ${speed(billing.throttle_mbit)}`],
+    ["card: states the plan's relay speed", tip.includes(`up to ${speed(billing.relay_mbit)}`), `want ${speed(billing.relay_mbit)}`],
   ]
 }
 
@@ -155,9 +155,21 @@ async function main(argv) {
     const query = new URLSearchParams({ start: billing.allowance_period_start, end: new Date().toISOString(), limit: "200", workspace: "personal" })
     const hosted = { direct: 0, relay: 0, edge: 0 }
     for (const p of (await get(`usage?${query}`)).totals.by_path) if (p.hosting === "managed") hosted[p.mode] += p.upload_bytes + p.download_bytes
+    const meter = section.getByRole("meter")
+    const attribute = (locator, name) => locator.getAttribute(name, { timeout: 5000 }).catch(() => null)
+    await section.getByRole("button", { name: "About hosted traffic" }).hover({ timeout: 15000 }).catch(() => {})
+    const about = await page.getByRole("dialog", { name: "About hosted traffic" }).innerText({ timeout: 15000 }).catch(() => "")
+    await page.keyboard.press("Escape")
+    const tip = about.replace(/\s+/g, " ").replace(/^What counts /, "")
     let rows = []
     for (let i = 0; i < 45; i++) {
-      rows = cardRows(await section.innerText().catch(() => ""), await section.getAttribute("data-throttled").catch(() => null), billing, hosted)
+      rows = cardRows({
+        text: await section.innerText().catch(() => ""),
+        throttled: await attribute(section, "data-throttled"),
+        used: Number(await attribute(meter, "aria-valuenow")),
+        included: Number(await attribute(meter, "aria-valuemax")),
+        tip,
+      }, billing, hosted)
       if (rows.every(([, ok]) => ok)) break
       await page.waitForTimeout(2000)
     }
