@@ -34,6 +34,7 @@ type inventoryServer struct {
 	mu       sync.Mutex
 	requests []countedRequest
 	machines map[string][]api.UserMachine // by workspace
+	refused  int                          // the status team-a's list is refused with; 0: it is answered
 }
 
 func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, services []api.MachineServicesMachine) *inventoryServer {
@@ -53,8 +54,14 @@ func newInventoryServer(t *testing.T, byWorkspace map[string][]api.UserMachine, 
 		switch r.URL.Path {
 		case "/v1/machines":
 			s.mu.Lock()
-			machines := s.machines[r.URL.Query().Get("workspace")]
+			machines, refused := s.machines[r.URL.Query().Get("workspace")], s.refused
 			s.mu.Unlock()
+			if refused != 0 && r.URL.Query().Get("workspace") == "team-a" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(refused)
+				_, _ = w.Write([]byte(`{"error":{"code":"refused","message":"refused"}}`))
+				return
+			}
 			data = map[string]any{"items": machines, "pagination": map[string]any{"limit": 200, "offset": 0, "total": len(machines), "next_offset": nil}}
 		case "/v1/workspaces":
 			data = map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}, {"id": "team-a", "name": "A", "kind": "team", "role": "member"}}}
@@ -273,5 +280,84 @@ func TestReconcileReportsAnUnreadableWorkspace(t *testing.T) {
 	var pending localdaemon.LocalAccessPendingError
 	if err := r.apply(func(string) error { return nil }); !errors.As(err, &pending) || pending.Step != "workspace_preference" {
 		t.Fatalf("err=%v, want the workspace_preference step", err)
+	}
+}
+
+// A team's list that the server failed to give left the last known machines, and the pass counted as good: what changed
+// meanwhile stayed unseen for up to 30 minutes. The machines stay, and the pass is repeated until the list is there. A
+// refusal is an answer and is not asked for again and again.
+func TestATeamListTheServerFailedToGiveIsReadAgain(t *testing.T) {
+	own, ownServices := inventoryMachine("machine_own", "studio", "127.100.1.7")
+	team, teamServices := inventoryMachine("machine_team", "build", "127.100.1.8")
+	server := newInventoryServer(t, map[string][]api.UserMachine{"": {own}, "team-a": {team}}, []api.MachineServicesMachine{ownServices, teamServices})
+	c := startedCoordinator(t)
+	r := &inventoryReconciler{
+		credential: func(context.Context) (config.Credential, error) { return sessionAuth{}.Credential() },
+		client: func(credential config.Credential) *api.Client {
+			return api.New(server.URL, credential, server.Client())
+		},
+		teams: &teamSharedMachines{}, coordinator: c,
+		workspace: func() (string, error) { return "team-a", nil },
+	}
+	store, err := localapi.NewSnapshotStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := machineevents.NewPushed()
+	hub.Push(nil, true)
+	inventory, err := localdaemon.NewInventory(localdaemon.InventoryConfig{
+		Source: localdaemon.AuthenticatedMachineSource{ServerURL: server.URL, Auth: sessionAuth{}, HTTPClient: server.Client()},
+		Store:  store, RefreshInterval: time.Second, ReconcileMachines: r.reconcile, Events: hub.Subscribe(machineevents.TopicInventory),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- inventory.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	set := func(refused int, machines []api.UserMachine) {
+		server.mu.Lock()
+		defer server.mu.Unlock()
+		server.refused, server.machines["team-a"] = refused, machines
+	}
+	ask := func(step string) {
+		t.Helper()
+		if err := inventory.Refresh(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if snapshot, err := store.Snapshot(t.Context()); err != nil || snapshot.DaemonState != "ready" {
+			t.Fatalf("%s: daemon %q, %v", step, snapshot.DaemonState, err)
+		}
+		if _, err := c.rpcBackend.ResolveMachine(t.Context(), "machine_team"); err != nil {
+			t.Fatalf("%s: the team's machine is gone: %v", step, err)
+		}
+	}
+	ask("the list is answered")
+
+	set(http.StatusForbidden, nil)
+	ask("the list is refused")
+	_, before, _ := server.counts()
+	time.Sleep(2500 * time.Millisecond)
+	if _, after, _ := server.counts(); after != before {
+		t.Fatalf("a refused list was asked for again: %d requests", after-before)
+	}
+
+	set(http.StatusInternalServerError, nil)
+	ask("the server fails")
+	set(0, []api.UserMachine{}) // the share was taken back meanwhile, and no topic says so
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := c.rpcBackend.ResolveMachine(t.Context(), "machine_team"); err != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the failed list was not read again")
+		}
+	}
+	time.Sleep(time.Second)
+	_, before, _ = server.counts()
+	time.Sleep(2500 * time.Millisecond)
+	if _, after, _ := server.counts(); after != before {
+		t.Fatalf("%d requests after the list was read again", after-before)
 	}
 }

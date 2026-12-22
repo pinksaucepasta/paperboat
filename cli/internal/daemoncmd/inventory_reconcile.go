@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"sync"
@@ -43,7 +44,7 @@ type appliedNames struct {
 // services topic of its own, so the services are listed again for that too.
 func (r *inventoryReconciler) reconcile(ctx context.Context, own []api.UserMachine, reads localdaemon.Reads) error {
 	var services []api.MachineServicesMachine
-	listed := false
+	listed, teamsHeld := false, false
 	if reads&(localdaemon.ReadMachines|localdaemon.ReadWorkspaces|localdaemon.ReadServices) != 0 {
 		credential, err := r.credential(ctx)
 		if err != nil {
@@ -79,10 +80,11 @@ func (r *inventoryReconciler) reconcile(ctx context.Context, own []api.UserMachi
 		// A team lookup failure must not take the account's own machines offline.
 		if sharedErr != nil {
 			diagnosticlog.TryWarn("machines shared by teams are unavailable; keeping the last known ones", "error", sharedErr)
+			teamsHeld = serverFailed(sharedErr)
 		}
 	}
 	_, teams := r.teams.held()
-	return r.apply(func(selected string) error {
+	err := r.apply(func(selected string) error {
 		next := &appliedNames{own: own, teams: teams, selected: selected}
 		// The coordinator can have lost the machine guard since: then it is applied, and reported, again.
 		if !listed && r.applied != nil && reflect.DeepEqual(r.applied, next) && r.coordinator.ReconcileStatus(ctx) == nil {
@@ -100,6 +102,25 @@ func (r *inventoryReconciler) reconcile(ctx context.Context, own []api.UserMachi
 		r.applied = next
 		return nil
 	})
+	switch {
+	case !teamsHeld:
+		return err
+	case err == nil:
+		return localdaemon.TeamMachinesHeldError{}
+	}
+	return errors.Join(err, localdaemon.TeamMachinesHeldError{})
+}
+
+// serverFailed reports whether any of err's causes is the server not answering or answering with an error of its own,
+// which a later request can get past; a refusal stays one.
+func serverFailed(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return slices.ContainsFunc(joined.Unwrap(), serverFailed)
+	}
+	var request *url.Error
+	var unreadable *api.ResponseDecodeError
+	var answer *api.APIError
+	return errors.As(err, &request) || errors.As(err, &unreadable) || errors.As(err, &answer) && answer.Retryable()
 }
 
 // servicesKey is what decides whose services the server lists, for every machine this account sees.
