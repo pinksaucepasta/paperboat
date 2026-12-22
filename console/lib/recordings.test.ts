@@ -119,10 +119,10 @@ test("recordsSessions reads the parsed policy, not its text", () => {
 test("starting a recording with no ENV vault refuses with the ENV sentence and makes no key", async () => {
   const realFetch = globalThis.fetch
   const requests: string[] = []
-  // The team has no recording key and no viewer with an ENV vault, so the key cannot be made.
+  // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
-    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [] } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [{ account_id: "usr_1" }] } }), { status: 200, headers: { "content-type": "application/json" } })
   }) as typeof fetch
   try {
     await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
