@@ -19,7 +19,7 @@ import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Choice } from "@/components/choice"
 import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
-import { audiences } from "@/components/tunnels/free-browser-gate"
+import { audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { Button } from "@/components/ui/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { cn } from "@/lib/utils"
@@ -129,11 +129,10 @@ export function PolicyEditor({
   )
 }
 
-const accessOptions = Object.entries(audiences(false)).map(([value, { label }]) => ({ value, label }))
-
 /** Who can open new previews and tunnels when nobody chooses: the file's "default_access", changed in its text. */
 function DefaultAccessRow({ text, onChange }: { text: string; onChange?: (text: string) => void }) {
   const file = parsePolicy(text)
+  const accessOptions = Object.entries(audiences(useBrowserGated())).map(([value, { label }]) => ({ value, label }))
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
       <span className="text-muted-foreground">Who can open new links, unless their creator chooses</span>

@@ -94,6 +94,7 @@ for (const { name: view, ...device } of views)
       await shot("preview-open-up")
       const [opened] = await Promise.all([written("PATCH", /\/previews\/preview_p1$/), confirm.getByRole("button").last().click()])
       pass(`${at}: opening it up asks first`, opened.postDataJSON().access_mode === "public")
+      await confirm.waitFor({ state: "hidden" })
       await page.getByRole("button", { name: /^Who can open it: You, plus/ }).waitFor()
 
       await page.goto(`${origin}/tunnels/tunnel_t1`)

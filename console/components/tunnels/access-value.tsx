@@ -75,7 +75,14 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => save.mutate("public")}>{gated ? "Open" : "Make public"}</AlertDialogAction>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmPublic(false)
+                save.mutate("public")
+              }}
+            >
+              {gated ? "Open" : "Make public"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
