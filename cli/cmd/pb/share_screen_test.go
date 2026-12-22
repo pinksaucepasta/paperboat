@@ -255,7 +255,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 	}
 	data.links[0].here = true
 	items := data.items()
-	if !slices.Equal(itemIDs(items), []string{"app:3000", "app:22", "app:5432", "app:40123", "preview:preview_1", "more"}) {
+	if !slices.Equal(itemIDs(items), []string{"app:3000", "app:22", "app:5432", "app:40123", shareOther, "preview:preview_1", "more"}) {
 		t.Fatalf("rows = %v", itemIDs(items))
 	}
 	if items[0].Description != "node · shared: anyone with the link" || !items[1].Hidden || items[2].Hidden || !items[3].Hidden {

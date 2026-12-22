@@ -35,6 +35,10 @@ func trustCommand() *cobra.Command {
 				_, err = fmt.Fprintln(command.OutOrStdout(), "Browser HTTPS is already set up.")
 				return err
 			}
+			if status.CABundle != "" { // without root there is nothing to retry
+				_, err = fmt.Fprintln(command.OutOrStdout(), trustPendingMessage(status, ""))
+				return err
+			}
 			why := trustNotTrusted
 			if trustPromptsAtScreen {
 				if blocked := macPromptBlocked(command.Context()); blocked != "" {

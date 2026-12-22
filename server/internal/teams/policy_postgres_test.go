@@ -683,10 +683,36 @@ VALUES($1,$2,$1,'active','team',1,$4,'https://tn-'||$5||'.preview.example.test',
 	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["preview:%s"], "allow": ["inspect", "replay"]}]}`, admin, preview))
 	check("an allow", "tunnel", tunnel, f.admin, both)
 	check("an allow", "tunnel", tunnel, f.other, none)
-	// The team page shows that rule as the member's access to the tunnel, and taking replay away there leaves inspect.
+	// The team page shows both rules as one access to the tunnel, and taking replay away there leaves inspect.
+	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["preview:%s"], "allow": ["inspect", "replay"]}, {"src": ["%s"], "dst": ["tunnel:%s"], "allow": ["inspect"]}]}`, admin, preview, admin, tunnel))
+	var shown []string
+	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		shown = nil
+		cur, err := policyTx(ctx, tx, Workspace{TeamID: f.team})
+		if err != nil {
+			return err
+		}
+		inv, err := policyInventoryTx(ctx, tx, Workspace{TeamID: f.team})
+		if err != nil {
+			return err
+		}
+		d, errs := policy.Parse(external(cur.source, inv))
+		if len(errs) > 0 {
+			return errs
+		}
+		for _, g := range policyGrants(teamPolicy{parsed: true, inv: inv, document: d}, f.team) {
+			shown = append(shown, g.ResourceID+" "+g.Permission)
+		}
+		return nil
+	}); err != nil || strings.Join(shown, ",") != tunnel+" inspect,"+tunnel+" replay" {
+		t.Fatalf("grants shown = %q, %v", shown, err)
+	}
 	var generation uint64
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := f.service.Grant(f.ctx, f.owner, f.team, GrantRequest{OperationID: "op_old_" + hex, ExpectedGeneration: generation, AccountID: f.other, ResourceKind: "preview", ResourceID: preview, Permission: "replay", Active: true}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a grant on the old preview = %v, want refused", err)
 	}
 	if _, err := f.service.Grant(f.ctx, f.owner, f.team, GrantRequest{OperationID: "op_prv_" + hex, ExpectedGeneration: generation, AccountID: f.admin, ResourceKind: "tunnel", ResourceID: tunnel, Permission: "replay"}); err != nil {
 		t.Fatal(err)

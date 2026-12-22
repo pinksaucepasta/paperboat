@@ -901,9 +901,14 @@ func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []b
 	return enrollmentFromEnvironment(os.Getenv)
 }
 
+// PairingFollowsEnv=1 tells `pb daemon --foreground` that the pb which started it is about to pair or reset this machine
+// (daemoncmd.StartContainerSupervisor), so not being enrolled yet is no reason to refuse.
+const PairingFollowsEnv = "PAPERBOAT_PAIRING_FOLLOWS"
+
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
 // state root can be created, and a machine that is not enrolled yet has a token to enroll with. Without it a host
-// child that cannot start was restarted forever. Same account only: paperboatd never opens another user's state (B8).
+// child that cannot start was restarted forever. A command that started the service to pair or reset through it says so
+// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state (B8).
 func containerStartReady(environ func(string) string) error {
 	root := helperconfig.RuntimeRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -912,7 +917,7 @@ func containerStartReady(environ func(string) string) error {
 	if _, err := enrollment.LoadRuntimeIdentityForRenewal(root, serverclock.Now().UTC()); err == nil {
 		return nil
 	}
-	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) == "" {
+	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) == "" && environ(PairingFollowsEnv) != "1" {
 		return paperboatdRefusal("this machine is not enrolled: set PAPERBOAT_ENROLLMENT_CREDENTIAL to a token from pb machine add for the first start")
 	}
 	return nil

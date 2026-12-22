@@ -6,7 +6,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -197,6 +199,9 @@ func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 			}
 		},
 		"access": func(tunnel, _ string) { f.exec(`UPDATE paperboat.tunnels SET access_mode='team' WHERE id=$1`, tunnel) },
+		"time limit": func(tunnel, _ string) {
+			f.exec(`UPDATE paperboat.tunnels SET expires_at=now()+interval '1 hour' WHERE id=$1`, tunnel)
+		},
 		"pause": func(tunnel, _ string) {
 			f.exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
 		},
@@ -292,4 +297,42 @@ func TestMakePreviewPermanentRefusesOtherTargetsPostgres(t *testing.T) {
 	if _, err := f.makePermanent(f.owner, ended, "", "ended"+f.suffix); !errors.Is(err, tunnelv1.ErrPreviewEnded) {
 		t.Errorf("ended: %v", err)
 	}
+}
+
+// IP rules saved while the preview is being made permanent are refused, not kept on a preview nobody reads any more.
+func TestIPRulesDuringMakePermanentPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, _ := f.previewAt("iprace", "private", "", "foreground", "")
+	tunnel, _, _ := f.tunnel("iprace", "private")
+	making, err := f.store.SQL().BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer making.Rollback()
+	for _, step := range []string{
+		`SELECT 1 FROM paperboat.preview_leases WHERE id=$1 AND $2<>'' FOR UPDATE`,
+		`INSERT INTO paperboat.preview_handovers(preview_id,tunnel_id,policy_generation) VALUES($1,$2,1)`,
+		`UPDATE paperboat.preview_leases SET user_deadline=NULL WHERE id=$1 AND $2<>''`,
+	} {
+		if _, err := making.ExecContext(f.ctx, step, id, tunnel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := make(chan error, 1)
+	go func() {
+		_, err := accessrules.New(f.store).Put(f.ctx, f.owner, "preview", id, accessrules.Rules{Deny: []string{"192.0.2.0/24"}})
+		saved <- err
+	}()
+	select {
+	case err := <-saved:
+		t.Fatalf("saved without waiting for the preview: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := making.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; !errors.Is(err, accessrules.ErrNotFound) {
+		t.Fatalf("saved on a preview that is a tunnel now: %v", err)
+	}
+	f.want("rules on the old preview", "0", `SELECT count(*) FROM paperboat.access_ip_rules WHERE resource_kind='preview' AND resource_id=$1`, id)
 }

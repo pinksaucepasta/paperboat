@@ -2,7 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/user"
+	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
@@ -55,6 +58,9 @@ func newManagedSSHToolCommand(name string) *cobra.Command {
 }
 
 func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []string) error {
+	if err := refuseSSHWithoutAccount(os.Geteuid()); err != nil {
+		return err
+	}
 	ctx := actionContext(cobraCommand, nil)
 	names, err := configuredManagedSSHNames(ctx)
 	if err != nil {
@@ -191,4 +197,17 @@ func sftpDestination(args []string) int {
 		return index
 	}
 	return -1
+}
+
+// refuseSSHWithoutAccount names the one thing pb ssh, scp, sftp and rsync cannot do in a container run with a user id that
+// has no account: OpenSSH itself does not start there ("No user exists for uid 4711").
+func refuseSSHWithoutAccount(uid int) error {
+	if uid <= 0 { // root, or Windows
+		return nil
+	}
+	_, err := user.LookupId(strconv.Itoa(uid))
+	if !errors.As(err, new(user.UnknownUserIdError)) {
+		return nil
+	}
+	return usageError{err: err, refusal: true, publicMessage: fmt.Sprintf("OpenSSH does not run for user id %d: it has no account here (/etc/passwd). Use `pb connect`, `pb exec` or `pb send`, or add the account to the image (as root: useradd -u %d <name>).", uid, uid)}
 }

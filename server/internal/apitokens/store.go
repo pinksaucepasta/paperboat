@@ -289,11 +289,11 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 	var scopeJSON []byte
 	var lastUsed sql.NullTime
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT t.id, coalesce(t.team_id,''), t.scope, t.last_used_at,
+		err := tx.QueryRow(ctx, `SELECT t.id, t.name, coalesce(t.team_id,''), t.scope, t.last_used_at,
 		 u.id, u.workos_subject, u.primary_email, u.email_verified, u.display_name, u.status, u.role, u.created_at
 		 FROM api_tokens t JOIN users u ON u.id=t.account_id
 		 WHERE t.secret_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND u.status='active'`, hashSecret(secret)).Scan(
-			&p.TokenID, &p.Workspace.TeamID, &scopeJSON, &lastUsed, &p.User.ID, &p.User.WorkOSSubject, &p.User.PrimaryEmail,
+			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &lastUsed, &p.User.ID, &p.User.WorkOSSubject, &p.User.PrimaryEmail,
 			&p.User.EmailVerified, &p.User.DisplayName, &p.User.Status, (*string)(&p.User.Role), &p.User.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalid

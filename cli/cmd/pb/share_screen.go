@@ -222,6 +222,11 @@ func likelyApp(port uint16) bool {
 // ephemeralPorts are handed out by the system to whatever asks; nobody chose them for an app.
 const ephemeralPorts = 32768
 
+// nothing reports whether the list would show only the row that asks for a port.
+func (d shareData) nothing() bool {
+	return len(d.filters) == 0 && !slices.ContainsFunc(d.items(), func(item selector.Item) bool { return !item.Hidden && item.ID != shareOther })
+}
+
 func (d *shareData) items() []selector.Item {
 	services := slices.Clone(d.services)
 	slices.SortStableFunc(services, func(a, b machineservices.Service) int { return compareFavorites(likelyApp(a.Port), likelyApp(b.Port)) })
@@ -241,6 +246,7 @@ func (d *shareData) items() []selector.Item {
 		items = append(items, selector.Item{ID: "app:" + port, Group: "Apps on this computer", Title: port, Description: facts(d.names[service.Port], already), Search: "port",
 			Hidden: service.OtherUser || service.Port < 1024 || service.Port >= ephemeralPorts})
 	}
+	items = append(items, selector.Item{ID: shareOther, Group: "Apps on this computer", Title: "Another port or address", Description: "Type it yourself", Search: "enter type custom url socket udp", Action: true})
 	for _, link := range d.links {
 		items = append(items, link.item())
 	}
@@ -248,6 +254,23 @@ func (d *shareData) items() []selector.Item {
 		items = append(items, selector.Item{ID: "more", Group: "Shared links", Title: "Load more links", Action: true})
 	}
 	return items
+}
+
+// shareOther is the row that asks for a port no app listens on yet.
+const shareOther = "other"
+
+// askShareTarget asks for a port, URL or socket path and returns the row that typing it in the list would show.
+func askShareTarget(command *cobra.Command) (selector.Item, error) {
+	value, err := askText(command, "Share another port", "A port (3000), a URL, a socket path, or udp://127.0.0.1:PORT.", "", func(value string) error {
+		if shareTypedRows(value) == nil {
+			return errors.New("type a port from 1 to 65535, a URL or a socket path")
+		}
+		return nil
+	})
+	if err != nil {
+		return selector.Item{}, err
+	}
+	return shareTypedRows(value)[0], nil
 }
 
 func shareTypedRows(value string) []selector.Item {
@@ -299,6 +322,28 @@ func actionShare(command *cobra.Command) error {
 	}()
 	selected, loaded := "", false
 	for {
+		if data := state.get(); data.nothing() && !loaded { // links may exist without an app running here
+			if err := homeLoading(command, "Share a port", "Loading links", func(ctx context.Context) error {
+				err := data.loadLinks(ctx, command, false)
+				state.set(ctx, data)
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+		if state.get().nothing() { // a list with one row is no choice: ask at once
+			err := runShareSelection(command, state, selector.Result{Item: selector.Item{ID: shareOther}})
+			if errors.Is(err, selector.ErrInterrupted) || interactiveCanceled(err) {
+				return err
+			}
+			if err != nil {
+				if err := showHomeFailure(command, err); err != nil {
+					return err
+				}
+			}
+			loaded = true
+			continue
+		}
 		selection, err := homeDependenciesOf(command.Context()).menu(shareMenu(command, state, selected, !loaded))
 		if err != nil {
 			return err
@@ -317,14 +362,13 @@ func actionShare(command *cobra.Command) error {
 
 func shareMenu(command *cobra.Command, state *latest[shareData], selected string, now bool) selector.Options {
 	data := state.get()
-	subtitle := "Enter makes a link and copies it; Tab first asks who can open it. Any port, URL or socket path can be typed."
+	subtitle := "Enter makes a link and copies it; Tab first asks who can open it."
 	if len(data.filters) > 0 {
 		subtitle = "Links filtered by " + strings.ReplaceAll(data.filters.Encode(), "&", ", ") + ". Ctrl+L changes it."
 	}
 	return selector.Options{
 		Context: command.Context(), Stdin: os.Stdin, Output: command.ErrOrStderr(), Title: "Share a port", Subtitle: subtitle,
 		Items: data.items(), Selected: selected, Select: "share", Typed: shareTypedRows,
-		Empty: "No app is listening on this computer. Start one, or type its port.",
 		Refresh: func(ctx context.Context) ([]selector.Item, error) {
 			next := shareData{filters: data.filters, defaults: data.defaults}
 			next.loadServices(ctx)
@@ -346,6 +390,13 @@ func shareMenu(command *cobra.Command, state *latest[shareData], selected string
 
 func runShareSelection(command *cobra.Command, state *latest[shareData], selection selector.Result) error {
 	data := state.get()
+	if selection.Item.ID == shareOther && (selection.Action == "" || selection.Action == "options") {
+		item, err := askShareTarget(command)
+		if err != nil {
+			return err
+		}
+		selection.Item = item
+	}
 	kind, value, _ := strings.Cut(selection.Item.ID, ":")
 	reload := func(more bool) error {
 		return homeLoading(command, "Share a port", "Loading links", func(ctx context.Context) error {

@@ -497,6 +497,7 @@ authenticator
 authenticode
 authkit
 authoritative
+authorities
 authority
 authority_binding
 authority_conflict
@@ -831,6 +832,7 @@ bytes_sent
 bytes_up
 bytes_written
 ca
+ca-certificates
 ca_pem
 ca_pickup_done
 ca_revocation_pending
@@ -854,6 +856,7 @@ callback_origin
 called
 caller
 caller_canceled
+callers
 came
 can
 can't
@@ -915,6 +918,7 @@ carrier
 carrier-tunnel
 carrier_acquire
 carrier_activate
+carrier_attachment_loop
 carrier_authentication_failed
 carrier_canceled
 carrier_client
@@ -1496,6 +1500,7 @@ control_trust_failed
 control_tunnel_nodes
 control_unavailable
 control_url
+control_usage_counters
 control_usage_receipts
 control_usage_receipts_total
 controlbackoff
@@ -3809,6 +3814,7 @@ loss_pct
 loss_percent
 loss_timer
 lost
+low_ports_refused
 lower
 lower_latency
 lowercase
@@ -3835,6 +3841,8 @@ machine_approval_pending
 machine_attachments
 machine_capabilities
 machine_capability_unavailable
+machine_carrier_attachment_burst
+machine_carrier_attachment_per_minute
 machine_control
 machine_control_bootstrap_invalid
 machine_control_credential
@@ -4797,6 +4805,7 @@ output_key_lag
 output_stream_open_failed
 output_symlink
 outside
+outside_container
 outside_recipe_reach
 outside_token_scope
 outside_validity
@@ -5486,6 +5495,7 @@ preview_reconnecting
 preview_recovery
 preview_registration
 preview_resolve
+preview_routes
 preview_session_limit_reached
 preview_starting
 preview_state

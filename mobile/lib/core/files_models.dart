@@ -111,9 +111,15 @@ class ShareLink {
 /// The files of a request, as the machine that holds the key to their sealed list names them.
 typedef FileNames = List<({String name, int size})>;
 
-/// "photo.jpg", "photo.jpg and 2 more", or "3 files" without the names.
-String filesTitle(FileNames files, int count) {
-  if (files.isEmpty) return count == 1 ? '1 file' : '$count files';
+/// "photo.jpg", "photo.jpg and 2 more", or "3 files" without the names. A list that is not the [count] files of
+/// [total] bytes the sender declared says so.
+String filesTitle(FileNames files, int count, int total) {
+  final counted = count == 1 ? '1 file' : '$count files';
+  if (files.isEmpty) return counted;
+  final size = files.fold(0, (sum, f) => sum + f.size);
+  if (files.length != count || size != total) {
+    return '$counted declared, but the file list differs';
+  }
   final more = files.length - 1;
   return more > 0 ? '${files.first.name} and $more more' : files.first.name;
 }
@@ -163,7 +169,7 @@ class FileRequest {
   /// Sent back with the decision so a request that changed meanwhile is refused (`conflict`).
   final int generation;
 
-  String get title => filesTitle(files, fileCount);
+  String get title => filesTitle(files, fileCount, totalBytes);
 
   FileRequest withFiles(FileNames? files) => FileRequest(
     id: id,
@@ -223,7 +229,7 @@ class ServerTransfer {
   final String? pauseReason;
   final bool outgoing;
 
-  String get name => filesTitle(files, fileCount);
+  String get title => filesTitle(files, fileCount, totalBytes);
 
   ServerTransfer withFiles(FileNames? files) => ServerTransfer(
     id: id,
@@ -241,8 +247,6 @@ class ServerTransfer {
   double? get progress => totalBytes > 0
       ? (committedBytes / totalBytes).clamp(0.0, 1.0).toDouble()
       : null;
-
-  String get title => fileCount > 1 ? '$name and ${fileCount - 1} more' : name;
 }
 
 /// The account's file transfer mode (console: Settings, File transfers).

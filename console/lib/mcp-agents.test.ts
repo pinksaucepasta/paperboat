@@ -115,6 +115,9 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
     "Cursor used List machines (timed out, hosted)",
   )
+  expect(phrase("mcp.tool.called", { client_name: "ci-agent", tool: "machine_list", outcome: "ok", source: "hosted", api_token: "ci" })).toBe(
+    "ci-agent used List machines (succeeded, hosted, API token ci)",
+  )
   expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
@@ -132,6 +135,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
+  const token = all.find((setup) => setup.id === "other")!.steps.find((step) => step.copy?.label === "Header")!
+  expect(token.text).toContain("call the Paperboat API directly, where nothing asks you")
+  expect(token.text).toContain("only the machines and permissions the agent needs")
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,

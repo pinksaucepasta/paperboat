@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 func platformExecutable(_ string, info fs.FileInfo) bool {
@@ -23,6 +25,13 @@ func BaseEnvironment(shell string) ([]string, error) {
 	values := []string{"PATH=" + os.Getenv("PATH"), "SHELL=" + shell, "TERM=xterm-256color"}
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		values = append(values, "HOME="+home)
+	}
+	if usermode.Enabled() { // a container without root: https to machine names needs Paperboat's own list
+		for _, name := range usermode.CABundleVariables {
+			if value := os.Getenv(name); value != "" {
+				values = append(values, name+"="+value)
+			}
+		}
 	}
 	return values, nil
 }

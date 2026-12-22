@@ -60,6 +60,36 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 		}
 		return err
 	}
+	// What the terminals show, and the names of files sent to the machine, are held to the same reach.
+	exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_manifest,file_count,total_bytes,status,decision_kind,policy_generation,expires_at,sealed_keys,writer_public)
+ VALUES($1,$1,$4,$5,$2,$6,$3,$1,repeat('0',64),decode(repeat('01',61),'hex'),1,1,'pending','manual',1,now()+interval '1 hour',jsonb_build_object($3::text,'AQ=='),decode(repeat('02',32),'hex'))`, "tc_files_"+f.suffix, f.account, f.machine, f.teamOne, mate, source)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_inbox_requests WHERE request_id=$1`, "tc_files_"+f.suffix)
+	})
+	details := func(id string) (grants, access int) {
+		t.Helper()
+		pinned := auth.WithRecipe(workspace.WithPin(f.ctx, workspace.Scope{ID: f.teamOne, TeamID: f.teamOne}), recipe, "")
+		out, err := f.service.TerminalDetailGrants(pinned, TerminalViewer{AccountID: f.account, CLIClientSessionID: session, SourceMachineID: source}, []string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE cli_client_session_id=$1 AND terminal_session_id=$2`, session, id).Scan(&access); err != nil {
+			t.Fatal(err)
+		}
+		return len(out), access
+	}
+	files := func() int {
+		t.Helper()
+		out, err := f.service.FileListGrants(auth.WithRecipe(f.ctx, recipe, ""), f.account, []string{"tc_files_" + f.suffix})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out)
+	}
+	if grants, access := details(shared); grants != 1 || access != 1 || files() != 1 {
+		t.Fatalf("within the reach: %d terminal grants, %d access sessions, %d file grants", grants, access, files())
+	}
+	exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE terminal_session_id=$1`, shared)
 	team := workspace.Scope{ID: f.teamOne, TeamID: f.teamOne}
 	if err := open(team); err != nil {
 		t.Fatalf("a recipe that reaches the machine's terminals: %v", err)
@@ -70,5 +100,10 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	exec(`DELETE FROM paperboat.recipe_reach_rules WHERE recipe_id=$1 AND action='terminal'`, recipe)
 	if err := open(team); !errors.Is(err, auth.ErrOutsideReach) {
 		t.Fatalf("a recipe without terminals in its reach opened a shared one: %v", err)
+	}
+	exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE terminal_session_id=$1`, shared)
+	exec(`DELETE FROM paperboat.recipe_reach_rules WHERE recipe_id=$1 AND action='files'`, recipe)
+	if grants, access := details(shared); grants != 0 || access != 0 || files() != 0 {
+		t.Fatalf("outside the reach: %d terminal grants, %d access sessions, %d file grants", grants, access, files())
 	}
 }

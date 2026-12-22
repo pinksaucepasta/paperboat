@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -119,6 +120,9 @@ func TestCovDaemonCmdProductionRecipeEnrollStepsIdentityReadsTheRegistration(t *
 	key := store.Current()
 	publicKey := base64.RawURLEncoding.EncodeToString(key.Public())
 	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "mach_cov", EnvironmentID: "env_cov", PublicKeyID: key.ID, PublicIdentityKey: publicKey, InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, enrollment.RuntimeIdentityFile), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if machineID, gotPublicKey, err := steps.identity(); err != nil || machineID != "mach_cov" || gotPublicKey != publicKey {

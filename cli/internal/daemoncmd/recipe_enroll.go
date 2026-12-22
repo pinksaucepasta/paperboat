@@ -237,11 +237,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 			return err
 		},
 		identity: func() (string, string, error) {
-			store, err := runtimeIdentityStore()
-			if err != nil {
-				return "", "", err
-			}
-			registration, err := store.Registration()
+			registration, err := enrolledRegistration()
 			if err != nil {
 				return "", "", err
 			}

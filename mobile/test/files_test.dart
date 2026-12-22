@@ -447,6 +447,8 @@ void main() {
         destinationId: 'm1',
         destinationName: 'nas',
         files: [(name: 'invoice.pdf', size: 10)],
+        fileCount: 1,
+        totalBytes: 10,
       ),
     ];
     core.emit(const DataChangedEvent({'files'}));

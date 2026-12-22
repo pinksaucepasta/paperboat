@@ -268,22 +268,20 @@ class FilesModel extends ChangeNotifier {
   final _names = <String, FileNames>{};
 
   Future<void> _nameFiles(int epoch) async {
-    final counts = {
+    final unnamed = {
       for (final r in requests)
-        if (r.files.isEmpty && !r.stored) r.id: r.fileCount,
+        if (r.files.isEmpty && !r.stored) r.id,
       for (final t in serverTransfers)
-        if (t.files.isEmpty) t.id: t.fileCount,
+        if (t.files.isEmpty) t.id,
     };
-    if (counts.isEmpty) return;
+    if (unnamed.isEmpty) return;
     final Map<String, FileNames> named;
     try {
-      named = await _core.teamFiles(counts.keys.take(200).toList());
+      named = await _core.teamFiles(unnamed.take(200).toList());
     } catch (_) {
       return; // the rows keep their number of files; the next refresh asks again
     }
     if (epoch != _epoch || named.isEmpty) return;
-    // A list that is not the one the server was told of names nothing.
-    named.removeWhere((id, files) => files.length != counts[id]);
     _names.addAll(named);
     requests = [for (final r in requests) r.withFiles(_names[r.id])];
     serverTransfers = [

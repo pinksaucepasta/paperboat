@@ -131,7 +131,7 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 		if err = validateStored(r.FileCount, r.TotalBytes, in, recipients); err != nil {
 			return err
 		}
-		if err := sourceWriterTx(ctx, tx, r.SourceMachineID, in.WriterPublic); err != nil {
+		if err := sourceWriterTx(ctx, tx, r.SourceMachineID, sender, in.WriterPublic); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(in)

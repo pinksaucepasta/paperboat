@@ -58,7 +58,10 @@ func (r *SQLRepository) GetResourceRoute(ctx context.Context, accountID, tunnelI
 	if err != nil {
 		return dbsqlc.TunnelRoute{}, translate(err)
 	}
-	return row, openRules(r.db, &row)
+	if err := openRules(r.db, &row); err != nil {
+		return dbsqlc.TunnelRoute{}, err
+	}
+	return row, nil
 }
 
 func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteRecord) (ResourceMutationRecord, error) {

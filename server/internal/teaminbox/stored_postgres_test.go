@@ -255,6 +255,34 @@ func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	}
 }
 
+// Once its machine is removed, a send takes no signing key; the sender's own signed-in phone brings its own.
+func TestPostgresStoredRemovedMachineVouchesForNoKey(t *testing.T) {
+	f := newStoredFixture(t)
+	removed, err := f.create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := f.metadata()
+	foreign.WriterPublic = bytes.Repeat([]byte{9}, 32)
+	f.exec(`UPDATE paperboat.user_machines SET revoked_at=now() WHERE id=$1`, f.source)
+	for what, m := range map[string]wire.Metadata{"another key": foreign, "the machine's key": f.metadata()} {
+		if err := f.s.PutStored(f.ctx, f.sender, removed.RequestID, m); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("%s for a removed machine: %v, want ErrForbidden", what, err)
+		}
+	}
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','Phone','app','android','{machines:connect}','active',now(),now())`, "app_"+f.sender, f.sender)
+	f.exec(`INSERT INTO paperboat.phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$3,'Phone','android',now())`, "machine_app_"+f.sender, f.sender, "app_"+f.sender)
+	fromPhone := f.input()
+	fromPhone.SourceMachineID = "machine_app_" + f.sender
+	phone, err := f.s.Create(f.ctx, fromPhone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PutStored(f.ctx, f.sender, phone.RequestID, foreign); err != nil {
+		t.Fatalf("a phone's own key: %v", err)
+	}
+}
+
 func TestPostgresStoredApprovalClaimsOneMachineAndDeletesOnReceipt(t *testing.T) {
 	f := newStoredFixture(t)
 	r := f.uploaded()

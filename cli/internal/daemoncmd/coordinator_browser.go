@@ -156,7 +156,7 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 func (c *Coordinator) acquireBrowserHTTPLocked(ctx context.Context, client guardedNameClient, ip netip.Addr) (net.Listener, error) {
 	listener, err := client.Acquire(ctx, splitdns.BrowserGatewayHostname, ip, 80)
 	if errors.Is(err, machineguard.ErrPortInUse) || errors.Is(err, machineguard.ErrListenerRefused) {
-		c.browserHTTPBusy, c.browserGatewayOwner = true, browserGatewayPortOwner()
+		c.browserHTTPBusy, c.browserGatewayOwner = true, gatewayRefusedBy(err)
 		return nil, nil
 	}
 	if err != nil {
@@ -443,4 +443,12 @@ var browserGatewayPortOwner = func() string {
 		return fmt.Sprintf("%s, PID %d", name, pid)
 	}
 	return ""
+}
+
+// gatewayRefusedBy names what keeps a gateway port from Paperboat: the kernel's rule, or the program that owns it.
+func gatewayRefusedBy(err error) string {
+	if machineguard.IsLowPortsRefused(err) {
+		return machineguard.LowPortsRefused
+	}
+	return browserGatewayPortOwner()
 }

@@ -7860,6 +7860,7 @@
                 "machine_services",
                 "machine_access",
                 "previews",
+                "preview_routes",
                 "private_routes",
                 "tunnels",
                 "stored_files",
@@ -7889,6 +7890,7 @@
                 "machine_services",
                 "machine_access",
                 "previews",
+                "preview_routes",
                 "private_routes",
                 "tunnels",
                 "stored_files",
@@ -24294,6 +24296,16 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 86400000
+                  },
+                  "machine_id": {
+                    "type": "string",
+                    "description": "The machine of the terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
+                  },
+                  "terminal_session_id": {
+                    "type": "string",
+                    "description": "The terminal the call read or typed into.",
+                    "pattern": "^[A-Za-z0-9_-]{0,128}$"
                   }
                 }
               }
