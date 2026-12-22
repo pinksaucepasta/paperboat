@@ -28092,7 +28092,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "post_v1_tunnels_tunnel_id_pause"
+        "operationId": "post_v1_previews_preview_id_make_permanent"
       }
     },
     "/v1/previews/{preview_id}/lease/renew": {

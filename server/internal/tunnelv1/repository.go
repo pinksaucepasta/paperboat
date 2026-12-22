@@ -339,6 +339,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		return MutationRecord{}, err
 	}
 	var result MutationRecord
+	if input.Preview != nil { // the preview may be shared with other teams, and the tunnel counts against each
+		ctx = context.WithValue(ctx, everyTeamKey{}, true)
+	}
 	err := r.inMachineTx(ctx, input.HostID, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -1061,6 +1064,9 @@ func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
 	}
 }
 
+// everyTeamKey makes inMachineTx lock every team's writers, not only the workspace's.
+type everyTeamKey struct{}
+
 // inMachineTx orders tunnel writes against attaches and checks authority after taking the
 // team and machine fences. READ COMMITTED then lets assignment writes wait for an edge
 // observation without replaying the whole tunnel mutation.
@@ -1078,6 +1084,9 @@ func (r *SQLRepository) inMachineTx(ctx context.Context, machine string, fn func
 				return err
 			}
 		} else if scope, selected := workspace.FromContext(ctx); selected {
+			if ctx.Value(everyTeamKey{}) != nil {
+				scope.TeamID = ""
+			}
 			if err := teams.LockFor(ctx, tx, scope.TeamID); err != nil {
 				return err
 			}

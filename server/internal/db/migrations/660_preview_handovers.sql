@@ -10,13 +10,14 @@ CREATE TABLE paperboat.preview_handovers (
     tunnel_id text NOT NULL UNIQUE REFERENCES paperboat.tunnels(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     policy_generation bigint NOT NULL CHECK (policy_generation > 0),
     tunnel_policy_generation bigint NOT NULL DEFAULT 1 CHECK (tunnel_policy_generation > 0),
+    created_xid bigint NOT NULL DEFAULT pg_current_xact_id()::text::bigint,
     created_at timestamptz NOT NULL DEFAULT now(),
     ends_at timestamptz
 );
 
 -- The preview keeps the access it had when it was made permanent, so any later change to the tunnel's access, routes or
 -- domains ends it at once: nobody may still get in by the old rules. Rows the handover's own transaction writes do not
--- (created_at is that transaction's now()).
+-- (created_xid is that transaction).
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.stop_permanent_preview(wanted text) RETURNS void LANGUAGE sql SET search_path TO paperboat, pg_catalog AS $$
  UPDATE preview_leases SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now()
@@ -32,7 +33,7 @@ BEGIN
   RETURN NULL;
  END IF;
  PERFORM stop_permanent_preview(h.preview_id) FROM preview_handovers h JOIN preview_leases p ON p.id = h.preview_id
- WHERE h.tunnel_id = coalesce(changed->>'tunnel_id', changed->>'resource_id', changed->>'id') AND h.created_at < now()
+ WHERE h.tunnel_id = coalesce(changed->>'tunnel_id', changed->>'resource_id', changed->>'id') AND h.created_xid <> pg_current_xact_id()::text::bigint
   AND p.terminal_state = 'active';
  RETURN NULL;
 END $$;

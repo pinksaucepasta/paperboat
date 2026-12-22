@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -66,7 +65,7 @@ func TestMakePreviewPermanentPostgres(t *testing.T) {
 	domain, name := "domain_"+f.suffix, "app-"+f.suffix+".example.test"
 	f.exec(`UPDATE paperboat.preview_leases SET user_deadline=now()+interval '30 minutes',host_header='app.test' WHERE id=$1`, id)
 	f.exec(`UPDATE paperboat.runtime_carrier_attachments SET agent_capabilities=ARRAY['endpoints','tunnel_endpoints'] WHERE machine_id=$1`, f.machine)
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET tunnel_endpoints_epoch=process_epoch,roles=ARRAY['edge'] WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE route_id=$1)`, id)
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET tunnel_endpoints_epoch=process_epoch,region='test',failure_domain='test',roles=ARRAY['edge'],transports=ARRAY['http3','http2'],capacity_observed_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE route_id=$1)`, id)
 	f.exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,updated_by) VALUES('preview',$1,ARRAY['192.0.2.0/24'],$2)`, id, f.owner)
 	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+f.suffix, f.owner, name)
 	f.exec(`INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,certificate_reference,certificate_expires_at,caa_state,conflict_state,workspace_domain_id)
@@ -94,7 +93,13 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	if _, err := f.makePermanent(f.owner, id, "", "limit"); !errors.Is(err, planlimits.ErrLimitReached) {
 		t.Fatalf("over the plan limit: %v", err)
 	}
-	limits.Publications = config.PlanLimit{Free: 2, Pro: 2, TeamCeiling: 2} // full: the preview's own place passes on
+	team := "team_perm_" + f.suffix
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.owner)
+	f.t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'preview',$2,$4,true,1),($1,'tunnel',$3,$4,true,1)`, team, id, taken, f.owner)
+	limits.Publications = config.PlanLimit{Free: 2, Pro: 2, TeamCeiling: 2} // full, the team too: the preview's own place passes on
 	planlimits.Configure(limits, "")
 	if _, err := f.makePermanent(f.owner, id, taken, "name"); !errors.Is(err, tunnelv1.ErrNameConflict) {
 		t.Fatalf("a name in use: %v", err)
@@ -119,6 +124,7 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	f.want("tunnel", label+" https://"+host+" private active <nil>", `SELECT name||' '||stable_endpoint||' '||access_mode||' '||desired_state||' '||coalesce(expires_at::text,'<nil>') FROM paperboat.tunnels WHERE id=$1`, tunnel)
 	f.want("route", "http 127.0.0.1:3000 false app.test", `SELECT origin_scheme||' '||origin_address||' '||preserve_host||' '||host_override FROM paperboat.tunnel_routes WHERE id=$1`, route)
 	f.want("address owner", "tunnel "+tunnel, `SELECT resource_kind||' '||resource_id FROM paperboat.managed_hostnames WHERE hostname=$1`, host)
+	f.want("team share", team, `SELECT team_id FROM paperboat.team_resource_bindings WHERE resource_kind='tunnel' AND resource_id=$1 AND active`, tunnel)
 	f.want("people", "specific_emails {guest@partner.test}", `SELECT audience||' '||allowed_emails::text FROM paperboat.browser_viewer_policies WHERE resource_kind='tunnel' AND resource_id=$1 AND route_id=$2`, tunnel, route)
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
 	f.want("domain", domain+" ready", `SELECT id||' '||certificate_state FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND hostname=$2 AND deleted_at IS NULL`, tunnel, name)
@@ -202,7 +208,6 @@ func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 		route := f.text(`SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
 		f.exec(`UPDATE paperboat.tunnels SET name=name||'-renamed',generation=generation+1 WHERE id=$1`, tunnel)
 		f.want(name+": preview after a rename", "active", `SELECT terminal_state FROM paperboat.preview_leases WHERE id=$1`, id)
-		time.Sleep(time.Millisecond) // the change is a later transaction
 		change(tunnel, route)
 		f.want(name+": preview after the change", "stopped", `SELECT terminal_state FROM paperboat.preview_leases WHERE id=$1`, id)
 		if name == "people" || name == "access" {
@@ -210,6 +215,34 @@ func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 				t.Errorf("%s: the earlier sign-in still opens the tunnel", name)
 			}
 		}
+	}
+}
+
+// The tunnel's first own list of people starts at the generation an unlisted preview's sign-ins carry, and still ends them.
+func TestFirstTunnelPolicyEndsThePreviewSignInsPostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	id, host := f.previewAt("first", "private", "", "foreground", "")
+	token, err := f.signIn(f.owner, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := f.makePermanent(f.owner, id, "", "first"+f.suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := f.text(`SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
+	open := func() error {
+		_, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route})
+		return err
+	}
+	if err := open(); err != nil {
+		t.Fatalf("the owner's sign-in on the tunnel: %v", err)
+	}
+	if _, err := f.set("tunnel", tunnel, route, AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
+		t.Fatal(err)
+	}
+	if open() == nil {
+		t.Error("the sign-in from before the tunnel's new list still opens it")
 	}
 }
 

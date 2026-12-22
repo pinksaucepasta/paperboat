@@ -1723,6 +1723,9 @@ WHERE state IN ('staged','ready','active','failed')
     SELECT id
     FROM tunnel_certificate_records
     WHERE state IN ('superseded','revoked','failed')
+      -- A preview made permanent serves its certificate until its lease ends.
+      AND NOT (state = 'superseded' AND EXISTS (SELECT 1 FROM preview_handovers h JOIN preview_leases p ON p.id = h.preview_id
+        WHERE h.preview_id = tunnel_certificate_records.preview_id AND p.terminal_state = 'active'))
   )
 ORDER BY certificate_id
 LIMIT $1

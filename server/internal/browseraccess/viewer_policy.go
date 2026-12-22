@@ -95,6 +95,11 @@ func (s *Service) SetViewerPolicy(ctx context.Context, in SetViewerPolicyRequest
 	now := s.now()
 	var out ViewerPolicy
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if policy.Audience == AudienceTeam { // before the resource's row, in the order every other writer takes them
+			if err := teams.Lock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		target, err := loadPolicyTarget(ctx, tx, in.ResourceKind, in.ResourceID, in.RouteID, now)
 		if err != nil {
 			return err
@@ -141,7 +146,8 @@ ON CONFLICT(resource_kind,resource_id,route_id) DO UPDATE SET
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE resource_kind=$1 AND resource_id=$2 AND route_id=$3 AND revoked_at IS NULL`, in.ResourceKind, in.ResourceID, in.RouteID, now)
+		_, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$4 WHERE revoked_at IS NULL AND (resource_kind=$1 AND resource_id=$2 AND route_id=$3
+ OR $1='tunnel' AND resource_kind='preview' AND resource_id=(SELECT preview_id FROM preview_handovers WHERE tunnel_id=$2))`, in.ResourceKind, in.ResourceID, in.RouteID, now)
 		if err != nil {
 			return err
 		}
@@ -283,9 +289,6 @@ func requirePolicyManager(ctx context.Context, tx *db.Tx, actor, kind, id, owner
 }
 
 func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, owner, team string) error {
-	if err := teams.Lock(ctx, tx); err != nil {
-		return err
-	}
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(
  SELECT 1 FROM teams t JOIN users u ON u.id=$1 AND u.status='active'

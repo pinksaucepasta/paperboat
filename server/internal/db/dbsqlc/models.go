@@ -2417,6 +2417,7 @@ type PreviewHandover struct {
 	TunnelID               string
 	PolicyGeneration       int64
 	TunnelPolicyGeneration int64
+	CreatedXid             int64
 	CreatedAt              time.Time
 	EndsAt                 sql.NullTime
 }
