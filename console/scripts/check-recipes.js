@@ -62,7 +62,7 @@
   pass("the recipe opens with its file", /max_machines = 2/.test(document.querySelector("[data-recipe-file]")?.textContent ?? ""))
   pass("the server has it at revision 1", (await call(`${list}/${name}`)).data.recipe.revision === 1)
 
-  button(document.querySelector("main"), (t) => t === "Rotate token").click()
+  ;(await until(() => button(document, (t) => t === "Rotate token"))).click()
   const code = await until(() => dialog()?.querySelector("label span.font-mono")?.textContent)
   pass("rotating asks for the code", Boolean(code))
   type(dialog().querySelector("input"), code)
