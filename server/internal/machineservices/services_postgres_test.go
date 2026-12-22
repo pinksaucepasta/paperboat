@@ -715,7 +715,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
 	var moved, distinct int
 	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*),count(DISTINCT a) FROM (SELECT address AS a FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'
- UNION ALL SELECT address FROM paperboat.machine_subnet_hosts) x WHERE a>=inet '127.100.192.0'`, f.machine).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
+ UNION ALL SELECT address FROM paperboat.machine_subnet_hosts WHERE service_id=$2) x WHERE a>=inet '127.100.192.0'`, f.machine, lab.ID).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
 		t.Fatalf("after the move %d addresses, %d distinct: %v", moved, distinct, e)
 	}
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
