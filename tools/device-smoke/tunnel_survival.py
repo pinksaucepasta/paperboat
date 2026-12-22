@@ -126,7 +126,7 @@ def main():
         worker.start()
         try:
             port = stack.enter_context(exposed(server.server_port))  # Windows: the device's port that reaches this origin
-            created = run('tunnel', 'create', name, '--port', str(port), '--duration', '30m',
+            created = run('tunnel', 'create', name, '--port', str(port), '--ttl', '30m',
                           '--wait', '--timeout', '90s')
             identifier = created['tunnel']['id']
             endpoint = created['tunnel']['stable_endpoint']

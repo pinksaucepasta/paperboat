@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -132,37 +133,23 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 }
 
 // --host-header names the Host the origin receives: a bare host name (a pasted http(s):// URL gives its host).
-func TestPreviewHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
+func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 	for name, args := range map[string][]string{
 		"with a port": {"3000", "--host-header", "app.example.test:8080"},
 		"a URL path":  {"3000", "--host-header", "https://app.example.test/x"},
 		"white space": {"3000", "--host-header", "a b"},
+		"tcp target":  {"tcp://127.0.0.1:22", "--host-header", "app.example.test"},
 	} {
-		command := previewCobraCommandV1()
-		command.SetOut(io.Discard)
-		command.SetErr(io.Discard)
-		command.SetArgs(args)
-		err := command.Execute()
-		if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
-			t.Errorf("%s: err = %v, want ErrPreviewInvalidTarget naming --host-header", name, err)
+		for _, start := range [][]string{{"preview"}, {"tunnel", "create", "demo"}} {
+			command := newRootCommand()
+			command.SetOut(io.Discard)
+			command.SetErr(io.Discard)
+			command.SetArgs(append(slices.Clone(start), args...))
+			err := command.Execute()
+			if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
+				t.Errorf("%v, %s: err = %v, want ErrPreviewInvalidTarget naming --host-header", start, name, err)
+			}
 		}
-	}
-}
-
-func TestPreviewAndEphemeralTunnelUseEquivalentLaunchValidation(t *testing.T) {
-	previewCommand := previewCobraCommandV1()
-	previewCommand.SetOut(io.Discard)
-	previewCommand.SetErr(io.Discard)
-	previewCommand.SetArgs([]string{"3000", "--background", "--ttl", "24h1s"})
-	previewErr := previewCommand.Execute()
-
-	tunnelCommand := tunnelCobraCommandV1()
-	tunnelCommand.SetOut(io.Discard)
-	tunnelCommand.SetErr(io.Discard)
-	tunnelCommand.SetArgs([]string{"--ephemeral", "3000", "--background", "--ttl", "24h1s"})
-	tunnelErr := tunnelCommand.Execute()
-	if previewErr == nil || tunnelErr == nil || previewErr.Error() != tunnelErr.Error() {
-		t.Fatalf("preview error=%v, tunnel error=%v", previewErr, tunnelErr)
 	}
 }
 
@@ -868,7 +855,7 @@ func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address
 }
 
 func TestTeamAndPrivateAudienceFlagsAreMutuallyExclusive(t *testing.T) {
-	for _, args := range [][]string{{"preview", "3000", "--team", "--private"}, {"tunnel", "--ephemeral", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
+	for _, args := range [][]string{{"preview", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
 		command := newRootCommand()
 		command.SetArgs(args)
 		command.SetOut(io.Discard)

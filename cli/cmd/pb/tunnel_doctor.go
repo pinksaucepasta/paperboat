@@ -135,12 +135,7 @@ func privateReferenceAvailable(path string) bool {
 }
 
 func tunnelStatusCommand() *cobra.Command {
-	command := tunnelCommand("status <tunnel>", "Show tunnel health", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
-		if ephemeral, _ := command.Flags().GetBool("ephemeral"); ephemeral {
-			return runPreviewStatusCobra(command, args)
-		}
-		return runTunnelStatus(command, args)
-	})
+	command := tunnelCommand("status <tunnel>", "Show tunnel health", cobra.ExactArgs(1), runTunnelStatus)
 	command.Flags().Bool("watch", false, "watch for health changes")
 	command.Flags().Duration("interval", time.Second, "watch polling interval (250ms-1m)")
 	tunnelJSONFlag(command)

@@ -1,20 +1,19 @@
 # Previews And Tunnels
 
-Paperboat has one tunnel workflow with two lifecycle modes. An ephemeral tunnel
-(`pb preview` or `pb tunnel --ephemeral`) is temporary and normally owned by the
+Paperboat has one tunnel workflow with two lifecycle modes. A preview
+(`pb preview`) is temporary and normally owned by the
 foreground session that created it. A durable tunnel survives connector,
 network, service, and host restarts. Both keep one stable endpoint while their
 live connector or edge assignment changes.
 
 ## Start a preview
 
-Expose a local port, URL, or directory:
+Expose a local port, URL, or Unix socket:
 
 ```console
 pb preview 3000
 pb preview http://127.0.0.1:8080
-pb preview ./dist
-pb tunnel --ephemeral 3000
+pb preview unix:///tmp/app.sock
 ```
 
 Human output shows preparation immediately. The preview is published even when
@@ -43,8 +42,12 @@ Background mode transfers ownership to the running daemon before returning. It
 runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
 It keeps the same URL through a restart of the daemon or the host service (an update restarts
 it); after a reboot the preview is released. Use a tunnel (`pb tunnel create`) for something
-permanent.
-`--duration` remains a deprecated spelling of `--ttl`. `--domain` is repeatable.
+permanent, or `pb preview make-permanent <preview> [--name NAME]` to turn this preview into one: the
+address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
+`pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
+made permanent.
+`--public`, `--private`, `--team`, `--allow`, `--ttl`, `--domain` and `--host-header` mean the same for
+`pb preview` and `pb tunnel create`. `--domain` is repeatable.
 The managed Paperboat URL becomes usable as soon as
 the preview is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
 is ready once its certificate copy reaches the edges. Wildcards match one label only.
@@ -55,6 +58,7 @@ List or stop previews:
 pb preview list
 pb preview list --json
 pb preview status <preview>
+pb preview make-permanent <preview>
 pb preview stop <preview>
 pb preview delete <preview>
 ```

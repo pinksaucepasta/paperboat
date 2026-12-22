@@ -22,8 +22,8 @@ var (
 	viewerAllowSavePause  = 500 * time.Millisecond
 )
 
-func addViewerAllowFlag(command *cobra.Command, noun string) {
-	command.Flags().StringSlice(viewerAllowFlag, nil, "let these people open the private "+noun+" too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)")
+func addViewerAllowFlag(command *cobra.Command) {
+	command.Flags().StringSlice(viewerAllowFlag, nil, "let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)")
 }
 
 // viewerAllowList is the checked --allow list, or nil without the flag. It is checked before anything is created, by

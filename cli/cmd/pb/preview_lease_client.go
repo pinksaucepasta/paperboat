@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -23,6 +24,18 @@ import (
 type previewDomainLeaseClient struct {
 	client  *api.Client
 	domains []string
+
+	mu       sync.Mutex
+	tunnelID string // set once the preview was made permanent
+}
+
+// errPreviewMadePermanent ends the watch of a preview that became a tunnel; endPermanentPreview turns it into a clean end.
+var errPreviewMadePermanent = errors.New("the preview was made permanent")
+
+func (c *previewDomainLeaseClient) permanentTunnel() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.tunnelID
 }
 
 func (c *previewDomainLeaseClient) Create(ctx context.Context, request preview.LeaseRequest) (preview.Lease, error) {
@@ -69,6 +82,12 @@ func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (p
 	lease, err := c.client.GetPreviewLease(ctx, previewID)
 	if err != nil {
 		return preview.Lease{}, err
+	}
+	if lease.TunnelID != "" {
+		c.mu.Lock()
+		c.tunnelID = lease.TunnelID
+		c.mu.Unlock()
+		return preview.Lease{}, errPreviewMadePermanent
 	}
 	return previewLeaseFromAPI(lease), nil
 }

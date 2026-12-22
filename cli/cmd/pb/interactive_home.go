@@ -125,7 +125,7 @@ func interactiveStreaming(args []string) bool {
 		}
 	}
 	for _, arg := range args {
-		if arg == "--watch" || arg == "--follow" || arg == "--ephemeral" || arg == "attach" || arg == "login" {
+		if arg == "--watch" || arg == "--follow" || arg == "attach" || arg == "login" {
 			return true
 		}
 	}

@@ -174,6 +174,11 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 // earlier sign-in is not carried over.
 func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
+	team := "team_perm_" + f.suffix
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.owner)
+	f.t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
 	for name, change := range map[string]func(tunnel, route string){
 		"people": func(tunnel, route string) {
 			if _, err := f.set("tunnel", tunnel, route, AudienceSpecificEmails, 1, "someone-else@partner.test"); err != nil {
@@ -190,6 +195,12 @@ func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 		"route": func(_, route string) {
 			f.exec(`UPDATE paperboat.tunnel_routes SET generation=generation+1 WHERE id=$1`, route)
 		},
+		"team share": func(tunnel, _ string) {
+			f.exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
+		},
+		"team deleted": func(tunnel, _ string) {
+			f.exec(`DELETE FROM paperboat.team_resource_bindings WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
+		},
 	} {
 		slug := strings.ToLower(strings.ReplaceAll(name, " ", ""))
 		// One carrier per machine and edge: each case gets its own machine's fixture rows out of the way.
@@ -201,6 +212,7 @@ func TestTunnelChangeEndsThePreviewItCameFromPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'preview',$2,$3,true,1)`, team, id, f.owner)
 		tunnel, err := f.makePermanent(f.owner, id, "", slug+f.suffix)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

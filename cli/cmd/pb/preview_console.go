@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -135,6 +133,11 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pollError = previewConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
 		} else {
+			if v.lease.TunnelID != "" { // made permanent from somewhere else: this view has nothing left to hold open
+				m.stopped = true
+				m.outcome.err = errPreviewMadePermanent
+				return m, tea.Quit
+			}
 			m.polls++
 			m.lease.State = v.lease.State
 			m.pollError = ""
@@ -224,12 +227,8 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input.Focus()
 			return m, textinput.Blink
 		case key.Matches(v, tunnel):
-			if len(m.domains) > 0 {
-				m.status = "Custom domains cannot be moved automatically. Keep this preview, or create a tunnel with a different domain."
-				return m, nil
-			}
 			m.prompt = "tunnel"
-			m.input.SetValue("")
+			m.input.SetValue(permanentName(m.lease.Endpoint))
 			m.input.Focus()
 			return m, textinput.Blink
 		}
@@ -239,9 +238,9 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 func (m previewConsoleModel) panelsContent() string {
-	expiry := "until you stop it"
+	lifetime := lifetimeLabel(lifetimeStopped)
 	if m.lease.UserDeadline != nil && time.Until(*m.lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
-		expiry = m.lease.UserDeadline.Local().Format(time.RFC1123)
+		lifetime = "Until " + m.lease.UserDeadline.Local().Format(time.RFC1123)
 	}
 	ui := preferences.FromContext(m.ctx).TUI
 	panels := ui.PreviewPanels
@@ -252,17 +251,17 @@ func (m previewConsoleModel) panelsContent() string {
 	for _, panel := range panels {
 		switch panel {
 		case "target":
-			fmt.Fprintf(&b, "  Target      %s://%s\n", m.target.Scheme, m.target.Address)
+			fmt.Fprintf(&b, "  Target            %s://%s\n", m.target.Scheme, m.target.Address)
 		case "access":
-			fmt.Fprintf(&b, "  Open to     %s\n", accessLabel(m.visibility))
+			fmt.Fprintf(&b, "  Who can open it   %s\n", accessLabel(m.visibility))
 		case "expiry":
-			fmt.Fprintf(&b, "  Expires     %s\n", expiry)
+			fmt.Fprintf(&b, "  How long          %s\n", lifetime)
 		case "domains":
 			for _, domain := range m.domainStatus {
 				_ = writePreviewDomainStatus(&b, domain)
 			}
 			if len(m.domains) > 0 && len(m.domainStatus) == 0 {
-				fmt.Fprintf(&b, "  Domains     %s (checking…)\n", strings.Join(m.domains, ", "))
+				fmt.Fprintf(&b, "  Domains           %s (checking…)\n", strings.Join(m.domains, ", "))
 			}
 		}
 	}
@@ -272,7 +271,7 @@ func (m previewConsoleModel) panelsContent() string {
 func (m previewConsoleModel) content() string {
 	ui := preferences.FromContext(m.ctx).TUI
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n  PAPERBOAT PREVIEW\n\n  %s\n\n  Status      %s\n", m.lease.Endpoint, m.lease.State)
+	fmt.Fprintf(&b, "\n  PAPERBOAT PREVIEW\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.lease.State)
 	b.WriteString(m.panelsContent())
 	b.WriteByte('\n')
 	if m.browserGate != "" {
@@ -285,13 +284,13 @@ func (m previewConsoleModel) content() string {
 		fmt.Fprintf(&b, "  Keep running for (maximum 24h): %s\n  Stops when Paperboat stops on this machine; this is not a durable tunnel.\n", m.input.View())
 	}
 	if m.prompt == "tunnel" {
-		fmt.Fprintf(&b, "  Tunnel name: %s\n  Creates a durable tunnel with a new URL, then stops this preview.\n", m.input.View())
+		fmt.Fprintf(&b, "  Name: %s\n  Keeps this link without a time limit, also after a restart.\n", m.input.View())
 	}
 	if m.status != "" {
 		fmt.Fprintf(&b, "  %s\n\n", m.status)
 	}
 	keys := previewConsoleKeys(m.ctx)
-	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make tunnel   %s stop\n  Esc / Ctrl+C stops the preview.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
+	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Esc / Ctrl+C stops the preview.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
 	content := previewConsoleText(b.String())
 	if ui.Density == "compact" {
 		content = strings.TrimLeft(strings.ReplaceAll(content, "\n\n", "\n"), "\n")
@@ -333,7 +332,7 @@ func previewConsoleKeys(ctx context.Context) map[string]string {
 func (m previewConsoleModel) bindings() (open, background, tunnel, stop, leave key.Binding) {
 	keys := previewConsoleKeys(m.ctx)
 	bind := func(action, desc string) key.Binding { return selector.Hint(keys[action], desc, keys[action]) }
-	return bind("preview_open", "open"), bind("preview_background", "background"), bind("preview_tunnel", "tunnel"), bind("preview_stop", "stop"), selector.Leave(m.ctx, "stop")
+	return bind("preview_open", "open"), bind("preview_background", "background"), bind("preview_tunnel", "make permanent"), bind("preview_stop", "stop"), selector.Leave(m.ctx, "stop")
 }
 
 func (m previewConsoleModel) frame() ([]string, []string) {
@@ -352,7 +351,7 @@ func (m previewConsoleModel) frame() ([]string, []string) {
 		footer = append(footer, "Keep running for (max 24h): "+m.input.View(), "Kept by Paperboat until expiry; stops if Paperboat stops on this machine.")
 	}
 	if m.prompt == "tunnel" {
-		footer = append(footer, "Tunnel name: "+m.input.View(), "Creates a durable tunnel with a new URL.")
+		footer = append(footer, "Name: "+m.input.View(), "Keeps this link without a time limit, also after a restart.")
 	}
 	open, background, tunnel, stop, leave := m.bindings()
 	actions := selector.Footer(0, selector.Hint(previewConsoleCopy, "copy link", previewConsoleCopy), open, background, tunnel, stop)
@@ -460,7 +459,12 @@ func runPreviewConsole(command *cobra.Command, lease preview.Lease, target previ
 					result.output = fmt.Sprintf("Preview keeps running in Paperboat until %s: %s\nStop with: pb preview stop %s\n", deadline.Local().Format(time.RFC1123), lease.Endpoint, lease.ID)
 				}
 			case "tunnel":
-				result.output, result.err = createTunnelFromPreview(ctx, command, target, visibility, value)
+				var out api.TunnelMutation
+				if result.err = validateTunnelCreateName(value); result.err != nil {
+					result.err = localArgumentError(result.err.Error())
+				} else if out, result.err = makePreviewPermanent(ctx, command, lease.ID, value); result.err == nil {
+					result.output = permanentPreviewText(out.Tunnel) + "\n"
+				}
 			}
 			lastAction = result
 			resultCh <- result
@@ -498,28 +502,4 @@ func runPreviewConsole(command *cobra.Command, lease preview.Lease, target previ
 		return final.outcome, nil
 	}
 	return previewConsoleResult{}, err
-}
-
-func createTunnelFromPreview(ctx context.Context, parent *cobra.Command, target preview.LeaseTarget, visibility, name string) (string, error) {
-	command := tunnelCreateCommand()
-	command.SetContext(ctx)
-	command.SetIn(parent.InOrStdin())
-	command.SetErr(io.Discard)
-	var output bytes.Buffer
-	command.SetOut(&output)
-	command.Flags().AddFlagSet(parent.InheritedFlags())
-	if err := command.Flags().Set("from", target.Scheme+"://"+target.Address); err != nil {
-		return "", err
-	}
-	if err := command.Flags().Set(visibility, "true"); err != nil { // the tunnel opens to whom the preview does
-		return "", err
-	}
-	// The live preview remains available until the durable operation is ready.
-	if err := command.Flags().Set("wait", "true"); err != nil {
-		return "", err
-	}
-	if err := command.RunE(command, []string{name}); err != nil {
-		return "", err
-	}
-	return output.String(), nil
 }
