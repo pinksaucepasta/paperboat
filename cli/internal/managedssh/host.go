@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
+	"net/netip"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,6 +130,25 @@ func (h *Host) ReconcileSourceTarget(ctx context.Context, generation uint64, por
 	}
 	h.target = next
 	return next, nil
+}
+
+// BridgeOnly reports whether the bridge reaches sshd only from wire.LoopbackSources, so sshd can refuse managed
+// certificates from every other address. It does not where sshd answers only on ::1, or on a Mac without the machine
+// guard's aliases (dialSSHD then connects from 127.0.0.1).
+func (h *Host) BridgeOnly() bool {
+	target, ok := h.Target()
+	return ok && target.Readiness.Target.Host == "127.0.0.1" &&
+		(runtime.GOOS != "darwin" || !slices.ContainsFunc(wire.LoopbackSources(), func(source netip.Addr) bool { return !SourceBindable(source) }))
+}
+
+// SourceBindable reports whether this computer can connect from the loopback address.
+func SourceBindable(source netip.Addr) bool {
+	listener, err := net.Listen("tcp", net.JoinHostPort(source.String(), "0"))
+	if err != nil {
+		return false
+	}
+	_ = listener.Close()
+	return true
 }
 
 func validSourceSHA256(value string) bool {
@@ -353,9 +376,7 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 		return BridgeResult{}, err
 	}
 	loopback := target.Readiness.Target
-	if peer.AccountID != "" {
-		loopback.Source = wire.LoopbackSource(peer.AccountID)
-	}
+	loopback.Source = wire.LoopbackSource(peer.AccountID)
 	result, bridgeErr := BridgeSSH(bridgeCtx, answer, loopback, h.config.DialTimeout)
 	if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
 		answer.refuse(RefusedServerUnreachable)
