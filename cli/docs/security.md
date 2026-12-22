@@ -10,16 +10,30 @@ design, and [SECURITY.md](../../SECURITY.md) says how to report a vulnerability.
 |---|---|
 | Terminals, remote commands, SSH, file transfers, private previews | The two machines. The content is end-to-end encrypted between the `pb` endpoint that starts it and the machine it reaches. A relay, when one is used, forwards ciphertext only. |
 | Terminals in the web console | Your browser and the machine; the encryption runs in the browser. |
+| An Inbox file downloaded in the web console | Your browser, the machine, and the Paperboat edge and server, which pass it on and do not store it. This is **not** end-to-end; `pb send` is. |
 | ENV values | Your own devices and the machines you send them to. Values are encrypted on your device before upload. |
 | Public previews and tunnels | The visitor, the Paperboat edge and your machine. HTTPS ends at the edge, which reads each request to route it, then forwards it to your machine encrypted. This is **not** end-to-end. A `tls` route is the exception: the edge forwards the encrypted bytes without ending TLS. |
 | Config sync files | Whoever can read your Git repository. Paperboat adds no encryption there. |
 
 ## What the servers see
 
-To authorize, route and bill, the control plane and the edges handle metadata only: account, machine and
-endpoint identifiers, public keys and certificates, which carrier or relay region a connection used,
-timestamps, ciphertext sizes and counters, health states and failure codes. They are not given commands,
-file names or paths, terminal output, SSH traffic, preview bodies, ENV values, or any private key.
+To authorize, route, bill and show your machines, the control plane and the edges handle:
+
+- account, machine and endpoint identifiers, public keys and certificates, which carrier or relay region a
+  connection used, timestamps, ciphertext sizes and counters, health states and failure codes;
+- a terminal's name and starting folder; and, read from the machine when a list of terminals is opened and not
+  stored, its title, current folder, foreground program and who is attached;
+- names, sizes and hashes of files sent to an online machine (a stored send for an offline one shows only its
+  total size and file count), and an Inbox's file names, sizes and times while the console shows it;
+- the ports, hosts and subnets you publish, and what a LAN scan found: addresses, MAC addresses and names;
+- for config sync, the repository and the paths of skipped and conflicting files, never their contents.
+
+They are not given the commands of `pb exec` in readable form, terminal output, SSH traffic, ENV values, or your
+machines' private keys. The edges read public previews and tunnels, and an Inbox file passes through the edge and
+the server while the console downloads it.
+
+Your machines accept access that the control plane signs. Someone who controlled it could open a terminal as you
+and read what that terminal can read.
 
 A relay or a network observer can still see that two addresses are talking, when, and roughly how much.
 Encryption does not hide that.

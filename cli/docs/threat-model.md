@@ -18,7 +18,7 @@
   QUIC, WSS, relay HTTP/3, and relay HTTP/2 carry only authenticated ciphertext. WSS never
   carries file bytes. `paperboat-server` and `paperboat-edge` have no content-decryption
   key or support decryption path. Public-preview content is intentionally public and outside
-  this claim.
+  this claim, and so is an Inbox file downloaded in the web console, which both pass on in plaintext.
 - Endpoint certificates bind account, endpoint ID, role, generation, and QUIC key,
   serial, and expiry under an authenticated registered signing key. CLI enrollment registers
   an independent machine signing identity under its account session; it does not require an
@@ -67,8 +67,12 @@ abuse control, and accounting: account/environment/endpoint opaque identifiers, 
 intent identifiers, endpoint certificate public material and fingerprints, carrier and relay
 region, attempt/network/route generations, candidate addressing during authenticated signaling,
 timestamps and expiry, ciphertext lengths and counters, health states, and typed failure codes.
-They must not receive private-content plaintext, private keys, commands, paths, filenames,
-terminal output, preview bodies, SSH payloads, or file manifests/chunks in plaintext.
+They also receive, in plaintext: a terminal's name and launch folder; its title, current folder, foreground
+process and participants when a terminal list is read (live, not stored); the names, sizes and hashes of a live
+send; an Inbox listing, and the bytes of an Inbox file the console downloads (streamed, not stored); published
+ports, hosts, subnets and LAN scan results; and paths of skipped or conflicting config files.
+They must not receive private keys, `pb exec` commands in plaintext, terminal output, SSH payloads, or the file
+manifest and chunks of a stored send in plaintext.
 
 ## Threats and controls
 
@@ -77,7 +81,7 @@ terminal output, preview bodies, SSH payloads, or file manifests/chunks in plain
 | Machine-code phishing or brute force | Server-authoritative expiry/interval; user sees the complete URL and short code; no token in output | Server/dashboard rate limits and approval UX |
 | Token theft or refresh replay | OS credential store (owner-only files on macOS), issuer-namespaced profiles, refresh rotation, durable revoke queue | Server session-family revocation |
 | Malicious route or descriptor | Scheme, issuer, environment, endpoint, scope, generation, and expiry validation; no raw VM/public-TCP fallback | Server route authorization and `paperboat-edge` enforcement |
-| Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable |
+| Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable. A host accepts terminal and Inbox credentials the control plane signs, so a compromised control plane can open a session as the owner |
 | Carrier downgrade | Authentication, authorization, certificate, protocol, revocation, and generation failures are terminal; only availability failures may select the next equally encrypted carrier | A network observer can block preferred carriers and force an allowed encrypted fallback |
 | Terminal injection | Non-file bytes pass through unchanged; rewriting is limited to a bracketed paste frame | `pb` host-runtime terminal authorization |
 | Compression side channel or decompression exhaustion | Each output event is an independent Zstandard frame with no dictionary or cross-session state; declared decoded size, frame content size, decoder memory, and concurrent codecs are bounded before delivery or ACK | A user controlling and observing the same authenticated terminal can still correlate its own input and output sizes |

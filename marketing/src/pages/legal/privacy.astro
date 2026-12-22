@@ -22,8 +22,13 @@ const held = [
   ["Account", "Email, name, sign-in method, role", "Run your account and email you", "Contract"],
   ["Teams", "Members, roles, invitations, access rules", "Run the team", "Contract; owner's legitimate interest"],
   ["Machines", "Name, OS, version, public keys, certificates, online state", "Connect your machines", "Contract"],
-  ["Connections", "Which machine connected to which, when, how; network addresses", "Set up connections, stop abuse", "Contract; legitimate interest"],
-  ["Sessions", "Hashed tokens, device type and OS", "Keep you signed in", "Contract"],
+  ["Connections", "Which machine connected to which, when, how and for what; network addresses", "Set up connections, stop abuse", "Contract; legitimate interest"],
+  ["Terminals", "Name and starting folder; read live and not stored: title, current folder, foreground program, who is attached", "List your terminals", "Contract"],
+  ["Files", "Names, sizes and hashes of files sent to an online machine; read live and not stored: an Inbox's file names, sizes and times", "Ask the receiving side, show your Inbox", "Contract"],
+  ["Services", "Ports, hosts and subnets you publish; addresses, MAC addresses and names a LAN scan finds", "Show and reach them", "Contract"],
+  ["Config sync", "Repository, paths of skipped and conflicting files, your GitHub access, encrypted", "Sync your settings", "Contract"],
+  ["Recordings", "Who, which machine, when, size; the recording itself is not here", "List and play recordings", "Contract"],
+  ["Sign-ins", "Hashed tokens, device type and OS", "Keep you signed in", "Contract"],
   ["Audit events", "Who did what, to what, from where", "Show you and your team what happened", "Contract; legitimate interest"],
   ["ENV", "Variable names and recipients; values only as ciphertext", "Deliver values to your machines", "Contract"],
   ["Usage", "Bytes through our relays and edges", "Limits, fair use, billing", "Contract"],
@@ -35,7 +40,7 @@ const held = [
 ---
 
 <Legal slug="privacy" description="What personal data Paperboat holds, why, for how long, who processes it, and what encryption keeps from us." {sections}>
-  <p slot="intro">We hold as little as we can. We cannot read traffic between your machines.</p>
+  <p slot="intro">We hold what the service needs, and list it here. We cannot read traffic between your machines.</p>
 
   <section id="who">
     <h2>Who we are</h2>
@@ -52,12 +57,12 @@ const held = [
     <div class="prose">
       <p>
         Terminals, commands, SSH, file transfers, private ports and ENV values are end-to-end encrypted. Recordings stay on your machine or, for
-        teams, encrypted in the team's own bucket. We never receive their content, your master password or any private key. See
-        <a href="/security/">Security</a>.
+        teams, encrypted in the team's own bucket. We cannot read their content, your master password or your machines' private keys. We do
+        see names and details around them, listed below. See <a href="/security/">Security</a>.
       </p>
       <p>
-        Public previews and tunnels are the exception: HTTPS ends at our edge, which reads each request to route it. We do not store request or
-        response bodies.
+        There are two exceptions. Public previews and tunnels: HTTPS ends at our edge, which reads each request to route it. We do not store
+        request or response bodies. And an Inbox file you download in the web console passes through our servers to your browser. We do not store it.
       </p>
       <p>We do not sell personal data, show ads, or train AI on your data.</p>
     </div>
@@ -150,7 +155,7 @@ const held = [
         <li>Automatic error reports: up to 90 days, then deleted.</li>
       </ul>
       <p>
-        Other records, such as sessions, connection logs and abuse reports, are kept only as long as needed to run, secure and troubleshoot the
+        Other records, such as sign-ins, file requests, connection logs and abuse reports, are kept only as long as needed to run, secure and troubleshoot the
         service and prevent abuse, then deleted automatically. Billing and tax records are kept as the law requires.
       </p>
     </div>

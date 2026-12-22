@@ -27,7 +27,16 @@ const sections = [
 
 const readers = [
   ["Terminals, remote commands, SSH", "Yes", "The two machines. A relay, when used, forwards ciphertext."],
-  ["Files sent to an online machine", "Yes", "The two machines."],
+  [
+    "Files sent to an online machine",
+    "Yes",
+    "The two machines. Our server gets the file names, sizes and SHA-256 hashes, to ask the receiving side. It never gets the contents.",
+  ],
+  [
+    "An Inbox file you download in the web console",
+    "No",
+    "Your browser, the machine, and our edge and server, which pass the file on and do not store it. Sending it with pb send keeps it end to end.",
+  ],
   [
     "Files sent to an offline machine",
     "Yes",
@@ -59,12 +68,12 @@ const crypto = [
   [
     "Machine to machine network",
     "WireGuard (Tailscale-derived data plane). NAT traversal with STUN and disco. Direct peer to peer when possible, through a relay when not. Relays use QUIC with TLS 1.3, with WSS as a fallback, and forward WireGuard ciphertext only.",
-    "The WireGuard node private key is generated on the machine and stays in its OS credential store.",
+    "The WireGuard node private key is generated on the machine and stays there, in an owner-only file.",
   ],
   [
     "Terminal, exec, SSH and files between machines",
     "QUIC with TLS 1.3 only. Both sides verify each other's endpoint certificate. Leaf certificates last about 24 hours and are signed with Ed25519.",
-    "The account-root Ed25519 key is generated on your device and kept in its OS credential store. Our server has the public key only.",
+    "The account-root Ed25519 key is generated on your device and kept there: in the OS credential store, or in owner-only files on macOS and on Linux without one. Our server has the public key only.",
   ],
   [
     "Web console terminal",
@@ -91,18 +100,26 @@ const crypto = [
 const seen = [
   "Your email and how you signed in",
   "Machine names, operating system, version and online state",
+  "Each terminal's name and the folder it started in",
+  "When a list of terminals is opened, in the console or with pb: each one's title, current folder, foreground program, size, and who is attached. We read these from the machine at that moment and do not store them. A title is whatever the program in the terminal sets",
   "Public keys and certificates of your machines",
   "Network addresses",
-  "Which machine connected to which, when, and by which path",
+  "Which machine connected to which, when, by which path, and for what: a terminal, a command, SSH and its login name, files, or a port and its number",
   "Byte counts",
-  "Audit events: who did what, when, from which IP, with what result",
+  "Audit events: who did what, when, from which IP and program, with what result",
   "Names of ENV variables, and who may receive them",
-  "For stored file transfers: the exact total size and file count, and delivery state",
+  "Files sent to an online machine: their names, sizes and hashes. For a teammate's machine we keep them until 30 days after the request ends",
+  "Files waiting for an offline machine: the exact total size and file count, and delivery state",
+  "A machine's Inbox, when the console opens it: file names, sizes and times. When you download a file there, the file itself passes through our servers. We store neither",
+  "Ports, hosts and subnets you publish, and their names. After a LAN scan: the addresses, MAC addresses, names and service types it found",
+  "Config sync: which repository, and the paths of files that were skipped or are in conflict. Never their contents",
+  "Recordings: who, which machine, when and how large. The command line of a recorded pb exec only in a form we cannot open",
+  "Access you give us to GitHub or to your team's storage bucket, encrypted with a key we hold",
 ]
 
 const unseen = [
   "Terminal input and output",
-  "Commands and arguments run over exec",
+  "The commands and arguments you run with pb exec, in a form we can read",
   "SSH traffic",
   "Traffic to private ports between your devices",
   "ENV values, your vault password and your recovery code",
@@ -115,9 +132,9 @@ const unseen = [
 const threats = [
   {
     who: "Our control plane is compromised",
-    can: "Read the metadata listed above. Sign network configuration, so it could add a WireGuard peer to your network, change access rules, revoke machines or steer traffic to a relay it controls.",
+    can: "Read everything in the list above. Sign access, which your machines accept: that is how the web console works. So it could open a terminal on a machine as you, read what that terminal can read, and fetch files from its Inbox. Sign network configuration, so it could add a WireGuard peer to your network, change access rules, revoke machines or steer traffic to a relay it controls.",
     cannot:
-      "Read ENV values or recordings. Read app streams (terminal, exec, SSH, files). Impersonate one of your machines in an app stream, because endpoint certificates are signed by an account-root key held on your device.",
+      "Decrypt the ENV values it stores, or your recordings. Decrypt a connection between two of your machines, or impersonate one of them there, because endpoint certificates are signed by an account-root key held on your device.",
     reduce:
       "Network configuration is signed with EdDSA and the keys rotate through a published JWKS. There is no owner-signed lock for the WireGuard layer yet, like Tailscale's Tailnet Lock. Until there is, review your machine list and audit events.",
   },
@@ -129,8 +146,8 @@ const threats = [
   },
   {
     who: "An edge operator (us, or you if you self-host)",
-    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode.",
-    cannot: "Read terminals, files, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
+    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
+    cannot: "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
     reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own edge with pbh.",
   },
   {
@@ -168,7 +185,7 @@ const threats = [
 const faq = [
   {
     q: "Can Paperboat read my terminal?",
-    a: "No. Terminal sessions between your machines are QUIC with TLS 1.3, verified with certificates signed by a key held on your device. In the web console the encryption runs in your browser. Our servers carry ciphertext. We do see which machines connected, when, and how many bytes.",
+    a: "No. Terminal sessions between your machines are QUIC with TLS 1.3, verified with certificates signed by a key held on your device. In the web console the encryption runs in your browser. Our servers carry ciphertext. We do see which machines connected, when, and how many bytes. When a list of terminals is opened, we also see each one's name, title, folder and foreground program.",
   },
   {
     q: "Can Paperboat read my ENV values?",
@@ -180,7 +197,7 @@ const faq = [
   },
   {
     q: "What if your servers are hacked?",
-    a: "An attacker would get metadata, and the power to sign network configuration: add a WireGuard peer, change access rules, revoke machines or steer traffic to a relay they control. They would not get ENV values, recordings or terminal content, and they could not impersonate your machines in an app stream. There is no owner-signed lock for the WireGuard layer yet.",
+    a: "An attacker would get the information listed under What our servers see. They could also sign access that your machines accept: open a terminal as you and read what it can read, fetch Inbox files, add a WireGuard peer, change access rules, revoke machines or steer traffic to a relay they control. They could not decrypt stored ENV values or recordings, or a connection between two of your machines. There is no owner-signed lock yet.",
   },
   {
     q: "What if your servers are down?",
@@ -204,12 +221,12 @@ const faq = [
 >
   <Head title="Your work stays yours" eyebrow="Security">
     <p>
-      Terminals between your machines, the terminal in the web console, ENV values and file contents are end-to-end encrypted. Paperboat's
-      servers cannot read them.
+      Terminals between your machines, the terminal in the web console, ENV values and files sent between machines are end-to-end encrypted.
+      Paperboat's servers cannot read their contents.
     </p>
     <p>
-      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. We say so below, and you can run the edge
-      yourself.
+      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself. Neither is an
+      Inbox file you download in the web console. Below is what our servers can see.
     </p>
   </Head>
 
@@ -276,11 +293,14 @@ const faq = [
       <section id="servers" aria-labelledby="servers-title">
         <h2 class="h2" id="servers-title">What our servers see</h2>
         <div class="prose">
-          <p>To authorize, route and bill, the control plane needs metadata. It does not need content, and it is not sent any.</p>
+          <p>
+            To authorize, route, bill and show your machines in the console, our servers handle information about your work. Some of it says a
+            lot, such as the folder a terminal is in. The one kind of file content that reaches them is an Inbox file you download in the console.
+          </p>
         </div>
         <div class="two">
           <div>
-            <h3 class="h3">They hold</h3>
+            <h3 class="h3">They receive</h3>
             <ul class="list">{seen.map((item) => <li>{item}</li>)}</ul>
           </div>
           <div>
