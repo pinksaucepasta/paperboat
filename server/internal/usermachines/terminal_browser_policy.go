@@ -286,6 +286,64 @@ func (s *Service) completeTerminalBrowserRoute(ctx context.Context, decision Ter
 	return decision, nil
 }
 
+// terminalStartFresh is how long after a start the generation it returned stands in for a snapshot, and
+// terminalStartPoll how often an admission looks whether the start it waits for is done.
+const (
+	terminalStartFresh = 10 * time.Second
+	terminalStartPoll  = 100 * time.Millisecond
+)
+
+// TerminalGenerationForBrowser is the process generation a browser is admitted to. A terminal that is just being
+// started is waited for (within the caller's deadline), and the generation the host answered its start with is used
+// instead of asking the host again; the host enforces it at attach, so one that restarted meanwhile refuses it. Every
+// other terminal is asked for live. The account policy is rechecked after either.
+func (s *Service) TerminalGenerationForBrowser(ctx context.Context, want TerminalBrowserDecision) (uint64, error) {
+	generation, err := s.startedTerminalGeneration(ctx, want.SessionID)
+	if err != nil {
+		return 0, err
+	}
+	if generation == 0 {
+		snapshot, err := s.SnapshotTerminalForBrowser(ctx, want)
+		return snapshot.Generation, err
+	}
+	latest, err := s.resolveTerminalBrowserDecision(ctx, want)
+	if err != nil {
+		return 0, err
+	}
+	if !sameTerminalBrowserDecision(want, latest) {
+		return 0, ErrTerminalSessionNotFound
+	}
+	return generation, nil
+}
+
+// startedTerminalGeneration waits while the first attempt to start a terminal runs and returns the generation the host
+// answered it with; 0 when the terminal was not started just now, or its start did not succeed at once.
+func (s *Service) startedTerminalGeneration(ctx context.Context, sessionID string) (uint64, error) {
+	for {
+		var starting bool
+		var generation int64
+		err := s.db.Pool().QueryRow(ctx, `SELECT o.state='pending' AND o.last_error IS NULL AND o.created_at > now()-make_interval(secs=>$2),
+ CASE WHEN o.state='applied' AND o.completed_at > now()-make_interval(secs=>$3) AND s.runtime_state NOT IN ('closed','exited','deleted','failed') THEN coalesce(s.runtime_generation,0) ELSE 0 END
+ FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id
+ WHERE o.terminal_session_id=$1 AND o.operation='create' ORDER BY o.created_at DESC LIMIT 1`,
+			sessionID, terminalStartTimeout.Seconds(), terminalStartFresh.Seconds()).Scan(&starting, &generation)
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if !starting {
+			return uint64(generation), nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(terminalStartPoll):
+		}
+	}
+}
+
 // SnapshotTerminalForBrowser rechecks the account policy before and after the
 // host request, then returns the host's current process generation. The token
 // used for this internal read is the control plane's owner-scoped snapshot

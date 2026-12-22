@@ -19,7 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -523,13 +525,23 @@ func userMachineTerminalSessionUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+// terminalStartTimeout bounds the start CreateConfiguredTerminalSession leaves running behind its answer.
+const terminalStartTimeout = 30 * time.Second
+
 // CreateConfiguredTerminalSession is the console's create: it starts the shell on the host now through the edge, so a
-// browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). A host that does not
-// answer leaves the operation pending for the worker, or for a native client's attach (ConnectTerminalSession).
+// browser attach never waits behind the worker's queue (an 80-create burst held one 110 s). The answer does not wait
+// for the host: the browser connects meanwhile, and its admission waits for the start (TerminalGenerationForBrowser).
+// A host that does not answer leaves the operation pending for the worker, or for a native client's attach
+// (ConnectTerminalSession).
 func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, userMachineID, name, idempotencyKey string) (TerminalSession, error) {
 	created, err := s.CreateTerminalSession(ctx, userID, userMachineID, name, idempotencyKey)
 	if err == nil {
-		_ = s.applyTerminalSessionOperationsForSession(ctx, userMachineID, created.ID)
+		go func() {
+			defer safego.Report()
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalStartTimeout)
+			defer cancel()
+			_ = s.applyTerminalSessionOperationsForSession(ctx, userMachineID, created.ID)
+		}()
 	}
 	return created, err
 }
@@ -825,7 +837,7 @@ func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID
 					err = errors.New("host did not start terminal process")
 				}
 				if err == nil {
-					_, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,last_runtime_sync_at=now(),last_runtime_sequence=$3,updated_at=now() WHERE id=$1`, terminalSessionID, observed.State, int64(observed.LatestSequence))
+					_, err = s.db.SQL().ExecContext(ctx, `UPDATE user_machine_terminal_sessions SET runtime_state=$2,runtime_generation=greatest(runtime_generation,$4::bigint),last_runtime_sync_at=now(),last_runtime_sequence=$3,updated_at=now() WHERE id=$1`, terminalSessionID, observed.State, int64(observed.LatestSequence), int64(min(observed.Generation, math.MaxInt64)))
 				}
 			}
 		} else {
