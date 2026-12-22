@@ -16,4 +16,7 @@ test("every page refuses framing and runs, loads and posts only what the console
   expect(policy["script-src"]).toContain("'wasm-unsafe-eval'")
   expect(policy["script-src"].filter((source) => !source.startsWith("'"))).toEqual([])
   expect(policy["connect-src"]).toEqual(["'self'", "https:", "wss:"])
+  // The GitHub card shows the account's picture from GitHub.
+  expect(policy["img-src"]).toContain("https:")
+  expect(policy["worker-src"]).toEqual(["'self'", "blob:"])
 })
