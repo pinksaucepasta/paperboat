@@ -160,7 +160,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
       ),
       _Step(
         number: 2,
-        title: 'Open Android’s security settings',
+        title: 'Open Android’s settings and choose CA certificate',
         done: done,
         body:
             'Follow this path in Settings. Android 15 says “More security & privacy”. '
@@ -177,36 +177,38 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
               'CA certificate',
             ]),
             const SizedBox(height: Space.x3),
-            OutlinedButton(
-              onPressed: _openSettings,
-              child: const Text('Open settings'),
+            Text(
+              'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
+              'Only CA certificate makes Chrome trust Paperboat’s names.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
+            const SizedBox(height: Space.x3),
+            if (savedAs == null || done)
+              OutlinedButton(
+                onPressed: _openSettings,
+                child: const Text('Open settings'),
+              )
+            else
+              FilledButton(
+                onPressed: _openSettings,
+                child: const Text('Open settings'),
+              ),
           ],
         ),
       ),
       _Step(
         number: 3,
-        title: 'Choose CA certificate',
+        title: 'Tap Install anyway and pick the file',
         done: done,
-        body:
-            'Not “VPN & app user certificate” and not “Wi-Fi certificate”. '
-            'Only CA certificate makes Chrome trust Paperboat’s names.',
-      ),
-      _Step(
-        number: 4,
-        title: 'Tap Install anyway',
-        done: done,
+        last: true,
         body:
             'Android warns “Your data won’t be private” for every certificate you '
             'install yourself. That is expected. This certificate can only sign '
-            'Paperboat’s own local names.',
-      ),
-      _Step(
-        number: 5,
-        title: 'Pick the file',
-        done: done,
-        last: true,
-        body: 'Pick Paperboat-local-CA.crt from Downloads. This page then shows it installed.',
+            'Paperboat’s own local names. Then pick '
+            '${savedAs ?? 'Paperboat-local-CA.crt'} from Downloads. '
+            'This page then shows it installed.',
       ),
     ];
   }
@@ -217,7 +219,7 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final installed = info.installed;
     return ListView(
-      padding: const EdgeInsets.only(bottom: Space.x6),
+      padding: Space.screen(context),
       children: [
         _status(context, installed),
         if (installed == true)
@@ -237,38 +239,45 @@ class _CaTutorialScreenState extends State<CaTutorialScreen>
             padding: const EdgeInsets.only(top: Space.x4),
             child: CopyRow(label: 'Fingerprint', value: info.fingerprint),
           ),
-        const SectionHeader('Good to know'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Chrome trusts the certificate.', style: muted),
-              const SizedBox(height: Space.x2),
-              Text(
-                'If Chrome asks “Connect to nearby devices?”, tap Continue, then Allow. '
-                'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
-                style: muted,
+        ExpansionTile(
+          title: const Text('Good to know'),
+          subtitle: const Text('Firefox, other apps and Chrome’s questions'),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.x4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Chrome trusts the certificate.', style: muted),
+                  const SizedBox(height: Space.x2),
+                  Text(
+                    'If Chrome asks “Connect to nearby devices?”, tap Continue, then Allow. '
+                    'If you said no: Settings > Apps > Chrome > Permissions > Nearby devices > Allow.',
+                    style: muted,
+                  ),
+                  const SizedBox(height: Space.x2),
+                  Text(
+                    'Firefox needs its “third-party certificates” setting turned on.',
+                    style: muted,
+                  ),
+                  const SizedBox(height: Space.x2),
+                  Text(
+                    'Other apps do not trust user certificates on Android 7 and later. '
+                    'In apps like Jellyfin, use http:// or the machine’s address.',
+                    style: muted,
+                  ),
+                  const SizedBox(height: Space.x2),
+                  Text(
+                    'If Android’s Private DNS is set to a provider, machine names do not resolve. '
+                    'Use addresses instead.',
+                    style: muted,
+                  ),
+                ],
               ),
-              const SizedBox(height: Space.x2),
-              Text(
-                'Firefox needs its “third-party certificates” setting turned on.',
-                style: muted,
-              ),
-              const SizedBox(height: Space.x2),
-              Text(
-                'Other apps do not trust user certificates on Android 7 and later. '
-                'In apps like Jellyfin, use http:// or the machine’s address.',
-                style: muted,
-              ),
-              const SizedBox(height: Space.x2),
-              Text(
-                'If Android’s Private DNS is set to a provider, machine names do not resolve. '
-                'Use addresses instead.',
-                style: muted,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );

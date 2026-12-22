@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
-import '../state/errors.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
@@ -14,14 +13,15 @@ import 'app_drawer.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'lists.dart';
+import 'machine_actions.dart';
 import 'machines_screen.dart';
-import 'private_dns_notice.dart';
+import 'open_url.dart';
 import 'settings_screen.dart';
 import 'update_banner.dart';
 
-/// The app's one scaffold: the console's sidebar as a drawer, and the chosen page under the app bar. On Machines the
-/// app bar is the search field (☰ Search machines, avatar); the VPN switch heads the list. Settings opens from the
-/// avatar; the console pages the app does not show open in the browser.
+/// The app's one scaffold: the console's sidebar as a drawer (beside the page on a tablet), and the chosen page under the
+/// app bar. On Machines the app bar is the search field (☰ Search machines, avatar); the VPN switch heads the list.
+/// Settings opens from the avatar; the console pages the app does not show open in the browser.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -47,11 +47,13 @@ class _HomeShellState extends State<HomeShell> {
     _models = AppScope.read(context);
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
+    _models.filesWanted.addListener(_openFiles);
     _generation = _models.workspace.generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Said when the app started over in another account (after a sign-out the server did not hear of).
       final notice = _models.workspace.takeNotice();
       if (notice != null && mounted) showMessage(context, notice);
+      _openFiles();
       unawaited(_files());
     });
   }
@@ -60,6 +62,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _models.files.removeListener(_files);
     _models.workspace.removeListener(_workspace);
+    _models.filesWanted.removeListener(_openFiles);
     _search.dispose();
     super.dispose();
   }
@@ -85,6 +88,16 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(_files());
   }
 
+  /// A file notification was tapped: Files, whatever was open.
+  void _openFiles() {
+    if (!mounted || !_models.filesWanted.value) return;
+    _models.filesWanted.value = false;
+    _models.routes.closeAboveFirst();
+    _scaffold.currentState?.closeDrawer();
+    _models.files.chooseScope(null);
+    setState(() => _page = Destination.files);
+  }
+
   /// Files shared into the app: open Files and ask which machine gets them.
   Future<void> _files() async {
     final files = _models.files;
@@ -101,15 +114,23 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(_files());
   }
 
-  void _select(Destination d) {
-    Navigator.of(context).pop(); // the drawer
-    if (d != _page) {
-      _models.lists.refresh({d.name});
-      if (d == Destination.machines) {
-        unawaited(_models.machines.load(silent: true));
-      }
-    }
+  void _show(Destination d) {
+    if (d == _page) return;
+    final again = _visited.contains(d);
     setState(() => _page = d);
+    if (d == Destination.machines) {
+      unawaited(_models.machines.load(silent: true));
+    } else if (again) {
+      // Once it is the page on screen: only what shows reads, and a page opened for the first time does so anyway.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _models.lists.refresh({d.name}),
+      );
+    }
+  }
+
+  void _select(Destination d) {
+    _scaffold.currentState?.closeDrawer();
+    _show(d);
   }
 
   void _openSettings() {
@@ -121,17 +142,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
     );
-  }
-
-  Future<void> _web(WebPage page) async {
-    Navigator.of(context).pop();
-    final core = _models.core;
-    try {
-      final base = Uri.parse(await core.consoleUrl());
-      await core.openBrowser(base.resolve(page.path).toString());
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
   }
 
   Widget _avatar() {
@@ -158,44 +168,111 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar (Gmail's pattern).
-  Widget _searchBar() => SafeArea(
+  /// The drawer's button, with a dot while something in it waits; none when the drawer is always beside the page.
+  Widget? _menu(bool pinned) => pinned
+      ? null
+      : ListenableBuilder(
+          listenable: _models.files,
+          builder: (context, _) => IconButton(
+            tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+            onPressed: () => _scaffold.currentState?.openDrawer(),
+            icon: Badge(
+              isLabelVisible: _models.files.waiting > 0,
+              smallSize: 8,
+              child: const Icon(Icons.menu),
+            ),
+          ),
+        );
+
+  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar (Gmail's pattern). In a
+  /// team it says which, as the machines are the team's.
+  Widget _searchBar(bool pinned) => SafeArea(
     bottom: false,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Space.x4,
-        Space.x2,
-        Space.x4,
-        Space.x2,
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x2,
       ),
-      child: ListenableBuilder(
-        listenable: _search,
-        builder: (context, _) => SearchBar(
-          controller: _search,
-          hintText: 'Search machines',
-          elevation: const WidgetStatePropertyAll(0),
-          textInputAction: TextInputAction.search,
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
-            onPressed: () => Scaffold.of(context).openDrawer(),
-            icon: const Icon(Icons.menu),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: Space.page),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([_search, _models.workspace]),
+            builder: (context, _) {
+              final workspace = _models.workspace.current;
+              return SearchBar(
+                controller: _search,
+                hintText: workspace?.kind == 'team'
+                    ? 'Search machines in ${workspace!.name}'
+                    : 'Search machines',
+                elevation: const WidgetStatePropertyAll(0),
+                textInputAction: TextInputAction.search,
+                leading: _menu(pinned) ?? const Icon(Icons.search),
+                trailing: [
+                  if (_search.text.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: _search.clear,
+                      icon: const Icon(Icons.close),
+                    ),
+                  _avatar(),
+                ],
+              );
+            },
           ),
-          trailing: [
-            if (_search.text.isNotEmpty)
-              IconButton(
-                tooltip: 'Clear search',
-                onPressed: _search.clear,
-                icon: const Icon(Icons.close),
-              ),
-            _avatar(),
-          ],
         ),
       ),
     ),
   );
 
+  /// What the page makes: a terminal, or a send. Nothing on the pages that only list.
+  Widget? _fab() => switch (_page) {
+    Destination.terminals => ListenableBuilder(
+      listenable: _models.machines,
+      builder: (context, _) => _models.machines.machines.isEmpty
+          ? const SizedBox.shrink()
+          : FloatingActionButton.extended(
+              heroTag: 'new-terminal',
+              onPressed: () => newTerminal(context),
+              icon: const Icon(Icons.add),
+              label: const Text('New terminal'),
+            ),
+    ),
+    Destination.files => ListenableBuilder(
+      listenable: _models.machines,
+      builder: (context, _) => noMachineTakesFiles(_models.machines)
+          ? const SizedBox.shrink()
+          : FloatingActionButton.extended(
+              heroTag: 'send-files',
+              onPressed: () => sendFromFiles(context),
+              icon: const Icon(Icons.send),
+              label: const Text('Send files'),
+            ),
+    ),
+    _ => null,
+  };
+
+  /// Back: closes the drawer, then ends a selection, then a search, then goes to Machines, and only then leaves.
+  void _back() {
+    final scaffold = _scaffold.currentState;
+    if (scaffold?.isDrawerOpen ?? false) return scaffold!.closeDrawer();
+    if (_page == Destination.files && _models.files.selecting) {
+      return; // the Inbox ends its selection itself
+    }
+    if (_page != Destination.machines) {
+      setState(() => _page = Destination.machines);
+    } else {
+      _search.clear();
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+  }
+
   Widget _pageFor(Destination d) => switch (d) {
-    Destination.machines => MachinesScreen(search: _search),
+    Destination.machines => MachinesScreen(
+      search: _search,
+      onAllTerminals: () => _show(Destination.terminals),
+    ),
     Destination.terminals => const TerminalsList(),
     Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
@@ -220,91 +297,79 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final models = AppScope.of(context);
-    // Back from another page goes to Machines before it leaves the app; on Machines, back first closes the search.
+    final size = MediaQuery.sizeOf(context);
+    final pinned = size.shortestSide >= 600 && size.width >= 840;
+    final drawer = AppDrawer(
+      current: _page,
+      pinned: pinned,
+      onSelect: _select,
+      onWeb: (page) {
+        _scaffold.currentState?.closeDrawer();
+        unawaited(openConsole(context, page.path));
+      },
+      onSettings: () {
+        _scaffold.currentState?.closeDrawer();
+        _openSettings();
+      },
+    );
     return ListenableBuilder(
       listenable: _search,
       builder: (context, child) => PopScope(
         canPop: _page == Destination.machines && _search.text.isEmpty,
         onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          if (_page != Destination.machines) {
-            setState(() => _page = Destination.machines);
-          } else {
-            _search.clear();
-            FocusManager.instance.primaryFocus?.unfocus();
-          }
+          if (!didPop) _back();
         },
         child: child!,
       ),
-      child: Scaffold(
-        key: _scaffold,
-        drawer: Builder(
-          builder: (context) => AppDrawer(
-            current: _page,
-            onSelect: _select,
-            onWeb: _web,
-            onSettings: () {
-              Navigator.of(context).pop();
-              _openSettings();
-            },
-          ),
-        ),
-        appBar: _page == Destination.machines
-            ? null
-            : AppBar(
-                title: Text(_page.label),
-                actions: [
-                  // The console's Send files, top right of its Files page.
-                  if (_page == Destination.files)
-                    ListenableBuilder(
-                      listenable: models.machines,
-                      builder: (context, _) => IconButton(
-                        tooltip: 'Send files',
-                        onPressed: noMachineTakesFiles(models.machines)
-                            ? null
-                            : () => pickAndSend(context),
-                        icon: const Icon(Icons.send),
-                      ),
-                    ),
-                  _avatar(),
-                  const SizedBox(width: Space.x2),
-                ],
-              ),
-        body: ListenableBuilder(
-          listenable: models.session,
-          builder: (context, _) => Column(
-            children: [
-              if (_page == Destination.machines) _searchBar(),
-              AnimatedSize(
-                duration: Motion.of(context, Motion.short4),
-                child: models.session.online
-                    ? const SizedBox(width: double.infinity)
-                    : const OfflineBanner(),
-              ),
-              if (models.session.updateRequired) const UpdateBanner(),
-              ListenableBuilder(
-                listenable: models.vpn,
-                builder: (context, _) => models.vpn.state.privateDns == null
-                    ? const SizedBox(width: double.infinity)
-                    : PrivateDnsNotice(host: models.vpn.state.privateDns!),
-              ),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    // A new key per workspace: the lists fetch again instead of keeping the last one's rows.
-                    child: KeyedSubtree(
-                      key: ValueKey(_generation),
-                      child: _body(),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: pinned
+          ? Row(
+              children: [
+                drawer,
+                Expanded(child: _scaffoldFor(pinned: true)),
+              ],
+            )
+          : _scaffoldFor(pinned: false, drawer: drawer),
     );
   }
+
+  Widget _scaffoldFor({required bool pinned, Widget? drawer}) => Scaffold(
+    key: _scaffold,
+    drawer: drawer,
+    floatingActionButton: _fab(),
+    appBar: _page == Destination.machines
+        ? null
+        : AppBar(
+            automaticallyImplyLeading: false,
+            leading: _menu(pinned),
+            title: Text(_page.label),
+            actions: [
+              _avatar(),
+              const SizedBox(width: Space.x2),
+            ],
+          ),
+    body: ListenableBuilder(
+      listenable: _models.session,
+      builder: (context, _) => Column(
+        children: [
+          if (_page == Destination.machines) _searchBar(pinned),
+          AnimatedSize(
+            duration: Motion.of(context, Motion.short4),
+            child: _models.session.online
+                ? const SizedBox(width: double.infinity)
+                : const OfflineBanner(),
+          ),
+          if (_models.session.updateRequired) const UpdateBanner(),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: Space.page),
+                // A new key per workspace: the lists fetch again instead of keeping the last one's rows.
+                child: KeyedSubtree(key: ValueKey(_generation), child: _body()),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

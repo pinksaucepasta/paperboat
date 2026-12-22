@@ -56,7 +56,12 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
       appBar: AppBar(title: const Text('Report a problem')),
       body: FocusTraversalGroup(
         child: ListView(
-          padding: const EdgeInsets.all(Space.x4),
+          padding: const EdgeInsets.fromLTRB(
+            Space.x4,
+            Space.x4,
+            Space.x4,
+            0,
+          ).add(Space.screen(context)),
           children: [
             if (_step == _Step.sent) ...[
               const ReasonCard(

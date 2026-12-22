@@ -1,4 +1,4 @@
-import '../../core/models.dart';
+import '../core/models.dart';
 
 /// The machines of a picker sheet in the order it first showed them: online first (ready to take files before the
 /// others), then by name. The list
@@ -8,10 +8,12 @@ import '../../core/models.dart';
 class MachineOrder {
   var _ids = <String>[];
 
-  List<Machine> of(List<Machine> all) {
+  /// [ready] says which machines can do what the picker is for (take files, unless it says otherwise).
+  List<Machine> of(List<Machine> all, {bool Function(Machine m)? ready}) {
     final byId = {for (final m in all) m.id: m};
-    // Ready to take files first, then the rest online, then offline; by name within each.
-    int rank(Machine m) => m.filesReady ? 0 : (m.online ? 1 : 2);
+    // Ready first, then the rest online, then offline; by name within each.
+    int rank(Machine m) =>
+        (ready?.call(m) ?? m.filesReady) ? 0 : (m.online ? 1 : 2);
     final fresh =
         ([...all]..sort((a, b) {
               final r = rank(a).compareTo(rank(b));

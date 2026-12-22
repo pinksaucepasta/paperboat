@@ -16,26 +16,12 @@ class PageCache {
   int get scope => _scope;
   int _scope = 0;
 
-  Paged<T>? read<T>(String key) {
-    final page = _pages[key];
-    if (page == null) return null;
-    return Paged<T>(
-      page.items.cast<T>().toList(),
-      page.total,
-      page.next,
-      workspace: page.workspace,
-    );
-  }
+  Paged<T>? read<T>(String key) => _pages[key] as Paged<T>?;
 
   void write<T>(String key, Paged<T> page, {required int scope}) {
     if (scope != _scope) return;
     _pages.remove(key); // the newest is last
-    _pages[key] = Paged<Object?>(
-      page.items,
-      page.total,
-      page.next,
-      workspace: page.workspace,
-    );
+    _pages[key] = page;
     while (_pages.length > _max) {
       _pages.remove(_pages.keys.first);
     }

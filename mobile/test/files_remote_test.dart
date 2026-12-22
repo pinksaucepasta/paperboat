@@ -12,7 +12,7 @@ import 'package:paperboat/widgets/skeleton.dart';
 import 'fake_core.dart';
 import 'files_test.dart' show openFiles;
 import 'harness.dart';
-import 'settings_test.dart' show openSettings;
+import 'settings_test.dart' show openSettings, reveal;
 
 final request = FileRequest(
   id: 'r1',
@@ -36,7 +36,7 @@ final files = [
 ];
 
 Future<void> openNasInbox(WidgetTester tester) async {
-  await tester.tap(find.text('Inbox of This device'));
+  await tester.tap(find.byTooltip('Show another Inbox'));
   await settle(tester);
   await tester.tap(
     find.descendant(of: find.byType(BottomSheet), matching: find.text('nas')),
@@ -143,7 +143,12 @@ void main() {
   });
 
   testWidgets('a machine’s Inbox: list, search, download', (tester) async {
-    final core = FakeCore()..remoteFiles = files;
+    final core = FakeCore()
+      ..remoteFiles = [
+        ...files,
+        for (var i = 0; i < 8; i++)
+          RemoteFile(id: 'x$i', name: 'log-$i.txt', size: 1),
+      ];
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
@@ -174,7 +179,7 @@ void main() {
       find.text('It’s removed from nas’s Inbox. This can’t be undone.'),
       findsOneWidget,
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f2'));
     expect(find.text('notes.txt'), findsNothing);
@@ -196,7 +201,7 @@ void main() {
     await tester.tap(find.byTooltip('Delete selected files'));
     await settle(tester);
     expect(find.text('Delete 2 files?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
@@ -362,7 +367,7 @@ void main() {
     final core = FakeCore();
     await pumpApp(tester, core);
     await openSettings(tester);
-    await tester.scrollUntilVisible(find.text('Unlimited'), 200);
+    await reveal(tester, find.text('Unlimited'));
     await tester.tap(find.text('Unlimited'));
     await settle(tester);
     expect(core.calls, contains('files.setTransferMode unlimited'));
