@@ -28900,6 +28900,74 @@
         "operationId": "post_v1_tunnels"
       }
     },
+    "/v1/machines/{machine_id}/tunnels": {
+      "post": {
+        "summary": "Create a tunnel through one of your online machines",
+        "description": "For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunnelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The tunnel the machine created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machines_machine_id_tunnels"
+      }
+    },
     "/v1/tunnels/{tunnel_id}": {
       "parameters": [
         {

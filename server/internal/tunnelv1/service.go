@@ -125,6 +125,20 @@ func newEndpointBuilder(baseURL string, random io.Reader) (EndpointBuilder, erro
 	}, nil
 }
 
+// ValidateCreateRequest checks a create request's own fields before a machine is asked to make it.
+func ValidateCreateRequest(input CreateTunnelRequest) error {
+	if _, err := validateTunnelName(input.Name); err != nil {
+		return err
+	}
+	if input.AccessMode != "" {
+		if _, err := normalizeAccessMode(input.AccessMode); err != nil {
+			return err
+		}
+	}
+	_, err := normalizeOriginRequest(input.Origin)
+	return err
+}
+
 func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
 	if err := s.authorize(request, true, "write"); err != nil {
 		return MutationResult{}, err

@@ -85,9 +85,11 @@ type HostDependencies struct {
 	AuthorizationService      Service
 	Listener                  ListenerFactory
 	// NetworkMonitor watches the platform network and records its changes.
-	NetworkMonitor            Service
-	PreviewRoutesChanged      func()
-	PreviewDispatcher         server.PreviewDispatcher
+	NetworkMonitor       Service
+	PreviewRoutesChanged func()
+	PreviewDispatcher    server.PreviewDispatcher
+	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
+	CreateTunnel              server.TunnelCreator
 	PreviewRecovery           Service
 	PreviewOwnerSessions      *preview.OwnerSessionLeaseManager
 	RuntimeObservationService Service
@@ -579,6 +581,13 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, dispatchErr
 		}
 		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
+	}
+	if dependencies.CreateTunnel != nil {
+		tunnelCreateHandler, createErr := server.NewTunnelCreateHandler(server.TunnelCreateHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, Create: dependencies.CreateTunnel})
+		if createErr != nil {
+			return nil, createErr
+		}
+		mux.Handle("/v1/tunnel-creates", adoptSupportReference(tunnelCreateHandler))
 	}
 	if inboxHandler != nil {
 		mux.Handle("/v1/inbox-files", inboxHandler)

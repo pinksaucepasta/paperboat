@@ -1366,6 +1366,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a tunnel through one of your online machines
+         * @description For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.
+         */
+        post: operations["post_v1_machines_machine_id_tunnels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tunnels/{tunnel_id}": {
         parameters: {
             query?: {
@@ -19381,6 +19401,40 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    post_v1_machines_machine_id_tunnels: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The tunnel the machine created. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_tunnels_tunnel_id: {

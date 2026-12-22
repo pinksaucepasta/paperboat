@@ -528,6 +528,15 @@ function change(method, path, body) {
     state.lastPreview = body
     return created
   }
+  if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
+    return Object.assign(state.previews.find((row) => row.id === m[1]), body)
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
+    if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
+    tunnels.unshift(created)
+    setTimeout(() => (created.summary_code = "ready"), 1500)
+    return created
+  }
   if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(state.previews.find((row) => row.id === m[1]), { state: "stopped", endpoint_state: "ended" })
   if ((m = path.match(/^tunnels\/([^/]+?)(?:\/(pause|resume))?$/))) {

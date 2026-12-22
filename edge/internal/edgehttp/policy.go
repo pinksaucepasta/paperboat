@@ -1138,7 +1138,7 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 }
 
 func helperAccessPath(path string) bool {
-	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
+	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
 		path == "/v1/inbox-files" || strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
@@ -1156,6 +1156,8 @@ func credentialAllowsHelperPath(class, method, path string) bool {
 		return class == "browser_terminal_operation"
 	case path == "/v1/preview-launches":
 		return class == "preview_launch"
+	case path == "/v1/tunnel-creates":
+		return class == "tunnel_create" && method == http.MethodPost
 	case path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/"):
 		return class == "file_transfer"
 	default:

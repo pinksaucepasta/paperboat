@@ -131,6 +131,7 @@ type Options struct {
 	RuntimeIdentity          *controlplane.EnrollmentService
 	Machines                 *usermachines.Service
 	Inbox                    InboxAPI
+	MachineTunnels           MachineTunnelCreator
 	Workspaces               *workspace.Service
 	BrowserTerminal          *browserterminal.Gateway
 	MintKeys                 *mint.Provider
@@ -328,6 +329,13 @@ func NewRouter(opts Options) http.Handler {
 			// host actor.
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
 			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment)))
+			if opts.MachineTunnels != nil {
+				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
+				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
+					return ValidateWorkspaceSelection(ctx, opts.Workspaces, account)
+				}
+				mux.Handle("POST /v1/machines/{machine_id}/tunnels", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed))))
+			}
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
 			if opts.Domains != nil {
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.

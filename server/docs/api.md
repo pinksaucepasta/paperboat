@@ -117,6 +117,24 @@ Preview policies report `not_applicable` because they do not use tunnel edge ass
 Unsupported edge transitions return `409 edge_policy_transition_required` without saving.
 Other stale-generation or owner changes also return `409` and require reloading the policy.
 
+## Creating and Opening Up Previews and Tunnels
+
+A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
+or public. `GET /v1/workspaces` names it.
+
+`POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
+with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
+request, so the server asks the machine to send one: the machine must be the caller's own enrolment,
+online, and allowed to publish in the workspace the body names. It gets a credential that lives 90
+seconds, works once, and is bound to the machine, the person and the hash of the body. A refusal of
+the machine's request is answered as it was; `409 machine_offline` and `503 machine_unreachable`
+mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
+
+`PATCH /v1/previews/{preview_id}` with `access_mode` changes who can open a running preview. Its
+address stays; browser sessions and machine credentials of the old mode end, and open connections
+close. Only the preview's own account may open it to more people (`403 preview_owner_required`);
+someone who manages it may make it private.
+
 ## Terminal Sessions
 
 Each terminal-capable user machine has durable terminal sessions. Automatic names use

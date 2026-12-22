@@ -114,12 +114,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := help.String()
-	for _, want := range []string{"pb preview <port|url|path>", "--private", "--team", "--ttl", "--background", "--domain", "--json", "list", "status", "stop", "delete"} {
+	for _, want := range []string{"pb preview <port|url|path>", "--public", "--private", "--team", "--ttl", "--background", "--domain", "--json", "list", "status", "stop", "delete"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help missing %q: %s", want, text)
 		}
 	}
-	for _, removed := range []string{"--public", "--name", "create", "revoke"} {
+	for _, removed := range []string{"--name", "create", "revoke"} {
 		if strings.Contains(text, removed) {
 			t.Fatalf("help contains removed %q: %s", removed, text)
 		}

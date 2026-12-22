@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -115,6 +116,7 @@ func TestAccessCommandAddsAPersonToTheSavedList(t *testing.T) {
 		d.client = func(*cobra.Command) (*api.Client, error) {
 			return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
 		}
+		d.resolve = func(context.Context, *api.Client, string) (string, error) { return tunnel.ID, nil }
 	}))
 	var out strings.Builder
 	command.SetOut(&out)

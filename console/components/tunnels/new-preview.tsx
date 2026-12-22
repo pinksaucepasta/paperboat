@@ -1,22 +1,16 @@
 "use client"
 
-import {
-  ArrowSquareOutIcon,
-  CheckCircleIcon,
-  CircleNotchIcon,
-  PlusIcon,
-  WarningCircleIcon,
-} from "@phosphor-icons/react"
+import { CircleNotchIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { createPreview, hostOf, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
+import { createPreview, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { Choice } from "@/components/choice"
-import { CopyRow } from "@/components/copy-button"
 import { HostnameInput } from "@/components/domains/hostname-input"
 import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
+import { LinkLive } from "@/components/tunnels/link-live"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -229,29 +223,18 @@ export function Starting({
 
   if (data && isRouting(data)) {
     return (
-      <div className="flex flex-col items-center gap-3 py-4 text-center">
-        <CheckCircleIcon weight="fill" className="size-10 text-success" />
-        <p className="font-medium">{label} is live</p>
-        <CopyRow value={data.endpoint} className="max-w-full font-mono text-code">
-          {hostOf(data.endpoint)}
-        </CopyRow>
-        <p className="text-sm text-muted-foreground">{whoCanOpen(data)}</p>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
-        {port !== undefined && data.origin_state === "unavailable" && (
-          <p className="text-xs text-muted-foreground">
-            Nothing answers on port {port} on {machineName} yet. Start your app and reload.
-          </p>
-        )}
-        <div className="mt-1 flex gap-2">
-          <Button variant="secondary" size="lg" onClick={onDone}>
-            Done
-          </Button>
-          <Button size="lg" render={<a href={data.endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
-            <ArrowSquareOutIcon data-icon="inline-start" />
-            Open
-          </Button>
-        </div>
-      </div>
+      <LinkLive
+        label={label}
+        endpoint={data.endpoint}
+        who={whoCanOpen(data)}
+        note={note}
+        waiting={
+          port !== undefined && data.origin_state === "unavailable"
+            ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
+            : undefined
+        }
+        onDone={onDone}
+      />
     )
   }
 

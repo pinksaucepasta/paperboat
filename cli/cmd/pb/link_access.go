@@ -85,7 +85,7 @@ func (a linkAccess) text() string {
 
 func linkAccessCommand(kind string) *cobra.Command {
 	command := &cobra.Command{Use: "access <" + kind + "> [public|private|team]", Short: "Show or change who can open this " + kind,
-		Args: commandArgs(linkAccessArgs), SilenceUsage: true, SilenceErrors: true, RunE: func(command *cobra.Command, args []string) error {
+		Args:    commandArgs(linkAccessArgs), SilenceUsage: true, SilenceErrors: true, RunE: func(command *cobra.Command, args []string) error {
 			add, err := accessListFlag(command, viewerAllowFlag)
 			if err != nil {
 				return err
@@ -133,7 +133,10 @@ func linkAccessCommand(kind string) *cobra.Command {
 }
 
 func linkAccessArgs(_ *cobra.Command, args []string) error {
-	if len(args) == 0 || len(args) > 2 {
+	if len(args) == 0 {
+		return errors.New("no link named") // commandArgs names it, with an example
+	}
+	if len(args) > 2 {
 		return localArgumentError("name one link, and optionally public, private or team")
 	}
 	if len(args) == 2 && !slices.Contains(shareAccessModes, args[1]) {
