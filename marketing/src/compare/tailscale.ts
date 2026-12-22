@@ -32,7 +32,7 @@ export const tailscale: Product = {
     "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
   pickThem: [
     "You need phones and tablets on the network: Tailscale has iOS and Android apps.",
-    "You need to reach devices that can't run an app, through subnet routers and exit nodes.",
+    "You need subnet routers and exit nodes that carry every app's traffic, UDP included.",
     "You want network-wide rules, with grants, ACLs and re-authentication for sensitive SSH.",
     "You want single sign-on on every plan, and free personal use for up to 6 users.",
   ],
@@ -128,7 +128,7 @@ export const tailscale: Product = {
     },
     {
       title: "A network for everything",
-      body: "Subnet routers and exit nodes reach devices that can't run Tailscale, and every device gets a MagicDNS name.",
+      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts over TCP only, and its exit node serves browsers and apps that use a proxy.",
       source: sources.pricing,
     },
     {
@@ -143,7 +143,7 @@ export const tailscale: Product = {
     },
   ],
   together:
-    "Many people run both. Keep Tailscale for the network: phones, subnet routers and exit nodes. Use Paperboat on the machines you work on, for terminals that keep running, previews, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
+    "Many people run both. Keep Tailscale for the network: phones, UDP, and exit nodes for every app. Use Paperboat on the machines you work on, for terminals that keep running, previews, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
   cells: cells(sources, {
     terminal_persistent: ["No, a standard SSH session", "ssh"],
     terminal_replay: ["No", "ssh"],
@@ -215,7 +215,7 @@ export const tailscale: Product = {
       text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
     },
     {
-      text: "Keep Tailscale for phones, subnet routers and exit nodes, and remove it from a machine only when nothing depends on it.",
+      text: "Publish the LAN hosts you use over TCP with pb service publish. Keep Tailscale for phones, UDP and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
     },
   ],
   faq: [
@@ -225,7 +225,7 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat a replacement for my Tailscale network?",
-      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It has no mobile apps.",
+      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP only, and has no mobile apps.",
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",

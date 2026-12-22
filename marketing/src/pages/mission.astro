@@ -42,7 +42,8 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
   { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.docker },
   { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
-  { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
+  { what: "Reach other hosts on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Publish a host or a whole subnet; pb isn't needed on them", status: "yes" },
+  { what: "Send internet traffic out through a machine", tun: "Yes, from every app", space: "Yes, from apps that use a proxy", us: "Browsers, and apps that use the system proxy or SOCKS5", status: "yes" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
   { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
   { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
@@ -53,11 +54,8 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 
 // What is being built next. Each says what it does for the user, not how.
 const next = [
-  { title: "Devices behind a machine", body: "Reach devices on a machine's network, such as printers, NAS and servers, without installing pb on them." },
-  { title: "Exit node", body: "Send your apps' traffic out through one of your machines, for office-only sites or on public Wi-Fi." },
   { title: "UDP", body: "Voice, video, games and DNS to your machines, as well as TCP." },
-  { title: "Whole networks for your team", body: "Give your team a machine's network, under the same access rules as everything else." },
-  { title: "Wake-on-LAN", body: "Wake a sleeping machine from anywhere." },
+  { title: "More apps with no setup", body: "More of your apps reach your machines without changing a setting in each one." },
   { title: "Self-host everything", body: "Run the whole service on your own servers. Relays and edges can be self-hosted today." },
 ]
 ---
@@ -118,6 +116,10 @@ const next = [
           Without a network adapter, a program can still carry TCP and UDP, resolve names, and reach a whole LAN through a proxy or a mapped
           address. It can't see raw packets, so ping, other IP protocols and inbound connections to your own address still need a TUN device.
           The table shows each capability and where Paperboat stands today.
+        </p>
+        <p>
+          <code>pb discover</code> lists the hosts a machine sees on its LAN, over IPv4 only. <code>pb wake</code> sends Wake-on-LAN to a
+          published host from the machine that published it. Published hosts are reached over TCP.
         </p>
       </div>
       <div class="frame scroll">

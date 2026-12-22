@@ -242,7 +242,7 @@ export const paperboat = {
     tunnel_domains: ["Yes, on every plan"],
     tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP"],
     tunnel_dns: ["Yes, two CNAMEs, certificates issued for you"],
-    private_network: ["Yes, encrypted end to end"],
+    private_network: ["Yes, encrypted end to end, LAN hosts too"],
     private_names: ["Yes, by port number or a name you choose"],
     no_client: ["Yes, works next to any VPN"],
     containers: ["Yes, no TUN device or added capabilities"],

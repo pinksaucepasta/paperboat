@@ -36,7 +36,7 @@ export const netbird: Product = {
   verdict:
     "NetBird is an open-source WireGuard network with built-in SSH, a browser client and a reverse proxy, and you can run all of it yourself; Paperboat adds terminals that keep running, files, secrets, previews and tunnels on top of private access. The two run side by side on the same machines.",
   pickThem: [
-    "You need a full network: routes to subnets, exit nodes, DNS, and mobile and router clients.",
+    "You need a full network for every app: UDP, DNS zones, and mobile and router clients.",
     "You want zero-trust controls: posture checks, device approvals, and MDM or EDR integrations.",
     "You want SSH tied to your identity provider, with each group mapped to local users.",
   ],
@@ -111,7 +111,7 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat has no mobile apps.",
+      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP only and has no mobile apps.",
       source: sources.repo,
     },
     {
@@ -198,7 +198,7 @@ export const netbird: Product = {
     },
     {
       q: "Does Paperboat replace my NetBird network?",
-      a: "It gives your machines private, encrypted access to each other's ports. It doesn't route subnets or run exit nodes, so keep NetBird if you need those.",
+      a: "It can for TCP. Your machines reach each other's ports, a machine can publish a host or a whole subnet on its LAN, and it can be the exit node for browsers and apps that use a proxy. Keep NetBird if you need UDP, DNS zones, or an exit node for every app.",
     },
     {
       q: "Can I reach my machines from a phone?",

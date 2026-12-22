@@ -7,7 +7,7 @@ import { localDomain } from "../../site"
 const faq = [
   {
     q: "Who can open these addresses?",
-    a: "Only you, from your own machines. A teammate can open them only if a rule gives them that machine and those ports.",
+    a: "Only you, from your own machines. A teammate can open one only if a rule gives them the machine and its port, or that one service.",
   },
   {
     q: "Which ports can I reach?",
@@ -25,6 +25,10 @@ const faq = [
     q: "What about databases and other TCP services?",
     a: "Each machine also has its own address on your computer, like <code>127.100.1.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
+  {
+    q: "Can I reach a NAS or printer that can't run pb?",
+    a: "Yes, through a machine on the same network. <code>pb discover homelab</code> lists the hosts it sees, over IPv4 only. Publish one host, or a subnet such as <code>192.168.1.0/24</code> to use every host in it. Each gets an address that works in every app over TCP, and <code>pb wake</code> wakes a published host with Wake-on-LAN.",
+  },
 ]
 
 const uses = [
@@ -38,6 +42,7 @@ const commands: [string, string][] = [
   ["pb resolve studio", "Show studio's private addresses"],
   ["pb service publish homelab 8096 --name jellyfin", "Give a port a name"],
   ["pb service publish homelab 8096 --name jellyfin --scope top-level", "A short name of its own"],
+  ["pb service publish homelab 192.168.1.20 --name nas", "Reach a NAS on homelab's network"],
   ["pb access machine staging --port 5432 --listen 127.0.0.1:5432", "Reach a TCP port on a local address"],
   ["pb port front-desk homelab 443 https", "Send unknown names to the proxy on 443"],
 ]
