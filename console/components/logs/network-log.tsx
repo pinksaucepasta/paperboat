@@ -30,8 +30,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
     filters.member ||
     filters.protocol !== "all" ||
     filters.denied ||
-    filters.range !== "all" ||
-    Boolean(place.scope.machineId),
+    filters.range !== "all",
   )
   const info = (
     <LogsInfo days={query.data?.pages[0]?.retention_days} live="Connections appear within about 5 minutes." />

@@ -221,7 +221,7 @@ function Row({
             </span>
           </div>
           {live && (
-            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
               <StatusDot online />
               Recording
             </span>

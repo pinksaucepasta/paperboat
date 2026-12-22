@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
+import { cn } from "@/lib/utils"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { WorkspaceSwitcher } from "@/components/workspace-switcher"
 import { CommandPalette } from "@/components/command-palette"
@@ -25,7 +26,10 @@ export function PageHeader({ children, actions }: { children: React.ReactNode; a
           {crumbs.map((crumb, index) => (
             <Fragment key={index}>
               {index > 0 && <BreadcrumbSeparator />}
-              <BreadcrumbItem className="min-w-0">{crumb}</BreadcrumbItem>
+              {/* On a phone the last crumb gives way: the page's title repeats it in full. */}
+              <BreadcrumbItem className={cn("min-w-0", index < crumbs.length - 1 && "max-sm:max-w-28 max-sm:shrink-0")}>
+                {crumb}
+              </BreadcrumbItem>
             </Fragment>
           ))}
         </BreadcrumbList>

@@ -458,7 +458,7 @@ function MemberRow({
       <td>
         {can.roles.length ? (
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
               {roleLabels[member.role]}
               <CaretDownIcon className="size-3" />
             </DropdownMenuTrigger>
