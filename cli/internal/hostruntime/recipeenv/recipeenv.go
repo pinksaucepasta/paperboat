@@ -599,7 +599,9 @@ func (s *Service) env() systemenv.Env {
 	env := systemenv.Host(runtime.GOOS)
 	env.Home, env.UserHome = "", "" // paperboatd writes the machine scope only, never into a home
 	if usermode.Enabled() {         // except its own user's: a container without root has no other scope
-		env.Home, _ = os.UserHomeDir()
+		if env.Home = os.Getenv("HOME"); !filepath.IsAbs(env.Home) || filepath.Clean(env.Home) == "/" {
+			env.Home = statedir.UserDir() // private to this user; never /etc, which others read
+		}
 	}
 	return env
 }

@@ -18,9 +18,11 @@ func TestCurrentAccountWithoutADatabaseEntry(t *testing.T) {
 	if err != nil || account.Uid != "1987654321" || account.Username != "1987654321" || account.HomeDir != "/state" {
 		t.Fatalf("%+v %v", account, err)
 	}
-	t.Setenv("HOME", "")
-	if _, err := CurrentAccount(); err == nil {
-		t.Fatal("an account without a home was accepted")
+	for _, home := range []string{"", "/", "relative"} {
+		t.Setenv("HOME", home)
+		if _, err := CurrentAccount(); err == nil {
+			t.Fatalf("an account with the home %q was accepted", home)
+		}
 	}
 	euid = os.Geteuid
 	t.Setenv("HOME", "/state")

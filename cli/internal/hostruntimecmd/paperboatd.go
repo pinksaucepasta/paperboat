@@ -544,6 +544,14 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 	return d.platform.RepairManagedSSH(ctx, d.current())
 }
 
+// updateAnswer makes a pb this service cannot replace a refusal the CLI prints as it is.
+func updateAnswer(result json.RawMessage, err error) (json.RawMessage, error) {
+	if errors.Is(err, rootupdate.ErrUnsupported) {
+		return nil, paperboatdRefusal(err.Error())
+	}
+	return result, err
+}
+
 // ownsInstall reports whether this paperboatd updates pb and applies a recipe's ENV: as root, and in a container run with
 // --user, whose user owns the pb the installer put in ~/.local/bin (rootupdate.ErrUnsupported when it belongs to the
 // image) and gets the ENV in their own startup files.
@@ -553,11 +561,7 @@ func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
 	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
-	result, err := rootupdate.Now(ctx)
-	if errors.Is(err, rootupdate.ErrUnsupported) {
-		return nil, paperboatdRefusal(err.Error())
-	}
-	return result, err
+	return updateAnswer(rootupdate.Now(ctx))
 }
 
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
@@ -722,7 +726,7 @@ func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArg
 	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
 		return nil, paperboatdRefusal("name the release file by its absolute path")
 	}
-	return d.applySupplied(ctx, args.Path, args.Force)
+	return updateAnswer(d.applySupplied(ctx, args.Path, args.Force))
 }
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.

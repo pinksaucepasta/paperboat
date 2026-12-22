@@ -19,6 +19,9 @@ func TestCheckBinaryLocationRefusesUserOwnedBinary(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(filepath.Dir(binary), 0o755); err != nil { // whatever this account's umask is
+		t.Fatal(err)
+	}
 	if err := checkBinaryLocation(binary); err == nil {
 		t.Fatal("accepted a binary owned by a non-root user")
 	}

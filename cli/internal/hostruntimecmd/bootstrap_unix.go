@@ -81,7 +81,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// A typed name becomes a valid machine name too (Tailscale rules). The server echoes the final name.
 	*name = machinename.Sanitize(*name)
 	account, err := usermode.CurrentAccount()
-	if err != nil || account.Username == "" {
+	if err != nil {
+		return fmt.Errorf("could not resolve enrolled user: %w", err)
+	}
+	if account.Username == "" {
 		return errors.New("could not resolve enrolled user")
 	}
 	uid, err := strconv.Atoi(account.Uid)

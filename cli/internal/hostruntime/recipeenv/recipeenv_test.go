@@ -770,6 +770,10 @@ func TestEnvironmentScopeWithoutRoot(t *testing.T) {
 	if home := (&Service{}).env().Home; home != "/home/u" {
 		t.Fatalf("without root the ENV goes to %q", home)
 	}
+	t.Setenv("HOME", "")
+	if home := (&Service{}).env().Home; home != statedir.UserDir() {
+		t.Fatalf("without root and HOME the ENV goes to %q", home)
+	}
 	t.Setenv(usermode.Env, "0")
 	if home := (&Service{}).env().Home; home != "" {
 		t.Fatalf("as root the ENV goes into the home %q", home)

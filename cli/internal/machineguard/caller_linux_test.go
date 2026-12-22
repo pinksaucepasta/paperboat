@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -127,8 +128,44 @@ func TestRefusedCallerIsNamedForAPerson(t *testing.T) {
 
 // The daemon learns that the kernel keeps low ports for root through the guard's socket, not only inside the guard.
 func TestLowPortsRefusedCrossesTheSocket(t *testing.T) {
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
 	err := fmt.Errorf("create protected listener: %w", classifyProtectedBindError(syscall.EACCES))
 	if got := responseError(response{Error: err.Error(), ErrorCode: errorCode(err)}); !IsLowPortsRefused(got) || !errors.Is(got, ErrListenerRefused) {
 		t.Fatalf("%v", got)
+	}
+}
+
+// Only its own user reaches the control socket of a guard without root.
+func TestUserModeControlSocketIsPrivate(t *testing.T) {
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	path := filepath.Join(t.TempDir(), "guard", "control.sock")
+	listener, err := listenControl(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	for name, want := range map[string]os.FileMode{filepath.Dir(path): 0o700, path: 0o600} {
+		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != want {
+			t.Fatalf("%s: %v %v, want %v", name, info.Mode(), err, want)
+		}
+	}
+}
+
+// The placeholder written for early children never replaces the list that holds the local CA.
+func TestCABundlePlaceholderNeverReplacesTheList(t *testing.T) {
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	system := filepath.Join(t.TempDir(), "system.crt")
+	if err := os.WriteFile(system, []byte("system"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := systemTrustBundles
+	systemTrustBundles = []string{system}
+	t.Cleanup(func() { systemTrustBundles = previous })
+	if err := errors.Join(writeCABundle(nil), writeCABundle([]byte("local")), writeCABundle(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(caBundlePath()); err != nil || string(data) != "system\nlocal" {
+		t.Fatalf("%q %v", data, err)
 	}
 }

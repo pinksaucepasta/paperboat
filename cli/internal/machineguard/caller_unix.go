@@ -62,7 +62,7 @@ func checkCaller[D any](accepted net.Conn, lookup lookupOwners, held func(inode 
 		return uid, none, errAttributionNotFound
 	}
 	if !held(inode) {
-		if owners, err := lookup(tuple); err == nil && (len(owners) == 0 || owners[0].Inode != inode) {
+		if owners, err := lookup(tuple); err == nil && (len(owners) == 0 || len(owners) == 1 && owners[0].Inode != inode) {
 			return uid, none, errAttributionNotFound // it closed while it was looked for: nobody was turned away
 		}
 		return uid, none, errAttributionElsewhere

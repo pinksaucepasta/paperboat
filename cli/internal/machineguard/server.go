@@ -350,7 +350,7 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 	defer g.wg.Done()
 	defer conn.Close()
 	uid, err := conn.Identity()
-	if err != nil {
+	if err != nil || usermode.Enabled() && uid != strconv.Itoa(os.Geteuid()) {
 		return
 	}
 	defer func() {

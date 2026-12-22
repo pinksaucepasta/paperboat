@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -17,11 +19,19 @@ import (
 
 var systemTrustBundles = []string{linuxSystemTrustBundle, "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"}
 
+var caBundleWrite sync.Mutex
+
 func caBundlePath() string { return filepath.Join(stateDir(), "ca-certificates.crt") }
 
 // writeCABundle writes the system's list plus root. Without a system list it writes none: a list of the local CA alone
 // would end every other https connection of the programs that use it.
+// root nil is the placeholder for processes that start before the guard has its CA; it never replaces a list.
 func writeCABundle(root []byte) error {
+	caBundleWrite.Lock()
+	defer caBundleWrite.Unlock()
+	if _, err := os.Stat(caBundlePath()); err == nil && root == nil {
+		return nil
+	}
 	for _, source := range systemTrustBundles {
 		system, err := os.ReadFile(source)
 		if err != nil || len(system) == 0 {
@@ -41,15 +51,13 @@ func CABundleEnvironment() []string {
 	if !usermode.Enabled() {
 		return nil
 	}
-	if _, err := os.Stat(caBundlePath()); err != nil {
-		if writeCABundle(nil) != nil { // the children start before the guard has its CA, which it then adds
-			return nil
-		}
+	if writeCABundle(nil) != nil {
+		return nil
 	}
 	var environment []string
 	for _, name := range usermode.CABundleVariables {
 		value := os.Getenv(name)
-		if value == "" {
+		if value == "" || strings.ContainsAny(value, "\x00\n") {
 			value = caBundlePath()
 		}
 		environment = append(environment, name+"="+value)

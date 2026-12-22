@@ -172,12 +172,16 @@ func (c *unixControlConn) Send(out response, listener net.Listener) error {
 }
 
 func listenControl(path string) (controlListener, error) {
-	if err := protectedDirectory(filepath.Dir(path), 0755); err != nil {
+	// Every OS user of the computer reaches root's guard and is authenticated by peer credentials (a service umask may
+	// have created its directory as 0700); a guard without root serves its own user alone.
+	directoryMode, socketMode := os.FileMode(0o755), os.FileMode(0o666)
+	if usermode.Enabled() {
+		directoryMode, socketMode = 0o700, 0o600
+	}
+	if err := protectedDirectory(filepath.Dir(path), directoryMode); err != nil {
 		return nil, err
 	}
-	// Service umasks may create this public control directory as 0700. Its
-	// callers are authenticated by peer credentials, and must be able to reach it.
-	if err := os.Chmod(filepath.Dir(path), 0755); err != nil {
+	if err := os.Chmod(filepath.Dir(path), directoryMode); err != nil {
 		return nil, err
 	}
 	if info, err := os.Lstat(path); err == nil {
@@ -199,7 +203,7 @@ func listenControl(path string) (controlListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.Chmod(path, 0666); err != nil {
+	if err = os.Chmod(path, socketMode); err != nil {
 		listener.Close()
 		return nil, err
 	}
@@ -222,7 +226,7 @@ func classifyProtectedBindError(err error) error {
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return ErrPortInUse
 	}
-	if errors.Is(err, syscall.EACCES) { // only user mode: root may open every port
+	if usermode.Enabled() && errors.Is(err, syscall.EACCES) { // root may open every port
 		return listenerRefusal{reason: LowPortsRefused}
 	}
 	return err
