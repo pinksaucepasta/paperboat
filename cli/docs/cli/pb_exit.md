@@ -7,7 +7,8 @@ Send browser traffic through one of your machines
 Use a machine as an exit node: web browsing and apps that use the system proxy on this
 computer then reach the internet through that machine. Other apps keep using your own
 network; one that supports a SOCKS5 proxy can use the address pb exit status prints. While
-the exit node is offline, what goes to it is blocked, not sent directly. Machine managers
+the exit node is offline, what goes to it is blocked, not sent directly. Stopping Paperboat puts
+the system proxy back, and browsers use your own network until it runs again. Machine managers
 offer a machine; the policy action exit_node decides who may use it (its owner always may).
 
 With --json, this command group lists its available commands.
