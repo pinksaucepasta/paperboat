@@ -169,6 +169,10 @@ func serviceHosts(s *machineservices.Service) http.HandlerFunc {
 				return
 			}
 			out, e := s.AddSubnetHost(r.Context(), actor, scope, id, in.IP)
+			if expectedHTTPErrorOnly(e, machineservices.ErrDenied) {
+				writeError(w, r, 403, "forbidden", "No access rule lets you reach this host. If it is published as its own service, the rule must name that service. Ask a workspace owner or admin.")
+				return
+			}
 			if e != nil {
 				serviceError(w, r, e)
 				return

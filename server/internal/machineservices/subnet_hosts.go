@@ -199,7 +199,7 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 		var total int
 		e = tx.QueryRowContext(ctx, subnetHostSelect+` AND h.ip=$3::inet`, id, seconds(subnetProbeWait), host.String()).Scan(&out.IP, &out.Address, &out.Ports, &out.Name, &out.PortsChecking, &total)
 		if machineServiceRowMissing(e) { // already a host service of this machine, or no address is free
-			return hostServiceAtTx(ctx, tx, c.machine, host.String(), &out)
+			return hostServiceAtTx(ctx, tx, actor, c.machine, host.String(), &out)
 		} else if e != nil {
 			return e
 		}
@@ -208,12 +208,22 @@ func (s *Service) AddSubnetHost(ctx context.Context, actor string, scope workspa
 	return out, err
 }
 
-// hostServiceAtTx fills out with the machine's own host service at ip, which a subnet leaves to it.
-func hostServiceAtTx(ctx context.Context, tx *sql.Tx, machine, ip string, out *wire.SubnetHost) error {
-	e := tx.QueryRowContext(ctx, `SELECT target,host(address),coalesce(ports,''),name FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host' AND target=$2 ORDER BY id LIMIT 1`, machine, ip).
-		Scan(&out.IP, &out.Address, &out.Ports, &out.Name)
-	if machineServiceRowMissing(e) {
+// hostServiceAtTx fills out with the machine's own host service at ip, which a subnet leaves to it: the one actor may
+// reach or manage, as a right to the subnet says nothing about a service published beside it (else ErrDenied).
+func hostServiceAtTx(ctx context.Context, tx *sql.Tx, actor, machine, ip string, out *wire.SubnetHost) error {
+	var allowed bool
+	var found wire.SubnetHost
+	e := tx.QueryRowContext(ctx, `SELECT target,host(address),coalesce(ports,''),name,a.allowed FROM paperboat.machine_port_names n
+ CROSS JOIN LATERAL (SELECT paperboat.viewer_reaches_service($3,n.id) OR paperboat.machine_management_allowed($3,n.machine_id) AS allowed) a
+ WHERE machine_id=$1 AND kind='host' AND target=$2 ORDER BY a.allowed DESC,id LIMIT 1`, machine, ip, actor).
+		Scan(&found.IP, &found.Address, &found.Ports, &found.Name, &allowed)
+	switch {
+	case machineServiceRowMissing(e):
 		return ErrServiceLimit
+	case e == nil && !allowed:
+		return ErrDenied
+	case e == nil:
+		*out = found
 	}
 	return e
 }

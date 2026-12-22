@@ -389,6 +389,37 @@ func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
 	}
 }
 
+// A right to a subnet tells nothing of a host in it that is published as its own service, until a rule gives that too.
+func TestSubnetRightDoesNotDescribeAnotherServiceOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	publish := func(kind, name, target string) string {
+		t.Helper()
+		out, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: kind, Name: name, Target: target, MachineID: f.machine})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out.ID
+	}
+	nas, lab := publish(wire.KindHost, "nas", "10.0.0.5"), publish(wire.KindSubnet, "lab", "10.0.0.0/24")
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	for i, id := range []string{lab, nas} {
+		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,$2,false,'account',$3,'service',$4,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, i, f.member, id)
+		if _, e := f.s.AddSubnetHost(f.ctx, f.member, f.teamScope, lab, "10.0.0.30"); e != nil {
+			t.Fatalf("a host of the allowed subnet: %v", e)
+		}
+		got, e := f.s.AddSubnetHost(f.ctx, f.member, f.teamScope, lab, "10.0.0.5")
+		if id == lab && (!errors.Is(e, machineservices.ErrDenied) || got != (wire.SubnetHost{})) {
+			t.Fatalf("another service, without a rule: %+v %v", got, e)
+		}
+		if id == nas && (e != nil || got.Name != "nas" || got.Address == "") {
+			t.Fatalf("another service, with a rule: %+v %v", got, e)
+		}
+	}
+}
+
 // The viewer snapshot carries only host and subnet services the viewer may reach (their publisher, or whom a
 // policy rule allows) and the exit node only to whom may use it; a machine with nothing for the viewer is not listed.
 func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
