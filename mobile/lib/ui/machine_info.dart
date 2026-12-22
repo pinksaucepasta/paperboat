@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
-import '../theme/app_theme.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
@@ -70,9 +69,9 @@ List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
         marks: const [computer],
       ),
     if (os.isNotEmpty) _Field('OS', os),
-    if (m.version != null) _Field('Version', m.version!, mono: true),
+    if (m.version != null) CopyRow(label: 'Version', value: m.version!),
     if (m.workspaceRoot != null)
-      _Field('Workspace', m.workspaceRoot!, mono: true),
+      CopyRow(label: 'Workspace', value: m.workspaceRoot!),
     if (m.enrolledAt != null) _Field('Added', relativeTime(m.enrolledAt!, now)),
     if (m.tags.isNotEmpty) _Field('Tags', m.tags.join(', ')),
     CopyRow(label: 'Machine ID', value: m.id),
@@ -88,11 +87,10 @@ List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
 }
 
 class _Field extends StatelessWidget {
-  const _Field(this.label, this.value, {this.mono = false, this.dot});
+  const _Field(this.label, this.value, {this.dot});
 
   final String label;
   final String value;
-  final bool mono;
 
   /// The online dot before the value; null for none.
   final bool? dot;
@@ -122,14 +120,7 @@ class _Field extends StatelessWidget {
                     StatusDot(on: dot!),
                     const SizedBox(width: Space.x2),
                   ],
-                  Flexible(
-                    child: Text(
-                      value,
-                      style: mono
-                          ? AppText.mono().copyWith(color: cs.onSurface)
-                          : text.bodyMedium,
-                    ),
-                  ),
+                  Flexible(child: Text(value, style: text.bodyMedium)),
                 ],
               ),
             ],
