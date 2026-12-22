@@ -221,6 +221,20 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerTunnel.CredentialID); err != ErrNotAuthorized {
 		t.Fatalf("another user's tunnel credential resolved: %v", err)
 	}
+	// A credential held through a team is of no use to an API token of another workspace.
+	mateTunnel, err := issue(mate, "tunnel", tunnel, route, "inspect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pin, want := range map[string]error{team: nil, "": ErrNotAuthorized, "other-team": ErrNotAuthorized} {
+		pinned := workspace.WithPin(ctx, workspace.Scope{TeamID: pin})
+		if _, err := svc.ResolveBrowserCredential(pinned, mate, mateTunnel.CredentialID); err != want {
+			t.Fatalf("team credential resolved with a token of %q = %v", pin, err)
+		}
+		if _, err := svc.Authorize(pinned, AuthorizeRequest{MachineAccount: owner, Token: mateTunnel.Token, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route, Action: "inspect"}); err != want {
+			t.Fatalf("team credential used with a token of %q = %v", pin, err)
+		}
+	}
 	if renewed, err := svc.Renew(ctx, owner, ownerTunnel.CredentialID, 5*time.Minute); err != nil || renewed.Before(ownerTunnel.ExpiresAt) {
 		t.Fatalf("tunnel renew=%v err=%v", renewed, err)
 	}
