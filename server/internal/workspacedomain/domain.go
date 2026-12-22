@@ -66,7 +66,10 @@ type Record struct {
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
-	ObservedValues []string `json:"observed_values"` // what DNS answers for the record's name (at most 16)
+	ObservedValues []string `json:"observed_values"` // what DNS answers for the record's name (at most 16 per type)
+	// Addresses is what an ANAME's value resolved to at the last check, IPv4 and IPv6: the A and AAAA records to add at a
+	// DNS provider without ALIAS, ANAME or CNAME flattening.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 // Use is a tunnel or preview hostname under the domain.

@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 type DeviceError struct {
@@ -217,7 +218,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 	if err := s.checkNetwork(ctx, in.Network); err != nil {
 		return DeviceAuthorization{}, err
 	}
-	if err := s.takeRate(ctx, "network:"+s.hash(in.Network), s.cfg.NetworkRequestsPerMinute); err != nil {
+	if err := s.takeRate(ctx, "network:"+s.hash(addrlimit.Key(in.Network)), s.cfg.NetworkRequestsPerMinute); err != nil {
 		return DeviceAuthorization{}, err
 	}
 	deviceCode := randomToken(32)
@@ -255,7 +256,7 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 	if s.authorizationEncryptionKey == "" {
 		return TokenSet{}, errors.New("device authorization recovery is not configured")
 	}
-	if err := s.takeRate(ctx, "network:"+s.hash(in.Network), s.cfg.NetworkRequestsPerMinute); err != nil {
+	if err := s.takeRate(ctx, "network:"+s.hash(addrlimit.Key(in.Network)), s.cfg.NetworkRequestsPerMinute); err != nil {
 		return TokenSet{}, err
 	}
 	if err := s.takeRate(ctx, "grant:"+s.hash(in.DeviceCode), s.cfg.GrantPollsPerMinute); err != nil {
