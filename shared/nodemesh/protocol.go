@@ -20,6 +20,8 @@ import (
 const (
 	// EdgeForwardALPN is negotiated on an edge's public HTTPS port by the node-to-node forward link.
 	EdgeForwardALPN = "paperboat-edge-forward-v1"
+	// EdgeDatagramALPN is negotiated on an edge's public HTTP/3 port by the connection that carries the link's UDP packets.
+	EdgeDatagramALPN = "paperboat-edge-datagram-v1"
 	// RelayMeshALPN is negotiated on a relay's QUIC port by the relay-to-relay mesh link.
 	RelayMeshALPN = "paperboat-derp-mesh-v1"
 
@@ -272,7 +274,30 @@ func (o Open) Validate() error {
 	return nil
 }
 
-// OpenAck answers an Open: OK, or a Refusal reason.
+// OpenUDP asks the holder of a public UDP tunnel to serve the sender's clients. Packets then name their client themselves.
+type OpenUDP struct {
+	V       int    `json:"v"`
+	Port    uint16 `json:"port"`
+	From    string `json:"from"`
+	Hop     int    `json:"hop"`
+	Channel string `json:"channel"` // names the packets of this stream on the datagram connection (udpflow.IDOf)
+	// Datagrams: the sender has a datagram connection to this process; otherwise the packets travel on the stream.
+	Datagrams bool `json:"datagrams,omitempty"`
+	// Trusted are clients that have proven their address to the sender.
+	Trusted []netip.AddrPort `json:"trusted,omitempty"`
+}
+
+// MaxTrustedClients keeps an OpenUDP under MaxFrame.
+const MaxTrustedClients = 1024
+
+func (o OpenUDP) Validate() error {
+	if o.V != 1 || o.Port == 0 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.Trusted) > MaxTrustedClients {
+		return fmt.Errorf("%w: open udp", ErrInvalid)
+	}
+	return nil
+}
+
+// OpenAck answers an Open or OpenUDP: OK, or a Refusal reason.
 type OpenAck struct {
 	OK      bool   `json:"ok"`
 	Refusal string `json:"refusal,omitempty"`

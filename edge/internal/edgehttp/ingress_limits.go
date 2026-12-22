@@ -223,6 +223,17 @@ func (l *IngressLease) Wrap(ctx context.Context, stream io.ReadWriteCloser) io.R
 	return s
 }
 
+// AllowPacket takes a packet's bytes from the pacers without waiting: a packet over the limit is dropped, as a full link
+// would drop it.
+func (l *IngressLease) AllowPacket(bytes int) bool {
+	now := time.Now()
+	if !l.publication.bytes.AllowN(now, bytes) || !l.account.bytes.AllowN(now, bytes) {
+		return false
+	}
+	throttle, slowed := l.limits.Throttles.pacer(l.decision.Binding.Hostname, now)
+	return !slowed || throttle.AllowN(now, bytes)
+}
+
 func (l *IngressLease) Release() {
 	if l == nil {
 		return

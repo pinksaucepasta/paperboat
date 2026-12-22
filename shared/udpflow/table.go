@@ -221,7 +221,7 @@ func NewTable(shared *Shared, idle time.Duration) *Table {
 	shared.tables++
 	t := &Table{shared: shared, limits: shared.limits, id: shared.tables, flows: map[netip.AddrPort]*flow{}}
 	if idle > 0 {
-		t.limits.Idle, t.limits.IdleFirstPacket = idle, min(idle, t.limits.IdleFirstPacket)
+		t.SetIdle(idle)
 	}
 	return t
 }
@@ -396,7 +396,20 @@ func (t *Table) Trust(clients []netip.AddrPort, now time.Time) {
 	t.known = make(map[netip.AddrPort]time.Time, len(clients))
 	for _, client := range clients {
 		t.known[client] = now.Add(t.limits.Idle)
+		if f := t.flows[client]; f != nil && f.trust != proven {
+			t.lists[f.trust].remove(f)
+			f.trust, f.last = proven, now // the list stays ordered by last use
+			t.lists[proven].push(f)
+			t.dropProof(f)
+		}
 	}
+}
+
+// SetIdle changes how long a client that sent again may be silent.
+func (t *Table) SetIdle(idle time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.limits.Idle, t.limits.IdleFirstPacket = idle, min(idle, t.shared.limits.IdleFirstPacket)
 }
 
 // Expire drops idle flows and returns how many are left.

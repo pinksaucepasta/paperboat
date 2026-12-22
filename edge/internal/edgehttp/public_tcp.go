@@ -121,7 +121,7 @@ func resolvePublicTCPAuthority(ctx context.Context, current func(context.Context
 	if err != nil {
 		return connectorprotocol.IngressDecision{}, edgeerrors.Wrap(edgeerrors.CodeServiceUnavailable, "Public TCP authority is unavailable.", "Retry when current authority is available.", errors.Join(connectorprotocol.ErrIngressDenied, err))
 	}
-	if decision.Authorize(authority, open, decision.EdgeNodeID, decision.EdgeProcessEpoch, now) != nil || (authority.Binding.Protocol != "tcp" && authority.Binding.Protocol != "tls") || authority.Binding.Audience != "public" {
+	if decision.Authorize(authority, open, decision.EdgeNodeID, decision.EdgeProcessEpoch, now) != nil || (authority.Binding.Protocol != "tcp" && authority.Binding.Protocol != "tls" && authority.Binding.Protocol != "udp") || authority.Binding.Audience != "public" {
 		return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 	}
 	return authority, nil

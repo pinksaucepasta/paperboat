@@ -50,6 +50,8 @@ type PublicTCPListenerConfig struct {
 	Routes                *DataCarrierRouteRegistry
 	Interval              time.Duration
 	Listen                func(string, string) (net.Listener, error)
+	// StateDir keeps what a replacing process needs of the UDP ports (empty: nothing is kept).
+	StateDir string
 }
 
 // PublicTCPListeners owns only sockets authorized by the server's complete
@@ -70,6 +72,7 @@ type PublicTCPListeners struct {
 	// sources bounds one visitor address's open connections. A publication is never capped: how many visitors a
 	// user's service serves is theirs to decide; resource alerts watch node capacity.
 	sources *addrlimit.Limiter
+	udp     *publicUDP
 }
 
 // SetForwarding makes the shared TLS listener forward to other nodes (and take their forwarded visitors). It may be
@@ -133,8 +136,10 @@ func NewPublicTCPListeners(cfg PublicTCPListenerConfig) (*PublicTCPListeners, er
 	if cfg.Listen == nil {
 		cfg.Listen = handover.Listen
 	}
-	return &PublicTCPListeners{cfg: cfg, listeners: make(map[string]*publicTCPListener), forward: cfg.Routes.ForwardPublicTCP,
-		sources: addrlimit.NewInFlight(addrlimit.Streams)}, nil
+	p := &PublicTCPListeners{cfg: cfg, listeners: make(map[string]*publicTCPListener), forward: cfg.Routes.ForwardPublicTCP,
+		sources: addrlimit.NewInFlight(addrlimit.Streams)}
+	p.udp = newPublicUDP(p)
+	return p, nil
 }
 
 // PrepareTCPRoutes binds every reserved socket before the route worker reports
@@ -153,6 +158,12 @@ func (p *PublicTCPListeners) PrepareTCPRoutes(ctx context.Context, rules []route
 		if rule.Kind == route.TunnelTLS {
 			if rule.PublicTCPPort != 443 || rule.PublicTCPListenerID != "listener_tls_443" || p.sharedTLS == nil || p.sharedTLS.ctx.Err() != nil {
 				return errors.New("TLS routing requires the ready shared HTTPS listener on TCP 443")
+			}
+			continue
+		}
+		if rule.Kind == route.TunnelUDP {
+			if err := p.udp.prepare(rule); err != nil {
+				return err
 			}
 			continue
 		}
@@ -199,6 +210,12 @@ func (p *PublicTCPListeners) Start(ctx context.Context) error {
 	p.mu.Unlock()
 	p.observe(ctx, "public_tcp_reconcile", p.reconcile(ctx))
 	go p.run(done)
+	p.streams.Add(1)
+	go func() {
+		defer safego.Report()
+		defer p.streams.Done()
+		p.udp.run(p.ctx)
+	}()
 	return nil
 }
 
@@ -225,6 +242,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 		p.withdrawDecisionListeners()
 		return err
 	}
+	udpErr := p.udp.reconcile(ctx, decisions, p.forwardedUDPPorts())
 	sort.Slice(decisions, func(i, j int) bool { return decisions[i].Binding.ListenerID < decisions[j].Binding.ListenerID })
 	desired := make(map[string]connectorprotocol.IngressDecision)
 	ports := make(map[uint16]string)
@@ -285,7 +303,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 		p.streams.Add(1)
 		go p.accept(listenerCtx, live)
 	}
-	return p.bindForwardPorts(wanted)
+	return errors.Join(udpErr, p.bindForwardPorts(wanted))
 }
 
 // forwardedPorts are the public ports to listen on only to forward: the ones the peer directory has a holder for and
@@ -526,6 +544,8 @@ func (p *PublicTCPListeners) Shutdown(ctx context.Context) error {
 		cancel()
 	}
 	p.withdrawAll()
+	p.udp.save()
+	p.udp.dropAll()
 	if done != nil {
 		select {
 		case <-done:
