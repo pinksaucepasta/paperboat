@@ -233,3 +233,33 @@ func TestServiceScopesAndReach(t *testing.T) {
 		t.Fatalf("publish_service in a scope: %v", errs)
 	}
 }
+
+// A port has several names: a deny on any of them closes it under all.
+func TestAPortDenyHoldsUnderEveryName(t *testing.T) {
+	inv := team()
+	i := slices.IndexFunc(inv.Services, func(s Service) bool { return s.ID == "sv-app" })
+	inv.Services[i].Port = 3000
+	app := inv.Services[i]
+	allow := `{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": ["1-65535"]}, {"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]}`
+	decide := func(deny string, target Target, port int) Decision {
+		t.Helper()
+		return mustCompile(t, `{"allow_private_access": true, "rules": [`+allow+deny+`]}`, inv).Decide("cy", target, ActionPrivateAccess, port)
+	}
+	name := inv.Machines[slices.IndexFunc(inv.Machines, func(m Machine) bool { return m.ID == app.MachineID })].Alias
+	onService := `, {"src": ["*"], "dst": ["service:` + name + `/` + app.Name + `"], "deny": ["private_access"]}`
+	onMachine := `, {"src": ["*"], "dst": ["machine:` + name + `"], "deny": ["private_access"], "ports": [3000]}`
+	for _, x := range []struct {
+		deny   string
+		target Target
+		port   int
+		want   bool
+	}{
+		{"", machine(app.MachineID), 3000, true}, {"", service(app.ID), 3000, true},
+		{onService, machine(app.MachineID), 3000, false}, {onService, machine(app.MachineID), 3001, true},
+		{onMachine, service(app.ID), 3000, false}, {onMachine, service(app.ID), 0, false}, {onMachine, machine(app.MachineID), 3001, true},
+	} {
+		if got := decide(x.deny, x.target, x.port); got.Allowed != x.want || !x.want && got.Reason != "denied_by_rule" {
+			t.Errorf("deny %q, %+v port %d: %+v, want allowed %v", x.deny, x.target, x.port, got, x.want)
+		}
+	}
+}

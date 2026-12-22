@@ -48,4 +48,6 @@ type MachineServicesMachine struct {
 	// whether the machine offers itself as an exit node the viewer may use.
 	LANServices []LANService `json:"lan_services"`
 	ExitNode    bool         `json:"exit_node"`
+	// BlockedServices names the ones an access rule keeps the viewer from.
+	BlockedServices []string `json:"blocked_services"`
 }

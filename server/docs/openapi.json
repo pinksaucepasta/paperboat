@@ -10894,6 +10894,13 @@
           "front_desk": {
             "$ref": "#/components/schemas/MachineFrontDesk"
           },
+          "blocked_services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the machine's host and subnet services an access rule keeps the caller from."
+          },
           "lan_services": {
             "type": "array",
             "items": {
@@ -44140,6 +44147,13 @@
                         "expires_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "denied": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Targets (IP address, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it resolved that is one of them."
                         },
                         "service": {
                           "type": "object",

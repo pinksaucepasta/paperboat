@@ -176,6 +176,22 @@ func TestE2EServices(t *testing.T) {
 
 	e.exitNode(check, user, publisher)
 
+	// An access rule on the published host closes it by every route, also through the subnet around it.
+	policy := func(rules string) func() error {
+		return func() error {
+			_, err := e.shell(user, "echo '{\"rules\": ["+rules+"]}' >/tmp/policy.json && pb policy set /tmp/policy.json --yes")
+			return err
+		}
+	}
+	e.step("deny the published host", policy(`{"src": ["*"], "dst": ["service:`+publisher+`/nas"], "deny": ["private_access"]}`))
+	fails("a denied host by its name", ssh+nas.FQDN+" hostname", "access rule blocks")
+	fails("a denied host through its subnet", ssh+lanNAS+"."+publisher+"."+domain+" hostname", "access rule blocks")
+	fails("a denied host by its address", "curl -fsS -m 10 http://"+nas.Address+"/", "")
+	fails("a denied host's https name", https, "")
+	use("e2e-print", ssh+lanPrint+"."+publisher+"."+domain+" hostname")
+	e.step("allow it again", policy(""))
+	use("e2e-nas", ssh+nas.FQDN+" hostname")
+
 	// ends starts an ssh session, cuts its access with cut and wants the session gone soon after.
 	ends := func(what, host string, cut func() error) {
 		t.Helper()

@@ -3964,15 +3964,19 @@ type WorkspacePolicyGroup struct {
 }
 
 type WorkspacePolicyRule struct {
-	PolicyID    int64
-	Rule        int32
-	Deny        bool
-	SubjectKind string
-	SubjectID   string
-	TargetKind  string
-	TargetID    string
-	Action      string
-	Ports       pgtype.Range[pgtype.Int4]
+	PolicyID       int64
+	Rule           int32
+	Deny           bool
+	SubjectKind    string
+	SubjectID      string
+	TargetKind     string
+	TargetID       string
+	Action         string
+	Ports          pgtype.Range[pgtype.Int4]
+	ServiceMachine sql.NullString
+	ServiceKind    sql.NullString
+	ServiceTarget  sql.NullString
+	ServicePort    sql.NullInt32
 }
 
 type WorkspacePolicyTag struct {

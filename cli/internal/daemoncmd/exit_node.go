@@ -27,6 +27,14 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) func([]api.UserMachin
 				offline[alias+"."+domain] = machine.Alias
 			}
 		}
-		lan.SetOffline(offline)
+		blocked := map[string]bool{}
+		for _, machine := range services {
+			if alias := strings.ToLower(machine.Alias); domain != "" && names.Owner[alias] == machine.MachineID {
+				for _, name := range machine.BlockedServices {
+					blocked[strings.ToLower(name)+"."+alias+"."+domain] = true
+				}
+			}
+		}
+		lan.SetRefused(offline, blocked)
 	}
 }

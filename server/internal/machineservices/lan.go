@@ -338,6 +338,17 @@ func (s *Service) SetExitNode(ctx context.Context, actor, machine string, offere
 	})
 }
 
+// blockedServices names the machines' services a deny rule keeps the viewer from.
+func blockedServices(ctx context.Context, tx *sql.Tx, actor string, machines []string) (map[string][]string, error) {
+	var raw []byte
+	if e := tx.QueryRowContext(ctx, `SELECT coalesce(json_object_agg(machine,names),'{}') FROM (SELECT machine,json_agg(name ORDER BY name) AS names
+ FROM paperboat.viewer_blocked_services($1,$2::text[]) GROUP BY machine) b`, actor, machines).Scan(&raw); e != nil {
+		return nil, e
+	}
+	out := map[string][]string{}
+	return out, json.Unmarshal(raw, &out)
+}
+
 // viewerLAN returns, for the listed machines, the host and subnet services the viewer may reach (with the hosts of a
 // subnet that have an address) and whether each machine is an exit node the viewer may use.
 func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string) (lan map[string][]wire.LANService, exits map[string]bool, resultErr error) {

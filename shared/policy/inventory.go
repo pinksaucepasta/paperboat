@@ -58,6 +58,7 @@ type Service struct {
 	Name      string
 	MachineID string
 	Kind      string // port, host or subnet
+	Port      int    // kind port: the machine's port it names
 	// Publisher is the account that published it; it may reach its own host and subnet services (owner default).
 	Publisher string
 }

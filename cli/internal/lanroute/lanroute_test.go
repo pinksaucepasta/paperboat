@@ -77,12 +77,12 @@ func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
 	}
 }
 
-// The snapshot leaves out what an offline machine publishes; its names say offline, other names still say not published.
-func TestResolveSaysAnOfflineMachineIsOffline(t *testing.T) {
+// The snapshot leaves out what an offline machine publishes and what a rule blocks; their names say so.
+func TestResolveSaysOfflineAndBlocked(t *testing.T) {
 	r := testRouter()
 	r.SetExit(testExit{})
-	r.SetOffline(map[string]string{"attic.example.test": "Attic"})
-	for host, want := range map[string]error{"nas.attic.example.test": ErrOffline, "192.168.1.50.attic.example.test": ErrOffline, "nas.home.example.test": nil} {
+	r.SetRefused(map[string]string{"attic.example.test": "Attic"}, map[string]bool{"secret.home.example.test": true})
+	for host, want := range map[string]error{"nas.attic.example.test": ErrOffline, "192.168.1.50.attic.example.test": ErrOffline, "secret.home.example.test": ErrBlocked, "nas.home.example.test": nil} {
 		if _, err := r.Resolve(host, 22); !errors.Is(err, want) {
 			t.Errorf("%s = %v, want %v", host, err, want)
 		}
@@ -189,6 +189,30 @@ func TestLocalPrefixesReadsThisComputer(t *testing.T) {
 	for _, prefix := range prefixes {
 		if prefix.Addr().IsLoopback() || prefix.Addr().IsLinkLocalUnicast() || prefix != prefix.Masked() {
 			t.Fatalf("unexpected local prefix %v", prefix)
+		}
+	}
+}
+
+// A deny reads the same on every route: the name, the address on this computer, the subnet and the exit node.
+func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
+	r := testRouter()
+	r.SetExit(testExit{})
+	r.dial = func(context.Context, Target) (net.Conn, error) {
+		return nil, errors.Join(ErrBlocked, errors.New("denied"))
+	}
+	open := map[string]func() (net.Conn, error){
+		"name":        func() (net.Conn, error) { return r.OpenLAN(t.Context(), "nas.home.example.test", 443) },
+		"address":     func() (net.Conn, error) { return r.OpenService(t.Context(), "svc_nas", 443) },
+		"subnet name": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "192.168.1.5.home.example.test", 443) },
+		"subnet's own": func() (net.Conn, error) {
+			return r.OpenService(t.Context(), HostID("svc_lan", netip.MustParseAddr("192.168.1.5")), 443)
+		},
+		"exit node": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "example.org", 443) },
+	}
+	for route, open := range open {
+		var refusal *Refusal
+		if _, err := open(); !errors.As(err, &refusal) || refusal.Err != ErrBlocked || !strings.HasPrefix(refusal.Message, "An access rule blocks port 443 of ") {
+			t.Errorf("%s: %v", route, err)
 		}
 	}
 }

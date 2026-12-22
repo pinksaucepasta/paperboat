@@ -182,6 +182,9 @@ func isExactSQLTransactionDone(err error) bool {
 type Current struct {
 	ExpiresAt time.Time         `json:"expires_at"`
 	Service   *PublishedService `json:"service,omitempty"`
+	// Denied are targets (IP, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it
+	// resolved that is one of them.
+	Denied []string `json:"denied,omitempty"`
 }
 
 // PublishedService is a LAN service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).

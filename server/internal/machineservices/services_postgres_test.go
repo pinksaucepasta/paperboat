@@ -55,6 +55,7 @@ func newServicesFixture(t *testing.T) *servicesFixture {
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@invalid.test','active'),($2,$2,$2||'@invalid.test','active')`, f.owner, f.member)
 	f.addMachine(f.machine, "office")
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
+	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, f.team)
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, f.team, f.owner, f.member)
 	snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-012345678901", StartedAt: time.Now().UTC().Add(-time.Minute), Generation: 1,
 		Services: []wire.Port{{Port: 3000, AddressFamily: "ipv4"}, {Port: 8080, AddressFamily: "ipv4"}}}
@@ -292,7 +293,7 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	if e != nil || renamed.Name != "storage" || renamed.Address != nas.Address || renamed.FQDN != "storage.office.local.example.test" {
 		t.Fatalf("rename %+v %v", renamed, e)
 	}
-	// Addresses are unique per workspace across machines; a freed address is used again.
+	// Addresses are unique per workspace across machines; a freed one is not given to another host until the pool is used up.
 	f.addMachine(f.machine+"-2", "lab2")
 	other := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.2.10", MachineID: f.machine + "-2"})
 	if other.Address != "127.100.128.3" {
@@ -301,8 +302,8 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, printer.ID); e != nil {
 		t.Fatal(e)
 	}
-	if reused := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.2.11", MachineID: f.machine + "-2"}); reused.Address != "127.100.128.2" {
-		t.Fatalf("freed address not reused: %+v", reused)
+	if reused := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "tv", Target: "192.168.2.11", MachineID: f.machine + "-2"}); reused.Address != "127.100.128.4" {
+		t.Fatalf("a freed address now means another host: %+v", reused)
 	}
 	// Paging: total counts every match, the cursor continues without repeats, filters narrow.
 	seen := map[string]bool{}
@@ -353,6 +354,17 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	if got, ok := f.item(f.member); !ok || len(got.LANServices) != 1 || got.LANServices[0].Name != "mine" {
 		t.Fatalf("member item %+v %v", got, ok)
 	}
+	// A service a rule denies is named as blocked, so the viewer's computer can say why it does not open.
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
+ SELECT id,0,true,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'host','192.168.1.10' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID, f.machine)
+	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []string{"nas"}) || len(got.LANServices) != 1 {
+		t.Fatalf("blocked for the member: %+v", got)
+	}
+	if got, _ := f.item(f.owner); got.BlockedServices != nil {
+		t.Fatalf("blocked for the owner: %v", got.BlockedServices)
+	}
+	f.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
 	if e := f.s.SetExitNode(f.ctx, f.member, f.machine, true); !errors.Is(e, machineservices.ErrDenied) {
 		t.Fatalf("exit node by a non-manager: %v", e)
 	}

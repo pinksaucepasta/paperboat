@@ -649,6 +649,7 @@ block_ips
 block_read_bytes
 block_write_bytes
 blocked
+blocked_services
 blocks
 body
 body_decode
@@ -965,6 +966,7 @@ catch_all
 cause
 causetext
 cbor
+center
 cert
 certificate
 certificate_action_failed
@@ -1148,6 +1150,7 @@ clienthello
 clients
 clientupdate
 cliout
+clip
 clipboard
 clock
 clock_sanity
@@ -1940,7 +1943,6 @@ don't
 done
 dot
 dotenv
-dots
 down
 downgrade
 download
@@ -2580,6 +2582,7 @@ force_request_stale
 foreground
 foreign
 foreign-owned
+forget
 fork
 forked
 form
@@ -2629,6 +2632,7 @@ frozen_paths
 fsync
 full
 full_name
+fullscreen
 fully
 function
 future
@@ -2862,6 +2866,7 @@ holds_copy
 home
 home_kept
 home_not_answering
+homelab
 hook
 hop_label
 hop_source_file
@@ -3473,6 +3478,7 @@ lacks
 lag
 lan
 lan_access
+lan_blocked
 lan_machine_offline
 lan_no_access
 lan_not_answering
@@ -4495,6 +4501,7 @@ offline_unwrapped
 offlineaudit
 offset
 offset_conflict
+often
 oidc
 old
 old_close
@@ -5403,6 +5410,7 @@ principal_valid
 printed
 prior
 priority
+privacy
 privacy_url
 private
 private-key
@@ -7179,7 +7187,6 @@ static
 statistics
 statm
 status
-status-bar
 status_bar
 status_changed
 status_class
@@ -7496,6 +7503,7 @@ temporary
 temporary_state_removed
 terminal
 terminal-capable
+terminal-title
 terminal_access_policy_changed
 terminal_access_required
 terminal_browser_access_policies
@@ -7600,6 +7608,7 @@ them
 theme
 then
 there
+these
 they
 third_party
 third_party_checklist
@@ -7893,6 +7902,7 @@ udpsocket
 ufw
 uid
 unable
+uname
 unauthenticated
 unauthorized
 unavailable

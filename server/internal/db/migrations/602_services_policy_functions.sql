@@ -4,24 +4,72 @@
 -- takes it), nobody else until a rule allows them, and a machine private_access rule never reaches it. A service: rule on
 -- a port service means that port of the machine. exit_node: the owner of a personal machine may use it once offered,
 -- others by an allow rule. publish_service: managers may, unless a deny in the machine's home policy matches.
--- shared/policy Compiled.Decide is the same evaluation in Go (TestServicePolicySQLMatchesGo).
+-- shared/policy Compiled.Decide is the same evaluation in Go (TestServicePolicySQLMatchesGo). The functions lists and
+-- authorizations call per row are PL/pgSQL with a generic plan (590 says why).
 SET LOCAL lock_timeout = '5s';
 
 -- The ports one policy's allow (or deny) rules give an actor of role actor_role on a service of machine.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.service_policy_ports(actor text, policy bigint, actor_role text, service text, machine text, want_deny boolean)
     RETURNS int4multirange
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
     AS $$
- SELECT coalesce(range_agg(r.ports), '{}'::int4multirange) FROM workspace_policy_rules r
+#variable_conflict use_column
+BEGIN
+ RETURN (SELECT coalesce(range_agg(r.ports), '{}'::int4multirange) FROM workspace_policy_rules r
   WHERE r.policy_id = policy AND r.action = 'private_access' AND r.deny = want_deny
-   AND ((r.target_kind = 'service' AND r.target_id = service) OR (r.target_kind = 'machine_services' AND r.target_id = machine)
+   AND ((r.target_kind = 'service' AND (r.target_id = service OR (want_deny AND r.service_machine = machine AND EXISTS(SELECT 1 FROM machine_port_names n
+      WHERE n.id = service AND n.kind = r.service_kind AND (n.target = r.service_target OR n.port = r.service_port))))) OR (r.target_kind = 'machine_services' AND r.target_id = machine)
      OR r.target_kind = 'all_services')
    AND (r.subject_kind = 'all' OR (r.subject_kind = 'account' AND r.subject_id = actor)
      OR (r.subject_kind = 'role' AND (r.subject_id = 'member' OR r.subject_id = actor_role OR (r.subject_id = 'admin' AND actor_role = 'owner')))
      OR (r.subject_kind = 'group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id = policy AND g.group_name = r.subject_id
-      AND g.account_id = actor)));
+      AND g.account_id = actor))));
+END
+$$;
+-- +goose StatementEnd
+
+-- What a deny in the policy of team (NULL: the personal workspace of the machine's owner) keeps actor from on port of
+-- machine: the port itself (kind port: a deny on the machine or on a service naming that port), and published hosts and
+-- subnets, whose targets stay closed through every other route of the machine too: a subnet that holds the host, another
+-- service on the same address, and its exit node (nativeprivateaccess deniedTargets).
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.service_denies(actor text, team text, machine text, port integer) RETURNS TABLE(kind text, target text)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
+    AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY WITH p AS (
+  SELECT w.id, 'owner'::text AS role FROM workspace_policies w JOIN user_machines m ON m.user_id = w.owner_account AND m.owner_team_id IS NULL
+   WHERE service_denies.team IS NULL AND w.owner_account = service_denies.actor AND m.id = service_denies.machine
+  UNION ALL
+  SELECT w.id, CASE WHEN t.owner_account = service_denies.actor THEN 'owner' ELSE member.role END FROM workspace_policies w
+   JOIN teams t ON t.team_id = w.team_id
+   JOIN team_members member ON member.team_id = t.team_id AND member.account_id = service_denies.actor AND member.active
+   WHERE w.team_id = service_denies.team
+ ), r AS (
+  SELECT r.* FROM p JOIN workspace_policy_rules r ON r.policy_id = p.id
+  WHERE r.action = 'private_access' AND r.deny AND r.ports @> service_denies.port
+   AND (r.subject_kind = 'all' OR (r.subject_kind = 'account' AND r.subject_id = service_denies.actor)
+     OR (r.subject_kind = 'role' AND (r.subject_id = 'member' OR r.subject_id = p.role OR (r.subject_id = 'admin' AND p.role = 'owner')))
+     OR (r.subject_kind = 'group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id = r.policy_id AND g.group_name = r.subject_id
+      AND g.account_id = service_denies.actor)))
+ )
+ SELECT 'port'::text, NULL::text FROM r WHERE r.target_kind = 'all_machines' OR (r.target_kind = 'machine' AND r.target_id = service_denies.machine)
+   OR (r.target_kind = 'tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id = r.policy_id AND tg.tag = r.target_id
+    AND tg.machine_id = service_denies.machine))
+ UNION ALL
+ SELECT r.service_kind, r.service_target FROM r WHERE r.target_kind = 'service' AND r.service_machine = service_denies.machine
+   AND (r.service_kind <> 'port' OR r.service_port = service_denies.port)
+ UNION ALL
+ SELECT n.kind, n.target FROM r JOIN machine_port_names n ON n.machine_id = service_denies.machine AND n.scope = 'machine'
+  WHERE (r.target_kind = 'all_services' OR (r.target_kind = 'machine_services' AND r.target_id = n.machine_id))
+   AND (n.kind <> 'port' OR n.port = service_denies.port);
+END
 $$;
 -- +goose StatementEnd
 
@@ -29,10 +77,13 @@ $$;
 -- (NULL: any port). The caller checks that the service is current (published, its ports, the machine live).
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.service_reach_allowed(actor text, team text, service text, port integer) RETURNS boolean
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
     AS $$
- SELECT coalesce(service_reach_allowed.port BETWEEN 1 AND 65535, true) AND EXISTS(
+#variable_conflict use_column
+BEGIN
+ RETURN (SELECT coalesce(service_reach_allowed.port BETWEEN 1 AND 65535, true) AND EXISTS(
   SELECT 1 FROM machine_port_names n
   JOIN user_machines m ON m.id = n.machine_id
   CROSS JOIN LATERAL (
@@ -48,12 +99,14 @@ CREATE FUNCTION paperboat.service_reach_allowed(actor text, team text, service t
   CROSS JOIN LATERAL (SELECT service_policy_ports(actor, p.policy, p.role, n.id, m.id, true) AS denied,
    service_policy_ports(actor, p.policy, p.role, n.id, m.id, false) AS allowed) x
   WHERE n.id = service AND n.scope = 'machine'
+   AND (n.kind <> 'port' OR NOT EXISTS(SELECT 1 FROM service_denies(actor, team, m.id, n.port) d WHERE d.kind = 'port'))
    -- machine_port_names has a port column: the parameter is named in full
    AND NOT x.denied @> CASE WHEN service_reach_allowed.port IS NULL THEN int4range(1, 65536)
     ELSE int4range(service_reach_allowed.port, service_reach_allowed.port, '[]') END
    AND ((n.kind <> 'port' AND n.created_by = actor)
      OR (p.open AND CASE WHEN service_reach_allowed.port IS NULL THEN NOT isempty(x.allowed - x.denied)
-      ELSE x.allowed @> service_reach_allowed.port END)));
+      ELSE x.allowed @> service_reach_allowed.port END))));
+END
 $$;
 -- +goose StatementEnd
 
@@ -62,12 +115,40 @@ $$;
 -- A grant checks its exact port again (machine_lan_service_authorities).
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.viewer_reaches_service(viewer text, service text) RETURNS boolean
-    LANGUAGE sql STABLE
+    LANGUAGE plpgsql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
     AS $$
- SELECT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = service AND n.kind <> 'port' AND (service_reach_allowed(viewer, NULL, n.id, NULL)
+#variable_conflict use_column
+BEGIN
+ RETURN (SELECT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id = service AND n.kind <> 'port' AND (service_reach_allowed(viewer, NULL, n.id, NULL)
   OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind = 'machine' AND b.resource_id = n.machine_id AND b.active
-   AND service_reach_allowed(viewer, b.team_id, n.id, NULL))));
+   AND service_reach_allowed(viewer, b.team_id, n.id, NULL)))));
+END
+$$;
+-- +goose StatementEnd
+
+-- The hosts and subnets of machines a deny keeps viewer from altogether, so their computer can say that a rule blocks them.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.viewer_blocked_services(viewer text, machines text[]) RETURNS TABLE(machine text, name text)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    SET plan_cache_mode TO 'force_generic_plan'
+    AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY SELECT DISTINCT n.machine_id, n.name FROM (
+   SELECT m.id AS machine_id, w.id AS policy, 'owner'::text AS role FROM user_machines m JOIN workspace_policies w ON w.owner_account = viewer
+    WHERE m.id = ANY(machines) AND m.owner_team_id IS NULL AND m.user_id = viewer
+   UNION ALL
+   SELECT b.resource_id, w.id, CASE WHEN t.owner_account = viewer THEN 'owner' ELSE member.role END FROM team_resource_bindings b
+    JOIN team_members member ON member.team_id = b.team_id AND member.account_id = viewer AND member.active
+    JOIN teams t ON t.team_id = b.team_id JOIN workspace_policies w ON w.team_id = b.team_id
+    WHERE b.resource_kind = 'machine' AND b.active AND b.resource_id = ANY(machines)
+  ) p JOIN machine_port_names n ON n.machine_id = p.machine_id AND n.scope = 'machine' AND n.kind <> 'port'
+  WHERE EXISTS(SELECT 1 FROM workspace_policy_rules r WHERE r.policy_id = p.policy AND r.action = 'private_access' AND r.deny)
+   AND NOT isempty(service_policy_ports(viewer, p.policy, p.role, n.id, n.machine_id, true)) AND NOT viewer_reaches_service(viewer, n.id);
+END
 $$;
 -- +goose StatementEnd
 
@@ -189,7 +270,8 @@ CREATE FUNCTION paperboat.recipe_reach_allows_service(recipe text, service text,
 $$;
 -- +goose StatementEnd
 
--- 548's authorities, plus a service: rule on a port service: that port of the machine, as the automatic source.
+-- 548's authorities, plus service: rules on a port service: that port of the machine, as the automatic source. A deny on
+-- the service or on the machine takes the port, whichever of the two an allow names.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, machine text, port integer) RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
     LANGUAGE sql STABLE
@@ -223,12 +305,14 @@ CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, mac
  WHERE team_paid_entitled(b.team_id) AND (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id) AND (e.owner_team_id=b.team_id OR (m.owner_team_id IS NULL AND e.access_mode='team') OR m.owner_team_id=b.team_id)
  UNION ALL
  SELECT 'automatic',m.id,m.machine_service_policy_generation,NULL::text FROM host m
- WHERE m.owner_team_id IS NULL AND m.user_id=actor AND (((port IN (80,443) OR port>=1024) AND m.personal_auto_enabled)
+ WHERE m.owner_team_id IS NULL AND m.user_id=actor AND NOT EXISTS(SELECT 1 FROM service_denies(actor,NULL,m.id,machine_service_authorities.port) d WHERE d.kind='port')
+  AND (((port IN (80,443) OR port>=1024) AND m.personal_auto_enabled)
   OR EXISTS(SELECT 1 FROM named n WHERE service_reach_allowed(actor,NULL,n.id,port)))
  UNION ALL
  SELECT 'automatic',m.id,m.machine_service_policy_generation,b.team_id FROM host m
  JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=m.id AND b.active
- WHERE team_machine_port_allowed(actor,b.team_id,m.id,port) OR EXISTS(SELECT 1 FROM named n WHERE service_reach_allowed(actor,b.team_id,n.id,port))
+ WHERE NOT EXISTS(SELECT 1 FROM service_denies(actor,b.team_id,m.id,machine_service_authorities.port) d WHERE d.kind='port')
+  AND (team_machine_port_allowed(actor,b.team_id,m.id,port) OR EXISTS(SELECT 1 FROM named n WHERE service_reach_allowed(actor,b.team_id,n.id,port)))
  ;
 $$;
 -- +goose StatementEnd

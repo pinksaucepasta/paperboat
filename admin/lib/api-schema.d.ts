@@ -4847,7 +4847,7 @@ export interface paths {
         put?: never;
         /**
          * Renew admitted machine-service stream authority
-         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead.
+         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead and, for machine_lan_service, the published service.
          */
         post: operations["post_v1_runtime_machine_services_authorize"];
         delete?: never;
@@ -10072,7 +10072,7 @@ export interface paths {
         get: operations["get_v1_machines_machine_id_exit_node"];
         /**
          * Offer a machine as an exit node
-         * @description Machine managers. Policy action exit_node decides who may use it (the machine owner always); browsers and proxy-aware apps use it through the local PAC and proxy.
+         * @description Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
          */
         put: operations["put_v1_machines_machine_id_exit_node"];
         post?: never;
@@ -12904,6 +12904,8 @@ export interface components {
             /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
             top_level_names: components["schemas"]["PortName"][];
             front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
+            blocked_services?: string[];
             /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
@@ -27082,6 +27084,15 @@ export interface operations {
                         data: {
                             /** Format: date-time */
                             expires_at: string;
+                            /** @description Targets (IP address, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it resolved that is one of them. */
+                            denied?: string[];
+                            /** @description machine_lan_service only: what is published, which the machine checks the target against before it dials. */
+                            service?: {
+                                /** @enum {string} */
+                                kind: "host" | "subnet";
+                                /** @description An IP address, DNS name or CIDR. */
+                                target: string;
+                            };
                         };
                     };
                 };
@@ -40511,7 +40522,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which. */
+            /** @description forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it. */
             403: {
                 headers: {
                     [name: string]: unknown;

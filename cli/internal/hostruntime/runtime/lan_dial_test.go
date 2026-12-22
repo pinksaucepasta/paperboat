@@ -20,6 +20,7 @@ import (
 
 type lanAuthorityAnswer struct {
 	kind, target string // empty kind: no service in the answer (exit)
+	denied       []string
 	err          error
 }
 
@@ -30,7 +31,7 @@ func lanTestDialer(answer *lanAuthorityAnswer, dns map[string][]string, dialed *
 		if answer.err != nil {
 			return nativePrivateAuthority{}, answer.err
 		}
-		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second)}
+		authority := nativePrivateAuthority{ExpiresAt: time.Now().Add(30 * time.Second), Denied: answer.denied}
 		if answer.kind != "" {
 			authority.Service = &struct {
 				Kind   string `json:"kind"`
@@ -288,5 +289,41 @@ func TestAuthorizeNativePrivateReturnsTheService(t *testing.T) {
 	authority, err := s.authorizeNativePrivate(context.Background(), lanDialBinding(nativeprivate.KindLANService, "192.168.1.20:22"))
 	if err != nil || authority.Service == nil || authority.Service.Kind != "host" || authority.Service.Target != "192.168.1.20" {
 		t.Fatalf("authority=%+v err=%v", authority, err)
+	}
+}
+
+// A host an access rule denies stays closed when a name or a wider route leads to it, and a rule added later ends the flow.
+func TestLANDialRefusesDeniedTargets(t *testing.T) {
+	var dialed []string
+	dns := map[string][]string{"alias.example.test": {"93.184.216.40"}, "db.example.test": {"93.184.216.50"}, "other.example.test": {"93.184.216.50"}, "free.example.test": {"93.184.216.60"}}
+	answer := &lanAuthorityAnswer{denied: []string{"93.184.216.40", "10.4.0.0/16", "db.example.test", "gone.example.test"}}
+	d := lanTestDialer(answer, dns, &dialed)
+	lookup := d.lookup
+	d.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if host == "gone.example.test" {
+			return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+		}
+		return lookup(ctx, host)
+	}
+	for _, target := range []string{"93.184.216.40:443", "alias.example.test:443", "other.example.test:443"} {
+		if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, target)); !errors.Is(err, server.ErrPrivateTargetDenied) || len(dialed) != 0 {
+			t.Errorf("%s: %v, dialed %v; want refused by the access rule", target, err, dialed)
+		}
+	}
+	free := lanDialBinding(nativeprivate.KindExit, "free.example.test:443")
+	if err := admitAndDial(d, free); err != nil {
+		t.Fatalf("a host nothing denies: %v", err)
+	}
+	if err := d.validate(t.Context(), free); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+	answer.denied = []string{"93.184.216.60"}
+	if err := d.validate(t.Context(), free); !errors.Is(err, admission.ErrRevoked) {
+		t.Fatalf("a deny added later kept the flow: %v", err)
+	}
+	// What cannot be looked up now refuses instead of guessing.
+	answer.denied = []string{"unknown.example.test"}
+	if err := admitAndDial(d, lanDialBinding(nativeprivate.KindExit, "93.184.216.70:443")); err == nil {
+		t.Fatal("dialed while a denied name could not be resolved")
 	}
 }

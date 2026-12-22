@@ -3,8 +3,11 @@ package nativeprivateaccess
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -49,6 +53,34 @@ func serviceTargetHolds(kind, target, address string) bool {
 		return err == nil && !wide && ipErr == nil && prefix.Contains(ip.Unmap())
 	}
 	return false
+}
+
+// deniedTargets are the targets on the machine that a deny in the policy actor comes by (team, "" for the personal
+// workspace) closes on port. A deny on a host or subnet closes it through every wider route too: the subnet that holds
+// it, another service on the same address, and the machine's exit node. A host published on its own is ruled by rules on
+// it alone, not by a deny on a subnet around it (kind "host").
+func deniedTargets(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, actor, team, machine string, port int, kind string) (denied []string, err error) {
+	var raw []byte
+	err = q.QueryRowContext(ctx, `SELECT coalesce(json_agg(DISTINCT target),'[]') FROM paperboat.service_denies($1,nullif($2,''),$3,$4) WHERE kind='host' OR (kind='subnet' AND $5<>'host')`, actor, team, machine, port, kind).Scan(&raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &denied)
+	}
+	return denied, err
+}
+
+// targetDenied reports whether address (host:port) is one of denied. A name is resolved only on the publishing machine,
+// which checks the address it finds against the same targets (Current.Denied).
+func targetDenied(address string, denied []string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return true
+	}
+	ip, ipErr := netip.ParseAddr(host)
+	return slices.ContainsFunc(denied, func(target string) bool {
+		return strings.EqualFold(target, host) || ipErr == nil && lanaddr.Covers(target, ip)
+	})
 }
 
 // resolveNetwork authorizes a grant to a published LAN service or through an exit node, as resolveMachineService does
@@ -88,8 +120,9 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 	sourceKind, sourceID := networkSource(in)
 	var rows *sql.Rows
 	var subnetHost netip.Addr
+	var kind string
 	if sourceKind == "lan_service" {
-		var kind, target string
+		var target string
 		e = tx.QueryRowContext(ctx, `SELECT kind,coalesce(target,'') FROM paperboat.machine_port_names WHERE id=$1 AND machine_id=$2 AND kind IN ('host','subnet')`, in.ServiceID, in.ResourceID).Scan(&kind, &target)
 		if pureNativeRejection(e, sql.ErrNoRows) {
 			return Target{}, ErrServiceNotPublished
@@ -128,6 +161,11 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 	}
 	if e != nil {
 		return Target{}, e
+	}
+	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port, kind); e != nil {
+		return Target{}, e
+	} else if targetDenied(in.TargetAddress, denied) {
+		return Target{}, ErrDeniedByRule
 	}
 	if _, token := auth.SDKSessionFromContext(ctx); token {
 		scope, _ := workspace.FromContext(ctx)
@@ -213,22 +251,26 @@ func pickAuthority(rows *sql.Rows) (out machineservices.Authority, resultErr err
 }
 
 // lanServiceDenial names why no authority allows a LAN service grant: a service: rule of a team that has not turned
-// private access on is all that stands in the way (ErrTeamPrivateAccessOff, as for machine ports), or policy lets the
-// actor reach the service on other ports but not this one (ErrPortNotAllowed); else ErrDenied.
+// private access on is all that stands in the way (ErrTeamPrivateAccessOff, as for machine ports), a deny covers the port
+// (ErrDeniedByRule), or policy lets the actor reach the service on other ports but not this one (ErrPortNotAllowed); else ErrDenied.
 func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service string, port int) error {
-	var off, otherPorts bool
+	var off, denied, otherPorts bool
 	e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.workspace_policies w ON w.team_id=b.team_id AND NOT w.allow_private_access
 	 JOIN paperboat.teams t ON t.team_id=b.team_id JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.account_id=$1 AND member.active
 	 WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND paperboat.team_machine_bound_for($1,b.team_id,$2)
 	 AND NOT isempty(paperboat.service_policy_ports($1,w.id,CASE WHEN t.owner_account=$1 THEN 'owner' ELSE member.role END,$3,$2,false))),
+	 EXISTS(SELECT 1 FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w
+	  CROSS JOIN LATERAL paperboat.service_denies($1,w.team,$2,$4) d JOIN paperboat.machine_port_names n ON n.id=$3 AND n.kind=d.kind AND n.target=d.target),
 	 coalesce((SELECT bool_or(paperboat.service_reach_allowed($1,w.team,$3,NULL)) AND NOT bool_or(paperboat.service_reach_allowed($1,w.team,$3,$4))
 	  FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w), false)`,
-		actor, machine, service, port).Scan(&off, &otherPorts)
+		actor, machine, service, port).Scan(&off, &denied, &otherPorts)
 	switch {
 	case e != nil:
 		return e
 	case off:
 		return machineservices.ErrTeamPrivateAccessOff
+	case denied:
+		return ErrDeniedByRule
 	case otherPorts:
 		return ErrPortNotAllowed
 	}
@@ -292,13 +334,13 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	}
 	var current, online bool
 	var expiry time.Time
-	var kind, target string
-	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,'')
+	var kind, target, team string
+	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,m.online,coalesce(n.kind,''),coalesce(n.target,''),coalesce(a.team_id,'')
 	 FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id
 	 LEFT JOIN paperboat.machine_port_names n ON a.machine_service_source_kind='lan_service' AND n.id=a.machine_service_source_id AND n.machine_id=a.user_machine_id
 	 WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_kind=$6 AND a.machine_service_source_generation=$7
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
-		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target)
+		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target, &team)
 	if pureNativeRejection(e, sql.ErrNoRows) {
 		return Current{}, ErrDenied
 	}
@@ -311,7 +353,14 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	if !online || !expiry.After(r.now()) {
 		return Current{}, ErrAuthorityUnavailable
 	}
-	out := Current{ExpiresAt: expiry}
+	denied, e := deniedTargets(ctx, r.database, in.UserID, team, in.ResourceID, port, kind)
+	if e != nil {
+		return Current{}, e
+	}
+	if targetDenied(expected.TargetAddress, denied) {
+		return Current{}, ErrDenied
+	}
+	out := Current{ExpiresAt: expiry, Denied: denied}
 	if sourceKind == "lan_service" {
 		out.Service = &PublishedService{Kind: kind, Target: target}
 	}

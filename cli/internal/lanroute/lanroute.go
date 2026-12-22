@@ -33,6 +33,8 @@ var (
 	ErrNotPublished = errors.New("this service is no longer published")
 	// ErrNoAccess: the server refused the grant: no access rule allows this user this port.
 	ErrNoAccess = errors.New("no access rule allows this port")
+	// ErrBlocked is ErrNoAccess when a deny rule covers the host, by whichever route it is reached.
+	ErrBlocked = fmt.Errorf("%w: an access rule blocks it", ErrNoAccess)
 	// ErrOffline: the publishing machine could not be reached.
 	ErrOffline = errors.New("the publishing machine is offline or unreachable")
 	// ErrNotAnswering: the publishing machine could not reach the address: refused, timed out or unreachable.
@@ -66,7 +68,7 @@ func (r *Refusal) DiagnosticStage() string {
 // Title is the refusal in a few words, for a page's heading.
 func (r *Refusal) Title() string {
 	switch r.Err {
-	case ErrNoAccess:
+	case ErrNoAccess, ErrBlocked:
 		return "No access"
 	case ErrOffline:
 		return "The machine is offline"
@@ -138,6 +140,7 @@ type Router struct {
 	ranges  map[string]subnet   // subnet services by ID
 	exit    ExitRule
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
+	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
 }
 
@@ -182,11 +185,11 @@ func (r *Router) SetServices(services []Service) {
 	r.mu.Unlock()
 }
 
-// SetOffline names the machines that are not online, by <machine>.<domain>: the snapshot leaves their services out, and
-// a name below one is refused as offline instead of as not published.
-func (r *Router) SetOffline(machines map[string]string) {
+// SetRefused says why names the snapshot gives no route for are refused, instead of as not published: offline has the
+// machines that are not online, by <machine>.<domain>, and blocked the service names an access rule closes.
+func (r *Router) SetRefused(offline map[string]string, blocked map[string]bool) {
 	r.mu.Lock()
-	r.offline = machines
+	r.offline, r.blocked = offline, blocked
 	r.mu.Unlock()
 }
 
@@ -195,6 +198,13 @@ func (r *Router) SetExit(rule ExitRule) {
 	r.mu.Lock()
 	r.exit = rule
 	r.mu.Unlock()
+}
+
+// ExitRoutes reports whether host goes through the selected exit node.
+func (r *Router) ExitRoutes(host string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.exit != nil && r.exit.Routes(host)
 }
 
 // SetMoved replaces the addresses LANRoutes reports as moved. The map is not changed afterwards.
@@ -243,6 +253,9 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 				}
 			}
 		}
+		if r.blocked[name] {
+			return Target{}, "", blockedRefusal(name)
+		}
 		for machine, alias := range r.offline {
 			if strings.HasSuffix(name, "."+machine) {
 				return Target{}, "", &Refusal{Err: ErrOffline, Message: alias + " is offline, so what it publishes cannot be reached. Bring it back online, then retry."}
@@ -259,6 +272,10 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 
 func (s Service) target(host string, port uint16) Target {
 	return Target{Kind: KindLANService, MachineID: s.MachineID, ServiceID: s.ID, Address: net.JoinHostPort(host, strconv.Itoa(int(port)))}
+}
+
+func blockedRefusal(what string) *Refusal {
+	return &Refusal{Err: ErrBlocked, Message: "An access rule blocks " + what + ". Ask a workspace admin."}
 }
 
 func notRouted(host string) *Refusal {
@@ -325,6 +342,7 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 		err     error
 		message string
 	}{
+		{ErrBlocked, blockedRefusal(where).Message},
 		{ErrNoAccess, "You don't have access to " + where + ". A workspace admin can allow it with an access rule."},
 		{ErrNotPublished, host + " is no longer published by " + machine + ". `pb service ls` lists what you can reach."},
 		{ErrOffline, "Paperboat could not connect to " + machine + ", which publishes " + host + ". Check that it is online, then retry."},
@@ -332,7 +350,7 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 		{ErrNotAnswering, "Nothing is answering on " + where + " (through " + machine + "). Check that it is running and listening on this port, then retry."},
 	} {
 		if errors.Is(err, known.err) {
-			if target.Kind == KindExit && !errors.Is(known.err, ErrNotAnswering) {
+			if target.Kind == KindExit && !errors.Is(known.err, ErrNotAnswering) && known.err != ErrBlocked {
 				return nil, exitRefusal(known.err, err)
 			}
 			return nil, &Refusal{Err: known.err, Message: known.message, cause: err}

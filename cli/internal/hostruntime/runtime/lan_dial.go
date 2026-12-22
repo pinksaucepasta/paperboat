@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,7 +62,9 @@ type lanScope struct {
 	host   string // host: the published IP or DNS name
 	subnet netip.Prefix
 	until  time.Time
-	dialed bool // a flow used it: it is renewed for as long as the flow runs and no longer counts as an admission
+	dialed bool         // a flow used it: it is renewed for as long as the flow runs and no longer counts as an admission
+	denied []string     // targets a deny rule closes to this grant
+	to     []netip.Addr // what its flows were connected to: a name's addresses, checked again at every renewal
 }
 
 func newLANDialer(authorize func(context.Context, nativeprivate.Binding) (nativePrivateAuthority, error), machineID, bootID string, installationGeneration int64) *lanDialer {
@@ -88,6 +91,16 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 	if err != nil {
 		return errors.Join(admission.ErrRevoked, err)
 	}
+	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
+	scope.denied = authority.Denied
+	d.mu.Lock()
+	running := slices.Clone(d.scopes[key].to)
+	d.mu.Unlock()
+	if closed, err := d.closed(ctx, running, scope.denied); err != nil {
+		return err
+	} else if closed {
+		return errors.Join(admission.ErrRevoked, server.ErrPrivateTargetDenied)
+	}
 	now := serverclock.Now().UTC()
 	scope.until = now.Add(lanDialTimeout) // dial follows at once; the lease re-validates the running flow
 	if binding.ExpiresAt.Before(scope.until) {
@@ -103,13 +116,12 @@ func (d *lanDialer) validate(ctx context.Context, binding nativeprivate.Binding)
 			delete(d.scopes, key)
 		}
 	}
-	key := lanScopeKey{binding.AccessSessionID, binding.ResourceKind, binding.TargetAddress}
 	if known, ok := d.scopes[key]; ok {
 		// Another binding of the same session and target must not shorten a running flow's window.
 		if known.until.After(scope.until) {
 			scope.until = known.until
 		}
-		scope.dialed = known.dialed
+		scope.dialed, scope.to = known.dialed, known.to
 	} else {
 		waiting, sameGrant := 0, 0
 		for other, known := range d.scopes {
@@ -179,7 +191,6 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 		return nil, err
 	}
 	var failures error
-	addrs = addrs[:min(len(addrs), lanDialAddresses)] // every answer was checked; only the first few are tried
 	for index, addr := range addrs {
 		// Each address gets an even share of the time left, as net.Dialer splits its deadline.
 		deadline, _ := ctx.Deadline()
@@ -236,7 +247,55 @@ func (d *lanDialer) checkedTargets(ctx context.Context, binding nativeprivate.Bi
 		}
 		addrs[index] = addr
 	}
+	addrs = addrs[:min(len(addrs), lanDialAddresses)] // every answer was checked; only the first few are tried
+	if closed, err := d.closed(ctx, addrs, scope.denied); err != nil {
+		return nil, 0, err
+	} else if closed {
+		return nil, 0, errors.Join(server.ErrNativePrivateBinding, server.ErrPrivateTargetDenied)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if scope, ok = d.scopes[key]; ok {
+		for _, addr := range addrs {
+			if !slices.Contains(scope.to, addr) {
+				scope.to = append(slices.Clone(scope.to), addr)
+			}
+		}
+		if len(scope.to) > lanScopesPerGrant {
+			return nil, 0, errors.New("the LAN target's name changes its address too often")
+		}
+		d.scopes[key] = scope
+	}
 	return addrs, uint16(port), nil
+}
+
+// closed reports whether a denied target is one of addrs. A denied name is resolved here, where the published name is
+// too; one that has no address closes nothing, and one that cannot be looked up now refuses.
+func (d *lanDialer) closed(ctx context.Context, addrs []netip.Addr, denied []string) (bool, error) {
+	if len(addrs) == 0 {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lanResolveTimeout)
+	defer cancel()
+	for _, target := range denied {
+		if nativeprivate.HostName(target) {
+			found, err := d.lookup(ctx, target)
+			var missing *net.DNSError
+			if err != nil && !(errors.As(err, &missing) && missing.IsNotFound) {
+				return false, fmt.Errorf("resolve the denied LAN host %s on this machine: %w", target, err)
+			}
+			for _, addr := range found {
+				if slices.ContainsFunc(addrs, func(to netip.Addr) bool { return lanaddr.Covers(addr.String(), to) }) {
+					return true, nil
+				}
+			}
+			continue
+		}
+		if slices.ContainsFunc(addrs, func(to netip.Addr) bool { return lanaddr.Covers(target, to) }) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // refusedLANTarget names why addr may not be dialed for scope, or returns "".

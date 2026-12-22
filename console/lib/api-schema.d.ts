@@ -12904,6 +12904,8 @@ export interface components {
             /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
             top_level_names: components["schemas"]["PortName"][];
             front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
+            blocked_services?: string[];
             /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
             lan_services: components["schemas"]["LANService"][];
             /** @description The machine is offered as an exit node and the viewer may use it. */
@@ -27082,6 +27084,8 @@ export interface operations {
                         data: {
                             /** Format: date-time */
                             expires_at: string;
+                            /** @description Targets (IP address, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it resolved that is one of them. */
+                            denied?: string[];
                             /** @description machine_lan_service only: what is published, which the machine checks the target against before it dials. */
                             service?: {
                                 /** @enum {string} */

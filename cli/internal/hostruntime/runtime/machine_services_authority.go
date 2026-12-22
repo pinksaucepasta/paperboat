@@ -62,6 +62,7 @@ type nativePrivateAuthority struct {
 		Kind   string `json:"kind"`
 		Target string `json:"target"`
 	} `json:"service,omitempty"`
+	Denied []string `json:"denied,omitempty"` // targets a deny rule closes to this grant (IP, DNS name or CIDR)
 }
 
 // authorizeNativePrivate asks the server whether the binding's exact actor, session and target are still allowed
@@ -126,7 +127,7 @@ func (s *runtimeObservationSender) authorizeNativePrivate(ctx context.Context, b
 	var result struct {
 		Data nativePrivateAuthority `json:"data"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(resp.Body, 4097))
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 1<<18))
 	if decoder.Decode(&result) != nil || decoder.Decode(&struct{}{}) != io.EOF || result.Data.ExpiresAt.IsZero() {
 		return nativePrivateAuthority{}, errMachineServiceAuthorityInvalid
 	}

@@ -33,6 +33,10 @@ var ErrServiceNotPublished = errors.New("the service is not published on this ma
 // access" naming the port: an access rule must allow it).
 var ErrPortNotAllowed = errors.New("policy does not allow this port of the service")
 
+// ErrDeniedByRule means a deny rule covers the target: on the service itself, or on a published host or subnet that this
+// service or exit node would be a way around.
+var ErrDeniedByRule = errors.New("an access rule blocks this target")
+
 type Target struct {
 	CLIClientSessionID string `json:"cli_client_session_id,omitempty"`
 
@@ -127,7 +131,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 	}
 	target, err := s.Resolver.ResolveNativePrivate(ctx, request)
 	if err != nil {
-		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed {
+		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed || err == ErrDeniedByRule {
 			return Grant{}, err
 		}
 		if pureNativeRejection(err, ErrDenied) {

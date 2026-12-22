@@ -168,10 +168,10 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	}
 	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
 	if w.TeamID != "" {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
 		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
 	} else {
-		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,n.created_by FROM live_user_machines m
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),n.created_by FROM live_user_machines m
 		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
@@ -179,7 +179,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	}
 	for rows.Next() {
 		var s policy.Service
-		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Publisher); err != nil {
+		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Port, &s.Publisher); err != nil {
 			rows.Close()
 			return inv, err
 		}
@@ -217,7 +217,8 @@ func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored) erro
 	}
 	for _, r := range s.Rows {
 		for _, p := range r.Ports {
-			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'))`,
+			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
+			 SELECT $1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),n.machine_id,n.kind,n.target,n.port FROM (SELECT) one LEFT JOIN machine_port_names n ON $6='service' AND n.id=$7`,
 				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To); err != nil {
 				return err
 			}

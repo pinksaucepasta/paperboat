@@ -75,6 +75,11 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 			}
 		}
 	}
+	for i := range machines { // a name for two of the ports asked for below
+		for _, port := range []int{22, 5432} {
+			exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine','p'||$2,$3,$4,'port',$2::int)`, fmt.Sprintf("%s-%d", id("s", i), port), port, id("m", i), id("u", 0))
+		}
+	}
 	for i := range machines {
 		m, owner := id("m", i), id("u", i%accounts)
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,1)`, m, owner, fmt.Sprintf("m%d", i))
@@ -111,10 +116,11 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 			`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT p.id,tag,m.id FROM paperboat.workspace_policies p,paperboat.user_machines m,unnest(ARRAY['a','b']) tag WHERE p.team_id LIKE $1 AND m.id LIKE $1 AND random()<.4`,
 			`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT r.policy_id,r.n,r.deny,r.sk,CASE r.sk WHEN 'all' THEN '' WHEN 'account' THEN $2||'u'||r.pick%5 WHEN 'group' THEN 'g' ELSE (ARRAY['owner','admin','member'])[1+r.pick%3] END,
- r.tk,CASE r.tk WHEN 'all_machines' THEN '' WHEN 'machine' THEN $2||'m'||r.pick%10 ELSE (ARRAY['a','b'])[1+r.pick%2] END,r.action,r.ports
- FROM (SELECT p.id policy_id,n,random()<.25 deny,(ARRAY['all','role','account','group'])[1+floor(random()*4)::int] sk,(ARRAY['all_machines','machine','tag'])[1+floor(random()*3)::int] tk,
+ r.tk,CASE r.tk WHEN 'all_machines' THEN '' WHEN 'all_services' THEN '' WHEN 'service' THEN $2||'s'||r.pick%10||'-'||(ARRAY[22,5432])[1+r.pick%2] WHEN 'machine' THEN $2||'m'||r.pick%10 WHEN 'machine_services' THEN $2||'m'||r.pick%10 ELSE (ARRAY['a','b'])[1+r.pick%2] END,r.action,r.ports
+ FROM (SELECT p.id policy_id,n,random()<.25 deny,(ARRAY['all','role','account','group'])[1+floor(random()*4)::int] sk,(ARRAY['all_machines','machine','tag','service','machine_services','all_services'])[1+floor(random()*6)::int] tk,
   floor(random()*30)::int pick,CASE WHEN random()<.85 THEN 'private_access' ELSE 'terminal' END action,(ARRAY[int4range(1,65536),int4range(22,23),int4range(80,6000),int4range(5000,9000),int4range(1,1024),int4range(1024,65536)])[1+floor(random()*6)::int] ports
-  FROM paperboat.workspace_policies p,generate_series(0,5) n WHERE p.team_id LIKE $1) r`,
+  FROM paperboat.workspace_policies p,generate_series(0,7) n WHERE p.team_id LIKE $1) r`,
+			`UPDATE paperboat.workspace_policy_rules r SET service_machine=n.machine_id,service_kind=n.kind,service_port=n.port FROM paperboat.machine_port_names n WHERE n.id=r.target_id AND r.target_kind='service' AND n.id LIKE $1`,
 		} {
 			if strings.Contains(q, "$2") {
 				exec(q, like, x)

@@ -439,7 +439,7 @@ installation, boot, authorization source, and announcement generations. Grant ex
 is an admission deadline; an admitted stream must renew its exact authority through
 signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. Each
 renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
-machine checks before it dials; current caller/session/source revocation or a changed
+machine checks before it dials, and `denied`, the targets a deny rule closes to this caller by every route; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
 Browser `pPORT-environmentlabel` hostnames use the configured preview domain and
 existing lazy activation only after exact authorization. Browser TLS terminates at

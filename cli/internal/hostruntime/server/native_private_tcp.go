@@ -28,6 +28,9 @@ var markFlowDenied = bandwidth.MarkDenied
 // bridged the stream to a worker can log the refusal on the stream it metered (ObservePrivateTCPRefusal).
 var privateTCPRefusals = []string{1: native.DenyScope, 2: native.DenyUnavailable, 3: native.DenyHeaderInvalid, 4: native.DenyDeadlinePassed}
 
+// ErrPrivateTargetDenied is a target name that leads to an address a deny rule closes to this user.
+var ErrPrivateTargetDenied = errors.New("an access rule blocks this private target")
+
 // ErrPrivateTargetBlocked is a target address this machine's safety check refuses to dial.
 var ErrPrivateTargetBlocked = errors.New("private target address refused by this machine's safety check")
 
@@ -35,6 +38,8 @@ var ErrPrivateTargetBlocked = errors.New("private target address refused by this
 func privateTCPTargetFailure(err error) nativeprivate.TargetFailure {
 	var timeout interface{ Timeout() bool }
 	switch {
+	case errors.Is(err, ErrPrivateTargetDenied):
+		return nativeprivate.TargetDenied
 	case errors.Is(err, ErrPrivateTargetBlocked) || errors.Is(err, ErrNativePrivateBinding):
 		return nativeprivate.TargetBlocked
 	case neterr.Refused(err):

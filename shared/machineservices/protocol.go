@@ -111,6 +111,8 @@ type Item struct {
 	FrontDesk     FrontDesk  `json:"front_desk"`
 	// LANServices are the machine's host and subnet services the viewer may reach.
 	LANServices []LANService `json:"lan_services"`
+	// BlockedServices names the ones a deny rule keeps the viewer from.
+	BlockedServices []string `json:"blocked_services,omitempty"`
 	// ExitNode: the machine is offered as an exit node and the viewer may use it.
 	ExitNode bool `json:"exit_node"`
 }

@@ -53,6 +53,8 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusConflict, "service_not_published", "That service is not published on this machine. List services with pb service ls.")
 		case err == nativeprivateaccess.ErrPortNotAllowed:
 			writeError(w, r, http.StatusForbidden, "port_not_allowed", "No access to this port of the service. An access rule must allow it.")
+		case err == nativeprivateaccess.ErrDeniedByRule:
+			writeError(w, r, http.StatusForbidden, "denied_by_rule", "An access rule blocks this host. Ask a workspace admin.")
 		case err == nativeprivateaccess.ErrDenied:
 			writeError(w, r, http.StatusForbidden, "forbidden", "Native private access is not allowed.")
 		case err != nil:

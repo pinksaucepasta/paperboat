@@ -93,3 +93,13 @@ func PublicOnly(ip netip.Addr) (reason string, blocked bool) {
 	}
 	return "", false
 }
+
+// Covers reports whether ip is target (an IP address) or inside it (a CIDR); a DNS name covers nothing.
+func Covers(target string, ip netip.Addr) bool {
+	ip = Reached(ip)
+	if want, err := netip.ParseAddr(target); err == nil {
+		return Reached(want) == ip
+	}
+	prefix, err := netip.ParsePrefix(target)
+	return err == nil && prefix.Contains(ip)
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,8 +63,8 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, team)
 	rule := func(deny bool, account, targetKind, targetID, action string, from, to int) {
 		t.Helper()
-		exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
-		 SELECT id,0,$2,'account',$3,$4,$5,$6,int4range($7,$8,'[]') FROM paperboat.workspace_policies WHERE team_id=$1`, team, deny, account, targetKind, targetID, action, from, to)
+		exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
+		 SELECT p.id,0,$2,'account',$3,$4,$5,$6,int4range($7,$8,'[]'),n.machine_id,n.kind,n.target,n.port FROM paperboat.workspace_policies p LEFT JOIN paperboat.machine_port_names n ON n.id=$5 WHERE p.team_id=$1`, team, deny, account, targetKind, targetID, action, from, to)
 	}
 	rule(false, member, "service", host, "private_access", 22, 22)
 	rule(false, member, "machine_services", machine, "private_access", 445, 445)
@@ -182,6 +183,78 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	}
 	if err := current(memberExit); err != nil {
 		t.Fatalf("exit current: %v", err)
+	}
+
+	// A deny on a published host closes it on every route of the machine: itself, the subnet around it, a second service on
+	// it, the exit node, and the service published again. Its neighbours stay open.
+	publish := func(name, kind, target, address string) string {
+		t.Helper()
+		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,address) VALUES($1,'machine',$2,$3,$4,$5,$6,nullif($7,''))`, "pn_"+name+s, name, machine, publisher, kind, target, address)
+		return "pn_" + name + s
+	}
+	cam, wide, twin := publish("cam", "host", "192.168.7.10", "127.100.128.11"), publish("wide", "subnet", "192.168.7.0/24", ""), publish("twin", "host", "192.168.7.10", "127.100.128.12")
+	public, named := publish("public", "host", "93.184.216.40", "127.100.128.13"), publish("named", "host", "db.example.test", "127.100.128.14")
+	rule(false, stranger, "all_services", "", "private_access", 1, 65535)
+	rule(false, stranger, "machine", machine, "exit_node", 1, 65535)
+	before, err := grant(stranger, "machine_lan_service", wide, "192.168.7.10:22")
+	if err != nil {
+		t.Fatalf("before the deny: %v", err)
+	}
+	for _, service := range []string{cam, public, named} {
+		rule(true, stranger, "service", service, "private_access", 22, 443)
+	}
+	if err := current(before); !errors.Is(err, ErrDenied) {
+		t.Fatalf("a deny kept a running session through the subnet: %v", err)
+	}
+	exec(`DELETE FROM paperboat.machine_port_names WHERE id=$1`, cam)
+	again := publish("again", "host", "192.168.7.10", "127.100.128.15")
+	for _, c := range []struct {
+		name, kind, service, address string
+		want                         error
+	}{
+		{"published again", "machine_lan_service", again, "192.168.7.10:22", ErrDeniedByRule},
+		{"a second service", "machine_lan_service", twin, "192.168.7.10:22", ErrDeniedByRule},
+		{"the subnet", "machine_lan_service", wide, "192.168.7.10:22", ErrDeniedByRule},
+		{"the subnet, a port the deny leaves", "machine_lan_service", wide, "192.168.7.10:8080", nil},
+		{"the subnet, a neighbour", "machine_lan_service", wide, "192.168.7.11:22", nil},
+		{"the host itself", "machine_lan_service", public, "93.184.216.40:443", ErrDeniedByRule},
+		{"the exit node", "machine_exit", "", "93.184.216.40:443", ErrDeniedByRule},
+		{"the exit node, by name", "machine_exit", "", "db.example.test:443", ErrDeniedByRule},
+		{"the exit node, elsewhere", "machine_exit", "", "93.184.216.41:443", nil},
+	} {
+		if _, err := grant(stranger, c.kind, c.service, c.address); !errors.Is(err, c.want) {
+			t.Errorf("denied host through %s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	// A name is resolved on the publishing machine only: it is told what the address may not be.
+	elsewhere, err := grant(stranger, "machine_exit", "", "other.example.test:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: stranger, UserID: stranger, CLIClientSessionID: stranger, ResourceKind: elsewhere.ResourceKind, ResourceID: machine, RouteID: elsewhere.RouteID, Protocol: "tcp"}, elsewhere.AccessSessionID, elsewhere)
+	if slices.Sort(answer.Denied); err != nil || !slices.Equal(answer.Denied, []string{"192.168.7.10", "93.184.216.40", "db.example.test"}) {
+		t.Fatalf("denied targets = %v, %v", answer.Denied, err)
+	}
+
+	// A deny on the machine closes a port that a service: rule names, and a deny on the service closes the machine's port.
+	for name, port := range map[string]int{"web": 3000, "db": 5432} {
+		exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,port) VALUES($1,'machine',$2,$3,$4,'port',$5)`, "pn_"+name+s, name, machine, publisher, port)
+	}
+	reach := func(port int) (allowed bool) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,$2,$3))`, stranger, machine, port).Scan(&allowed); err != nil {
+			t.Fatal(err)
+		}
+		return allowed
+	}
+	rule(false, stranger, "machine", machine, "private_access", 3000, 3001)
+	if !reach(3000) || !reach(3001) || !reach(5432) {
+		t.Fatal("ports closed before the denies")
+	}
+	rule(true, stranger, "machine", machine, "private_access", 5432, 5432)
+	rule(true, stranger, "service", "pn_web"+s, "private_access", 1, 65535)
+	if reach(3000) || !reach(3001) || reach(5432) {
+		t.Fatalf("after the denies: 3000 %v, 3001 %v, 5432 %v; want only 3001", reach(3000), reach(3001), reach(5432))
 	}
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
 	if !revoked(memberExit.AccessSessionID) {

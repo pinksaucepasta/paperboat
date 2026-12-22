@@ -10,6 +10,7 @@ const (
 	TargetTimeout     TargetFailure = 6 // no answer within the dial bound
 	TargetUnreachable TargetFailure = 7 // no route, host down, or the name did not resolve on that machine
 	TargetBlocked     TargetFailure = 8 // the machine's safety check refused the address
+	TargetDenied      TargetFailure = 9 // the name leads to an address a deny rule closes
 )
 
 func (f TargetFailure) Error() string {
@@ -22,6 +23,8 @@ func (f TargetFailure) Error() string {
 		return "the machine cannot reach the host"
 	case TargetBlocked:
 		return "the machine does not connect to this address"
+	case TargetDenied:
+		return "an access rule blocks this host"
 	}
 	return "the target could not be reached"
 }
@@ -29,5 +32,5 @@ func (f TargetFailure) Error() string {
 // TargetFailureOf reads a reply byte; false when it is not a target failure.
 func TargetFailureOf(reply byte) (TargetFailure, bool) {
 	f := TargetFailure(reply)
-	return f, f >= TargetRefused && f <= TargetBlocked
+	return f, f >= TargetRefused && f <= TargetDenied
 }

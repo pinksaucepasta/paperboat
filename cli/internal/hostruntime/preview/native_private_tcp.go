@@ -294,6 +294,8 @@ func lanDialError(err error) error {
 		return err
 	case errors.As(err, &refused) && (refused.Code == "service_not_published" || refused.Status == http.StatusNotFound):
 		return errors.Join(err, lanroute.ErrNotPublished)
+	case errors.As(err, &refused) && refused.Code == "denied_by_rule", errors.As(err, &target) && target == nativeprivate.TargetDenied:
+		return errors.Join(err, lanroute.ErrBlocked)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		return errors.Join(err, lanroute.ErrNoAccess)
 	case errors.As(err, &target) && target == nativeprivate.TargetRefused:
