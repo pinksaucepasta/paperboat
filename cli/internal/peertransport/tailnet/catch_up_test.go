@@ -41,8 +41,7 @@ func TestCatchUpAppliesAnAnnouncedRevocationBeforeTheNextStream(t *testing.T) {
 		t.Fatalf("a stream with nothing announced asked Paperboat %d times (peer held: %t)", calls.Load(), held())
 	}
 	a.ChangeAnnounced()
-	// A request in the clock tick of the announcement does not count as after it, and Windows' ticks are long.
-	for announced := time.Now(); !time.Now().After(announced); {
+	for !time.Now().After(*a.announced.Load()) { // Windows' clock is coarse; a request in the same instant is rightly asked again
 		time.Sleep(time.Millisecond)
 	}
 	a.CatchUp(t.Context(), client, true)

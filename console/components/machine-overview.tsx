@@ -13,6 +13,7 @@ import {
 import { formatPlatform } from "@/lib/format"
 import { MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
+import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { CopyRow } from "@/components/copy-button"
 import { DangerZone } from "@/components/machine-identity"
@@ -181,6 +182,10 @@ function Network() {
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
     .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
+  // As many placeholders as this machine had regions the last time, so what is below stays where it is.
+  const lastTiles = useLastCount(`edges:${machine.id}`, isPending || isError ? undefined : shown.length) || 2
+  const lastRelays = useLastCount(`relays:${machine.id}`, measured && relays.length) || 1
+  const tilesLoading = Array.from({ length: lastTiles }, (_, index) => <EdgeTileSkeleton key={index} />)
 
   return (
     <Section title="Network">
@@ -192,11 +197,13 @@ function Network() {
               Terminals in the browser, previews and tunnels come through these. {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {isPending && Array.from({ length: 2 }, (_, index) => <EdgeTileSkeleton key={index} />)}
-            {isError && <p className="text-sm text-muted-foreground">Couldn’t load regions</p>}
-            {!isPending && edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
-            {!isPending && shown.map((tile) => (
+          {!isPending && shown.length === 0 && (
+            <InPlaceOf placeholder={<div className="grid gap-3 sm:grid-cols-2">{tilesLoading}</div>}>
+              {isError ? "Couldn’t load regions" : "No regions available"}
+            </InPlaceOf>
+          )}
+          <div className="grid gap-3 empty:hidden sm:grid-cols-2">
+            {isPending ? tilesLoading : shown.map((tile) => (
               <EdgeTile
                 key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
                 name={tile.name}
@@ -215,13 +222,27 @@ function Network() {
           {relays.length > 0 ? (
             <RelayList relays={relays} />
           ) : measuring ? (
-            <RelayListSkeleton />
+            <RelayListSkeleton rows={lastRelays} />
           ) : (
-            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
+            <InPlaceOf placeholder={<RelayListSkeleton rows={lastRelays} />}>
+              No relay times from {machine.alias} in the last hour.
+            </InPlaceOf>
           )}
         </div>
       </div>
     </Section>
+  )
+}
+
+/** A line said instead of a list, as high as the list's placeholders were: the page does not move when it turns out empty. */
+function InPlaceOf({ placeholder, children }: { placeholder: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid *:col-start-1 *:row-start-1">
+      <div aria-hidden className="invisible">
+        {placeholder}
+      </div>
+      <p className="text-sm text-muted-foreground">{children}</p>
+    </div>
   )
 }
 
@@ -314,17 +335,19 @@ function RelayList({ relays }: { relays: Relay[] }) {
   )
 }
 
-/** One row of the relay list (same markup, so the same height). */
-function RelayListSkeleton() {
+/** Rows of the relay list (same markup, so the same height). */
+function RelayListSkeleton({ rows }: { rows: number }) {
   return (
     <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-      <div className="flex flex-col gap-2 py-3">
-        <div className="flex h-[1lh] items-center justify-between text-sm">
-          <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-4 w-12" />
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex flex-col gap-2 py-3">
+          <div className="flex h-[1lh] items-center justify-between text-sm">
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 w-12" />
+          </div>
+          <div className="h-0.5 rounded-full bg-foreground/8" />
         </div>
-        <div className="h-0.5 rounded-full bg-foreground/8" />
-      </div>
+      ))}
     </div>
   )
 }

@@ -90,7 +90,7 @@ export function TableRowsSkeleton({ rows = 12, columns }: { rows?: number; colum
               <>
                 <div className={cn("flex h-5 items-center gap-2", end && "justify-end")}>
                   <Skeleton className={cn("h-3 max-w-full", column.bar ?? "w-24")} />
-                  {column.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
+                  {column.dot && <Skeleton className="dot-small-letters size-2 shrink-0 rounded-full" />}
                 </div>
                 {column.second && (
                   <Skeleton className={cn("my-[3px] h-2.5 max-w-full", column.second, end && "ml-auto")} />

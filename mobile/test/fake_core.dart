@@ -5,6 +5,7 @@ import 'package:paperboat/core/core.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/core/usage_models.dart';
 
 PlatformException failure(String code, String message) =>
     PlatformException(code: code, message: message);
@@ -101,6 +102,52 @@ const pi = Machine(
   canTerminal: true,
   filesBlocked: Blocked.notSetUp,
 );
+
+const _mb = 1000000;
+
+/// `usage.get` with the console's demo numbers: 6.7 of 8 GB left, 2.8 GB from Dec 4 to Dec 22.
+UsageSummary usageFixture({bool usedUp = false, bool ownEdges = false}) {
+  const days = [3, 9, 5, 7, 4, 7, 10, 13, 20, 9, 11, 2, 7, 2, 10, 6, 8, 5, 5];
+  return UsageSummary(
+    at: DateTime.now().subtract(const Duration(minutes: 5)),
+    included: IncludedTraffic(
+      usedBytes: usedUp ? 8300 * _mb : 1328 * _mb,
+      amountBytes: ownEdges ? null : 8000 * _mb,
+      ownEdges: ownEdges,
+      throttled: usedUp,
+      throttleMbit: 1,
+      resetsAt: DateTime.utc(2027, 1, 3, 12),
+    ),
+    traffic: Traffic(
+      totalBytes: 2800 * _mb,
+      paths: const PathBytes(
+        direct: 1317 * _mb,
+        relay: 664 * _mb,
+        edge: 819 * _mb,
+      ),
+      hostedRelayBytes: (usedUp ? 3100 : 509) * _mb,
+      hostedEdgeBytes: (usedUp ? 5200 : 819) * _mb,
+      series: [
+        for (final (i, d) in days.indexed)
+          TrafficBucket(
+            DateTime.utc(2026, 12, 4 + i, 12),
+            PathBytes(
+              direct: d * 9 * _mb,
+              relay: (i % 5) * 12 * _mb,
+              edge: (d % 7) * 14 * _mb,
+            ),
+          ),
+      ],
+      machines: const [
+        MachineTraffic('m1', 'nas', 1700 * _mb),
+        MachineTraffic('m2', 'laptop', 832 * _mb),
+        MachineTraffic('m3', 'desk', 177 * _mb),
+        MachineTraffic('m4', 'pi', 63 * _mb),
+        MachineTraffic('gone', 'old-thinkpad', 28 * _mb),
+      ],
+    ),
+  );
+}
 
 const personal = Workspace(
   id: 'w0',
@@ -380,6 +427,22 @@ class FakeCore implements Core {
     if (error != null) throw error;
     return name;
   }
+
+  /// What `usage.get` answers, and what the device kept of it from an earlier run.
+  UsageSummary usageSummary = const UsageSummary();
+  Object? usageError;
+  UsageSummary? keptUsageSummary;
+
+  @override
+  Future<UsageSummary> usage() async {
+    calls.add('usage.get');
+    final error = usageError;
+    if (error != null) throw error;
+    return usageSummary;
+  }
+
+  @override
+  Future<UsageSummary?> keptUsage() async => keptUsageSummary;
 
   @override
   Future<MachineList?> cachedMachines() async => kept;

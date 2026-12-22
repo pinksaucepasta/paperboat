@@ -124,15 +124,11 @@ func TestE2ETeamServices(t *testing.T) {
 	for what, command := range open {
 		refused("without a rule, "+what, "web on e2e-nas", command)
 	}
-	const listed = "the machine in the machine list"
-	works(owner, listed, publisher, team+"machine list")
-	refused("without a rule, "+listed, publisher, team+"machine list")
 
 	e.step("the rule Allow others writes, for one member", policy(`, {"src": ["user:e2e2@example.test"], "dst": ["service:`+publisher+`/nas"], "allow": ["private_access"]}`))
 	for what, command := range open {
 		works(member, what, "web on e2e-nas", command)
 	}
-	works(member, listed+", with what the rule gives", "services nas", team+"machine list")
 
 	// The machine knows this member only by a session of two minutes: idle past it, the next connection is a new one to it.
 	time.Sleep(admission.DefaultLifetime + 10*time.Second)
@@ -161,6 +157,8 @@ func TestE2ETeamServices(t *testing.T) {
 		works(owner, c.what, c.want, c.command)
 		refused(c.what, c.want, c.command)
 	}
+	// The rule shows the member the machine's name and what they may use there (14164cad6a).
+	works(member, "the machine in the list, with only its service", "services nas", team+"machine list")
 	for what, command := range open { // all of it still open, so none of the refusals was a broken connection
 		works(member, what+" after the refusals", "web on e2e-nas", command)
 	}
@@ -184,6 +182,5 @@ func TestE2ETeamServices(t *testing.T) {
 	for what, command := range open {
 		refused("once the rule is gone, "+what, "web on e2e-nas", command)
 	}
-	refused("once the rule is gone, "+listed, publisher, team+"machine list")
 	works(owner, nasWeb+" at the end", "web on e2e-nas", open[nasWeb])
 }

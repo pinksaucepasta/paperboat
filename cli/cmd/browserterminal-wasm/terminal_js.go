@@ -164,6 +164,16 @@ func (connection *browserTerminal) connectAndServe() error {
 		if err := connection.sendHello(clientTLS); err != nil {
 			return &terminalConnectError{state: "transport-error", code: "protocol_error", message: "The machine rejected the encrypted terminal handshake.", cause: err}
 		}
+		// The first attach leaves with the hello, so opening a terminal does not wait a round trip for the welcome.
+		// The machine answers in order and attaches nothing after a hello it refuses.
+		fromSequence, atLiveBoundary := connection.config.FromSequence, connection.config.AtLiveBoundary
+		var requestID string
+		if connection.config.Mode == connectionModeTerminal {
+			var err error
+			if requestID, err = connection.sendAttach(clientTLS, fromSequence, atLiveBoundary); err != nil {
+				return err
+			}
+		}
 		welcome, err := readStructuredFrame(clientTLS)
 		if err != nil || welcome.Type != "welcome" || welcome.Version != protocol.ProtocolVersion {
 			return &terminalConnectError{state: "transport-error", code: "protocol_error", message: "The machine rejected the encrypted terminal handshake.", cause: err}
@@ -189,25 +199,8 @@ func (connection *browserTerminal) connectAndServe() error {
 			inspector = true
 			return nil
 		}
-		requestID, err := randomID("request")
-		if err != nil {
-			return err
-		}
-		operationID, err := randomID("operation")
-		if err != nil {
-			return err
-		}
-		fromSequence, atLiveBoundary := connection.config.FromSequence, connection.config.AtLiveBoundary
 		var response protocol.Frame
 		for attempt := 0; ; attempt++ {
-			attachPayload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
-			if err != nil {
-				return err
-			}
-			attach := protocol.Frame{Type: "request", RequestID: requestID, Version: protocol.ProtocolVersion, OperationID: operationID, Capability: "terminal.v1", DeadlineMS: 10000, Payload: attachPayload}
-			if err := writeStructuredFrame(clientTLS, attach); err != nil {
-				return &terminalConnectError{state: "transport-error", code: "connection_failed", message: "The terminal attachment could not be requested.", cause: err}
-			}
 			response, err = readStructuredFrame(clientTLS)
 			if err != nil {
 				return &terminalConnectError{state: "transport-error", code: "connection_failed", message: "The terminal attachment response could not be read.", cause: err}
@@ -223,10 +216,7 @@ func (connection *browserTerminal) connectAndServe() error {
 			}
 			gap = true
 			fromSequence, atLiveBoundary = latest, true
-			if requestID, err = randomID("request"); err != nil {
-				return err
-			}
-			if operationID, err = randomID("operation"); err != nil {
+			if requestID, err = connection.sendAttach(clientTLS, fromSequence, atLiveBoundary); err != nil {
 				return err
 			}
 		}
@@ -327,6 +317,27 @@ func (connection *browserTerminal) sendHello(writer io.Writer) error {
 		return err
 	}
 	return writeStructuredFrame(writer, protocol.Frame{Type: "hello", RequestID: requestID, Version: protocol.ProtocolVersion, Payload: helloPayload(connection.config.Mode)})
+}
+
+// sendAttach asks for the terminal from a sequence, or at its live boundary, and returns the request's id.
+func (connection *browserTerminal) sendAttach(writer io.Writer, fromSequence uint64, atLiveBoundary bool) (string, error) {
+	requestID, err := randomID("request")
+	if err != nil {
+		return "", err
+	}
+	operationID, err := randomID("operation")
+	if err != nil {
+		return "", err
+	}
+	payload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
+	if err != nil {
+		return "", err
+	}
+	attach := protocol.Frame{Type: "request", RequestID: requestID, Version: protocol.ProtocolVersion, OperationID: operationID, Capability: "terminal.v1", DeadlineMS: 10000, Payload: payload}
+	if err := writeStructuredFrame(writer, attach); err != nil {
+		return "", &terminalConnectError{state: "transport-error", code: "connection_failed", message: "The terminal attachment could not be requested.", cause: err}
+	}
+	return requestID, nil
 }
 
 func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {

@@ -102,7 +102,7 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
         <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{phone.alias}</h1>
-        <PhoneDot phone={phone} className="ml-1.5" />
+        <PhoneDot phone={phone} letters={/^[a-z]/.test(phone.alias) ? "small" : undefined} className="ml-1.5 text-2xl" />
         <Button
           variant="ghost"
           size="icon-sm"

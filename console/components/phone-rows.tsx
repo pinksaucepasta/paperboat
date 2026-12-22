@@ -14,7 +14,7 @@ import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot, type Letters } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -66,7 +66,7 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
               <Link href={`/machines/${phone.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
                 <span className="block truncate-x trim-cap">{phone.alias}</span>
               </Link>
-              <PhoneDot phone={phone} className="relative z-10" />
+              <PhoneDot phone={phone} letters="mixed" className="relative z-10" />
             </div>
           </td>
           <td className="hidden text-muted-foreground md:table-cell">
@@ -89,13 +89,13 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
 }
 
 /** The dot beside a phone's name; hovering it says whether Paperboat is open on it. */
-export function PhoneDot({ phone, className }: { phone: PhoneMachine; className?: string }) {
+export function PhoneDot({ phone, letters, className }: { phone: PhoneMachine; letters?: Letters; className?: string }) {
   const time = useTimeFormat()
   const label = phone.online ? "Connected" : phone.last_seen_at && time.now ? `Last seen ${time.relative(phone.last_seen_at)}` : "Offline"
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={cn("-m-1.5 inline-flex p-1.5", className)} />} aria-label={label}>
-        <StatusDot online={phone.online} />
+        <StatusDot online={phone.online} letters={letters} />
       </TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>

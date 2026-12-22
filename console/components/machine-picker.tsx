@@ -83,7 +83,7 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
         {selected ? (
           <>
             <span className={cn("min-w-0 truncate-x text-foreground trim-cap", !field && "max-w-48")}>{selected.alias}</span>
-            <StatusDot online={selected.online} />
+            <StatusDot online={selected.online} letters="small" />
           </>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.

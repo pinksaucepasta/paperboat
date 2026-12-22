@@ -51,7 +51,7 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
     case "recipe":
       return `/recipes/${id(item.name)}`
     case "api_token":
-      return `/settings/api-tokens?q=${id(item.name)}`
+      return `/access?tab=tokens&q=${id(item.name)}`
     case "member":
       return `/team?q=${id(item.name)}`
   }

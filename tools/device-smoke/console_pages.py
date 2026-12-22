@@ -301,7 +301,7 @@ def console_account(m):
     results += added
     results.append(console_rows.script(m, 'all-pages', 'console_all_pages.mjs', str(SCRIPTS / 'check-all-pages.js'), machine_id, state=state, timeout=1200))
     results.append(console_rows.script(m, 'keep-awake', 'console_keep_awake.mjs', machine_id, state=state, timeout=600))
-    results.append(paste(m, 'check-access-policy.js', '/settings/api-tokens', state))
+    results.append(paste(m, 'check-access-policy.js', '/access?tab=tokens', state))
     results.append(paste(m, 'check-machine-tags.js', '/machines/' + machine_id, state, {'__machine': machine_id}))
     edges = json.loads(m.at(prefix, '%s edge list --json' % f.PB, timeout=180).stdout)
     relays = json.loads(m.at(prefix, '%s relay list --json' % f.PB, timeout=180).stdout)

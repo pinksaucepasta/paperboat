@@ -164,3 +164,23 @@ class ListSkeleton extends StatelessWidget {
     ],
   );
 }
+
+/// The Usage screen's three cards: included traffic, the period, the top machines.
+class UsageSkeleton extends StatelessWidget {
+  const UsageSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading usage',
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Skeleton(height: 130),
+        SizedBox(height: Space.x2),
+        Skeleton(height: 132),
+        SizedBox(height: Space.x2),
+        Skeleton(height: 280),
+      ],
+    ),
+  );
+}

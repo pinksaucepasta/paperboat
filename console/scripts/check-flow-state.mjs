@@ -181,7 +181,7 @@ pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0,
 const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
-    "api-token-form", "/settings/api-tokens/new", "API tokens", way,
+    "api-token-form", "/access/tokens/new", "Access", way,
     async () => {
       if ((await access(/^Custom/).count()) === 0) return false
       await access(/^Custom/).first().check()

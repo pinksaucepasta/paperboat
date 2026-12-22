@@ -5128,6 +5128,7 @@ percentages
 perf
 period
 period_end
+period_start
 permission
 permission_denied
 permissions
@@ -8104,6 +8105,7 @@ usable
 usage
 usage-key
 usage_accounting_authorities
+usage_billing
 usage_binding
 usage_bytes
 usage_delivery
@@ -8119,6 +8121,7 @@ usage_pending_reports
 usage_receipts
 usage_seed_base64url
 usage_signing_key_file
+usage_traffic
 usage_type
 usage_unavailable
 use
