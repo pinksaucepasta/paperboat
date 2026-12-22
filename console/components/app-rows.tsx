@@ -15,7 +15,7 @@ import { DeviceIcon, appIconType } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot, type Letters } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -68,7 +68,7 @@ export function AppRow({ app }: { app: App }) {
               <Link href={`/apps/${encodeURIComponent(app.id)}`} className="min-w-0 font-medium after:absolute after:inset-0">
                 <span className="block truncate-x trim-cap">{app.label}</span>
               </Link>
-              <AppDot app={app} className="relative z-10" />
+              <AppDot app={app} letters="mixed" className="relative z-10" />
             </div>
           </td>
           <td className="hidden text-muted-foreground md:table-cell">
@@ -91,13 +91,13 @@ export function AppRow({ app }: { app: App }) {
 }
 
 /** The dot beside an app's name; hovering it says whether Paperboat is open on it. */
-export function AppDot({ app, className }: { app: App; className?: string }) {
+export function AppDot({ app, letters, className }: { app: App; letters?: Letters; className?: string }) {
   const time = useTimeFormat()
   const label = app.online ? "Connected" : app.last_seen_at && time.now ? `Last seen ${time.relative(app.last_seen_at)}` : "Offline"
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={cn("-m-1.5 inline-flex p-1.5", className)} />} aria-label={label}>
-        <StatusDot online={app.online} />
+        <StatusDot online={app.online} letters={letters} />
       </TooltipTrigger>
       <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>

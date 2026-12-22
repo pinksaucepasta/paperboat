@@ -17,6 +17,7 @@ import {
   tagsQuery,
 } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
+import { apiTokensPage } from "@/lib/sections"
 import { dateInDays, daysUntil, expiryChoices, permissionDetails, tokenScope } from "@/lib/token-scope"
 import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -31,8 +32,6 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
-
-const listPath = "/settings/api-tokens"
 
 type Mode = "full" | "custom"
 type Form = {
@@ -190,7 +189,7 @@ export function NewToken() {
         </div>
       )}
       <div className="flex gap-2">
-        <Button variant="outline" size="lg" type="button" disabled={create.isPending} render={<Link href={listPath} />}>
+        <Button variant="outline" size="lg" type="button" disabled={create.isPending} render={<Link href={apiTokensPage.href} />}>
           Cancel
         </Button>
         <Button size="lg" type="submit" disabled={create.isPending || !workspace}>
@@ -369,7 +368,7 @@ function Created({ name, secret }: { name: string; secret: string }) {
         )}
       </section>
       <div>
-        <Button size="lg" variant="outline" render={<Link href={listPath} />}>
+        <Button size="lg" variant="outline" render={<Link href={apiTokensPage.href} />}>
           Done
         </Button>
       </div>

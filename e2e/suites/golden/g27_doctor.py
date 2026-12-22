@@ -43,7 +43,7 @@ def approved_trust(verify_code, receipt):
                  'the bundle is private to the user and holds no token, key, credential, address or command output',
                  'macOS: after an install whose certificate dialog nobody approved, pb status and pb doctor both say browser '
                  'HTTPS is not set up and name pb trust, and pb trust --help exists',
-                 'GET /v1/support/<id> says recorded', 'the console\'s sidebar links Docs and Support to the configured docs URL and support address, and its status page link answers',
+                 'GET /v1/support/<id> says recorded', 'the console\'s Help menu links Docs and Support to the configured docs URL and support address, and its status page link answers',
                  'Windows: pb doctor --repair restores a stopped and disabled PaperboatSshd (running again, doctor clean)',
                  'macOS: after the certificate is approved, pb trust succeeds, security verify-cert accepts the root '
                  'and its installed receipt exists'],
@@ -170,7 +170,7 @@ def run(t):
             return True
         t.wait_until(recorded, 60, 'GET /v1/support/<id> says recorded', interval=5)
 
-    with t.step('docs and support linked in the console sidebar, status page answers'):
+    with t.step('docs and support linked in the console Help menu, status page answers'):
         links = t.browser(account, 'console').run(
             'console_help_links', args={'docsUrl': config.docs_url(), 'supportMailto': config.support_mailto()}, timeout=300)
         t.note('console_links', json.dumps(links.get('links', {})))

@@ -14,7 +14,7 @@ export function MachineServices() {
     <div className="flex flex-col">
       {!loading && !machine.online && (
         <p className="mb-4 flex items-center gap-2 text-sm">
-          <StatusDot online={false} />
+          <StatusDot online={false} letters="small" />
           {machine.alias} is offline, so its services don’t answer until it is back.
         </p>
       )}
