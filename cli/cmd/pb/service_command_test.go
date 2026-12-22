@@ -90,6 +90,9 @@ func runServiceCLIIn(ctx context.Context, t *testing.T, serverURL string, args .
 	return code, stdout.String(), stderr.String()
 }
 
+// sshEndingsConfig is the client configuration `pb service publish` reads the shown ssh ending from.
+const sshEndingsConfig = `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test","ssh_endings":["box-example.test","example.test"]}}`
+
 const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","shadowed":false,"can_manage":true,"reachable_by_you":true}`
 
 func TestParseServiceTarget(t *testing.T) {
@@ -171,11 +174,12 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"requested_at":"2026-12-15T10:00:00Z","items":[{"ip":"192.168.1.20","names":["nas.local."],"sources":["mdns"],"mdns_services":[],"last_seen":"2026-12-15T10:00:00Z"}]}}`)
 	fake.on("POST /v1/services", 200, `{"data":`+nasService+`}`)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
 	code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "192.168.1.20", "--ports", "80,22")
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	for _, want := range []string{"nas.homelab.example.test", "192.168.1.20 (ports 22,80)", "Address: 127.100.128.7", "ssh user@127.100.128.7", "open http://127.100.128.7:80", "Browser: https://nas.homelab.example.test", "Only you can reach it until an access rule allows others"} {
+	for _, want := range []string{"nas.homelab.example.test", "192.168.1.20 (ports 22,80)", "Address: 127.100.128.7", "ssh user@127.100.128.7", "open http://127.100.128.7:80", "Browser: https://nas.homelab.example.test\nBy name, over ssh: ssh user@nas.homelab.box-example.test\n", "Only you can reach it until an access rule allows others"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -388,6 +392,7 @@ func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing
 	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+checking+`]}}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+found+`]}}`)
+	fake.on("GET /v1/client-configuration", 200, sshEndingsConfig)
 	code, out, errOut := runServiceCLIIn(withPortCheck(2*time.Second, time.Millisecond), t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
 	if code != 0 || !strings.Contains(out, "ports 22,5000") || !strings.Contains(out, "ssh user@127.100.128.7") || !strings.Contains(errOut, "Checking ports") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)

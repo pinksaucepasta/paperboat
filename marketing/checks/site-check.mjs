@@ -117,6 +117,7 @@ if (!home.includes(`data-copy="irm ${config.installer_base_url} | iex"`)) fail("
 if (!home.includes(`href="${config.console_url}"`)) fail("/", "sign-in link is not the configured console")
 if (!text(home).includes(`.${config.preview_base_domain}`)) fail("/", "the example preview address is not on the configured domain")
 if (!text(pages.get("/features/private-access/")).includes(`.${config.local_access_base_domain}`)) fail("/features/private-access/", "example addresses are not on the configured local domain")
+if (!text(pages.get("/features/ssh/")).includes(`studio.${config.ssh_endings[0]}`)) fail("/features/ssh/", "example SSH names do not use the ending the server lists first")
 for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "$5 per 100 GB", "90 days", "365 days"])
   if (!pricing.includes(claim)) fail("/pricing/", `missing pricing claim ${claim}`)
 if (!existsSync(join(dist, "robots.txt"))) fail("/robots.txt", "missing")

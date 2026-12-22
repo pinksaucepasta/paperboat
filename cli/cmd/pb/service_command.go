@@ -110,8 +110,8 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		return writeJSON(command.OutOrStdout(), published)
 	}
 	var names sshnames.Endings
-	if published.Kind == wire.KindSubnet { // the one kind whose hint names an ssh host
-		names, _ = configuredManagedSSHNames(actionContext(command, args))
+	if published.Kind == wire.KindSubnet || wire.HasPort(published.Ports, 22) { // these print a name for ssh
+		names, _ = managedSSHNames(command.Context(), client)
 	}
 	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
 }
@@ -203,6 +203,9 @@ func printPublished(w io.Writer, s api.Service, alias string, names sshnames.End
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 		fmt.Fprintf(&out, "Browser: https://%s\n", s.FQDN)
+		if wire.HasPort(s.Ports, 22) {
+			fmt.Fprintf(&out, "By name, over ssh: ssh user@%s\n", names.ShownHost(s.FQDN))
+		}
 		if s.PortsChecking {
 			fmt.Fprintf(&out, "Still checking its ports; pb service ls shows them.\n")
 		} else if s.Ports == "" {

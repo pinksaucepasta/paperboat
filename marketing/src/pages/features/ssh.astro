@@ -1,7 +1,7 @@
 ---
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { localDomain } from "../../site"
+import { sshDomain } from "../../site"
 
 const faq = [
   {
@@ -10,7 +10,7 @@ const faq = [
   },
   {
     q: "Does VS Code Remote-SSH work?",
-    a: `Yes. Connect to the machine's host name, for example <code>studio.${localDomain}</code>. Cursor, Zed and anything else that reads your SSH config work the same way.`,
+    a: `Yes. Connect to the machine's host name, for example <code>studio.${sshDomain}</code>. Cursor, Zed and anything else that reads your SSH config work the same way.`,
   },
   {
     q: "Does it replace my SSH server?",
@@ -52,7 +52,7 @@ const commands: [string, string][] = [
 
   <div slot="visual" class="stage hv">
     <div class="editor dark">
-      <div class="bar d-mono ed-bar"><span>app · SSH: studio.{localDomain}</span><span class="ok">● connected</span></div>
+      <div class="bar d-mono ed-bar"><span>app · SSH: studio.{sshDomain}</span><span class="ok">● connected</span></div>
       <div class="ed-body">
         <ul class="tree d-mono">
           <li class="open">app</li>
@@ -71,10 +71,10 @@ const commands: [string, string][] = [
     <div class="d-float picker">
       <p class="d-mono label">Remote-SSH: Connect to host</p>
       <ul>
-        <li class="sel"><b>studio.{localDomain}</b><span>online</span></li>
-        <li><b>gpu-box.{localDomain}</b><span>online</span></li>
-        <li><b>staging.{localDomain}</b><span>online</span></li>
-        <li><b>homelab.{localDomain}</b><span>offline</span></li>
+        <li class="sel"><b>studio.{sshDomain}</b><span>online</span></li>
+        <li><b>gpu-box.{sshDomain}</b><span>online</span></li>
+        <li><b>staging.{sshDomain}</b><span>online</span></li>
+        <li><b>homelab.{sshDomain}</b><span>offline</span></li>
       </ul>
     </div>
   </div>
@@ -84,12 +84,12 @@ const commands: [string, string][] = [
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float uses-host">
-          <div class="fhead"><b class="d-mono">studio.{localDomain}</b><span>from your SSH config</span></div>
+          <div class="fhead"><b class="d-mono">studio.{sshDomain}</b><span>from your SSH config</span></div>
           <ul class="kv">
-            <li><span>VS Code</span><code>Remote-SSH: studio.{localDomain}</code></li>
-            <li><span>git</span><code>git clone studio.{localDomain}:app</code></li>
-            <li><span>rsync</span><code>rsync -a site/ studio.{localDomain}:/srv/</code></li>
-            <li><span>sftp</span><code>sftp studio.{localDomain}</code></li>
+            <li><span>VS Code</span><code>Remote-SSH: studio.{sshDomain}</code></li>
+            <li><span>git</span><code>git clone studio.{sshDomain}:app</code></li>
+            <li><span>rsync</span><code>rsync -a site/ studio.{sshDomain}:/srv/</code></li>
+            <li><span>sftp</span><code>sftp studio.{sshDomain}</code></li>
           </ul>
         </div>
       </div>

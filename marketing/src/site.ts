@@ -13,6 +13,7 @@ const config = (await response.json()).data as {
   console_url: string
   installer_base_url: string
   local_access_base_domain: string
+  ssh_endings: string[]
   preview_base_domain: string
   tunnel_base_domain: string
   abuse_mailbox?: string
@@ -28,6 +29,8 @@ export const statusUrl: string | undefined = resolveStatusUrl(import.meta.env.PA
 export const installerBase = config.installer_base_url
 export const selfhostInstallUrl = `${config.installer_base_url}/selfhost`
 export const localDomain = config.local_access_base_domain
+/** The ending to show in a machine's SSH name: the first the server lists. Only for ssh; browser addresses use localDomain. */
+export const sshDomain = config.ssh_endings[0]
 export const previewDomain = config.preview_base_domain
 export const tunnelDomain = config.tunnel_base_domain
 
