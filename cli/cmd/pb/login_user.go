@@ -13,10 +13,10 @@ import (
 )
 
 // adminCommands are the top-level commands a root CLI runs as root: they talk to paperboatd's admin socket or
-// install, remove or replace Paperboat itself, and never touch user/. `daemon` holds the service entry points the
-// service manager starts as root; `service` starts and stops the unit itself.
+// install, remove or replace Paperboat itself, and never touch user/. `daemon` starts and stops the unit and holds the
+// entry points the service manager starts as root.
 var adminCommands = map[string]bool{
-	"install": true, "uninstall": true, "update": true, "daemon": true, "service": true, "trust": true,
+	"install": true, "uninstall": true, "update": true, "daemon": true, "trust": true,
 }
 
 // rootBeforeInstall lists the top-level commands besides the admin ones that `sudo pb` may run before Paperboat is
