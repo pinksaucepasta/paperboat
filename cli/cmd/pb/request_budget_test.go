@@ -53,8 +53,11 @@ func TestActionsStayWithinTheirRequests(t *testing.T) {
 			[]string{"send", file, "--to", own.Alias}, 1, 2},
 		"send to an offline machine": {offline, map[string]http.HandlerFunc{"GET /v1/machines": listed(false), "POST /v1/sends/prepare": refused(http.StatusConflict, "machine_offline")},
 			[]string{"send", file, "--to", own.Alias}, 2, 2},
-		"ls":     {own, map[string]http.HandlerFunc{"GET /v1/machines": listed(true)}, []string{"ls"}, 1, 1},
-		"status": {own, nil, []string{"status"}, 0, 0},
+		"ls":                  {own, map[string]http.HandlerFunc{"GET /v1/machines": listed(true)}, []string{"ls"}, 1, 1},
+		"status":              {own, nil, []string{"status"}, 0, 0},
+		"status of a machine": {own, nil, []string{"status", own.Alias}, 0, 0},
+		"exit use":            {own, nil, []string{"exit", "use", own.Alias}, 1, 2},
+		"exit offer":          {own, nil, []string{"exit", "offer", own.Alias}, 1, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			names, inRow, all, err := runCountedToTheEnd(t, []localapi.MachineStatus{test.machine}, test.answers, test.args...)

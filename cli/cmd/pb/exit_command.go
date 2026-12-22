@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -48,8 +49,8 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err != nil {
 				return err
 			}
-			// None of the three answers needs another: asked together, each still decides. The lookup, for a name the running service does not hold, has its own
-			// client: it may bind it to another workspace.
+			// None of the three answers needs another: asked together, each still decides. The machine's lookup, for a name
+			// the running service does not hold, has its own client: it may bind it to another workspace.
 			lookup, err := client.ForWorkspace(client.Workspace())
 			if err != nil {
 				return err
@@ -181,6 +182,10 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	}
 	// The answer lists only machines that are online: an exit node missing from it may just be offline.
 	machine, err := client.GetUserMachine(command.Context(), selection.MachineID)
+	var refused *api.APIError
+	if err != nil && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
+	}
 	offline := err == nil && !machine.Online
 	return exitnode.Evaluate(selection, true, offline, false), nil
 }
