@@ -32,6 +32,12 @@ export const queryKeys = {
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
+  /** A signed-in phone, by its app id. */
+  app: (id: string) => ["machines", "app", id] as const,
+  portNames: (workspace: string) => ["port-names", workspace] as const,
+  workspaceDomains: (workspace: string) => ["workspace-domains", workspace] as const,
+  /** Your own regions; `scope` is "account:" or "team:<id>" (lib/network.ts scopeOf). */
+  regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
   /** One page of Terminals (yours across workspaces): open or closed, search, page, machine. */

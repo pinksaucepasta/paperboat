@@ -112,6 +112,8 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     // Finishing a GitHub connect creates the config repository, many calls to GitHub: giving up at the ordinary
     // deadline loses the answer of a connect that succeeds. A little over the server's minute, so its answer arrives.
     const connecting = unsafe && route === "github/oauth/callback"
+    // Sending an Inbox file to a phone: the machine copies the file before it answers (the server gives it 90 s).
+    const copying = unsafe && /^machines\/[^/]+\/inbox\/[^/]+\/send$/.test(route)
     upstream = await controlPlaneFetch(
       `/v1/${path.join("/")}${search}`,
       {
@@ -119,9 +121,9 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
         headers,
         body: fileUpload ? request.body : unsafe ? await request.arrayBuffer() : undefined,
         ...(fileUpload && { duplex: "half" }),
-        signal: connecting ? withDeadline(request.signal, 65_000) : request.signal,
+        signal: connecting || copying ? withDeadline(request.signal, copying ? 100_000 : 65_000) : request.signal,
       },
-      { deadline: !open && !connecting },
+      { deadline: !open && !connecting && !copying },
     )
   } catch (error) {
     // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.

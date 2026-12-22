@@ -4,13 +4,12 @@ import { FileIcon, UploadSimpleIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { inboxLive, shareInboxFile, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
+import { shareInboxFile, pickHost, shareNewFile, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { opensInBrowser, type Preview } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
-import { canReceive } from "@/components/files/file-dialogs"
-import { canHostTerminal } from "@/components/terminal/new-terminal"
+import { canUpload } from "@/components/files/destinations"
 import { canPreview } from "@/components/tunnels/machine-choice"
 import { Starting } from "@/components/tunnels/new-preview"
 import { Button } from "@/components/ui/button"
@@ -42,7 +41,7 @@ const destinationValue = (destination: Destination) => `${destination.kind}:${de
 // A machine hosts a share when it can serve previews, receive files and carry the terminal connection the upload rides.
 const destinationsOf = (machines: Machine[]): Destination[] =>
   machines
-    .filter((machine) => canPreview(machine) && canReceive(machine) && canHostTerminal(machine))
+    .filter((machine) => canPreview(machine) && canUpload(machine))
     .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias }))
 
 type HostInput = { file: File; workspace: string; access: Access; hours: number }
@@ -81,7 +80,6 @@ export type ShareSource =
 
 export function ShareFileButton({ machine }: { machine?: Machine }) {
   const [open, setOpen] = useShellState("files/share-dialog.tsx:open", false)
-  if (!inboxLive.share) return null
   return (
     <>
       <Button variant="secondary" size="lg" onClick={() => setOpen(true)}>

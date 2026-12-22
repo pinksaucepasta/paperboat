@@ -37,6 +37,10 @@ const (
 	credentialLifetime        = 90 * time.Second
 	maxErrorBody              = 4 << 10
 	maxListBody               = 256 << 10
+	// holdHeaderTimeout bounds a hold: the machine copies the file on its own disk before it answers. The edge gives a
+	// machine 100 s to its first byte (edgehttp originFirstByteTimeout), so this one ends first.
+	// shortcut: a copy slower than this fails, answer before copying when files that large need it.
+	holdHeaderTimeout = 90 * time.Second
 )
 
 var (
@@ -54,6 +58,8 @@ var (
 	ErrFileTooLarge    = errors.New("inbox file is too large to download here")
 	// ErrCapabilityDisabled: the machine has turned file receiving off.
 	ErrCapabilityDisabled = errors.New("inbox capability is disabled on the machine")
+	// ErrNoRoom: the machine has no room to hold the file for an app.
+	ErrNoRoom = errors.New("inbox machine has no room to hold the file")
 )
 
 // Request names one file on one machine for one actor.
@@ -65,6 +71,8 @@ type Request struct {
 	RequestID      string
 	CorrelationID  string
 	IdempotencyKey string
+	// AppID and DeliveryID, for Hold: the app the file is held for and the delivery it collects it under.
+	AppID, DeliveryID string
 	// TeamID is the selected team workspace, empty for Personal.
 	TeamID sql.NullString
 }
@@ -279,8 +287,32 @@ func (d *Dispatcher) Delete(ctx context.Context, request Request) error {
 	return statusError(response.StatusCode)
 }
 
+// Hold has the machine keep a copy of one Inbox file for an app of the actor to collect, and returns its size. The bytes
+// stay on the machine: the app collects them from there.
+func (d *Dispatcher) Hold(ctx context.Context, request Request) (int64, error) {
+	response, err := d.call(ctx, http.MethodPost, "inbox_hold", "inbox:hold", request)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return 0, statusError(response.StatusCode)
+	}
+	var held struct {
+		Size *int64 `json:"size"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxErrorBody)).Decode(&held); err != nil || held.Size == nil || *held.Size < 0 {
+		return 0, errors.Join(ErrMachineUnreachable, errors.New("inbox hold answer is invalid"), err)
+	}
+	return *held.Size, nil
+}
+
 func statusError(status int) error {
 	switch status {
+	case http.StatusRequestEntityTooLarge:
+		return ErrFileTooLarge
+	case http.StatusInsufficientStorage:
+		return ErrNoRoom
 	case http.StatusNotFound:
 		return ErrFileNotFound
 	case http.StatusConflict:
@@ -321,6 +353,9 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 		transport = base.Clone()
 	}
 	transport.ResponseHeaderTimeout = d.headerTimeout
+	if class == "inbox_hold" {
+		transport.ResponseHeaderTimeout = holdHeaderTimeout
+	}
 	client.Transport = transport
 	response, err := client.Do(httpRequest)
 	if err != nil {
@@ -328,7 +363,7 @@ func (d *Dispatcher) call(ctx context.Context, method, class, scope string, requ
 		return nil, errors.Join(ErrMachineUnreachable, err)
 	}
 	switch response.StatusCode {
-	case http.StatusOK, http.StatusNoContent, http.StatusNotFound, http.StatusConflict:
+	case http.StatusOK, http.StatusNoContent, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusInsufficientStorage:
 	default:
 		// The user sees "the machine did not answer"; the status tells an operator why. The start of
 		// the body names the refusing party (the daemon answers a JSON error code, the edge text).
@@ -355,6 +390,9 @@ func (d *Dispatcher) sign(found route, class, scope string, request Request) (st
 	}
 	if class == "inbox_delete" {
 		input.IdempotencyKey = request.IdempotencyKey
+	}
+	if class == "inbox_hold" {
+		input.SessionID, input.DeliveryClientID = request.DeliveryID, request.AppID
 	}
 	if class == "inbox_list" {
 		input.ResourceKind, input.ResourceID = mint.InboxListResourceKind, request.MachineID

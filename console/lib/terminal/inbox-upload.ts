@@ -1,4 +1,4 @@
-import { api, ApiError } from "@/lib/api"
+import { api, apiAction, ApiError } from "@/lib/api"
 import { identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
 import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
@@ -183,8 +183,7 @@ export class InboxUploadFailed extends Error {
 
 /**
  * Tells the server that the files about to go up the terminal session's connection are for this app: the server
- * checks the app, the session and its machine, and holds the delivery the app collects. It refuses an app that is not
- * open ("The Paperboat app is offline…") before any byte moves.
+ * checks the app, the session and its machine, and holds the delivery the app collects, whenever it is next opened.
  */
 export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: File[]) =>
   api<{ delivery_id: string; machine_id: string }>(`apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`, {
@@ -196,6 +195,13 @@ export const holdAppDelivery = (appId: string, sessionId: string, workspace: str
       declared_bytes: files.reduce((sum, file) => sum + file.size, 0),
     }),
   })
+
+/** The machine has every file of the delivery: it waits for the app for as long as the machine keeps it, not for minutes. */
+const keepAppDelivery = (appId: string, deliveryId: string, workspace: string) =>
+  apiAction(
+    `apps/${encodeURIComponent(appId)}/deliveries/${encodeURIComponent(deliveryId)}/held?workspace=${encodeURIComponent(workspace)}`,
+    { method: "POST" },
+  )
 
 /** The file name in an Inbox path as the machine reports it (either kind of separator). It may differ from the uploaded name when the Inbox already held one. */
 export const inboxBasename = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -299,6 +305,7 @@ export function uploadToInbox(
         filesDone += batch.length
         doneBytes += batch.reduce((sum, file) => sum + file.size, 0)
       }
+      if (app) await keepAppDelivery(app.id, sessionID, workspace)
       return receipts
     } catch (reason) {
       throw new InboxUploadFailed(canceled ? "Upload canceled." : describeUploadFailure(reason), filesDone)

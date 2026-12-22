@@ -1,41 +1,45 @@
 "use client"
 
-import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { CheckCircleIcon, FileIcon, UploadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { toast } from "sonner"
-import { useMachines, useWorkspace, type App, type Machine } from "@/lib/api"
+import { useWorkspace, type App, type Machine } from "@/lib/api"
 import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { fileKeys, sendToMachine, type InboxFile } from "@/lib/files"
+import { fileKeys, readInboxFile, sendInboxFileToApp, type InboxFile } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { canHostTerminal } from "@/components/terminal/new-terminal"
 import { Choice } from "@/components/choice"
-import { Badge } from "@/components/ui/badge"
+import { appDestination, DestinationChips, useDestinations, type Destination } from "@/components/files/destinations"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** A machine can take files while it's online and its Paperboat service receives them. */
-export function canReceive(machine: Machine) {
-  const receive = machine.capabilities?.file_receive
-  return machine.online && Boolean(receive?.configured && receive.observed)
-}
-
-type Upload = { file: File; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
-type Run = { machine: Pick<Machine, "id" | "alias">; uploads: Upload[] }
+/** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
+type Item = { name: string; size: number }
+type Upload = { file: Item; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
+type Run = { destination: Destination; /** The machine that holds the files for a phone. */ holder?: string; uploads: Upload[] }
 
 /** `choose`: no machine is in context (the Choose machine page), so none is picked until the person picks. */
-export function SendFilesButton({ machine, choose }: { machine?: Machine; choose?: boolean }) {
+export function SendFilesButton({
+  machine,
+  app,
+  choose,
+  variant,
+}: {
+  machine?: Machine
+  /** A phone to send to, already chosen. */
+  app?: App
+  choose?: boolean
+  variant?: "secondary"
+}) {
   const [open, setOpen] = useShellState("files/file-dialogs.tsx:open", false)
   return (
     <>
-      <Button size="lg" onClick={() => setOpen(true)}>
+      <Button size="lg" variant={variant} onClick={() => setOpen(true)}>
         <UploadSimpleIcon data-icon="inline-start" />
         Send files
       </Button>
-      {open && <SendFilesDialog machine={machine} choose={choose} onClose={() => setOpen(false)} />}
+      {open && <SendFilesDialog machine={machine} app={app} choose={choose} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -69,71 +73,29 @@ function UploadRow({ entry }: { entry: Upload }) {
   )
 }
 
-/** The chosen machines as removable chips (the last one stays), then the machines still to add. */
-function MachineChips({
-  selected,
-  rest,
-  pending,
-  onAdd,
-  onRemove,
-}: {
-  selected: Machine[]
-  rest: Machine[]
-  pending: boolean
-  onAdd: (id: string) => void
-  onRemove: (id: string) => void
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-      <span>To</span>
-      {selected.map((entry) => (
-        <Badge key={entry.id} variant="outline" className="h-6 text-xs font-normal text-foreground">
-          {entry.alias}
-          {selected.length > 1 && (
-            <button
-              type="button"
-              aria-label={`Remove ${entry.alias}`}
-              onClick={() => onRemove(entry.id)}
-              className="-mr-1 rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <XIcon />
-            </button>
-          )}
-        </Badge>
-      ))}
-      {!selected.length && !rest.length && (
-        <span className="font-medium text-foreground">{pending ? "…" : "no machine"}</span>
-      )}
-      {rest.length > 0 && (
-        <Choice
-          name="files-add-machine"
-          label="Add machine"
-          value=""
-          min={1}
-          options={rest.map((entry) => ({ value: entry.id, label: entry.alias }))}
-          onChange={onAdd}
-        />
-      )}
-    </div>
-  )
-}
+const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 
 /** Sent files and failures across the runs, in the status line's words. */
 function statusLine(runs: Run[], busy: boolean) {
-  if (runs.length === 1) {
-    const { alias } = runs[0].machine
-    const sent = runs[0].uploads.filter((entry) => entry.state === "sent").length
-    return busy ? `Sending to ${alias}…` : `Sent ${sent} of ${runs[0].uploads.length} to ${alias}’s Inbox.`
+  if (runs.length > 1) {
+    if (busy) return `Sending to ${runs.length} devices…`
+    const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
+    return failed
+      ? `Sent to ${runs.length - failed} of ${runs.length} devices. ${failed} failed.`
+      : `Sent ${files(runs[0].uploads.length)} to ${runs.length} devices.`
   }
-  if (busy) return `Sending to ${runs.length} machines…`
-  const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
-  return failed
-    ? `Sent to ${runs.length - failed} of ${runs.length} machines. ${failed} failed.`
-    : `Sent ${runs[0].uploads.length} ${runs[0].uploads.length === 1 ? "file" : "files"} to ${runs.length} machines’ Inboxes.`
+  const [{ destination, holder, uploads }] = runs
+  if (busy) return `Sending to ${destination.label}…`
+  const sent = uploads.filter((entry) => entry.state === "sent").length
+  if (!sent) return `Nothing was sent to ${destination.label}.`
+  // A closed phone has nothing yet: the line says where the files are and what brings them over.
+  if (destination.kind === "app" && !destination.online)
+    return `${files(sent)} waiting on ${holder}. Open Paperboat on ${destination.label} to receive ${sent === 1 ? "it" : "them"}.`
+  return `Sent ${sent} of ${uploads.length} to ${destination.label}’s Inbox.`
 }
 
 /** Bytes sent so far, shared out over the files in order for the per-file bars. */
-function fileStates(files: File[], transferredBytes: number, filesDone: number): Partial<Upload>[] {
+function fileStates(files: Item[], transferredBytes: number, filesDone: number): Partial<Upload>[] {
   let before = 0
   return files.map((file, index) => {
     const progress = file.size ? Math.min(1, Math.max(0, (transferredBytes - before) / file.size)) : 0
@@ -142,7 +104,7 @@ function fileStates(files: File[], transferredBytes: number, filesDone: number):
   })
 }
 
-/** The drop target both send dialogs share: drop files on it or click to choose them. */
+/** The drop target: drop files on it or click to choose them. */
 function FileDropZone({
   disabled,
   title,
@@ -200,116 +162,153 @@ function FileDropZone({
 }
 
 /**
- * Drop files, they go to one or more machines' Inboxes. The destinations are one line above the
- * drop zone ("To homelab ✕ build ✕ Add machine ▾"), so dropping is the only step; each file shows
- * its own progress.
+ * Sends files to one or more devices' Inboxes. The destinations are one line above the drop zone ("To homelab ✕
+ * Pixel 6a ✕ Add device ▾"), so dropping is the only step; each file shows its own progress. A machine takes the
+ * files over its encrypted terminal connection. A phone never listens: a machine holds its files ("Held on homelab ▾")
+ * until Paperboat is open on it.
+ *
+ * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine holds its own copy for
+ * a phone, so nothing passes through the browser; another machine gets it through this browser, as a download followed
+ * by an upload would.
  */
 export function SendFilesDialog({
   machine,
+  app,
+  inbox,
   choose,
   files: initialFiles,
   onClose,
 }: {
   machine?: Machine
+  app?: App
+  inbox?: { machine: Pick<Machine, "id" | "alias">; file: InboxFile }
   choose?: boolean
   files?: File[]
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const machines = useMachines(true)
   const workspace = useWorkspace()
-  // The upload rides a terminal connection, so a machine must host terminals as well as receive files.
-  const usable = (machines.data ?? []).filter((entry) => canReceive(entry) && canHostTerminal(entry))
-  // Until the person changes it, the destination is the page's machine, else the first usable one.
+  const { all, holders, pending } = useDestinations()
+  const [holderId, setHolderId] = useShellState("files/file-dialogs.tsx:holder", "")
+  const holder = [holderId, machine?.id].map((id) => holders.find((entry) => entry.id === id)).find(Boolean) ?? holders[0]
+  const canHold = Boolean(inbox || holder)
+  const options = all.filter((entry) => entry.id !== inbox?.machine.id)
+  // A phone opened from its own row or page is a destination before the list of phones has loaded.
+  if (app && !options.some((entry) => entry.id === app.id)) options.push(appDestination(app))
+  const usable = options.filter((entry) => (entry.kind === "app" ? canHold : holders.some((h) => h.id === entry.id)))
+  // Until the person changes it, the destination is the row's or page's own device. Only with none in context is it the
+  // first machine that can take files: another machine than the one shown is never picked silently.
   const [picked, setPicked] = useShellState<string[]>("files/file-dialogs.tsx:picked")
-  const fallback = choose ? undefined : (usable.find((entry) => entry.id === machine?.id) ?? usable[0])
+  const context = app?.id ?? machine?.id
+  const fallback =
+    choose || inbox ? undefined : usable.find((entry) => (context ? entry.id === context : entry.kind === "machine"))
   const selected = picked ? usable.filter((entry) => picked.includes(entry.id)) : fallback ? [fallback] : []
   const ids = selected.map((entry) => entry.id)
+  const phones = selected.filter((entry) => entry.kind === "app")
   const [runs, setRuns] = useState<Run[]>([])
   const cancels = useRef<(() => void)[]>([])
 
-  const update = (run: number, index: number, change: Partial<Upload>) =>
+  const update = (run: number, changes: Partial<Upload>[]) =>
     setRuns((current) =>
       current.map((entry, at) =>
         at === run
-          ? { ...entry, uploads: entry.uploads.map((upload, i) => (i === index ? { ...upload, ...change } : upload)) }
+          ? { ...entry, uploads: entry.uploads.map((upload, index) => ({ ...upload, ...changes[index] })) }
           : entry,
       ),
     )
 
-  const sendTo = async (run: number, target: Machine, files: File[]) => {
-    // One connection per machine; it takes the files in batches, one after another, shown as one list.
-    // Bytes sent so far are shared out over the files in order for the per-file bars.
-    const upload = uploadToInbox(target, workspace?.id ?? "personal", files, ({ transferredBytes, filesDone }) =>
-      fileStates(files, transferredBytes, filesDone).forEach((change, index) => update(run, index, change)),
-    )
-    cancels.current.push(upload.cancel)
-    files.forEach((_, index) => update(run, index, { state: "sending" }))
+  /** One destination's send; it never rejects, so one failing destination never stops the others. */
+  const sendTo = async (run: number, target: Destination, sources: () => Promise<File[]>, count: number) => {
+    const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
+    update(run, each({ state: "sending" }))
     try {
-      await upload.done
-      files.forEach((_, index) => update(run, index, { state: "sent", progress: 1 }))
+      if (inbox && target.kind === "app") {
+        await sendInboxFileToApp(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
+      } else {
+        const chosen = await sources()
+        // One connection per machine; it takes the files in batches, one after another, shown as one list.
+        const upload = uploadToInbox(
+          target.kind === "app" ? holder! : target.machine,
+          workspace?.id ?? "personal",
+          chosen,
+          ({ transferredBytes, filesDone }) => update(run, fileStates(chosen, transferredBytes, filesDone)),
+          target.kind === "app" ? target : undefined,
+        )
+        cancels.current.push(upload.cancel)
+        await upload.done
+      }
+      update(run, each({ state: "sent", progress: 1 }))
     } catch (error) {
-      // Files of the batches before the failed one arrived; the rest keep the machine's reason.
+      // Files of the batches before the failed one arrived; the rest keep the reason.
       const delivered = error instanceof InboxUploadFailed ? error.filesDone : 0
-      files.forEach((_, index) =>
-        update(
-          run,
-          index,
+      update(
+        run,
+        Array.from({ length: count }, (_, index) =>
           index < delivered ? { state: "sent", progress: 1 } : { state: "failed", error: (error as Error).message },
         ),
       )
     }
   }
 
-  const start = async (files: File[]) => {
-    if (!selected.length || !files.length) return
+  const start = async (items: Item[], sources: () => Promise<File[]>) => {
+    if (!selected.length || !items.length) return
     const targets = selected
     setRuns(
-      targets.map((entry) => ({
-        machine: entry,
-        uploads: files.map((file) => ({ file, progress: 0, state: "waiting" })),
+      targets.map((destination) => ({
+        destination,
+        holder: inbox?.machine.alias ?? holder?.alias,
+        uploads: items.map((file) => ({ file, progress: 0, state: "waiting" })),
       })),
     )
-    // Machines run in parallel; one failing never stops the others (sendTo catches its own errors).
-    await Promise.all(targets.map((entry, run) => sendTo(run, entry, files)))
-    await queryClient.invalidateQueries({ queryKey: fileKeys.inboxes })
+    await Promise.all(targets.map((entry, run) => sendTo(run, entry, sources, items.length)))
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: fileKeys.inboxes }),
+      // A phone's row and page say what waits for it.
+      phones.length > 0 && queryClient.invalidateQueries({ queryKey: ["machines"] }),
+    ])
+  }
+  const startFiles = (chosen: File[]) => start(chosen, () => Promise.resolve(chosen))
+  const startInbox = () => {
+    if (!inbox) return
+    const abort = new AbortController()
+    cancels.current.push(() => abort.abort())
+    // Read once, and only when another machine needs it.
+    let read: Promise<File[]> | undefined
+    const source = () => (read ??= readInboxFile(inbox.machine, inbox.file, abort.signal).then((file) => [file]))
+    void start([inbox.file], source)
   }
 
-  // Files dropped on the page start as soon as there's a machine to take them.
+  // Files dropped on the page start as soon as there's a device to take them.
   const started = useRef(false)
   useEffect(() => {
     if (!initialFiles?.length || started.current || !selected.length) return
     started.current = true
-    void start(initialFiles)
+    void startFiles(initialFiles)
   })
 
   const busy = runs.some((run) => run.uploads.some((entry) => entry.state === "waiting" || entry.state === "sending"))
   const several = runs.length > 1
-  // Dropped files wait in the drop zone until a machine is chosen (then the effect above sends them).
+  // Dropped files wait in the drop zone until a device is chosen (then the effect above sends them).
   const waiting = initialFiles?.length ?? 0
-  const plural = selected.length > 1
+  const close = () => {
+    cancels.current.forEach((cancel) => cancel())
+    onClose()
+  }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (next) return
-        cancels.current.forEach((cancel) => cancel())
-        onClose()
-      }}
-    >
+    <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Send files</DialogTitle>
+          <DialogTitle className={cn(inbox && "truncate pr-8")}>{inbox ? `Send ${inbox.file.name}` : "Send files"}</DialogTitle>
         </DialogHeader>
         {runs.length ? (
           <div className="flex min-w-0 flex-col gap-3">
             <div className="flex max-h-72 flex-col gap-3 overflow-y-auto">
               {runs.map((run) => (
-                <section key={run.machine.id} className="flex min-w-0 flex-col gap-2">
+                <section key={run.destination.id} className="flex min-w-0 flex-col gap-2">
                   {several && (
                     <h3 className="flex items-baseline justify-between gap-3 text-xs">
-                      <span className="min-w-0 truncate font-medium">{run.machine.alias}</span>
+                      <span className="min-w-0 truncate font-medium">{run.destination.label}</span>
                       <span className="shrink-0 text-muted-foreground tabular-nums">
                         {run.uploads.filter((entry) => entry.state === "sent").length} of {run.uploads.length} sent
                       </span>
@@ -336,130 +335,51 @@ export function SendFilesDialog({
           </div>
         ) : (
           <>
-            <MachineChips
+            <DestinationChips
               selected={selected}
-              rest={usable.filter((entry) => !ids.includes(entry.id))}
-              pending={machines.isPending}
+              rest={options.filter((entry) => !ids.includes(entry.id))}
+              pending={pending}
+              canHold={canHold}
               onAdd={(id) => setPicked([...ids, id])}
               onRemove={(id) => setPicked(ids.filter((entry) => entry !== id))}
             />
-            <FileDropZone
-              disabled={!selected.length}
-              title={waiting ? `${waiting} ${waiting === 1 ? "file" : "files"} waiting` : undefined}
-              hint={waiting ? "They send once you choose a machine" : undefined}
-              onFiles={(chosenFiles) => void start(chosenFiles)}
-            />
-            <p className="text-xs text-muted-foreground">
-              {selected.length
-                ? `Files land in ${plural ? "each machine’s" : `${selected[0].alias}’s`} Paperboat Inbox, in its Downloads folder.`
-                : machines.isPending
-                  ? "Files land in the machine’s Paperboat Inbox, in its Downloads folder."
-                  : usable.length
-                    ? "Choose a machine to send to"
-                    : "No machine can receive files right now. Bring a machine online to send."}
-            </p>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/**
- * "Send files…" on a phone or TV in the Devices list. An app never listens, so a machine that receives files holds
- * them until the app collects them while Paperboat is open on it; the upload rides that machine's encrypted terminal
- * connection like a send to a machine.
- */
-export function SendToAppDialog({ app, onClose }: { app: App; onClose: () => void }) {
-  const machines = useMachines(true)
-  const workspace = useWorkspace()
-  const holders = (machines.data ?? []).filter((entry) => canReceive(entry) && canHostTerminal(entry))
-  const [picked, setPicked] = useState("")
-  const holder = holders.find((entry) => entry.id === picked) ?? holders[0]
-  const [uploads, setUploads] = useState<Upload[]>([])
-  const cancel = useRef<() => void>(undefined)
-  const busy = uploads.some((entry) => entry.state === "sending")
-
-  const start = async (files: File[]) => {
-    if (!holder || !files.length || uploads.length) return
-    setUploads(files.map((file) => ({ file, progress: 0, state: "sending" })))
-    const change = (states: Partial<Upload>[]) =>
-      setUploads((current) => current.map((upload, index) => ({ ...upload, ...states[index] })))
-    const upload = uploadToInbox(
-      holder,
-      workspace?.id ?? "personal",
-      files,
-      ({ transferredBytes, filesDone }) => change(fileStates(files, transferredBytes, filesDone)),
-      app,
-    )
-    cancel.current = upload.cancel
-    try {
-      await upload.done
-      change(files.map(() => ({ state: "sent", progress: 1 })))
-    } catch (error) {
-      // The files of the batches before the failed one are held already; the rest keep the reason.
-      const delivered = error instanceof InboxUploadFailed ? error.filesDone : 0
-      change(files.map((_, index) => (index < delivered ? { state: "sent", progress: 1 } : { state: "failed", error: (error as Error).message })))
-    }
-  }
-
-  const sent = uploads.filter((entry) => entry.state === "sent").length
-  return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (next) return
-        cancel.current?.()
-        onClose()
-      }}
-    >
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Send files to {app.label}</DialogTitle>
-        </DialogHeader>
-        {uploads.length ? (
-          <div className="flex min-w-0 flex-col gap-3">
-            <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
-              {uploads.map((entry, index) => (
-                <UploadRow key={index} entry={entry} />
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground" role="status">
-              {busy
-                ? `Sending to ${app.label}…`
-                : `Sent ${sent} of ${uploads.length}. ${app.label} receives them when Paperboat is open on it.`}
-            </p>
-            {!busy && (
-              <DialogFooter>
-                <Button size="lg" onClick={onClose}>
-                  Done
-                </Button>
-              </DialogFooter>
+            {!inbox && (
+              <FileDropZone
+                disabled={!selected.length}
+                title={waiting ? `${files(waiting)} waiting` : undefined}
+                hint={waiting ? "They send once you choose a device" : undefined}
+                onFiles={(chosen) => void startFiles(chosen)}
+              />
             )}
-          </div>
-        ) : (
-          <>
-            {holder && (
-              <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            {phones.length > 0 && !inbox && holder && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                 <span>Held on</span>
                 <Choice
                   name="files-app-holder"
                   label={holder.alias}
                   value={holder.id}
-                  min={2}
                   options={holders.map((entry) => ({ value: entry.id, label: entry.alias }))}
-                  onChange={setPicked}
+                  onChange={setHolderId}
                 />
+                <span>until {phones.length === 1 ? phones[0].label : "each phone"} collects them</span>
               </div>
             )}
-            <FileDropZone disabled={!holder} onFiles={(files) => void start(files)} />
-            <p className="text-xs text-muted-foreground">
-              {holder
-                ? `${app.label} receives them in its Paperboat Inbox when Paperboat is open on it.`
-                : machines.isPending
-                  ? "Files wait on a machine until the app collects them."
-                  : `No machine can hold files for ${app.label} right now. Bring a machine online to send.`}
-            </p>
+            <SendNote
+              selected={selected}
+              usable={usable.length > 0}
+              pending={pending}
+              holder={inbox?.machine.alias ?? holder?.alias}
+            />
+            {inbox && (
+              <DialogFooter>
+                <Button variant="secondary" size="lg" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button size="lg" onClick={startInbox} disabled={!selected.length}>
+                  Send
+                </Button>
+              </DialogFooter>
+            )}
           </>
         )}
       </DialogContent>
@@ -467,64 +387,27 @@ export function SendToAppDialog({ app, onClose }: { app: App; onClose: () => voi
   )
 }
 
-/** "Send to…" on an Inbox file: copies it to another machine's Inbox, machine to machine. */
-export function SendToMachineDialog({
-  machine,
-  file,
-  onClose,
+/** What will happen to the files: where they land, or what a closed phone needs to receive them. */
+function SendNote({
+  selected,
+  usable,
+  pending,
+  holder,
 }: {
-  machine: Pick<Machine, "id" | "alias">
-  file: InboxFile
-  onClose: () => void
+  selected: Destination[]
+  usable: boolean
+  pending: boolean
+  holder?: string
 }) {
-  const queryClient = useQueryClient()
-  const machines = useMachines(true)
-  const others = (machines.data ?? []).filter((entry) => entry.id !== machine.id && canReceive(entry))
-  const [chosen, setChosen] = useShellState<string>("files/file-dialogs.tsx:chosen")
-  const target = others.find((entry) => entry.id === chosen) ?? others[0]
-  const send = useMutation({
-    mutationFn: () => sendToMachine(machine.id, file.id, target!.id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: fileKeys.inboxes })
-      toast.success(`${file.name} sent to ${target!.alias}`)
-      onClose()
-    },
-  })
-  return (
-    <Dialog open onOpenChange={(next) => !next && !send.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Send {file.name}</DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-          <span>From {machine.alias} to</span>
-          <Choice
-            name="files-target-machine"
-            label={target?.alias ?? (machines.isPending ? "…" : "no machine")}
-            value={target?.id ?? ""}
-            options={others.map((entry) => ({ value: entry.id, label: entry.alias }))}
-            onChange={setChosen}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {target
-            ? `Sends directly from ${machine.alias} to ${target.alias} (${formatBytes(file.size)}).`
-            : "None of your other machines can take files right now."}
-        </p>
-        {send.isError && (
-          <p className="text-sm text-destructive">
-            <ErrorMessage error={send.error} />
-          </p>
-        )}
-        <DialogFooter>
-          <Button variant="secondary" size="lg" onClick={onClose} disabled={send.isPending}>
-            Cancel
-          </Button>
-          <Button size="lg" onClick={() => send.mutate()} disabled={!target || send.isPending}>
-            {send.isPending ? "Sending…" : "Send"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
+  const closed = selected.filter((entry) => entry.kind === "app" && !entry.online)
+  const text = !selected.length
+    ? pending || usable
+      ? undefined
+      : "No device can receive files right now. Bring a machine online to send."
+    : closed.length
+      ? `Paperboat is closed on ${closed.length === 1 ? closed[0].label : "some phones"}. Files wait up to 7 days; ${holder} must be online when you open it.`
+      : selected.length === 1 && selected[0].kind === "machine"
+        ? `Files land in ${selected[0].label}’s Paperboat Inbox, in its Downloads folder.`
+        : undefined
+  return text && <p className="text-xs text-muted-foreground">{text}</p>
 }

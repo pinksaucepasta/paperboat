@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { api, apiAction, type Data } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 
 /*
  * Port names (GET/POST /v1/port-names): a name for a port that opens in a browser on every signed-in
@@ -16,7 +17,7 @@ const query = (workspace: string) => `?workspace=${encodeURIComponent(workspace)
 
 export const portNamesQuery = (workspace: string) =>
   queryOptions({
-    queryKey: ["port-names", workspace],
+    queryKey: queryKeys.portNames(workspace),
     queryFn: async ({ signal }) => (await api<Data<"/v1/port-names">>(`port-names${query(workspace)}`, { signal })).items,
   })
 

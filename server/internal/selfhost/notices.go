@@ -27,7 +27,7 @@ const noticeLifetime = 30 * 24 * time.Hour
 // (team), or operators in admin (global nodes). One notice per key, ever: a repeat is a no-op.
 func (s *Service) notify(ctx context.Context, node, key, severity, title, body string) error {
 	_, err := s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
-SELECT $1,'notice',$2,$3,CASE WHEN i.scope_kind='global' THEN NULL ELSE '/network' END,$4,true,
+SELECT $1,'notice',$2,$3,CASE WHEN i.scope_kind='global' THEN NULL ELSE '/network/regions' END,$4,true,
  CASE WHEN i.scope_kind='global' THEN 'operators' ELSE 'user' END,
  CASE i.scope_kind WHEN 'global' THEN '' WHEN 'team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=i.scope_id) ELSE i.scope_id END,
  $5,$6,'system',$7

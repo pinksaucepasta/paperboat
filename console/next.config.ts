@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
   // Domains live on the Network page, Recordings on the Terminals page and Activity in Logs; old links still land there.
   async redirects() {
     return [
-      { source: "/domains", destination: "/network/addresses#domains", permanent: false },
+      { source: "/domains", destination: "/network/domains#domains", permanent: false },
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },

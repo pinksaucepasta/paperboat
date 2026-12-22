@@ -1,14 +1,23 @@
 "use client"
 
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import { machineOwner, edgesQuery, machineLatencyQuery, meQuery, useApiQuery, type Machine } from "@/lib/api"
+import {
+  machineOwner,
+  edgesQuery,
+  machineLatencyQuery,
+  meQuery,
+  useApiQuery,
+  workspacesQuery,
+  type Machine,
+} from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { cn } from "@/lib/utils"
 import { CopyRow } from "@/components/copy-button"
 import { DangerZone } from "@/components/machine-identity"
-import { FrontDesk } from "@/components/front-desk"
+import { FrontDesk, FrontDeskTip } from "@/components/front-desk"
+import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { StatusDot, machineVersion } from "@/components/machine-status"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
@@ -27,6 +36,7 @@ export function MachineOverview() {
   const machine = useCurrentMachine()
   const { data: me } = useApiQuery(meQuery)
   const owner = machineOwner(machine, me)
+  const teams = useApiQuery(workspacesQuery)
   if (useMachineLoading()) return <OverviewSkeleton />
 
   return (
@@ -39,7 +49,7 @@ export function MachineOverview() {
             {owner === "you"
               ? "You"
               : owner === "team"
-                ? machine.owner_team_id
+                ? (teams.data?.find((team) => team.id === machine.owner_team_id)?.name ?? "Your team")
                 : owner === "shared"
                   ? "Shared with you"
                   : undefined}
@@ -55,13 +65,13 @@ export function MachineOverview() {
           </Detail>
           <Detail label="Version">
             <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-code">{machineVersion(machine)}</span>
+              <span className="font-mono text-code">{machineVersion(machine) ?? "—"}</span>
               <MachineUpdate machine={machine} />
               <UpdateHealth machine={machine} />
             </span>
           </Detail>
           <Detail label="Keep awake">{machine.availability && <KeepAwake machine={machine} />}</Detail>
-          <Detail label="Front desk" control>
+          <Detail label="Front desk" tip={<FrontDeskTip />} control>
             <FrontDesk />
           </Detail>
           <Detail label="Added">{machine.enrolled_at && <Time iso={machine.enrolled_at} />}</Detail>
@@ -148,10 +158,10 @@ type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: num
  */
 function Network() {
   const machine = useCurrentMachine()
-  const { data: edges, isPending, isError } = useApiQuery(edgesQuery)
+  const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured } = useApiQuery({ ...machineLatencyQuery(machine.id), enabled: !loading })
+  const { data: measured, isPending: measuring } = useApiQuery({ ...machineLatencyQuery(machine.id), enabled: !loading })
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -162,11 +172,12 @@ function Network() {
       .filter((item) => item.self_hosted)
       .map((item) => ({ id: item.region, name: item.name, status: undefined })),
   ]
-  // The two edges this machine uses, primary then backup. Until its placement is known (a machine that has not
-  // reported yet) every region is listed as it is measured.
-  const placementOf = (id: string) => edgeLatency.get(id)?.placement
-  const used = tiles.filter((tile) => placementOf(tile.id)).sort((a, b) => (placementOf(a.id) === "primary" ? -1 : placementOf(b.id) === "primary" ? 1 : 0))
-  const shown = used.length ? used : tiles
+  // The regions this machine is connected to, fastest first. Until that is known (a machine that has not reported yet)
+  // every region is listed; while it is being asked, placeholders, so tiles do not appear and go.
+  const isPending = !isError && (!edges || measuring)
+  const used = tiles.filter((tile) => edgeLatency.get(tile.id)?.placement)
+  const rtt = (id: string) => edgeLatency.get(id)?.rtt_ms ?? Infinity
+  const shown = (used.length ? used : tiles).toSorted((a, b) => rtt(a.id) - rtt(b.id))
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
     .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
@@ -175,29 +186,36 @@ function Network() {
     <Section title="Network">
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          <h3 className="text-xs text-muted-foreground">Edge regions</h3>
+          <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Edge regions
+            <InfoTip label="About edge regions">
+              Terminals in the browser, previews and tunnels come through these. {used.length > 1 && "The machine stays connected to both."}
+            </InfoTip>
+          </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {isPending && Array.from({ length: 2 }, (_, index) => <EdgeTileSkeleton key={index} />)}
             {isError && <p className="text-sm text-muted-foreground">Couldn’t load regions</p>}
-            {edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
-            {shown.map((tile) => (
+            {!isPending && edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
+            {!isPending && shown.map((tile) => (
               <EdgeTile
                 key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
                 name={tile.name}
                 status={tile.status}
                 latency={edgeLatency.get(tile.id)?.rtt_ms}
                 selfHosted={edgeLatency.get(tile.id)?.self_hosted}
-                placement={placementOf(tile.id)}
               />
             ))}
           </div>
         </div>
         <div className="flex flex-col gap-2">
-          <h3 className="text-xs text-muted-foreground">Relay regions</h3>
+          <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Relay regions
+            <InfoTip label="About relay regions">Used when your devices can’t reach this machine directly.</InfoTip>
+          </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />
-          ) : loading ? (
-            <Skeleton className="my-0.5 h-4 w-[36rem] max-w-full" />
+          ) : measuring ? (
+            <RelayListSkeleton />
           ) : (
             <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}
@@ -225,15 +243,12 @@ function EdgeTile({
   status,
   latency,
   selfHosted,
-  placement,
 }: {
   name: string
   /** Absent for your own regions: only their servers' states are known, on the Network page. */
   status?: string
   latency?: number
   selfHosted?: boolean
-  /** The edge this machine uses first, or the one it falls back to. */
-  placement?: "primary" | "backup"
 }) {
   const ready = status === "ready"
   return (
@@ -241,11 +256,6 @@ function EdgeTile({
       {/* Fixed height, so a tile with a status word lines up with one without. */}
       <div className="flex h-[1lh] items-center gap-2">
         <span className="font-medium trim-cap">{name}</span>
-        {placement && (
-          <span className="rounded-sm bg-foreground/8 px-1.5 text-xs text-foreground trim-cap">
-            {placement === "primary" ? "Primary" : "Backup"}
-          </span>
-        )}
         {status && <StatusDot online={ready} />}
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">
@@ -304,6 +314,21 @@ function RelayList({ relays }: { relays: Relay[] }) {
   )
 }
 
+/** One row of the relay list (same markup, so the same height). */
+function RelayListSkeleton() {
+  return (
+    <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-col gap-2 py-3">
+        <div className="flex h-[1lh] items-center justify-between text-sm">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 w-12" />
+        </div>
+        <div className="h-0.5 rounded-full bg-foreground/8" />
+      </div>
+    </div>
+  )
+}
+
 function Latency({ value, className }: { value?: number; className?: string }) {
   return (
     <span
@@ -313,11 +338,6 @@ function Latency({ value, className }: { value?: number; className?: string }) {
     </span>
   )
 }
-
-/**
- * Regions look like "in-mumbai", "fi-helsinki-1" or "mumbai": an optional two-letter country
- * prefix and an optional index. People read them as the city.
- */
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -380,9 +400,12 @@ export function Detail({
   mono,
   copy,
   control,
+  tip,
   children,
 }: {
   label: string
+  /** An ⓘ after the label. */
+  tip?: React.ReactNode
   mono?: boolean
   copy?: string
   /** The value is its own full-width control (like the copy rows), so it is not clipped. */
@@ -392,7 +415,10 @@ export function Detail({
   const value = children || <span className="text-muted-foreground">—</span>
   return (
     <div className="flex min-h-11 min-w-0 items-center gap-4 border-b border-divider py-1 text-sm">
-      <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
+      <dt className="flex w-28 shrink-0 items-center gap-1.5 text-muted-foreground">
+        {label}
+        {tip}
+      </dt>
       <dd className={cn("min-w-0 flex-1", mono && "font-mono text-code")}>
         {copy ? (
           <CopyRow value={copy} className="-ml-2.5">

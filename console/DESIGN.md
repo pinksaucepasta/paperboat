@@ -7,8 +7,9 @@ fast, obvious. These rules come from product review; follow them for every new s
 
 - The product object is a **machine** (as in the API and the Go code), never "device". The one exception is
   the **Devices** list: it holds the machines and, after them, the phones and TVs signed in with the Paperboat
-  app. An app is not a machine: its row offers only the actions its capabilities allow (a phone that receives
-  files offers "Send files…", where a machine offers "New terminal").
+  app. An app is not a machine: its row offers only the actions its capabilities allow. A row's main action
+  is a button beside its "…" menu, in the same place for every kind of device: "New terminal" on a machine, "Send
+  files" on a phone that receives files.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field

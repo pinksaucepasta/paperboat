@@ -4,10 +4,11 @@ import { PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
-import { meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
 import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
+import { LoadError } from "@/components/load-error"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
@@ -36,7 +37,7 @@ export function useCurrentMachine(): Machine {
 export function MachineShell({ machineId, children }: { machineId: string; children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { data: machine, isPending, isError, refetch } = useMachine(machineId)
+  const { data: machine, isPending, isError, error, refetch } = useMachine(machineId)
   // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
   const me = useApiQuery(meQuery).data
@@ -64,22 +65,24 @@ export function MachineShell({ machineId, children }: { machineId: string; child
       </>
     )
   }
-  if (isError || !machine) {
+  // Removed (410), or never here or no longer shared (404). Any other failure keeps showing what was loaded.
+  const gone = error instanceof ApiError && (error.status === 404 || error.status === 410)
+  if (gone || !machine) {
     return (
       <>
         {header}
-        <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
-          {isError ? "Couldn’t load this machine." : "This machine doesn’t exist or isn’t shared with you."}
-          {isError ? (
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              Retry
-            </Button>
-          ) : (
+        {gone || !isError ? (
+          <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
+            {gone && error.status === 410
+              ? "This machine was removed."
+              : "This machine doesn’t exist or isn’t shared with you."}
             <Button variant="outline" size="sm" render={<Link href="/" />}>
               All machines
             </Button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <LoadError what="this machine" error={error} retry={() => refetch()} className="py-24" />
+        )}
       </>
     )
   }

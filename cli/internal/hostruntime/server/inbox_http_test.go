@@ -13,9 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
@@ -30,18 +33,23 @@ func inboxFixture(t *testing.T, claimsFor func(id, class string) auth.Claims) (h
 
 func inboxFixtureWithFile(t *testing.T, file string, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
 	t.Helper()
+	return inboxFixtureHolding(t, file, nil, claimsFor)
+}
+
+func inboxFixtureHolding(t *testing.T, file string, transfers *filetransfer.Service, claimsFor func(id, class string) auth.Claims) (http.Handler, string) {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, file), []byte("hello inbox"), 0o600); err != nil || !storedAs(root, file) {
 		t.Skip("this OS cannot store", file) // NTFS refuses ':' and silently drops a trailing dot
 	}
 	handler, err := NewInboxHandler(InboxHandlerConfig{
-		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil },
+		MachineID: "machine_1", InboxPath: func() (string, error) { return root, nil }, Transfers: transfers,
 		Authorizer: func(token string) (Authorizer, error) {
 			if token != "single-use-proof" {
 				return nil, errors.New("unknown token")
 			}
 			return authorizerFunc(func(_ context.Context, frame protocol.Frame) (Authorization, error) {
-				class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list"}[frame.Capability]
+				class := map[string]string{inboxReadCapability: "inbox_read", inboxDeleteCapability: "inbox_delete", inboxListCapability: "inbox_list", inboxHoldCapability: "inbox_hold"}[frame.Capability]
 				if class == "" || frame.OperationID == "" {
 					t.Fatalf("frame = %+v", frame)
 				}
@@ -57,6 +65,9 @@ func inboxFixtureWithFile(t *testing.T, file string, claimsFor func(id, class st
 
 func goodInboxClaims(id, class string) auth.Claims {
 	claims := auth.Claims{CredentialClass: class, Subject: "actor_1", ActorID: "actor_1", UserID: "actor_1", AccountID: "account_1", MachineID: "machine_1", ResourceKind: "inbox_file", ResourceID: id, OperationID: "operation_inbox_1", ExpiresAt: 4102444800}
+	if class == "inbox_hold" {
+		claims.SessionID, claims.DeliveryClientID = "delivery_1", "app_1"
+	}
 	if class == "inbox_list" {
 		claims.ResourceKind, claims.ResourceID = "inbox", "machine_1"
 	}
@@ -162,6 +173,63 @@ func TestInboxHandlerDeletesOneFile(t *testing.T) {
 	handler.ServeHTTP(again, inboxRequest(http.MethodDelete, id))
 	if again.Code != http.StatusNotFound || !strings.Contains(again.Body.String(), "inbox_file_not_found") {
 		t.Fatalf("second delete: %d %s", again.Code, again.Body.String())
+	}
+}
+
+// Sending an Inbox file to a phone: the machine keeps a copy that only that app may collect, for the retention period,
+// however many wait already, and the file stays in the Inbox.
+func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
+	root := t.TempDir()
+	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = durable.Close() })
+	now := time.Now()
+	service, err := filetransfer.New(filetransfer.Config{Root: filepath.Join(root, "files"), LocalMachineID: "machine_1", Store: durable, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery := ""
+	handler, inboxRoot := inboxFixtureHolding(t, "report final.pdf", service, func(id, class string) auth.Claims {
+		claims := goodInboxClaims(id, class)
+		claims.SessionID = delivery
+		return claims
+	})
+	id := inbox.FileID("report final.pdf")
+	for _, delivery = range []string{"delivery_1", "delivery_2", "delivery_3"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, id))
+		if recorder.Code != http.StatusOK || strings.TrimSpace(recorder.Body.String()) != `{"size":11}` {
+			t.Fatalf("%s: status=%d body=%s", delivery, recorder.Code, recorder.Body)
+		}
+	}
+	now = now.Add(24 * time.Hour) // a phone opened the next day still collects
+	if err := service.CleanupExpired(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	held, err := service.Pending(t.Context(), "app_1", "delivery_2", 10)
+	if err != nil || len(held) != 1 || held[0].Basename != "report final.pdf" || held[0].Size != 11 {
+		t.Fatalf("held = %+v, %v", held, err)
+	}
+	content, _, err := service.OpenContent(t.Context(), held[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer content.Close()
+	if data, _ := io.ReadAll(content); string(data) != "hello inbox" {
+		t.Fatalf("held content = %q", data)
+	}
+	if other, err := service.Pending(t.Context(), "app_2", "delivery_2", 10); err != nil || len(other) != 0 {
+		t.Fatalf("another app sees %+v, %v", other, err)
+	}
+	if !storedAs(inboxRoot, "report final.pdf") {
+		t.Fatal("the file left the Inbox")
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inbox.FileID("missing.txt")))
+	if recorder.Code == http.StatusOK {
+		t.Fatal("a file the credential does not name was held")
 	}
 }
 

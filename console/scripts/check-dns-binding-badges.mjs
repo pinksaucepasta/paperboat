@@ -56,7 +56,7 @@ if (live.liveMode()) {
           verdict(`live/${kind} ${path}: every badge is a known DNS health with its label`, badges.every(([h, t]) => live.HEALTHS.includes(h) && t === live.LABELS[h]), badges.map((b) => b.join(":")).join(","))
           verdict(`live/${kind} ${path}: a badge says ${r.health}, like the Domains list`, badges.some(([h]) => h === r.health), badges.map((b) => b[0]).join(","))
           const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
-          verdict(`live/${kind} ${path}: the badge opens the Domains list`, href === "/network/addresses#domains", String(href))
+          verdict(`live/${kind} ${path}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))
         }
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-live-${kind}.png` })
         await page.close()
@@ -157,7 +157,7 @@ try {
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
-        check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/addresses#domains", String(href))
+        check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))
       }
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-${s}-${kind}.png` })
       await context.close()
@@ -166,7 +166,9 @@ try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
     const page = await context.newPage()
-    await page.goto(`${origin}/network/addresses`, { timeout: 120_000 })
+    await page.goto(`${origin}/network/domains`, { timeout: 120_000 })
+    // The row comes with the page, before React listens: a click counts only once it does.
+    await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps"))), HOST, { timeout: 60_000 })
     await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 })
     const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: 60_000 })
     const header = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))

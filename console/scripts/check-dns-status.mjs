@@ -108,7 +108,9 @@ try {
       const seen = []
       page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
       page.on("response", (response) => response.status() >= 400 && seen.push(`${response.status()} ${new URL(response.url()).pathname}`))
-      await page.goto(`${origin}/network/addresses`, { timeout: 120_000 })
+      await page.goto(`${origin}/network/domains`, { timeout: 120_000 })
+      // The row comes with the page, before React listens: a click counts only once it does.
+      await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps"))), HOST, { timeout: 60_000 })
       const clicked = await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
       const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
       const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 300))} | ${[...new Set(seen)].join(", ")}`
@@ -129,7 +131,7 @@ try {
       if (s === "wrong") {
         check(`${name}/${s}: it names the stray IP and says to remove it`, notes.some((n) => n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A)), notes.join(" | "))
       } else if (s === "missing") {
-        check(`${name}/${s}: it says the missing machine only costs the backup`, notes.length === 1 && /still work/.test(notes[0]) && /backup/.test(notes[0]), notes.join(" | "))
+        check(`${name}/${s}: it says names still work, with one fewer address`, notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]), notes.join(" | "))
       } else {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }
