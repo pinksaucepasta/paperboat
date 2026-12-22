@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -623,12 +624,33 @@ func (e *e2eCore) diagnose() {
 				}
 			}
 			e.t.Logf("--- %s (last lines)\n%s", log, lastLines(text, 80))
+			e.t.Logf("--- %s (failed operations, each once)\n%s", log, distinctFailures(text, 40))
 		}
 	}
 	for _, name := range e.machines {
 		out, _ := e.run(20*time.Second, "docker", "exec", e.ctr(name), "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
 		e.t.Logf("--- %s system journal (paperboat units)\n%s", name, out)
+		out, _ = e.run(30*time.Second, "docker", "exec", "-u", "root", e.ctr(name), "bash", "-c",
+			`find /home/pbt /var/lib/paperboat* /var/log/paperboat* -type f \( -name '*.log' -o -name '*.jsonl' \) 2>/dev/null | head -20 | while read -r f; do echo "== $f"; grep -iE 'lan|grant|service|error|warn' "$f" | tail -n 25 | cut -c1-700; done`)
+		e.t.Logf("--- %s Paperboat logs\n%s", name, out)
 	}
+}
+
+var logIdentifiers = regexp.MustCompile(`[0-9a-f-]{8,}|[0-9]+`)
+
+// distinctFailures are the log lines of failed operations and refused requests, the first of each kind.
+func distinctFailures(text string, limit int) string {
+	seen, out := map[string]bool{}, []string{}
+	for line := range strings.Lines(text) {
+		if !strings.Contains(line, "level=ERROR") && !strings.Contains(line, "status=4") && !strings.Contains(line, "status=5") {
+			continue
+		}
+		if key := logIdentifiers.ReplaceAllString(line, ""); !seen[key] && len(out) < limit {
+			seen[key] = true
+			out = append(out, lastBytes(line, 1200))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func (e *e2eCore) cleanup() {
