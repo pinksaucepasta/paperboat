@@ -273,6 +273,22 @@ Future<List<String>> screensFlow(
   });
 
   await step(() async {
+    core = home()..onMachines = () async => const MachineList([]);
+    await boot(core);
+    await shot('06e-home-no-machines');
+  });
+
+  await step(() async {
+    core = home();
+    await boot(core);
+    core.emit(vpnOn);
+    await tap(find.byTooltip('Actions for Pixel 9'));
+    await shot('09e-own-phone-menu');
+    await tap(find.text('Details'));
+    await shot('09f-own-phone-details');
+  });
+
+  await step(() async {
     core = home()..onMachines = () async => MachineList([studio]);
     await boot(core);
     await tap(find.byTooltip('Actions for studio-workstation'));
