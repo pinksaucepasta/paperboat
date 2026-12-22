@@ -213,18 +213,21 @@ func (t *Table) Inbound(address netip.AddrPort, size int, now time.Time) Verdict
 	f := t.flows[address]
 	if f == nil {
 		t.expire(now)
-		if !t.newFlows.take(t.limits.NewFlows, 1, now) {
-			return DropNewFlowRate
+		full := len(t.flows) >= t.limits.Flows
+		if full && t.first.oldest == nil {
+			return DropFlowLimit
 		}
-		if len(t.flows) >= t.limits.Flows {
-			if t.first.oldest == nil {
-				return DropFlowLimit
-			}
-			t.drop(t.first.oldest, now)
-		}
+		// The client's own limits come first: one address over them neither pushes a flow out nor uses the rate of others.
 		c, verdict := t.shared.join(address.Addr(), now)
 		if verdict != Pass {
 			return verdict
+		}
+		if !t.newFlows.take(t.limits.NewFlows, 1, now) {
+			t.shared.leave(c, now)
+			return DropNewFlowRate
+		}
+		if full {
+			t.drop(t.first.oldest, now)
 		}
 		f = &flow{client: c, address: address, firstContact: true}
 		t.flows[address] = f

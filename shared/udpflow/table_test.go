@@ -146,3 +146,15 @@ func TestPacketRateIsPerClient(t *testing.T) {
 		t.Fatalf("dropped %d of the flood's 100 packets, or the quiet client's", dropped)
 	}
 }
+
+func TestOneClientCannotUseTheRateOfOthers(t *testing.T) {
+	limits := DefaultLimits()
+	limits.NewFlows, limits.NewPerClient = Rate{1, 10}, Rate{1, 3}
+	table := NewTable(NewShared(limits))
+	for port := range 1000 {
+		table.Inbound(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(port+1)), 1, start)
+	}
+	if v := table.Inbound(addr("192.0.2.2:1"), 1, start); v != Pass {
+		t.Fatalf("a second client during one address's flood of new flows: %s", v)
+	}
+}
