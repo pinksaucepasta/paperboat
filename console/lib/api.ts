@@ -578,12 +578,12 @@ export function useWorkspace(): Workspace | undefined {
  * The workspace's computers in use, all of them: for a list to choose from, or names. `live` while a list on screen says
  * which are online: at the rate of presence, or a slower one in milliseconds. A page about one machine uses `useMachine`.
  */
-export function useMachines(live: boolean | number = false) {
+export function useMachines(live: boolean | number = false, enabled = true) {
   const workspace = useWorkspace()
   return useApiQuery({
     ...machinesQuery(workspace?.id ?? ""),
     ...(live === true ? presence : live && { refetchInterval: live }),
-    enabled: Boolean(workspace),
+    enabled: enabled && Boolean(workspace),
     select: (page: MachinePage) => computers(page).items,
   })
 }
