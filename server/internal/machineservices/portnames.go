@@ -28,14 +28,20 @@ const workspaceMachines = `SELECT m.id,m.alias FROM paperboat.user_machines m WH
 
 // ListPortNames lists the names of the selected workspace: machine names of its machines, its all-machines names
 // and its top-level names (shadowed when a machine of the workspace has that name).
-func (s *Service) ListPortNames(ctx context.Context, actor string, scope workspace.Scope) (out []wire.PortNameRecord, resultErr error) {
+func (s *Service) ListPortNames(ctx context.Context, actor string, scope workspace.Scope) ([]wire.PortNameRecord, error) {
+	return s.SearchPortNames(ctx, actor, scope, "", MaxPortNames())
+}
+
+// SearchPortNames is up to limit of those names whose name, machine or port contains q.
+func (s *Service) SearchPortNames(ctx context.Context, actor string, scope workspace.Scope, q string, limit int) (out []wire.PortNameRecord, resultErr error) {
 	rows, e := s.DB.QueryContext(ctx, `WITH ws AS (`+workspaceMachines+`)
 SELECT n.id,n.scope,n.name,n.port,coalesce(n.machine_id,''),coalesce(ws.alias,''),
  n.scope='top_level' AND EXISTS(SELECT 1 FROM ws other WHERE other.alias=n.name)
 FROM paperboat.machine_port_names n LEFT JOIN ws ON ws.id=n.machine_id
-WHERE (n.scope='machine' AND ws.id IS NOT NULL)
- OR (n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)
-ORDER BY n.scope,ws.alias,n.name LIMIT $3`, actor, scope.TeamID, MaxPortNames())
+WHERE ((n.scope='machine' AND ws.id IS NOT NULL)
+ OR (n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END))
+ AND strpos(lower(concat_ws(' ',n.name,ws.alias,n.port)),lower($4))>0
+ORDER BY n.scope,ws.alias,n.name LIMIT $3`, actor, scope.TeamID, limit, q)
 	if e != nil {
 		return nil, e
 	}

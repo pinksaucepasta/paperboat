@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -26,7 +27,8 @@ import (
 const (
 	searchDefaultLimit = 5
 	searchMaximumLimit = 50
-	searchParallel     = 4 // database connections one search may hold at a time
+	searchParallel     = 4 // lists one search asks at a time
+	searchConnections  = 8 // database connections all searches together may hold, of the pool every request shares
 	searchWait         = 5 * time.Second
 )
 
@@ -109,7 +111,7 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.Domains != nil, "domain", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.Domains.Search(ctx, s.account, s.q)
+		list, err := opts.Domains.Search(ctx, s.account, s.q, s.limit+1)
 		out := []searchItem{}
 		for _, d := range list {
 			out = append(out, searchItem{ID: d.ID, Name: d.Hostname})
@@ -117,27 +119,22 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.MachineServices != nil, "port_name", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.MachineServices.ListPortNames(ctx, s.account, s.ws)
-		out := []searchItem{}
-		for _, n := range list {
-			port := strconv.Itoa(n.Port)
-			if strings.Contains(strings.ToLower(n.Name+" "+n.MachineAlias+" "+port), strings.ToLower(s.q)) {
-				item := searchItem{ID: n.ID, Name: n.Name, Detail: "Port " + port, MachineID: n.MachineID}
-				if n.MachineAlias != "" {
-					item.Detail += " on " + n.MachineAlias
-				}
-				// A name of every machine has an address per machine, so none of its own.
-				switch domain := opts.Config.LocalAccessBaseDomain; {
-				case domain == "":
-				case n.Scope == wire.ScopeTopLevel:
-					item.Address = n.Name + "." + domain
-				case n.Scope == wire.ScopeMachine:
-					item.Address = n.Name + "." + n.MachineAlias + "." + domain
-				}
-				out = append(out, item)
+		list, err := opts.MachineServices.SearchPortNames(ctx, s.account, s.ws, s.q, s.limit+1)
+		return searchItems(list, func(n wire.PortNameRecord) searchItem {
+			item := searchItem{ID: n.ID, Name: n.Name, Detail: "Port " + strconv.Itoa(n.Port), MachineID: n.MachineID}
+			if n.MachineAlias != "" {
+				item.Detail += " on " + n.MachineAlias
 			}
-		}
-		return out, err
+			// A name of every machine has an address per machine, so none of its own.
+			switch domain := opts.Config.LocalAccessBaseDomain; {
+			case domain == "":
+			case n.Scope == wire.ScopeTopLevel:
+				item.Address = n.Name + "." + domain
+			case n.Scope == wire.ScopeMachine:
+				item.Address = n.Name + "." + n.MachineAlias + "." + domain
+			}
+			return item
+		}), err
 	})
 	add(opts.Recordings != nil, "recording", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
 		list, err := opts.Recordings.List(ctx, s.account, s.ws.ID, recordings.Filter{Q: s.q, Limit: s.limit + 1, WithoutCommands: true})
@@ -202,11 +199,17 @@ func hostOf(endpoint string) string {
 // in is absent; one that failed or took too long is in failed, and the others still answer.
 func search(opts Options) http.HandlerFunc {
 	sources := searchSources(opts)
+	limiter := ratelimit.New(opts.Config.RateLimits.SearchPerMinute, opts.Config.RateLimits.SearchBurst, opts.Config.RateLimits.MaxClients)
+	connections := make(chan struct{}, searchConnections)
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		if ok, wait := limiter.Allow("search:" + p.User.ID); !ok {
+			writeRateLimited(w, r, wait)
 			return
 		}
 		values, wanted := r.URL.Query(), sources
@@ -241,6 +244,11 @@ func search(opts Options) http.HandlerFunc {
 					}
 					<-slots
 				}()
+				select {
+				case connections <- struct{}{}:
+					defer func() { <-connections }()
+				case <-ctx.Done():
+				}
 				if errs[i] = ctx.Err(); errs[i] == nil {
 					found[i], errs[i] = source.find(ctx, query)
 				}
