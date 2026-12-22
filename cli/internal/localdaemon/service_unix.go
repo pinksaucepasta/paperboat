@@ -141,7 +141,7 @@ func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 	case "darwin":
 		controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.DaemonLabel}
 	case "linux":
-		controller = daemonController(config.Runner, "paperboatd.service", daemonDeclarationPath(config.Platform, config.Home, "paperboatd.service"))
+		controller = daemonController(config.Runner, hostservice.PaperboatdSystemdUnit, daemonDeclarationPath(config.Platform, config.Home, hostservice.PaperboatdSystemdUnit))
 	default:
 		return hostservice.Config{}, hostservice.ErrUnsupportedPlatform
 	}

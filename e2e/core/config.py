@@ -20,6 +20,13 @@ def _targets():
     return dev_targets
 
 
+def mac_names():
+    """The launchd names of an installed Paperboat (tools/device-smoke/mac_names.py)."""
+    _targets()
+    import mac_names
+    return mac_names
+
+
 def get_setting(key, default=''):
     """A top-level value of the development targets."""
     return _targets().get_setting(key, default)

@@ -3,6 +3,7 @@ Same POSIX helpers as Linux; launchd instead of systemd."""
 import shlex
 import time
 
+from e2e.core import config
 from e2e.core import verdict as V
 from e2e.platforms import pblogs
 from e2e.platforms.base import LIMIT
@@ -19,7 +20,7 @@ class MacDevice(LinuxDevice):
     os = 'macos'
     BINARIES = {'Darwin arm64': 'pb-darwin-arm64'}
     PREP = 'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '  # sshd's own PATH has no /usr/local/bin
-    AGENT = 'paperboatd'
+    AGENT = config.mac_names().DAEMON
 
     def service_manager_state(self):
         """What launchd says about the daemon: {'label', 'pid', 'domain'}; empty when it is not loaded."""

@@ -71,7 +71,6 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-          <key>CFBundleIdentifier</key><string>paperboat.menubar</string>
           <key>CFBundleName</key><string>Paperboat</string>
           <key>CFBundleExecutable</key><string>Paperboat</string>
           <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -80,6 +79,8 @@ jobs:
           <key>LSUIElement</key><true/>
           </dict></plist>
           EOF
+          id=$(cd ../tools/device-smoke && python3 -c 'import mac_names; print(mac_names.MENU)')
+          plutil -insert CFBundleIdentifier -string "$id" "$RUNNER_TEMP/Paperboat.app/Contents/Info.plist"
           codesign --force --sign - "$RUNNER_TEMP/Paperboat.app"
       - name: Screenshots
         run: |

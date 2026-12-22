@@ -16,7 +16,7 @@ const (
 	// PaperboatdSystemdUnit is the Linux unit name.
 	PaperboatdSystemdUnit = "paperboatd.service"
 	// PaperboatdSystemdPath is the Linux unit file.
-	PaperboatdSystemdPath = "/etc/systemd/system/paperboatd.service"
+	PaperboatdSystemdPath = "/etc/systemd/system/" + PaperboatdSystemdUnit
 	// PaperboatdEnvironmentFile is the administrator's settings for the service on Linux (optional, root's 0600/0640).
 	PaperboatdEnvironmentFile = "/etc/default/paperboatd"
 	// PaperboatdLaunchdPath is the macOS LaunchDaemon property list.

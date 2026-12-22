@@ -169,7 +169,7 @@ func updateDaemonController() service.NativeLifecycleController {
 	if runtime.GOOS == "darwin" {
 		return service.LaunchdController{Runner: service.ExecRunner{}, UID: os.Geteuid(), Label: service.DaemonLabel}
 	}
-	return daemonController(service.ExecRunner{}, "paperboatd.service", updateServiceDefinitionPath(runtime.GOOS))
+	return daemonController(service.ExecRunner{}, service.PaperboatdSystemdUnit, updateServiceDefinitionPath(runtime.GOOS))
 }
 
 // updateServiceEnvironment reads the namespace the daemon's system declaration, which root installed, gives it.
@@ -179,7 +179,7 @@ func updateServiceEnvironment(platform, home string) (map[string]string, error) 
 	if platform == "linux" && containerRoot(home) != "" {
 		owner = os.Geteuid()
 	}
-	return readServiceEnvironment(platform, home, daemonDeclarationPath(platform, home, "paperboatd.service"), owner)
+	return readServiceEnvironment(platform, home, daemonDeclarationPath(platform, home, service.PaperboatdSystemdUnit), owner)
 }
 
 func readServiceEnvironment(platform, home, path string, uid int) (map[string]string, error) {
@@ -244,7 +244,7 @@ func readServiceEnvironment(platform, home, path string, uid int) (map[string]st
 
 func updateServiceDefinitionPath(platform string) string {
 	home, _ := updateHomeDir()
-	return daemonDeclarationPath(platform, home, "paperboatd.service")
+	return daemonDeclarationPath(platform, home, service.PaperboatdSystemdUnit)
 }
 
 // daemonDeclarationPath is where the named daemon-set unit is declared (macOS: the daemon's LaunchDaemon).
