@@ -791,10 +791,11 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 			claims["idempotency_key"] = input.IdempotencyKey
 		}
 		if input.CredentialClass == "inbox_hold" {
-			if !validInboxHold(input.SessionID, input.DeliveryClientID) {
+			if !validInboxHold(input.SessionID, input.DeliveryClientID, input.TransferMode, input.MaxBytes) {
 				return "", errors.New("inbox hold bindings are required")
 			}
 			claims["session_id"], claims["delivery_client_id"] = input.SessionID, input.DeliveryClientID
+			claims["transfer_mode"], claims["max_bytes"] = input.TransferMode, input.MaxBytes
 		}
 	case "preview_launch":
 		if err := validatePreviewLaunchInput(input); err != nil {
@@ -1014,7 +1015,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
-		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID) {
+		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "preview_launch":
@@ -1127,10 +1128,10 @@ const (
 	InboxListResourceKind = "inbox"
 )
 
-// validInboxHold: an inbox_hold credential names the delivery the machine keeps the file under and the one app that may
-// collect it.
-func validInboxHold(deliveryID, appID string) bool {
-	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID)
+// validInboxHold: an inbox_hold credential names the delivery the machine keeps the file under, the one app that may
+// collect it, and the largest file it may keep (an Automatic send, like every send without a chosen mode).
+func validInboxHold(deliveryID, appID, mode string, maxBytes int64) bool {
+	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID) && mode == TransferModeAutomatic && validTransferMode(mode, maxBytes)
 }
 
 // validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_hold): one

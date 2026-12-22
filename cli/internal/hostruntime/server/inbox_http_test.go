@@ -66,7 +66,7 @@ func inboxFixtureHolding(t *testing.T, file string, transfers *filetransfer.Serv
 func goodInboxClaims(id, class string) auth.Claims {
 	claims := auth.Claims{CredentialClass: class, Subject: "actor_1", ActorID: "actor_1", UserID: "actor_1", AccountID: "account_1", MachineID: "machine_1", ResourceKind: "inbox_file", ResourceID: id, OperationID: "operation_inbox_1", ExpiresAt: 4102444800}
 	if class == "inbox_hold" {
-		claims.SessionID, claims.DeliveryClientID = "delivery_1", "app_1"
+		claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes = "delivery_1", "app_1", "automatic", 11
 	}
 	if class == "inbox_list" {
 		claims.ResourceKind, claims.ResourceID = "inbox", "machine_1"
@@ -230,6 +230,35 @@ func TestInboxHandlerHoldsAFileForAnApp(t *testing.T) {
 	handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inbox.FileID("missing.txt")))
 	if recorder.Code == http.StatusOK {
 		t.Fatal("a file the credential does not name was held")
+	}
+}
+
+// A file over the server's limit for this send is refused before the machine copies any of it.
+func TestInboxHandlerHoldsNothingOverTheSignedLimit(t *testing.T) {
+	root := t.TempDir()
+	durable, err := store.Open(t.Context(), store.Config{Root: filepath.Join(root, "state")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = durable.Close() })
+	service, err := filetransfer.New(filetransfer.Config{Root: filepath.Join(root, "files"), LocalMachineID: "machine_1", Store: durable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for limit, want := range map[int64]int{10: http.StatusRequestEntityTooLarge, 0: http.StatusForbidden} {
+		handler, _ := inboxFixtureHolding(t, "report final.pdf", service, func(id, class string) auth.Claims {
+			claims := goodInboxClaims(id, class)
+			claims.MaxBytes = limit
+			return claims
+		})
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, inboxRequest(http.MethodPost, inbox.FileID("report final.pdf")))
+		if recorder.Code != want {
+			t.Errorf("limit %d: status=%d body=%s, want %d", limit, recorder.Code, recorder.Body, want)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Join(root, "files")); err != nil || len(left) != 0 {
+		t.Fatalf("the spool holds %v, %v", left, err)
 	}
 }
 

@@ -99,7 +99,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			wantKind, wantResource = "inbox", config.MachineID
 		}
 		if !ok || claims.CredentialClass != class || claims.ResourceKind != wantKind || claims.ResourceID != wantResource || claims.OperationID != operationID ||
-			class == "inbox_hold" && (claims.SessionID == "" || claims.DeliveryClientID == "" || claims.DeliveryClientID == config.MachineID) ||
+			class == "inbox_hold" && (claims.SessionID == "" || claims.DeliveryClientID == "" || claims.DeliveryClientID == config.MachineID || claims.MaxBytes < 1) ||
 			claims.AccountID == "" || claims.ActorID == "" || claims.Subject != claims.ActorID || claims.MachineID != config.MachineID || claims.ExpiresAt <= 0 {
 			rejectInbox(writer, http.StatusForbidden, "forbidden", "claims")
 			return
@@ -221,6 +221,9 @@ func serveInboxHold(writer http.ResponseWriter, request *http.Request, config In
 }
 
 func holdInboxFile(ctx context.Context, config InboxHandlerConfig, handle io.ReaderAt, file inbox.File, claims auth.Claims) error {
+	if file.Size > claims.MaxBytes {
+		return &filetransfer.Error{Code: filetransfer.InvalidSize}
+	}
 	// The file as it was when opened, for both reads: Complete checks the copy against the digest, so a file that
 	// changes in between fails instead of being delivered half old, half new.
 	content := func() io.Reader {
@@ -232,7 +235,7 @@ func holdInboxFile(ctx context.Context, config InboxHandlerConfig, handle io.Rea
 	}
 	transfers, err := config.Transfers.Create(ctx, filetransfer.CreateRequest{
 		BatchID: "inbox_batch_" + claims.SessionID, SourceMachineID: config.MachineID, DestinationMachineID: claims.DeliveryClientID, DeliveryClientID: claims.DeliveryClientID,
-		InitiatingUserID: claims.ActorID, SessionID: claims.SessionID, TransferMode: "automatic", MaxBytes: file.Size,
+		InitiatingUserID: claims.ActorID, SessionID: claims.SessionID, TransferMode: claims.TransferMode, MaxBytes: claims.MaxBytes,
 		Files: []filetransfer.File{{Basename: file.Name, Size: file.Size, SHA256: hex.EncodeToString(hash.Sum(nil))}},
 	})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store/storesqlc"
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
 type FileTransfer struct {
@@ -86,6 +87,13 @@ func (s *Store) CreateFileTransfersWithinLimits(ctx context.Context, transfers [
 		}
 	}
 	return tx.Commit()
+}
+
+// FileTransferLoad is what this machine holds for other devices to collect, and what is still to arrive of every transfer.
+func (s *Store) FileTransferLoad(ctx context.Context, localMachineID string) (held, unwritten int64, resultErr error) {
+	defer protectStoreError(&resultErr)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(CASE WHEN destination_machine_id<>? THEN size ELSE 0 END),0),COALESCE(SUM(CASE WHEN state='pending' THEN 0 ELSE size-committed_offset END),0) FROM file_transfers WHERE state IN ('created','uploading','pending')`, localMachineID).Scan(&held, &unwritten)
+	return held, unwritten, err
 }
 
 func (s *Store) FileTransfer(ctx context.Context, id string) (transferResult FileTransfer, resultErr error) {
@@ -231,8 +239,9 @@ func (s *Store) CompleteFileTransfer(ctx context.Context, id, localMachineID str
 	return nil
 }
 
-// CompleteFileTransferBatch publishes (or queues for delivery) a fully uploaded batch; published files are
-// kept until retainUntil, which replaces their upload lease.
+// CompleteFileTransferBatch publishes (or queues for delivery) a fully uploaded batch; published files, and files held
+// for an app to collect, are kept until retainUntil, which replaces their upload lease. Files for a terminal's client
+// keep the lease: it is there now, or the send fails.
 func (s *Store) CompleteFileTransferBatch(ctx context.Context, batchID, localMachineID string, retainUntil time.Time) (resultErr error) {
 	defer protectStoreError(&resultErr)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -254,7 +263,7 @@ func (s *Store) CompleteFileTransferBatch(ctx context.Context, batchID, localMac
 		}
 		return ErrConflict
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=? WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
+	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=CASE WHEN destination_machine_id IN (?,delivery_client_id) THEN ? ELSE expires_at END WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
 	if err != nil {
 		return err
 	}
@@ -310,6 +319,30 @@ func (s *Store) PendingFileTransfers(ctx context.Context, clientID, sessionID st
 		transfers = append(transfers, fileTransferFromSQLC(row))
 	}
 	return transfers, nil
+}
+
+// HeldFileTransfers names the complete batches kept for a device to collect that is addressed by its own session (an app).
+func (s *Store) HeldFileTransfers(ctx context.Context) (held []operationrevocation.HeldDelivery, resultErr error) {
+	defer protectStoreError(&resultErr)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT delivery_client_id,session_id FROM file_transfers WHERE state='pending' AND destination_machine_id=delivery_client_id AND session_id IS NOT NULL ORDER BY 1,2`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var d operationrevocation.HeldDelivery
+		if err := rows.Scan(&d.AppID, &d.DeliveryID); err != nil {
+			return nil, storeFailure("runtime state query failed", err, rows.Close())
+		}
+		held = append(held, d)
+	}
+	return held, storeFailure("runtime state query failed", rows.Err(), rows.Close())
+}
+
+// EndHeldFileTransfers makes one held batch expire now, for the next cleanup to delete.
+func (s *Store) EndHeldFileTransfers(ctx context.Context, d operationrevocation.HeldDelivery, now time.Time) (resultErr error) {
+	defer protectStoreError(&resultErr)
+	_, err := s.db.ExecContext(ctx, `UPDATE file_transfers SET expires_at=? WHERE session_id=? AND delivery_client_id=? AND destination_machine_id=delivery_client_id AND state='pending' AND expires_at>?`, now.UnixNano(), d.DeliveryID, d.AppID, now.UnixNano())
+	return err
 }
 
 func (s *Store) ExpiredFileTransfers(ctx context.Context, now time.Time) (transferResults []FileTransfer, resultErr error) {
