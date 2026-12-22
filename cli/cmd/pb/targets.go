@@ -42,7 +42,7 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 	}
 	var err error
 	if selector.ScreenActive() {
-		err = selector.Loading(ctx, title, "Loading environments", os.Stdin, os.Stderr, load)
+		err = selector.Loading(ctx, title, "Loading your machines", os.Stdin, os.Stderr, load)
 	} else {
 		err = load(ctx)
 	}
@@ -57,7 +57,10 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 		}
 		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine"})
 	}
-	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "no terminal-capable machines are available; run `pb setup` or `pb machine add`", Stdin: os.Stdin, Output: os.Stderr})
+	if len(items) == 1 {
+		return items[0].ID, nil
+	}
+	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "No machine is online with its terminal on. Add one with pb machine add.", Stdin: os.Stdin, Output: os.Stderr})
 	return selected.ID, err
 }
 
@@ -89,7 +92,7 @@ func selectSession(ctx context.Context, client *api.Client, target environmentTa
 		}
 		return updated, nil
 	}
-	selected, err := selector.Choose(selector.Options{Context: ctx, Refresh: refresh, Title: title, Subtitle: target.name + "  ·  " + target.kind, Items: items, Empty: "no terminal sessions are available", Stdin: os.Stdin, Output: os.Stderr})
+	selected, err := selector.Choose(selector.Options{Context: ctx, Refresh: refresh, Title: title, Subtitle: target.name + "  ·  " + target.kind, Items: items, Empty: "No sessions on this machine. pb connect starts one.", Stdin: os.Stdin, Output: os.Stderr})
 	return byID[selected.ID], err
 }
 

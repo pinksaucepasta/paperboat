@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ import (
 func actionHomeSessionActions(command *cobra.Command, target environmentTarget, session api.TerminalSession) error {
 	for {
 		actions := homeSessionActions(session)
-		action, actionErr := chooseHomeAction(command, session.Name, actions)
+		action, only, actionErr := pickIn(command, selector.Options{Title: session.Name, Items: actions})
 		if errors.Is(actionErr, selector.ErrCanceled) {
 			return nil
 		}
@@ -43,7 +42,7 @@ func actionHomeSessionActions(command *cobra.Command, target environmentTarget, 
 				}
 				return nil
 			}})
-			if errors.Is(promptErr, prompt.ErrCanceled) {
+			if errors.Is(promptErr, prompt.ErrCanceled) && !only {
 				continue
 			}
 			if promptErr != nil {
@@ -61,48 +60,16 @@ func actionHomeSessionActions(command *cobra.Command, target environmentTarget, 
 	}
 }
 
-func actionHomeSharedSessions(command *cobra.Command) error {
-	client, err := backendForCommand(command)
+// sharedSessionMenu is one session a teammate shares.
+func sharedSessionMenu(command *cobra.Command, id, name string) error {
+	action, err := chooseHomeAction(command, name, []selector.Item{{ID: "join", Title: "Join", Description: terminalSharingNotice}, {ID: "sharing", Title: "Who has access"}})
 	if err != nil {
 		return err
 	}
-	for {
-		sessions, err := homeLoad(command, "Shared sessions", "Loading shared sessions", func(ctx context.Context) ([]api.SharedTerminalSession, error) {
-			return client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"shared"}})
-		})
-		if err != nil {
-			return err
-		}
-		items := []selector.Item{}
-		for _, session := range sessions {
-			items = append(items, selector.Item{ID: session.ID, Title: session.Name, Description: session.Target.Name + " · " + session.Role + " · " + session.Sharing.Audience})
-		}
-		items = append(items, selector.Item{ID: "refresh", Title: "Refresh", Action: true})
-		choice, err := chooseHomeAction(command, "Shared with me", items)
-		if err != nil {
-			return err
-		}
-		if choice.ID == "refresh" {
-			continue
-		}
-		action, err := chooseHomeAction(command, choice.Title, []selector.Item{{ID: "join", Title: "Join", Description: terminalSharingNotice}, {ID: "sharing", Title: "Who has access"}})
-		if interactiveCanceled(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if action.ID == "sharing" {
-			err = actionHomeSessionSharing(command, choice.ID)
-		} else {
-			err = executeInteractiveCommand(command, []string{"session", "join", choice.ID})
-		}
-		if err != nil && !interactiveCanceled(err) {
-			if err := showHomeFailure(command, err); err != nil {
-				return err
-			}
-		}
+	if action.ID == "sharing" {
+		return actionHomeSessionSharing(command, id)
 	}
+	return executeInteractiveCommand(command, []string{"session", "join", id})
 }
 
 func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
@@ -120,11 +87,14 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 		items := []selector.Item{{ID: "participants", Title: "Who has access", Description: "And who is connected now"}}
 		if state.CanManage {
 			items = append(items, selector.Item{ID: "share", Title: "Share with teammates", Description: terminalSharingNotice})
+			if slices.ContainsFunc(state.Sharing.Grants, func(grant api.TerminalSharingGrant) bool { return grant.Active }) {
+				items = append(items, selector.Item{ID: "remove", Title: "Remove someone"})
+			}
 			if state.Sharing.TeamID != "" {
-				items = append(items, selector.Item{ID: "remove", Title: "Remove someone"}, selector.Item{ID: "unshare", Title: "End sharing", Description: "Everyone else loses access"})
+				items = append(items, selector.Item{ID: "unshare", Title: "End sharing", Description: "Everyone else loses access"})
 			}
 		}
-		action, err := chooseHomeAction(command, state.Name, items)
+		action, only, err := pickIn(command, selector.Options{Title: state.Name, Items: items})
 		if err != nil {
 			return err
 		}
@@ -149,7 +119,7 @@ func actionHomeSessionSharing(command *cobra.Command, sessionID string) error {
 			}
 			args = append(args, account)
 		}
-		if err := runHomeResult(command, args); err != nil {
+		if err := runHomeResult(command, args); err != nil || only {
 			return err
 		}
 	}
@@ -211,8 +181,11 @@ func chooseTerminalGrant(command *cobra.Command, client *api.Client, state api.S
 	people = slices.DeleteFunc(people, func(person selector.Item) bool {
 		return !slices.ContainsFunc(state.Sharing.Grants, func(grant api.TerminalSharingGrant) bool { return grant.Active && grant.AccountID == person.ID })
 	})
-	choice, err := homeDependenciesOf(command.Context()).menu(selector.Options{Context: command.Context(), Title: "Remove who?", Items: people, Empty: "It is shared with the whole team, not with single people. End sharing instead.", Select: "remove", Stdin: os.Stdin, Output: command.ErrOrStderr()})
-	return choice.Item.ID, err
+	choice, only, err := pickIn(command, selector.Options{Title: "Remove who?", Items: people, Empty: "The people it is shared with left the team. End sharing instead.", Select: "remove"})
+	if only {
+		err = confirmHomeAction(command, "Remove "+choice.Title+"?", "They can no longer join this terminal.")
+	}
+	return choice.ID, err
 }
 
 // teamPeople lists a team's members by name; the server sends them only with the team's details.

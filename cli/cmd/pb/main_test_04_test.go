@@ -31,7 +31,7 @@ import (
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
-	machine := api.UserMachine{ID: "machine_actions", Capabilities: api.MachineCapabilities{
+	machine := api.UserMachine{ID: "machine_actions", CanManage: true, Capabilities: api.MachineCapabilities{
 		FileReceive: api.MachineCapability{Configured: true}, PreviewLaunch: api.MachineCapability{Configured: true},
 	}}
 	actions := machineHomeActions(machine)
@@ -60,6 +60,11 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{"environment-variables", "keep-awake", "rename"}) {
 		t.Fatalf("policy-denied actions=%v", ids)
+	}
+	// Only who manages a machine may rename it or keep it awake.
+	machine.CanManage = false
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables"}) {
+		t.Fatalf("actions without the right to manage=%v", actions)
 	}
 	if err := terminalHostError(machine); err == nil {
 		t.Fatal("a terminal the policy denies must not be offered")
